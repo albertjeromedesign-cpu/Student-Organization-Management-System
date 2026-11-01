@@ -332,14 +332,18 @@ test('primary navigation exposes role-appropriate destinations and route state',
   });
 
   assert.match(guestHtml, /<header class="site-header site-header--landing">/);
+  assert.match(guestHtml, /class="site-nav__primary"[\s\S]*?data-nav="organizations"[\s\S]*?data-nav="activities"[\s\S]*?data-nav="about"[\s\S]*?class="site-nav__actions"[\s\S]*?data-nav="signin"[\s\S]*?data-nav="register"[\s\S]*?class="site-nav__theme-item"/);
   assert.doesNotMatch(adminHtml, /site-header--landing/);
   assert.doesNotMatch(studentHtml, /site-header--landing/);
   const layoutCss = fs.readFileSync(path.join(root, 'public', 'css', 'layout.css'), 'utf8');
   const themeCss = fs.readFileSync(path.join(root, 'public', 'css', 'themes.css'), 'utf8');
   assert.match(layoutCss, /\.site-header--landing\s*~\s*main\s+\.page-home\s*\{\s*padding-top:\s*0;/);
   assert.match(layoutCss, /\.site-header--landing\s*\{[^}]*--landing-header-width:\s*1300px;/);
+  assert.match(layoutCss, /\.site-header--landing \.site-nav\s*\{[^}]*position:\s*absolute;[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+minmax\(0,\s*1fr\);/);
+  assert.match(layoutCss, /\.site-header--landing \.site-nav__primary\s*\{[^}]*grid-column:\s*2;[^}]*justify-self:\s*center;/);
+  assert.match(layoutCss, /\.site-header--landing \.site-nav__actions\s*\{[^}]*grid-column:\s*3;[^}]*justify-self:\s*end;/);
   assert.match(layoutCss, /\.site-header--landing\s*\{[^}]*--landing-header-width:\s*1300px;[^}]*position:\s*fixed;[^}]*inset:\s*0 auto auto 50%;[^}]*width:\s*100vw;[^}]*transform:\s*translateX\(-50%\);[^}]*background-color:\s*transparent;[^}]*width 700ms cubic-bezier\(0\.4,\s*0,\s*0\.2,\s*1\)/);
-  assert.match(layoutCss, /\.site-header--landing:not\(\.is-scrolled\)\s*\{[^}]*top:\s*3%;[^}]*left:\s*50%;[^}]*right:\s*auto;[^}]*width:\s*93vw;[^}]*transform:\s*translateX\(-50%\);/);
+  assert.match(layoutCss, /\.site-header--landing:not\(\.is-scrolled\)\s*\{[^}]*top:\s*3%;[^}]*left:\s*50%;[^}]*right:\s*auto;[^}]*width:\s*88vw;[^}]*transform:\s*translateX\(-50%\);/);
   assert.match(layoutCss, /\.site-header--landing\.is-scrolled\s*\{[^}]*top:\s*3%;[^}]*left:\s*50%;[^}]*right:\s*auto;[^}]*width:\s*min\(var\(--landing-header-width\),\s*88vw\);[^}]*transform:\s*translateX\(-50%\);[^}]*border-radius:\s*var\(--radius-pill\);[^}]*background-color:\s*color-mix/);
   assert.match(layoutCss, /\.site-header--landing\s*\{[^}]*box-shadow 700ms cubic-bezier\(0\.4,\s*0,\s*0\.2,\s*1\),\s*backdrop-filter 700ms cubic-bezier\(0\.4,\s*0,\s*0\.2,\s*1\)/);
   assert.doesNotMatch(layoutCss, /\.site-header--landing\s*\{[^}]*left 700ms|transform 700ms/);
@@ -385,6 +389,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(componentCss, /\.site-nav__link\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*gap:\s*7px;[^}]*font-size:\s*0\.8125rem;[^}]*font-weight:\s*500;/);
   assert.match(responsiveCss, /@media \(min-width: 1281px\)\s*\{[\s\S]*?\.site-nav__link\s*\{[^}]*max-width:\s*100%;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
   assert.match(responsiveCss, /@media \(max-width: 1280px\)\s*\{[\s\S]*?\.site-nav__list\s*\{[^}]*flex-direction:\s*column;[\s\S]*?\.site-nav__link\s*\{[^}]*min-height:\s*48px;[\s\S]*?\.site-nav__organization-link\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*100%;/);
+  assert.match(responsiveCss, /\.site-header--landing \.site-nav\s*\{[^}]*position:\s*static;[^}]*display:\s*none;[^}]*transform:\s*none;/);
   assert.match(studentHtml, /class="site-nav__organization-logo"\s+data-organization-avatar\s+src="\/uploads\/organizations\/council-logo\.png"/);
   assert.match(studentHtml, /site-nav__organization-avatar-fallback[^>]*hidden/);
   assert.doesNotMatch(studentHtml, /organization-logo-placeholder\.svg/);

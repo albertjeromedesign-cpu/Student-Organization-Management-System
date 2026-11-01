@@ -16,6 +16,13 @@
   width: min(var(--landing-header-width), 88vw);
 }
 
+.container--landing {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
 /* 12-column Bento grid. Pages decide how many columns each card spans. */
 .bento-grid {
   display: grid;
@@ -130,10 +137,51 @@
 }
 
 .site-header--landing .site-header__bar {
+  position: relative;
   min-height: var(--header-height);
   border: 0;
   background: transparent;
   box-shadow: none;
+}
+
+.site-header--landing .site-nav {
+  position: absolute;
+  inset: 50% 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  width: 100%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.site-header--landing .site-nav__primary {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+  pointer-events: auto;
+}
+
+.site-header--landing .site-nav__primary .site-nav__list {
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.site-header--landing .site-nav__actions {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  pointer-events: auto;
+}
+
+.site-header--landing .site-nav__actions .site-nav__list {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.site-header--landing .site-nav__actions .site-nav__account-start {
+  margin-inline-start: 0;
 }
 
 .site-header--landing.is-scrolled {
@@ -160,16 +208,6 @@
   max-width: 100%;
   justify-content: space-between;
   gap: 8px 14px;
-}
-
-.site-header--landing.is-scrolled .site-nav {
-  flex: 0 1 auto;
-  width: auto;
-}
-
-.site-header--landing.is-scrolled .site-nav__list > li {
-  flex: 0 0 auto;
-  width: auto;
 }
 
 .site-header--landing ~ main .page-home {

@@ -9,7 +9,7 @@
   /* Neutral surfaces with CSPC blue for interaction and action states. */
   --color-text: #18171b;
   --color-text-muted: #626067;
-  --color-text-subtle: #797780;
+  --color-text-subtle: #6d6b74;
   --color-text-on-dark: #ffffff;
   --color-text-on-dark-muted: #d6deea;
   --color-brand: #2457c5;
@@ -18,20 +18,20 @@
   --color-brand-soft: #eaf1ff;
   --color-brand-soft-hover: #e3eefb;
   --color-brand-border: rgba(36, 87, 197, 0.22);
-  --color-brand-focus: rgba(36, 87, 197, 0.2);
+  --color-brand-focus: #2457c5;
   --color-action-primary: var(--color-brand);
   --color-action-primary-hover: #123b70;
   --color-secondary: #2563eb;
   --color-text-on-primary: #ffffff;
   --color-danger-hover: #b42318;
   --color-danger-active: #912018;
-  --color-disabled-border: #c7c7c7;
-  --color-disabled-surface: #e5e5e5;
-  --color-disabled-text: #737373;
+  --color-disabled-border: #a6a6a6;
+  --color-disabled-surface: #efefef;
+  --color-disabled-text: #5f5f5f;
 
   /* Lines and accents. Gold is reserved for small decorative highlights. */
   --color-border: #e8e5ec;
-  --color-border-strong: #d6d1dc;
+  --color-border-strong: #94929c;
   --color-accent: #3b82f6;
   --color-success: #27845a;
   --color-danger: #d92d20;

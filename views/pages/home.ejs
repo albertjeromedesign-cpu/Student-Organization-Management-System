@@ -31,9 +31,16 @@
     homeOrganizations.find(function(item) { return item.organization_code === 'SSC'; }) ||
     homeOrganizations[0] ||
     null;
+  const heroBackgroundImage = locals.heroBackgroundImage || '/images/CSPC-ARIAL-VIEW.jpg';
 %>
 <div class="page-home">
   <section class="hero-section" aria-labelledby="hero-title">
+    <div class="hero-background" aria-hidden="true">
+      <% if (heroBackgroundImage) { %>
+        <img class="hero-background__image" src="<%= heroBackgroundImage %>" alt="" fetchpriority="high" decoding="async">
+      <% } %>
+      <canvas class="hero-background__gradient-ascii" data-hero-gradient-ascii aria-hidden="true"></canvas>
+    </div>
     <div class="container container--app">
       <div class="hero-copy">
         <div class="badge-pill">

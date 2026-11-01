@@ -1,120 +1,194 @@
 .hero-section {
+  --hero-showcase-viewport-height: clamp(390px, 42vw, 600px);
+  --hero-showcase-chrome-height: 52px;
+  --hero-section-bottom-space: 40px;
+  --hero-background-fade-start: 330px;
+  --hero-background-fade-height: 420px;
+  --hero-background-fade-midpoint-one: 130px;
+  --hero-background-fade-midpoint-two: 300px;
+  --hero-background-fade-overlap: 90px;
+  background-color: var(--color-page);
+  --hero-background-bottom-offset: calc(
+    var(--hero-showcase-viewport-height) + var(--hero-showcase-chrome-height) +
+      2px + var(--hero-section-bottom-space)
+  );
+
   position: relative;
   isolation: isolate;
   width: 100%;
   min-height: 0;
-  padding: 60px 24px 40px;
+  margin: 0;
+  padding: 160px 0 40px;
   overflow: hidden;
   text-align: left;
-  top: 100px;
 }
 
-.hero-section::before,
-.hero-section::after {
+.site-header:not(.site-header--landing) + main.container--landing .hero-section {
+  padding-top: 72px;
+}
+
+/* Swap heroBackgroundImage in home.ejs to change the source; tune filter brightness for darkness. */
+.hero-background {
   position: absolute;
-  z-index: -1;
-  left: 50%;
-  width: 100vw;
-  content: "";
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 38%, rgb(91 111 132 / 26%), transparent 68%),
+    var(--color-page);
   pointer-events: none;
-  transform: translateX(-50%);
-}
 
-.hero-section::before {
-  inset-block: 0;
-  background-color: #fafafa;
-  background-image:
-    radial-gradient(
-      ellipse 66% 38% at 72% 87%,
-      rgb(91 104 255 / 9%),
-      transparent 72%
-    ),
-    radial-gradient(
-      ellipse 42% 34% at 24% 100%,
-      rgb(108 67 220 / 7%),
-      transparent 76%
-    );
+  /* Fade the image and WebGL overlay together into the next section. */
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #fff 0%,
+    #fff
+      calc(
+        100% - var(--hero-background-bottom-offset) -
+          var(--hero-background-fade-start)
+      ),
+    rgb(255 255 255 / 78%)
+      calc(
+        100% - var(--hero-background-bottom-offset) -
+          var(--hero-background-fade-start) +
+          var(--hero-background-fade-midpoint-one)
+      ),
+    rgb(255 255 255 / 28%)
+      calc(
+        100% - var(--hero-background-bottom-offset) -
+          var(--hero-background-fade-start) +
+          var(--hero-background-fade-midpoint-two)
+      ),
+    transparent
+      calc(
+        100% - var(--hero-background-bottom-offset) +
+          var(--hero-background-fade-overlap)
+      )
+  );
+
   mask-image: linear-gradient(
     to bottom,
-    transparent 0,
-    #000 7%,
-    #000 92%,
-    transparent 100%
+    #fff 0%,
+    #fff
+      calc(
+        100% - var(--hero-background-bottom-offset) -
+          var(--hero-background-fade-start)
+      ),
+    rgb(255 255 255 / 78%)
+      calc(
+        100% - var(--hero-background-bottom-offset) -
+          var(--hero-background-fade-start) +
+          var(--hero-background-fade-midpoint-one)
+      ),
+    rgb(255 255 255 / 28%)
+      calc(
+        100% - var(--hero-background-bottom-offset) -
+          var(--hero-background-fade-start) +
+          var(--hero-background-fade-midpoint-two)
+      ),
+    transparent
+      calc(
+        100% - var(--hero-background-bottom-offset) +
+          var(--hero-background-fade-overlap)
+      )
   );
+  mask-mode: alpha;
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: no-repeat;
 }
 
-.hero-section::after {
-  bottom: -8%;
-  height: 66%;
-  background:
-    radial-gradient(
-      ellipse 32% 56% at 73% 80%,
-      rgb(83 94 255 / 11%),
-      transparent 75%
-    ),
-    radial-gradient(
-      ellipse 25% 48% at 33% 100%,
-      rgb(126 73 220 / 8%),
-      transparent 75%
-    );
-  filter: blur(28px);
+.hero-background__image {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  filter: saturate(0.58) contrast(0.94) brightness(0.62);
+  transform: scale(1.015);
 }
 
-html[data-theme="dark"] .hero-section::before {
-  background-color: #09090b;
+html[data-theme="light"] .hero-background__image {
+  filter: saturate(0.86) contrast(1) brightness(1);
+}
+
+.hero-background__gradient-ascii {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+html[data-theme="light"] .hero-background__gradient-ascii {
+  z-index: 3;
+  opacity: 0.82;
+}
+
+.hero-background::before {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  content: "";
+  pointer-events: none;
   background-image:
+    linear-gradient(180deg, rgb(8 13 20 / 46%), rgb(8 13 20 / 58%)),
     radial-gradient(
-      ellipse 66% 38% at 72% 87%,
-      rgb(61 93 255 / 17%),
-      transparent 72%
+      ellipse at 50% 28%,
+      rgb(143 162 178 / 16%),
+      transparent 68%
     ),
-    radial-gradient(
-      ellipse 42% 34% at 24% 100%,
-      rgb(123 65 228 / 13%),
-      transparent 76%
-    );
+    linear-gradient(0deg, rgb(7 12 19 / 55%), transparent 56%);
 }
 
-html[data-theme="dark"] .hero-section::after {
-  background:
+html[data-theme="light"] .hero-background::before {
+  background-image:
+    linear-gradient(180deg, rgb(239 246 255 / 12%), rgb(239 246 255 / 8%)),
     radial-gradient(
-      ellipse 32% 56% at 73% 80%,
-      rgb(52 89 255 / 18%),
-      transparent 75%
+      ellipse at 50% 28%,
+      rgb(143 176 219 / 6%),
+      transparent 68%
     ),
-    radial-gradient(
-      ellipse 25% 48% at 33% 100%,
-      rgb(121 64 220 / 15%),
-      transparent 75%
-    );
+    linear-gradient(0deg, rgb(225 239 255 / 14%), transparent 56%);
+}
+
+.hero-section > .container {
+  position: relative;
+  z-index: 2;
 }
 
 .hero-copy {
   position: relative;
   z-index: 1;
   max-width: 1160px;
+  margin-inline: auto;
+  text-align: center;
 }
 
 .badge-pill {
   display: inline-flex;
   align-items: center;
   width: fit-content;
-  margin-bottom: 1.5rem;
+  margin: 0 auto 1.5rem;
   padding: 4px 12px;
   font-size: 0.75rem;
   border-radius: 999px;
-  border: 1px solid #27272a;
-  background: rgba(24, 24, 27, 0.8);
-  color: #d4d4d8;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-secondary);
+  color: var(--color-text);
 }
 
 .badge-pill__new {
-  color: #d4d4d8;
+  color: var(--color-text);
   font-weight: 700;
 }
 
 .badge-pill__separator {
-  color: #d4d4d8;
+  color: var(--color-text-muted);
 }
 
 .badge-pill__arrow {
@@ -125,8 +199,8 @@ html[data-theme="dark"] .hero-section::after {
 
 .hero-title {
   max-width: 52rem;
-  margin: 0 0 20px;
-  color: var(--color-text);
+  margin: 0 auto 20px;
+  color: #f4f6fb;
   font-size: clamp(2.2rem, 3.8vw, 3.5rem);
   font-weight: 700;
   letter-spacing: -0.03em;
@@ -148,8 +222,8 @@ html[data-theme="dark"] .hero-section::after {
 
 .hero-lead {
   max-width: 38rem;
-  margin: 16px 0 24px;
-  color: var(--color-text-muted);
+  margin: 16px auto 24px;
+  color: rgb(239 242 248 / 82%);
   font-size: clamp(0.95rem, 1vw, 1rem);
   line-height: 1.6;
   text-wrap: pretty;
@@ -164,6 +238,7 @@ html[data-theme="dark"] .hero-section::after {
 
 .hero-cta-group {
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
   justify-content: center;
   margin-top: 32px;
@@ -171,18 +246,19 @@ html[data-theme="dark"] .hero-section::after {
 
 .hero-action {
   display: flex;
+  flex: 0 1 220px;
   flex-direction: column;
   align-items: center;
   gap: 7px;
 }
 
 .hero-action .button {
-  min-width: 196px;
+  width: 100%;
   justify-content: center;
 }
 
 .hero-action__audience {
-  color: var(--color-text-muted);
+  color: rgb(229 234 242 / 78%);
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.035em;
@@ -250,7 +326,7 @@ html[data-theme="light"]
 }
 
 .hero-cta-group .button:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--color-brand) 52%, transparent);
+  outline: 3px solid var(--color-brand-focus);
   outline-offset: 3px;
 }
 
@@ -260,6 +336,7 @@ html[data-theme="light"]
 
 .org-trust-stack {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   gap: 12px;
@@ -314,13 +391,32 @@ html[data-theme="light"]
 
 .trust-label {
   font-size: 0.85rem;
-  color: #a1a1aa;
+  color: rgb(220 227 238 / 76%);
   line-height: 1.2;
+  text-align: left;
 }
 
 .trust-label strong {
   color: #fafafa;
   font-weight: 650;
+}
+
+html[data-theme="light"] .hero-title {
+  color: #172033;
+}
+
+html[data-theme="light"] .gradient-text-blue {
+  background-image: linear-gradient(90deg, #123b70 0%, #2457c5 52%, #1e3fd8 100%);
+}
+
+html[data-theme="light"] .hero-lead,
+html[data-theme="light"] .hero-action__audience,
+html[data-theme="light"] .trust-label {
+  color: #334155;
+}
+
+html[data-theme="light"] .trust-label strong {
+  color: #123b70;
 }
 
 .hero-showcase {
@@ -401,7 +497,7 @@ html[data-theme="light"]
 
 .hero-showcase__viewport {
   position: relative;
-  height: clamp(390px, 42vw, 600px);
+  height: var(--hero-showcase-viewport-height);
   overflow: hidden;
   isolation: isolate;
   background:
@@ -617,13 +713,20 @@ html[data-theme="light"] .hero-showcase__viewport::after {
 }
 
 @media (max-width: 1024px) {
+  .hero-section {
+    --hero-showcase-viewport-height: clamp(350px, 50vw, 510px);
+    --hero-background-fade-start: 300px;
+    --hero-background-fade-height: 390px;
+    --hero-background-fade-midpoint-one: 120px;
+    --hero-background-fade-midpoint-two: 280px;
+    --hero-background-fade-overlap: 90px;
+
+    padding-inline: 0;
+  }
+
   .hero-title {
     font-size: clamp(3.45rem, 7.1vw, 5.4rem);
     letter-spacing: -0.07em;
-  }
-
-  .hero-showcase__viewport {
-    height: clamp(350px, 50vw, 510px);
   }
 
   .hero-showcase__wall {
@@ -633,7 +736,17 @@ html[data-theme="light"] .hero-showcase__viewport::after {
 
 @media (max-width: 700px) {
   .hero-section {
-    padding-block: 48px 36px;
+    --hero-showcase-viewport-height: clamp(330px, 96vw, 430px);
+    --hero-showcase-chrome-height: 46px;
+    --hero-section-bottom-space: 36px;
+    --hero-background-fade-start: 280px;
+    --hero-background-fade-height: 360px;
+    --hero-background-fade-midpoint-one: 110px;
+    --hero-background-fade-midpoint-two: 260px;
+    --hero-background-fade-overlap: 80px;
+
+    padding-block: 148px 36px;
+    padding-inline: 0;
   }
 
   .badge-pill {
@@ -700,10 +813,6 @@ html[data-theme="light"] .hero-showcase__viewport::after {
     height: 19px;
   }
 
-  .hero-showcase__viewport {
-    height: clamp(330px, 96vw, 430px);
-  }
-
   .hero-showcase__wall {
     inset: -22px -5% -30px;
     --showcase-loop-distance: 1500px;
@@ -743,6 +852,15 @@ html[data-theme="light"] .hero-showcase__viewport::after {
 }
 
 @media (max-width: 420px) {
+  .hero-section {
+    --hero-showcase-viewport-height: 330px;
+    --hero-background-fade-start: 250px;
+    --hero-background-fade-height: 330px;
+    --hero-background-fade-midpoint-one: 100px;
+    --hero-background-fade-midpoint-two: 240px;
+    --hero-background-fade-overlap: 80px;
+  }
+
   .hero-cta-group {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -750,10 +868,6 @@ html[data-theme="light"] .hero-showcase__viewport::after {
 
   .hero-cta-group .button {
     width: 100%;
-  }
-
-  .hero-showcase__viewport {
-    height: 330px;
   }
 }
 

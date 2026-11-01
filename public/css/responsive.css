@@ -1,7 +1,7 @@
 /* Tablet and below */
 @media (max-width: 1024px) {
   .hero-section {
-    padding-inline: 8px;
+    padding-inline: 0;
   }
 
   .landing-preview--discovery,
@@ -127,6 +127,34 @@
     width: 100%;
   }
 
+  .site-header--landing .site-nav {
+    position: static;
+    display: none;
+    grid-template-columns: minmax(0, 1fr);
+    transform: none;
+    pointer-events: auto;
+  }
+
+  .site-header--landing .site-nav.is-open {
+    display: block;
+  }
+
+  .site-header--landing .site-nav__primary,
+  .site-header--landing .site-nav__actions {
+    width: 100%;
+  }
+
+  .site-header--landing .site-nav__primary .site-nav__list,
+  .site-header--landing .site-nav__actions .site-nav__list {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .site-header--landing .site-nav__actions .site-nav__account-start {
+    margin-inline-start: 0;
+  }
+
   .is-enhanced .nav-toggle {
     display: inline-flex;
     margin-inline-start: auto;
@@ -237,7 +265,7 @@
 @media (max-width: 640px) {
   .hero-section {
     min-height: auto;
-    padding: calc(var(--header-height) + 20px) 4px 96px;
+    padding: 148px 0 36px;
   }
 
   .hero-title {

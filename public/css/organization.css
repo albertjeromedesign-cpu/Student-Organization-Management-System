@@ -1686,7 +1686,7 @@
 }
 
 .organization-document-search input:focus-visible {
-  outline: 3px solid rgba(52, 120, 200, 0.28);
+  outline: 3px solid var(--color-brand-focus);
   border-color: #3478c8;
 }
 
@@ -1728,7 +1728,7 @@
 }
 
 .organization-document-filter:focus-visible {
-  outline: 3px solid rgba(52, 120, 200, 0.28);
+  outline: 3px solid var(--color-brand-focus);
   outline-offset: 2px;
 }
 

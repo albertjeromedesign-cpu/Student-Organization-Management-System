@@ -84,20 +84,115 @@ test('hero workspace CTA uses only an active authorized membership destination',
   assert.match(systemAdmin, /href="\/student\/organizations">Organization Workspace<\/a>/);
 });
 
-test('hero trust stack shows the remaining active organization count', async () => {
+test('hero background accepts a replaceable decorative image source', async () => {
+  const defaultRendered = await renderHome([organization(1, 'Supreme Student Council', '/uploads/ssc.png', 'SSC')]);
+  const rendered = await renderHome([], { heroBackgroundImage: '/uploads/campus-cover.webp' });
+  const defaultHero = defaultRendered.match(/<section class="hero-section"[\s\S]*?<\/section>/)?.[0];
+  const hero = rendered.match(/<section class="hero-section"[\s\S]*?<\/section>/)?.[0];
+  const fs = require('node:fs');
+  const showcaseCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'hero-showcase.css'), 'utf8');
+
+  assert.ok(defaultHero);
+  assert.match(defaultHero, /class="hero-background__image" src="[^"]+"/);
+  assert.ok(hero);
+  assert.match(hero, /class="hero-background" aria-hidden="true">\s*<img class="hero-background__image" src="\/uploads\/campus-cover\.webp" alt="" fetchpriority="high" decoding="async">\s*<canvas class="hero-background__gradient-ascii" data-hero-gradient-ascii aria-hidden="true"><\/canvas>\s*<\/div>/);
+  assert.match(showcaseCss, /\.hero-background__image\s*\{[^}]*object-fit:\s*cover;[^}]*filter:\s*saturate\(0\.58\) contrast\(0\.94\) brightness\(0\.62\);/);
+  assert.match(showcaseCss, /\.hero-background__image\s*\{[^}]*z-index:\s*0;/);
+  assert.match(showcaseCss, /html\[data-theme="light"\]\s+\.hero-background__image\s*\{\s*filter:\s*saturate\(0\.86\) contrast\(1\) brightness\(1\);/);
+  assert.match(showcaseCss, /html\[data-theme="light"\]\s+\.hero-background::before\s*\{[^}]*background-image:\s*[\s\S]*?rgb\(239 246 255 \/ 12%\)[\s\S]*?rgb\(239 246 255 \/ 8%\)/);
+  assert.match(showcaseCss, /\.hero-background__gradient-ascii\s*\{[^}]*position:\s*absolute;[^}]*z-index:\s*1;[^}]*inset:\s*0;[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*opacity:\s*0\.5;[^}]*pointer-events:\s*none;/);
+  assert.match(showcaseCss, /html\[data-theme="light"\]\s+\.hero-background__gradient-ascii\s*\{\s*z-index:\s*3;\s*opacity:\s*0\.82;/);
+  assert.doesNotMatch(showcaseCss, /html\[data-theme="light"\]\s+\.hero-copy::before/);
+  assert.match(showcaseCss, /html\[data-theme="light"\]\s+\.hero-title\s*\{\s*color:\s*#172033;/);
+  assert.match(showcaseCss, /html\[data-theme="light"\]\s+\.hero-lead,[\s\S]*?html\[data-theme="light"\]\s+\.trust-label\s*\{\s*color:\s*#334155;/);
+  assert.match(showcaseCss, /\.hero-background::before\s*\{[^}]*z-index:\s*2;/);
+  assert.doesNotMatch(showcaseCss, /\.hero-background::after\b|hero-background__texture/);
+  assert.match(showcaseCss, /\.hero-background::before\s*\{[^}]*z-index:\s*2;[^}]*background-image:/);
+  const gradientAsciiScript = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'hero-gradient-ascii.js'), 'utf8');
+  const publicController = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'public.controller.js'), 'utf8');
+  assert.match(publicController, /extraScripts:\s*\['\/js\/hero-showcase\.js',\s*'\/js\/hero-gradient-ascii\.js'\]/);
+  assert.match(gradientAsciiScript, /getContext\(["']webgl2["'],\s*\{[^}]*alpha:\s*true/);
+  assert.match(gradientAsciiScript, /DEFAULT_COLORS = \["#1e3fd8",\s*"#f6f8ff",\s*"#a5d8ff",\s*"#38bdf8"\]/);
+  assert.match(gradientAsciiScript, /LIGHT_THEME_COLORS = \["#4f8ff7",\s*"#e8f0ff",\s*"#b4d0ff",\s*"#7cb4fb"\]/);
+  assert.match(gradientAsciiScript, /vec3 ink = mix\(visible, vec3\(0\.06, 0\.28, 0\.82\), 0\.78\)/);
+  assert.match(gradientAsciiScript, /colors:\s*DEFAULT_COLORS/);
+  assert.match(gradientAsciiScript, /SETTINGS\.colors = lightMode \? LIGHT_THEME_COLORS : DEFAULT_COLORS/);
+  assert.match(gradientAsciiScript, /themeObserver\.observe\(document\.documentElement/);
+  assert.match(gradientAsciiScript, /shape:\s*SHAPES\.rise/);
+  assert.match(gradientAsciiScript, /vec2 center = vec2\(0\.04 \* sin\(time \* 0\.45\) \* wide, 0\.12\)/);
+  assert.match(gradientAsciiScript, /vec2 radius = vec2\(0\.9 \* wide, 0\.72 \* \(1\.0 \+ 0\.04 \* sin\(time \* 0\.8\)\)\)/);
+  assert.match(gradientAsciiScript, /characters:\s*"•"/);
+  assert.match(gradientAsciiScript, /cellSize:\s*10/);
+  assert.match(gradientAsciiScript, /density:\s*0\.02/);
+  assert.match(gradientAsciiScript, /glyphOpacity:\s*0\.65/);
+  assert.match(gradientAsciiScript, /clickEffect:\s*CLICK_EFFECTS\.wave/);
+  assert.match(gradientAsciiScript, /prefers-reduced-motion:\s*reduce/);
+  assert.match(gradientAsciiScript, /SETTINGS\.intro && !motionQuery\.matches/);
+  assert.match(gradientAsciiScript, /if \(!motionQuery\.matches && introClock < 1\)/);
+  assert.match(gradientAsciiScript, /WebGL2 is unavailable; the existing hero image remains visible/);
+  assert.match(gradientAsciiScript, /IntersectionObserver/);
+  assert.match(gradientAsciiScript, /resizeObserver\.observe\(container\)/);
+  assert.match(gradientAsciiScript, /webglcontextlost/);
+  assert.doesNotMatch(publicController, /hero-dither\.js/);
+  assert.match(showcaseCss, /\.hero-background\s*\{[^}]*inset:\s*0;[^}]*pointer-events:\s*none;/);
+  assert.match(showcaseCss, /--hero-background-bottom-offset:\s*calc\([\s\S]*?var\(--hero-showcase-viewport-height\)[\s\S]*?var\(--hero-showcase-chrome-height\)[\s\S]*?var\(--hero-section-bottom-space\)/);
+  assert.match(showcaseCss, /\.hero-background\s*\{[\s\S]*?-webkit-mask-image:\s*linear-gradient\([\s\S]*?#fff 0%[\s\S]*?rgb\(255 255 255 \/ 78%\)[\s\S]*?rgb\(255 255 255 \/ 28%\)[\s\S]*?transparent[\s\S]*?var\(--hero-background-fade-overlap\)/);
+  assert.match(showcaseCss, /\.hero-background\s*\{[\s\S]*?mask-mode:\s*alpha;[^}]*mask-repeat:\s*no-repeat;[^}]*-webkit-mask-repeat:\s*no-repeat;/);
+  assert.doesNotMatch(showcaseCss, /\.hero-section::after\s*\{/);
+  assert.match(showcaseCss, /\.hero-section > \.container\s*\{[^}]*z-index:\s*2;/);
+  assert.match(showcaseCss, /\.hero-showcase\s*\{[^}]*z-index:\s*1;/);
+  assert.match(showcaseCss, /--hero-background-fade-start:\s*330px;[^}]*--hero-background-fade-height:\s*420px;/);
+  assert.match(showcaseCss, /--hero-background-fade-overlap:\s*90px;/);
+  assert.match(showcaseCss, /@media \(max-width: 1024px\)\s*\{\s*\.hero-section\s*\{[^}]*--hero-background-fade-start:\s*300px;[^}]*--hero-background-fade-height:\s*390px;/);
+  assert.match(showcaseCss, /@media \(max-width: 700px\)\s*\{\s*\.hero-section\s*\{[^}]*--hero-showcase-viewport-height:\s*clamp\(330px, 96vw, 430px\);[^}]*--hero-background-fade-start:\s*280px;[^}]*--hero-background-fade-height:\s*360px;/);
+  assert.match(showcaseCss, /@media \(max-width: 420px\)\s*\{\s*\.hero-section\s*\{[^}]*--hero-background-fade-start:\s*250px;[^}]*--hero-background-fade-height:\s*330px;/);
+});
+
+test('landing hero background is full-bleed behind the fixed navigation', () => {
+  const fs = require('node:fs');
+  const layoutTemplate = fs.readFileSync(path.join(__dirname, '..', 'views', 'layouts', 'main.ejs'), 'utf8');
+  const layoutCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'layout.css'), 'utf8');
+  const showcaseCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'hero-showcase.css'), 'utf8');
+  const responsiveCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'responsive.css'), 'utf8');
+
+  assert.match(layoutTemplate, /isLandingPage \? ' container--landing'/);
+  assert.match(layoutCss, /\.container--landing\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*none;[^}]*margin:\s*0;[^}]*padding:\s*0;/);
+  assert.match(showcaseCss, /\.hero-section\s*\{[^}]*width:\s*100%;[^}]*margin:\s*0;[^}]*padding:\s*160px 0 40px;[^}]*overflow:\s*hidden;/);
+  assert.match(showcaseCss, /\.site-header:not\(\.site-header--landing\) \+ main\.container--landing \.hero-section\s*\{\s*padding-top:\s*72px;/);
+  assert.doesNotMatch(showcaseCss.match(/\.hero-section\s*\{[^}]*\}/)?.[0] || '', /\btop\s*:/);
+  assert.match(showcaseCss, /\.hero-background\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;/);
+  assert.match(showcaseCss, /\.hero-background::before\s*\{[^}]*inset:\s*0;[^}]*pointer-events:\s*none;/);
+  assert.match(responsiveCss, /@media \(max-width: 640px\)\s*\{\s*\.hero-section\s*\{[^}]*padding:\s*148px 0 36px;/);
+  assert.match(layoutCss, /\.site-header--landing:not\(\.is-scrolled\)\s*\{[^}]*top:\s*3%;/);
+});
+
+test('hero trust stack shows avatars and the total active organization count', async () => {
+  const fs = require('node:fs');
   const rendered = await renderHome([
     organization(1, 'Supreme Student Council', '/uploads/ssc.png', 'SSC'),
     organization(2, 'Arts Council', '/uploads/arts.png', 'ARTS'),
     organization(3, 'Science Council', '/uploads/science.png', 'SCI'),
     organization(4, 'Engineering Council', '/uploads/engineering.png', 'ENG'),
     organization(5, 'Culture Club', '/uploads/culture.png', 'CULTURE', 'club'),
+    organization(6, 'Music Club', '/uploads/music.png', 'MUSIC', 'club'),
+    organization(7, 'Photography Club', '/uploads/photo.png', 'PHOTO', 'club'),
   ]);
   const hero = rendered.match(/<section class="hero-section"[\s\S]*?<\/section>/)?.[0];
 
   assert.ok(hero);
   assert.equal((hero.match(/class="avatar-img"/g) || []).length, 3);
-  assert.match(hero, /class="avatar-badge"[^>]*>\s*\+2\s*<\/div>/);
-  assert.match(hero, /Centralized for <strong>5 student orgs<\/strong>/);
+  assert.match(hero, /class="avatar-badge"[^>]*aria-label="4 more organizations"[^>]*>\s*\+4\s*<\/div>/);
+  assert.match(hero, /class="avatar-group"[\s\S]*?<\/div>\s*<span class="trust-label">\s*Centralized for <strong>7 student orgs<\/strong>/);
+
+  const showcaseCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'hero-showcase.css'), 'utf8');
+  assert.match(showcaseCss, /\.hero-copy\s*\{[^}]*margin-inline:\s*auto;[^}]*text-align:\s*center;/);
+  assert.match(showcaseCss, /\.hero-title\s*\{[^}]*margin:\s*0 auto 20px;/);
+  assert.match(showcaseCss, /\.hero-lead\s*\{[^}]*margin:\s*16px auto 24px;/);
+  assert.match(showcaseCss, /\.hero-cta-group\s*\{[^}]*justify-content:\s*center;/);
+  assert.match(showcaseCss, /\.org-trust-stack\s*\{[^}]*flex-direction:\s*row;[^}]*align-items:\s*center;/);
+  assert.match(showcaseCss, /\.org-trust-stack\s*\{[^}]*justify-content:\s*center;/);
+  assert.match(showcaseCss, /\.trust-label\s*\{[^}]*font-size:\s*0\.85rem;[^}]*color:\s*rgb\(220 227 238 \/ 76%\);/);
+  assert.match(showcaseCss, /\.badge-pill\s*\{[^}]*border:\s*1px solid var\(--color-border-strong\);[^}]*background:\s*var\(--color-surface-secondary\);[^}]*color:\s*var\(--color-text\);/);
 });
 
 test('hero showcase uses replaceable desktop and mobile interface screenshots', () => {
