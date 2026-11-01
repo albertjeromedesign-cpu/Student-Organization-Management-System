@@ -163,18 +163,19 @@ test('System Default follows OS changes while manual selections remain in contro
   assert.equal(environment.attributes.get('data-theme'), 'dark');
 });
 
-test('theme styles use the CSPC blue and yellow palette in both themes', () => {
+test('theme styles use the CSPC blue palette in both themes', () => {
   const variables = fs.readFileSync(path.join(root, 'public', 'css', 'variables.css'), 'utf8');
   const themeCss = fs.readFileSync(path.join(root, 'public', 'css', 'themes.css'), 'utf8');
   assert.match(themeCss, /html\[data-theme="light"\]\s*\{\s*color-scheme:\s*light;/);
   assert.match(themeCss, /html\[data-theme="dark"\]\s*\{\s*color-scheme:\s*dark;/);
   assert.match(variables, /--color-brand:\s*#2457c5;/);
-  assert.match(variables, /--color-secondary:\s*#eab308;/);
-  assert.match(variables, /--color-accent:\s*#facc15;/);
+  assert.match(variables, /--color-secondary:\s*#2563eb;/);
+  assert.match(variables, /--color-accent:\s*#3b82f6;/);
   assert.match(variables, /--color-brand-soft:\s*#eaf1ff;/);
   assert.match(themeCss, /html\[data-theme="dark"\]\s*\{[^}]*--color-page:\s*#09090b;[^}]*--color-surface:\s*#18181b;[^}]*--color-text:\s*#fafafa;/);
   assert.match(themeCss, /html\[data-theme="dark"\]\s*\{[^}]*--color-brand:\s*#60a5fa;[^}]*--color-brand-soft:\s*#172554;/);
-  assert.match(themeCss, /html\[data-theme="dark"\]\s*\{[^}]*--color-secondary:\s*#facc15;[^}]*--color-accent:\s*#fde047;/);
+  assert.match(themeCss, /html\[data-theme="dark"\]\s*\{[^}]*--color-secondary:\s*#2563EB;[^}]*--color-accent:\s*#3B82F6;/);
   assert.match(themeCss, /html\[data-theme="dark"\]\s*\{[^}]*--color-border:\s*#303036;/);
+  assert.match(themeCss, /html\[data-theme="dark"\]\s*\{[^}]*--color-control-surface:\s*#121a24;[^}]*--color-control-border:\s*#718096;/);
   assert.match(themeCss, /--magic-accent:\s*var\(--color-brand\);/);
 });

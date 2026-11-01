@@ -1239,11 +1239,11 @@
   border-radius: var(--radius-card);
   background: var(--color-surface);
   color: var(--color-text);
-  box-shadow: 0 24px 80px rgba(20, 14, 16, 0.3);
+  box-shadow: var(--shadow-dialog);
 }
 
 .branding-crop-dialog::backdrop {
-  background: rgba(20, 14, 16, 0.68);
+  background: var(--color-overlay);
   backdrop-filter: blur(3px);
 }
 
@@ -1428,11 +1428,11 @@
   max-height: min(92vh, 900px);
   padding: 0;
   overflow: auto;
-  border: 1px solid #dce7f5;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
-  background: #fff;
+  background: var(--color-surface);
   color: var(--color-text);
-  box-shadow: 0 24px 80px rgba(24, 57, 98, 0.24);
+  box-shadow: var(--shadow-dialog);
 }
 
 .workspace-page--with-nav > .event-create-dialog--create {
@@ -1445,7 +1445,7 @@
 }
 
 .event-create-dialog::backdrop {
-  background: rgba(18, 42, 74, 0.62);
+  background: var(--color-overlay);
   backdrop-filter: blur(3px);
 }
 
@@ -1500,7 +1500,7 @@
   flex: 0 0 auto;
   border: 1px solid var(--color-border);
   border-radius: 50%;
-  background: #fff;
+  background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
   font-size: 1.7rem;
@@ -1517,11 +1517,11 @@
   max-height: min(90vh, 90dvh, 760px);
   padding: 0;
   overflow: hidden;
-  border: 1px solid #dce7f5;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
-  background: #fff;
+  background: var(--color-surface);
   color: var(--color-text);
-  box-shadow: 0 24px 80px rgba(24, 57, 98, 0.24);
+  box-shadow: var(--shadow-dialog);
 }
 
 .workspace-page--with-nav > .organization-task-dialog {
@@ -1536,7 +1536,7 @@
 .organization-task-dialog::backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(18, 42, 74, 0.62);
+  background: var(--color-overlay);
   backdrop-filter: blur(3px);
 }
 
@@ -2651,9 +2651,9 @@
 .workspace-task-form select {
   min-height: 44px;
   padding: 10px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-surface);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-control-surface);
   color: var(--color-text);
   font: inherit;
 }
@@ -2670,16 +2670,19 @@
 
 .workspace-table th,
 .workspace-table td {
-  padding: 14px 12px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--color-border);
   vertical-align: top;
 }
 
-.workspace-table th {
+.workspace-table th,
+.governance-table th,
+.registration-table th {
   color: var(--color-text-muted);
   font-size: var(--text-caption);
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   background: var(--color-surface-secondary);
 }
 
@@ -2690,9 +2693,9 @@
 .workspace-table select {
   min-height: 40px;
   padding: 7px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-surface);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-control-surface);
 }
 
 .workspace-table .button {
@@ -3131,9 +3134,9 @@
 .governance-decision-form textarea {
   min-height: 44px;
   padding: 9px 11px;
-  border: 1px solid var(--color-border);
-  border-radius: 11px;
-  background: var(--color-surface);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-control-surface);
   color: var(--color-text);
   font: inherit;
 }
@@ -3160,17 +3163,9 @@
 
 .governance-table th,
 .governance-table td {
-  padding: 14px 12px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--color-border);
   vertical-align: top;
-}
-
-.governance-table th {
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  background: var(--color-surface-secondary);
 }
 
 .governance-table td {
@@ -3583,7 +3578,7 @@
   padding: 16px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-inner);
-  background: var(--color-brand-soft);
+  background: var(--color-surface-secondary);
 }
 
 .registration-filters__actions {
@@ -3613,10 +3608,11 @@
 }
 
 .registration-table th {
-  background: var(--color-brand-soft);
-  color: var(--color-text-muted);
   font-size: var(--text-caption);
-  font-weight: 700;
+}
+
+.registration-table td {
+  font-size: var(--text-small);
 }
 
 .registration-table tbody tr:last-child td {

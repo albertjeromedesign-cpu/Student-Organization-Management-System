@@ -20,13 +20,21 @@ html[data-theme="light"] {
     --color-text-on-dark-muted: #d6deea;
     --color-brand: #60a5fa;
     --color-brand-hover: #c1d8ff;
+    --color-brand-active: #1e466f;
     --color-brand-soft: #172554;
+    --color-brand-soft-hover: #1e3a5f;
     --color-brand-border: rgb(96 165 250 / 34%);
     --color-brand-focus: #60a5fa;
     --color-action-primary: var(--color-brand);
     --color-action-primary-hover: #3d6da4;
+    --color-danger-action: #85373b;
+    --color-danger-hover: #984347;
+    --color-danger-active: #713034;
     --color-secondary: #2563EB;
     --color-text-on-primary: #09090b;
+    --color-control-surface: #121a24;
+    --color-control-border: #718096;
+    --color-control-placeholder: #9ba8b7;
     --color-border: #303036;
     --color-border-strong: #718096;
     --color-disabled-border: #718096;
@@ -37,7 +45,21 @@ html[data-theme="light"] {
     --color-danger: #ff858c;
     --color-warning: #e0b96b;
     --color-overlay: rgb(6 12 18 / 80%);
+    --color-success-surface: rgb(114 201 155 / 14%);
+    --color-success-border: rgb(114 201 155 / 40%);
+    --color-success-text: #a7e4c1;
+    --color-danger-surface: #482d33;
+    --color-danger-border: #86484b;
+    --color-danger-text: #ffaaaa;
+    --color-warning-surface: #403923;
+    --color-warning-border: #806a36;
+    --color-warning-text: #efd27e;
+    --color-neutral-surface: #302b36;
+    --color-neutral-border: #48424f;
+    --color-neutral-text: #d2c7de;
+    --color-table-row-hover: rgb(255 255 255 / 2.5%);
     --shadow-card: 0 1px 3px rgb(0 0 0 / 26%);
+    --shadow-dialog: 0 24px 80px rgb(0 0 0 / 48%);
     --magic-accent: var(--color-brand);
     --color-hero-dot: color-mix(in srgb, var(--color-text) 10%, transparent);
     --color-orbital-ring: color-mix(in srgb, var(--color-border) 40%, transparent);
@@ -61,13 +83,21 @@ html[data-theme="dark"] {
   --color-text-on-dark-muted: #d6deea;
   --color-brand: #60a5fa;
   --color-brand-hover: #c1d8ff;
+  --color-brand-active: #1e466f;
   --color-brand-soft: #172554;
+  --color-brand-soft-hover: #1e3a5f;
   --color-brand-border: rgb(96 165 250 / 34%);
   --color-brand-focus: #60a5fa;
   --color-action-primary: var(--color-brand);
   --color-action-primary-hover: #3d6da4;
+  --color-danger-action: #85373b;
+  --color-danger-hover: #984347;
+  --color-danger-active: #713034;
   --color-secondary: #2563EB;
   --color-text-on-primary: #09090b;
+  --color-control-surface: #121a24;
+  --color-control-border: #718096;
+  --color-control-placeholder: #9ba8b7;
   --color-border: #303036;
   --color-border-strong: #718096;
   --color-disabled-border: #718096;
@@ -78,7 +108,21 @@ html[data-theme="dark"] {
   --color-danger: #ff858c;
   --color-warning: #e0b96b;
   --color-overlay: rgb(6 12 18 / 80%);
+  --color-success-surface: rgb(114 201 155 / 14%);
+  --color-success-border: rgb(114 201 155 / 40%);
+  --color-success-text: #a7e4c1;
+  --color-danger-surface: #482d33;
+  --color-danger-border: #86484b;
+  --color-danger-text: #ffaaaa;
+  --color-warning-surface: #403923;
+  --color-warning-border: #806a36;
+  --color-warning-text: #efd27e;
+  --color-neutral-surface: #302b36;
+  --color-neutral-border: #48424f;
+  --color-neutral-text: #d2c7de;
+  --color-table-row-hover: rgb(255 255 255 / 2.5%);
     --shadow-card: 0 1px 3px rgb(0 0 0 / 26%);
+    --shadow-dialog: 0 24px 80px rgb(0 0 0 / 48%);
     --magic-accent: var(--color-brand);
     --color-hero-dot: color-mix(in srgb, var(--color-text) 10%, transparent);
     --color-orbital-ring: color-mix(in srgb, var(--color-border) 40%, transparent);
@@ -257,56 +301,43 @@ html[data-theme="dark"] .workspace-nav__links a[aria-current="page"]:hover {
 }
 
 html[data-theme="dark"] :where(
-  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(
+      [type="file"]
+    ):not([type="range"]):not([type="color"]):not([type="button"]):not(
+      [type="submit"]
+    ):not([type="reset"]),
   select,
   textarea
 ) {
-  border-color: var(--color-border-strong);
-  background-color: #121a24;
+  border-color: var(--color-control-border);
+  background-color: var(--color-control-surface);
   color: var(--color-text);
   color-scheme: dark;
 }
 
 html[data-theme="dark"] :where(input, select, textarea)::placeholder {
-  color: #9ba8b7;
+  color: var(--color-control-placeholder);
   opacity: 1;
 }
 
 html[data-theme="dark"] :where(input, select, textarea):disabled {
-  border-color: var(--color-border);
+  border-color: var(--color-disabled-border);
   background-color: var(--color-surface-muted);
-  color: var(--color-text-subtle);
+  color: var(--color-disabled-text);
 }
 
 html[data-theme="dark"] .button:disabled,
 html[data-theme="dark"] .button[aria-disabled="true"] {
-  border-color: var(--color-border-strong);
+  border-color: var(--color-disabled-border);
   background: var(--color-surface-muted);
-  color: var(--color-text-subtle);
+  color: var(--color-disabled-text);
 }
 
-html[data-theme="dark"] .button--danger,
-html[data-theme="dark"] .button--logout {
-  border-color: #a74649;
-  background: #85373b;
-  color: #ffffff;
-}
-
-html[data-theme="dark"] .button--danger:hover:not(:disabled):not([aria-disabled="true"]),
-html[data-theme="dark"] .button--logout:hover:not(:disabled):not([aria-disabled="true"]) {
-  border-color: #bd595b;
-  background: #984347;
-}
-
-html[data-theme="dark"] .button--danger:active:not(:disabled):not([aria-disabled="true"]),
-html[data-theme="dark"] .button--logout:active:not(:disabled):not([aria-disabled="true"]) {
-  border-color: #713034;
-  background: #713034;
-}
-
-html[data-theme="dark"] .button--primary:active:not(:disabled):not([aria-disabled="true"]) {
-  border-color: #1e466f;
-  background: #1e466f;
+html[data-theme="dark"] .confirmation-dialog,
+html[data-theme="dark"] .branding-crop-dialog,
+html[data-theme="dark"] .event-create-dialog,
+html[data-theme="dark"] .organization-task-dialog {
+  box-shadow: var(--shadow-dialog);
 }
 
 html[data-theme="dark"] .button--secondary:active:not(:disabled):not([aria-disabled="true"]) {
@@ -466,34 +497,34 @@ html[data-theme="dark"] .workspace-page--with-nav .metric-card strong {
 html[data-theme="dark"] .pill--success,
 html[data-theme="dark"] .status-badge--active,
 html[data-theme="dark"] .status-badge--success {
-  border-color: rgb(114 201 155 / 40%);
-  background: rgb(114 201 155 / 14%);
-  color: #a7e4c1;
+  border-color: var(--color-success-border);
+  background: var(--color-success-surface);
+  color: var(--color-success-text);
 }
 
 html[data-theme="dark"] .pill--dark {
-  border-color: var(--color-border-strong);
-  background: #302b36;
-  color: #f3f0f7;
+  border-color: var(--color-neutral-border);
+  background: var(--color-neutral-surface);
+  color: var(--color-text);
 }
 
 html[data-theme="dark"] .pill--danger {
-  border-color: #86484b;
-  background: #482d33;
-  color: #ffaaaa;
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-surface);
+  color: var(--color-danger-text);
 }
 
 html[data-theme="dark"] .pill--warning {
-  border-color: #806a36;
-  background: #403923;
-  color: #efd27e;
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-surface);
+  color: var(--color-warning-text);
 }
 
 html[data-theme="dark"] .status-badge--suspended,
 html[data-theme="dark"] .status-badge--inactive {
-  border-color: #48424f;
-  background: #302b36;
-  color: #d2c7de;
+  border-color: var(--color-neutral-border);
+  background: var(--color-neutral-surface);
+  color: var(--color-neutral-text);
 }
 
 html[data-theme="dark"] .organization-task-card__title h2,
@@ -579,16 +610,16 @@ html[data-theme="dark"] .form-alert--info {
 }
 
 html[data-theme="dark"] .form-alert--success {
-  border-color: rgb(114 201 155 / 40%);
-  background: rgb(114 201 155 / 14%);
-  color: #a7e4c1;
+  border-color: var(--color-success-border);
+  background: var(--color-success-surface);
+  color: var(--color-success-text);
 }
 
 html[data-theme="dark"] .flash--error,
 html[data-theme="dark"] .form-alert--danger {
-  border-color: rgb(255 133 133 / 48%);
-  background: rgb(255 133 133 / 10%);
-  color: #ffaaaa;
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-surface);
+  color: var(--color-danger-text);
 }
 
 html[data-theme="dark"] .event-create-dialog::backdrop,
@@ -751,7 +782,7 @@ html[data-theme="dark"] .data-table tbody tr:hover,
 html[data-theme="dark"] .workspace-table tbody tr:hover,
 html[data-theme="dark"] .registration-table tbody tr:hover,
 html[data-theme="dark"] .governance-table tbody tr:hover {
-  background: rgb(255 255 255 / 2.5%);
+  background: var(--color-table-row-hover);
 }
 
 .theme-selector {
