@@ -1,0 +1,26 @@
+<div class="workspace-page">
+  <header class="workspace-page__heading"><div><p class="eyebrow">Your account</p><h1>Notifications</h1><p><%= Number(unreadCount) %> unread notification<%= unreadCount === 1 ? '' : 's' %>.</p></div>
+    <% if (unreadCount > 0) { %><form action="/notifications/read-all" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary" type="submit">Mark all as read</button></form><% } %>
+  </header>
+  <% if (notifications.length) { %>
+    <section class="workspace-grid workspace-grid--single">
+      <% notifications.forEach(function(notification) { %>
+        <article class="bento-card workspace-panel list-action-row<% if (!notification.read_at) { %> bento-card--muted<% } %>">
+          <div class="list-action-row__content">
+            <div class="workspace-panel__heading"><div><h2><%= notification.title %></h2><span class="caption"><%= notification.type.replace(/_/g, ' ') %> Â <time datetime="<%= new Date(notification.created_at).toISOString() %>"><%= new Date(notification.created_at).toLocaleString() %></time></span></div><% if (!notification.read_at) { %><span class="pill">Unread</span><% } else { %><span class="pill">Read</span><% } %></div>
+            <p><%= notification.message %></p>
+          </div>
+          <div class="workspace-actions list-action-row__actions">
+            <form action="/notifications/<%= notification.id %>/open" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary" type="submit">Open notification</button></form>
+            <% if (!notification.read_at) { %><form action="/notifications/<%= notification.id %>/read" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary" type="submit">Mark as read</button></form><% } %>
+          </div>
+        </article>
+      <% }) %>
+    </section>
+    <% if (totalPages > 1) { %><nav class="workspace-actions" aria-label="Notification pages">
+      <% if (page > 1) { %><a class="button button--secondary" href="/notifications?page=<%= page - 1 %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %>
+      <span class="caption">Page <%= page %> of <%= totalPages %></span>
+      <% if (page < totalPages) { %><a class="button button--secondary" href="/notifications?page=<%= page + 1 %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %>
+    </nav><% } %>
+  <% } else { %><section class="bento-card workspace-empty"><h2>Youâ€™re all caught up</h2><p>New organization, activity, and account updates will appear here.</p></section><% } %>
+</div>

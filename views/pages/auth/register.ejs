@@ -1,0 +1,235 @@
+<div class="page-auth page-auth--split page-auth--register">
+  <section class="auth-split__left">
+    <div class="auth-split__topbar">
+      <a class="auth-split__brand" href="/" aria-label="CSPC ORBIT home"><%- include('../../partials/logo-branded') %></a>
+      <a class="auth-split__back" href="/">
+        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 12H5m0 0 7 7m-7-7 7-7"/></svg>
+        Back to home
+      </a>
+    </div>
+    <div class="auth-split__center auth-register__center">
+      <header class="auth-register__header">
+        <p class="auth-split__eyebrow">Student Registration</p>
+        <h1 id="register-title" class="auth-split__title">Create an Account</h1>
+        <p class="auth-split__desc">
+          Join the portal to participate in campus organizations, engage with activities, and coordinate with the Supreme Student Council.
+        </p>
+      </header>
+
+      <% if (locals.values && locals.values.googleMessage) { %>
+        <div class="form-alert form-alert--info" role="status"><%= locals.values.googleMessage %></div>
+      <% } %>
+
+      <% if (locals.errors && locals.errors.general) { %>
+        <div class="form-alert form-alert--danger" role="alert"><span><%= errors.general %></span>
+        </div>
+      <% } %>
+
+      <% if (locals.googleRegistration) { %>
+        <div class="form-alert form-alert--info" role="status">Google identity verified: <strong><%= locals.values.email %></strong>. No ORBIT password is needed.</div>
+      <% } %>
+
+      <form action="/register" method="POST" class="auth-form auth-split__form auth-register__form">
+        <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+
+        <fieldset class="auth-register__fieldset">
+          <legend class="auth-register__legend">Personal Information</legend>
+          <div class="form-row auth-register__identity-row">
+            <div class="form-group<% if (locals.errors && locals.errors.firstName) { %> form-group--error<% } %>">
+              <label for="firstName" class="form-label">First Name <span class="required-mark" aria-hidden="true">*</span></label>
+              <input
+                type="text"
+                id="firstName"
+                name="firstName"
+                class="form-input"
+                required
+                autocomplete="given-name"
+                placeholder="e.g. Juan"
+                value="<%= (locals.values && locals.values.firstName) ? locals.values.firstName : '' %>"
+              >
+              <% if (locals.errors && locals.errors.firstName) { %>
+                <p class="form-error" role="alert"><%= errors.firstName %></p>
+              <% } %>
+            </div>
+
+            <div class="form-group<% if (locals.errors && locals.errors.middleName) { %> form-group--error<% } %>">
+              <label for="middleName" class="form-label">Middle Name</label>
+              <input
+                type="text"
+                id="middleName"
+                name="middleName"
+                class="form-input"
+                autocomplete="additional-name"
+                placeholder="e.g. Ramos"
+                value="<%= (locals.values && locals.values.middleName) ? locals.values.middleName : '' %>"
+              >
+              <% if (locals.errors && locals.errors.middleName) { %>
+                <p class="form-error" role="alert"><%= errors.middleName %></p>
+              <% } %>
+            </div>
+
+            <div class="form-group<% if (locals.errors && locals.errors.lastName) { %> form-group--error<% } %>">
+              <label for="lastName" class="form-label">Last Name <span class="required-mark" aria-hidden="true">*</span></label>
+              <input
+                type="text"
+                id="lastName"
+                name="lastName"
+                class="form-input"
+                required
+                autocomplete="family-name"
+                placeholder="e.g. Dela Cruz"
+                value="<%= (locals.values && locals.values.lastName) ? locals.values.lastName : '' %>"
+              >
+              <% if (locals.errors && locals.errors.lastName) { %>
+                <p class="form-error" role="alert"><%= errors.lastName %></p>
+              <% } %>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="auth-register__fieldset">
+          <legend class="auth-register__legend">Academic Details</legend>
+          <div class="form-row auth-register__email-row">
+            <div class="form-group<% if (locals.errors && locals.errors.email) { %> form-group--error<% } %>">
+              <label for="email" class="form-label">Email Address <span class="required-mark" aria-hidden="true">*</span></label>
+              <input
+                type="email"
+                id="email"
+                name="email"
+                class="form-input"
+                required
+                autocomplete="email"
+                placeholder="e.g. juan.delacruz@cspc.edu.ph"
+                value="<%= (locals.values && locals.values.email) ? locals.values.email : '' %>"
+                <% if (locals.googleRegistration) { %>readonly<% } %>
+              >
+              <% if (locals.errors && locals.errors.email) { %>
+                <p class="form-error" role="alert"><%= errors.email %></p>
+              <% } %>
+            </div>
+
+            <div class="form-group<% if (locals.errors && locals.errors.studentId) { %> form-group--error<% } %>">
+              <label for="studentId" class="form-label">Student ID <span class="required-mark" aria-hidden="true">*</span></label>
+              <input
+                type="text"
+                id="studentId"
+                name="studentId"
+                class="form-input"
+                placeholder="e.g. 2024-00123"
+                value="<%= (locals.values && locals.values.studentId) ? locals.values.studentId : '' %>"
+              >
+              <% if (locals.errors && locals.errors.studentId) { %>
+                <p class="form-error" role="alert"><%= errors.studentId %></p>
+              <% } %>
+            </div>
+          </div>
+
+          <div class="form-group<% if (locals.errors && locals.errors.collegeDepartmentId) { %> form-group--error<% } %>">
+            <label for="collegeDepartmentId" class="form-label">College Department <span class="required-mark" aria-hidden="true">*</span></label>
+            <select id="collegeDepartmentId" name="collegeDepartmentId" class="form-input" required>
+              <option value="">Select your College Department</option>
+              <% collegeDepartments.forEach(function(department) { %>
+                <option value="<%= department.id %>" <%= locals.values && String(locals.values.collegeDepartmentId) === String(department.id) ? 'selected' : '' %>><%= department.name %></option>
+              <% }) %>
+            </select>
+            <% if (locals.errors && locals.errors.collegeDepartmentId) { %>
+              <p class="form-error" role="alert"><%= errors.collegeDepartmentId %></p>
+            <% } %>
+          </div>
+        </fieldset>
+
+        <% if (!locals.googleRegistration) { %>
+        <fieldset class="auth-register__fieldset">
+          <legend class="auth-register__legend">Security</legend>
+          <div class="form-row auth-register__password-row">
+            <div class="form-group<% if (locals.errors && locals.errors.password) { %> form-group--error<% } %>">
+              <label for="password" class="form-label">Password <span class="required-mark" aria-hidden="true">*</span></label>
+              <input
+                type="password"
+                id="password"
+                name="password"
+                class="form-input"
+                required
+                autocomplete="new-password"
+                placeholder="Minimum 8 characters"
+              >
+              <p class="form-hint">At least 8 characters, including a letter and a number.</p>
+              <% if (locals.errors && locals.errors.password) { %>
+                <p class="form-error" role="alert"><%= errors.password %></p>
+              <% } %>
+            </div>
+
+            <div class="form-group<% if (locals.errors && locals.errors.confirmPassword) { %> form-group--error<% } %>">
+              <label for="confirmPassword" class="form-label">Confirm Password <span class="required-mark" aria-hidden="true">*</span></label>
+              <input
+                type="password"
+                id="confirmPassword"
+                name="confirmPassword"
+                class="form-input"
+                required
+                autocomplete="new-password"
+                placeholder="Repeat your password"
+              >
+              <% if (locals.errors && locals.errors.confirmPassword) { %>
+                <p class="form-error" role="alert"><%= errors.confirmPassword %></p>
+              <% } %>
+            </div>
+          </div>
+        </fieldset>
+        <% } %>
+
+        <div class="form-actions auth-register__actions">
+          <button type="submit" class="button button--primary button--full"><%= locals.googleRegistration ? 'Complete Google Registration' : 'Create Student Account' %></button>
+        </div>
+      </form>
+
+      <p class="auth-register__signin">
+          Already have an account?
+          <a class="text-link" href="/login">Sign in here</a>.
+      </p>
+
+      <details class="auth-register__policy">
+        <summary>Registration and verification policy</summary>
+        <div class="auth-register__policy-content">
+          <h2>Role Assignment Policy</h2>
+          <p>
+          Self-registered accounts automatically receive the standard <strong>student</strong> role. Privileged permissions and organization management access cannot be granted through registration.
+          </p>
+
+          <h3>Institutional Verification Note</h3>
+          <p>
+            Official CSPC institutional email and student ID registrar integration is not yet connected in this phase. Unverified accounts are safely flagged as pending institutional verification.
+          </p>
+
+          <ul>
+            <li>Only the <code>student</code> role is granted on registration.</li>
+            <li>Officer privileges require official appointment and active organization membership.</li>
+            <li>Password-based accounts use salted bcrypt hashing; Google accounts use verified Google identity.</li>
+          </ul>
+        </div>
+      </details>
+    </div>
+
+    <footer class="auth-split__footer">
+      <p>CSPC ORBIT is a proposed academic project and is not an official CSPC service unless formally authorized by the institution.</p>
+    </footer>
+  </section>
+  <section class="auth-split__right" aria-labelledby="auth-panel-title">
+    <div class="crt-warp-container" aria-hidden="true"></div>
+    <div class="auth-split__panel-content">
+      <div class="auth-split__panel-copy">
+        <p class="auth-split__eyebrow">CSPC ORBIT</p>
+        <h2 id="auth-panel-title">Student Organizations, Connected.</h2>
+        <p>Discover organizations, access resources, and stay connected with campus activities.</p>
+      </div>
+      <ul class="auth-split__features" aria-label="CSPC ORBIT features">
+        <li>Organizations</li>
+        <li>Events</li>
+        <li>Resources</li>
+        <li>Activities</li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<script src="/js/crt-warp.js" defer></script>

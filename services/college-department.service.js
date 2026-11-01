@@ -1,0 +1,135 @@
+const { randomInt } = require('node:crypto');
+const { pool } = require('../config/database');
+
+class InvalidCollegeDepartmentError extends Error {
+  constructor() {
+    super('Select an active College Department.');
+    this.name = 'InvalidCollegeDepartmentError';
+    this.code = 'INVALID_COLLEGE_DEPARTMENT';
+  }
+}
+
+async function listCollegeDepartments(executor = pool) {
+  const [rows] = await executor.execute(
+    `SELECT id, organization_code, name
+     FROM organizations
+     WHERE organization_type = 'college_council' AND organization_status = 'active'
+     ORDER BY name`
+  );
+  return rows;
+}
+
+async function validateCollegeDepartmentId(departmentId, executor = pool) {
+  const isValidId = typeof departmentId === 'number'
+    ? Number.isSafeInteger(departmentId) && departmentId > 0
+    : typeof departmentId === 'string' && /^[1-9]\d*$/.test(departmentId) &&
+      Number.isSafeInteger(Number(departmentId));
+  if (!isValidId) {
+    throw new InvalidCollegeDepartmentError();
+  }
+  const departments = await listCollegeDepartments(executor);
+  const department = departments.find((item) => Number(item.id) === Number(departmentId));
+  if (!department) throw new InvalidCollegeDepartmentError();
+  return department.id;
+}
+
+async function backfillMissingCollegeDepartments(connection, chooseIndex = randomInt) {
+  await connection.beginTransaction();
+  try {
+    const departments = await listCollegeDepartments(connection);
+    const [users] = await connection.execute(
+      'SELECT id FROM users WHERE college_department_id IS NULL ORDER BY id FOR UPDATE'
+    );
+    const counts = {
+      councilAssigned: 0,
+      randomlyAssigned: 0,
+      manualReview: 0,
+    };
+
+    for (const user of users) {
+      const [affiliations] = await connection.execute(
+        `SELECT DISTINCT o.id
+         FROM organization_members om
+         INNER JOIN organizations o ON o.id = om.organization_id
+         WHERE om.user_id = ?
+           AND om.membership_status = 'active'
+           AND o.organization_status = 'active'
+           AND o.organization_type = 'college_council'
+         ORDER BY o.id`,
+        [user.id]
+      );
+
+      let departmentId = null;
+      let assignmentType = null;
+      if (affiliations.length === 1) {
+        departmentId = affiliations[0].id;
+        assignmentType = 'councilAssigned';
+      } else if (affiliations.length > 1) {
+        counts.manualReview += 1;
+        continue;
+      } else {
+        const [roleRows] = await connection.execute(
+          `SELECT r.name
+           FROM user_roles ur
+           INNER JOIN roles r ON r.id = ur.role_id
+           WHERE ur.user_id = ?`,
+          [user.id]
+        );
+        const roles = new Set(roleRows.map((row) => row.name));
+        if (roles.has('college_council')) {
+          counts.manualReview += 1;
+          continue;
+        }
+        const protectedAccount =
+          roles.has('system_admin') ||
+          roles.has('saso_admin') ||
+          roles.has('saso_reviewer');
+        const [sscMembershipRows] = await connection.execute(
+          `SELECT 1
+           FROM organization_members om
+           INNER JOIN organizations o ON o.id = om.organization_id
+           WHERE om.user_id = ?
+             AND om.membership_status = 'active'
+             AND o.organization_status = 'active'
+             AND o.organization_code = 'SSC'
+           LIMIT 1`,
+          [user.id]
+        );
+        const eligibleForRandomAssignment =
+          !protectedAccount && (
+            roles.has('student') ||
+            roles.has('ssc_staff') ||
+            roles.has('ssc_admin') ||
+            roles.has('supreme_student_council') ||
+            sscMembershipRows.length > 0
+          );
+
+        if (!eligibleForRandomAssignment || !departments.length) {
+          counts.manualReview += 1;
+          continue;
+        }
+        departmentId = departments[chooseIndex(departments.length)].id;
+        assignmentType = 'randomlyAssigned';
+      }
+
+      const [result] = await connection.execute(
+        'UPDATE users SET college_department_id = ? WHERE id = ? AND college_department_id IS NULL',
+        [departmentId, user.id]
+      );
+      if (result.affectedRows === 1) counts[assignmentType] += 1;
+    }
+
+    await connection.commit();
+    return counts;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  }
+}
+
+module.exports = {
+  InvalidCollegeDepartmentError,
+  listCollegeDepartments,
+  validateCollegeDepartmentId,
+  backfillMissingCollegeDepartments,
+};

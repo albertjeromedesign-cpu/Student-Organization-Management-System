@@ -1,0 +1,60 @@
+<div class="page-admin-organizations">
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow">System Administrator</p>
+      <h1 class="page-title">Organization Management</h1>
+    </div>
+    <div class="form-actions">
+      <% if (canManageOrganizations) { %>
+        <a class="button button--secondary" href="/admin/organization-academic-years">Manage directory school years</a>
+        <a class="button button--primary" href="/admin/organizations/create">Create organization</a>
+      <% } %>
+      <a class="button button--secondary" href="/admin">Back to dashboard</a>
+    </div>
+  </header>
+
+  <section class="panel">
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Code</th>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% if (Array.isArray(organizations) && organizations.length) { %>
+            <% organizations.forEach(function(org) { %>
+              <tr>
+                <td><strong><%= org.organization_code %></strong></td>
+                <td><%= org.name %></td>
+                <td><%= org.organization_type %></td>
+                <td>
+                  <span class="status-badge status-badge--<%= org.organization_status %>"><%= org.organization_status %></span>
+                </td>
+                <td>
+                  <div class="inline-actions">
+                    <% if (canManageOrganizations) { %>
+                      <a class="button button--secondary button--small" href="/admin/organizations/<%= org.id %>">Open</a>
+                      <form method="POST" action="/admin/organizations/<%= org.id %>/delete" class="inline-form" data-confirm-context="Delete organization" data-confirm-title="Delete this organization?" data-confirm-message="Delete “<%= org.name %>” and its organization record and memberships? This cannot be undone." data-confirm-label="Delete organization" data-confirm-variant="danger">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                        <button type="submit" class="button button--danger button--small">Delete</button>
+                      </form>
+                    <% } %>
+                  </div>
+                </td>
+              </tr>
+            <% }); %>
+          <% } else { %>
+            <tr>
+              <td colspan="5" class="empty-cell">No organizations exist yet.</td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

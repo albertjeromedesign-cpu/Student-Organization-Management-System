@@ -1,0 +1,387 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const ejs = require('ejs');
+const path = require('path');
+const { pool } = require('../config/database');
+const { GLOBAL_PERMISSION_KEYS } = require('../config/permission-keys');
+const requireUserPermission = require('../middleware/require-user-permission');
+const { canEditEvent, getEventTransition } = require('../utils/event-workflow');
+
+test('event action permissions are independently configurable', () => {
+  for (const permission of [
+    'organization.event_create',
+    'organization.event_edit',
+    'organization.event_delete',
+    'organization.event_submit',
+    'organization.event_cancel',
+    'system.event_publication_review',
+    'organization.activity_create',
+    'organization.activity_edit',
+    'organization.activity_delete',
+    'organization.activity_submit',
+    'organization.activity_cancel',
+  ]) {
+    assert.ok(GLOBAL_PERMISSION_KEYS.includes(permission), `${permission} should be assignable by an administrator`);
+  }
+  assert.ok(!GLOBAL_PERMISSION_KEYS.includes('organization.event_publish'));
+  assert.ok(!GLOBAL_PERMISSION_KEYS.some((permission) => permission.startsWith('organization.proposal_')));
+});
+
+test('permission middleware requires the exact assigned key', async () => {
+  let passed = false;
+  await requireUserPermission('organization.event_edit')({
+    currentUser: { id: 42, permissions: ['organization.event_edit'] },
+  }, {}, (error) => {
+    assert.equal(error, undefined);
+    passed = true;
+  });
+  assert.equal(passed, true);
+
+  const originalExecute = pool.execute;
+  pool.execute = async () => [{ affectedRows: 1 }];
+  try {
+    let denied;
+    await requireUserPermission('organization.event_delete')({
+      currentUser: { id: 42, permissions: ['organization.event_edit'] },
+      originalUrl: '/organizations/1/events/2/delete',
+      ip: '127.0.0.1',
+    }, {}, (error) => {
+      denied = error;
+    });
+    assert.equal(denied.status, 403);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
+test('event publication is immediate for organization publishing actions', () => {
+  assert.equal(getEventTransition('draft', 'submit'), 'published');
+  assert.equal(getEventTransition('rejected', 'submit'), 'published');
+  assert.equal(getEventTransition('pending_approval', 'approve'), 'published');
+  assert.equal(getEventTransition('pending_approval', 'return'), 'rejected');
+  assert.equal(getEventTransition('pending_approval', 'publish'), null);
+  assert.equal(getEventTransition('pending_approval', 'reject'), null);
+  assert.equal(getEventTransition('published', 'cancel'), 'cancelled');
+  assert.equal(getEventTransition('draft', 'approve'), null);
+  assert.equal(getEventTransition('published', 'submit'), null);
+  assert.equal(getEventTransition('rejected', 'delete'), null);
+  assert.equal(getEventTransition('published', 'delete'), null);
+  assert.equal(getEventTransition('completed', 'cancel'), null);
+  assert.equal(canEditEvent('draft'), true);
+  assert.equal(canEditEvent('rejected'), true);
+  assert.equal(canEditEvent('pending_approval'), false);
+  assert.equal(canEditEvent('published'), true);
+});
+
+test('event management controls render only for assigned actions', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
+  const date = new Date('2026-11-03T08:00:00.000Z');
+  const locals = {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer' },
+    isPresident: false,
+    csrfToken: 'csrf',
+    events: [{ id: 4, title: 'Draft Event', location: 'Hall', start_at: date, status: 'draft', poster_path: null }],
+    canCreateEvent: false,
+    canEditEvent: false,
+    canDeleteEvent: false,
+    canSubmitEvent: false,
+    canCancelEvent: false,
+  };
+  const html = await ejs.renderFile(view, locals);
+  assert.doesNotMatch(html, />Create event</);
+  assert.doesNotMatch(html, />Edit</);
+  assert.doesNotMatch(html, />Delete draft</);
+  assert.doesNotMatch(html, />Submit for review</);
+  assert.doesNotMatch(html, />Cancel event</);
+});
+
+test('organization calendar remains available to authorized members without management controls', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'calendar.ejs');
+  const html = await ejs.renderFile(view, {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'member', position_title: null },
+    month: '2026-11',
+    view: 'month',
+    cells: [],
+    events: [],
+    previousMonth: '2026-10',
+    nextMonth: '2026-12',
+    canViewEvents: true,
+    canCreateEvent: false,
+    csrfToken: 'csrf',
+    createEventValues: { category: 'General', waitlistEnabled: '1' },
+    createEventErrors: {},
+    maxPosterBytes: 5 * 1024 * 1024,
+  });
+
+  assert.match(html, /Organization Calendar/);
+  assert.match(html, /No events available yet for this month/);
+  assert.match(html, /Manage events/);
+  assert.doesNotMatch(html, />Create event</);
+  assert.doesNotMatch(html, /data-event-edit-dialog|data-open-event-edit-modal/);
+
+  const proHtml = await ejs.renderFile(view, {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer', position_title: 'Public Relations Officer' },
+    month: '2026-11',
+    view: 'month',
+    cells: [{
+      day: 10,
+      date: '2026-11-10',
+      items: [{
+        id: 21,
+        title: 'Student Forum',
+        status: 'draft',
+        start_at: new Date('2026-11-10T09:00:00.000Z'),
+        poster_path: null,
+        formValues: {
+          title: 'Student Forum',
+          summary: 'A student forum.',
+          description: 'Saved details.',
+          proposedLocation: 'Hall',
+          category: 'General',
+          proposedStartAt: '2026-11-10T09:00',
+          proposedEndAt: '2026-11-10T10:00',
+          registrationOpensAt: '',
+          registrationClosesAt: '',
+          capacity: '',
+          waitlistEnabled: '1',
+          approvedEventDocumentId: '',
+        },
+      }],
+    }],
+    events: [],
+    previousMonth: '2026-10',
+    nextMonth: '2026-12',
+    canViewEvents: true,
+    canCreateEvent: true,
+    canEditEvent: true,
+    csrfToken: 'csrf',
+    createEventValues: { category: 'General', waitlistEnabled: '1' },
+    createEventErrors: {},
+    maxPosterBytes: 5 * 1024 * 1024,
+  });
+  assert.match(proHtml, />Create Event</);
+  assert.match(proHtml, /data-event-create-dialog/);
+  assert.match(proHtml, /data-event-edit-dialog/);
+  assert.match(proHtml, /data-open-event-edit-modal/);
+  assert.match(proHtml, /data-update-url="\/organizations\/3\/events\/21\/update"/);
+  assert.match(proHtml, /data-event-values="[^"]*Student Forum/);
+  assert.match(proHtml, /id="edit-event-title"/);
+  assert.match(proHtml, /Approved Document/);
+  assert.doesNotMatch(proHtml, /name="approvedEventDocument"|Or upload a new supporting document/);
+  assert.match(proHtml, /No documents available in this organization's repository\./);
+});
+
+test('undated drafts remain accessible from the organization workspace', async () => {
+  const eventView = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
+  const calendarView = path.join(__dirname, '..', 'views', 'organization', 'calendar.ejs');
+  const draft = { id: 91, title: null, location: null, start_at: null, status: 'draft' };
+  const shared = {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer', position_title: 'Public Relations Officer' },
+    csrfToken: 'csrf',
+    events: [],
+    drafts: [draft],
+    canCreateEvent: true,
+    canEditEvent: true,
+    canDeleteEvent: false,
+    canSubmitEvent: false,
+    canCancelEvent: false,
+  };
+  const eventsHtml = await ejs.renderFile(eventView, shared);
+  assert.match(eventsHtml, /Untitled draft/);
+  assert.match(eventsHtml, /No scheduled date/);
+  assert.match(eventsHtml, /Draft/);
+  assert.doesNotMatch(eventsHtml, /No events available yet/);
+
+  const calendarHtml = await ejs.renderFile(calendarView, {
+    ...shared,
+    month: '2026-11',
+    view: 'month',
+    cells: [],
+    events: [],
+    undatedDrafts: [draft],
+    calendarEvents: [],
+    previousMonth: '2026-10',
+    nextMonth: '2026-12',
+    canViewEvents: true,
+    createEventValues: { category: 'General', waitlistEnabled: '1' },
+    createEventErrors: {},
+    maxPosterBytes: 5 * 1024 * 1024,
+  });
+  assert.match(calendarHtml, /Drafts without a scheduled date/);
+  assert.match(calendarHtml, /Untitled draft/);
+});
+
+test('only the assigned Public Relations Officer sees event management controls', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
+  const locals = {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer' },
+    csrfToken: 'csrf',
+    events: [{
+      id: 4,
+      title: 'Draft Event',
+      location: 'Hall',
+      start_at: new Date('2026-11-03T08:00:00.000Z'),
+      status: 'draft',
+      poster_path: null,
+      approved_proposal_document_id: 52,
+    }],
+    canCreateEvent: true,
+    canEditEvent: true,
+    canDeleteEvent: false,
+    canCancelEvent: false,
+  };
+  const officerHtml = await ejs.renderFile(view, {
+    ...locals,
+    canCreateEvent: false,
+    canEditEvent: false,
+    canSubmitEvent: false,
+  });
+  assert.doesNotMatch(officerHtml, />Publish event</);
+  assert.doesNotMatch(officerHtml, />Create event</);
+  assert.doesNotMatch(officerHtml, />Edit</);
+
+  const proHtml = await ejs.renderFile(view, { ...locals, canSubmitEvent: true });
+  assert.match(proHtml, />Publish event</);
+  assert.match(proHtml, /action="\/organizations\/3\/events\/4\/submit"/);
+  assert.match(proHtml, /class="bento-card workspace-panel list-action-row"/);
+  assert.match(proHtml, /class="workspace-actions list-action-row__actions"/);
+});
+
+test('authorized organization officers see draft deletion while members do not', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
+  const locals = {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer' },
+    csrfToken: 'csrf',
+    events: [{
+      id: 4,
+      title: 'Draft Event',
+      location: 'Hall',
+      start_at: new Date('2026-11-03T08:00:00.000Z'),
+      status: 'draft',
+      poster_path: null,
+    }],
+    canCreateEvent: false,
+    canEditEvent: false,
+    canSubmitEvent: false,
+    canCancelEvent: false,
+  };
+  const officerHtml = await ejs.renderFile(view, { ...locals, canDeleteEvent: true });
+  assert.match(officerHtml, /Delete Draft/);
+  assert.match(officerHtml, /data-event-title="Draft Event"/);
+  assert.doesNotMatch(officerHtml, /onsubmit=/);
+
+  const memberHtml = await ejs.renderFile(view, {
+    ...locals,
+    membership: { membership_role: 'member' },
+    canDeleteEvent: false,
+  });
+  assert.doesNotMatch(memberHtml, /Delete Draft/);
+});
+
+test('draft event details render a confirmed delete action only for authorized officers', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'event-detail.ejs');
+  const locals = {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer' },
+    csrfToken: 'csrf',
+    event: {
+      id: 4,
+      title: 'Draft Event',
+      summary: '',
+      description: '',
+      location: '',
+      category: 'General',
+      status: 'draft',
+      start_at: null,
+      end_at: null,
+      registration_opens_at: null,
+      registration_closes_at: null,
+      capacity: null,
+      waitlist_enabled: false,
+      poster_path: null,
+    },
+    history: [],
+    canViewDocuments: false,
+    canEditEvent: false,
+    canSubmitEvent: false,
+    canCancelEvent: false,
+    canDeleteEvent: true,
+  };
+  const officerHtml = await ejs.renderFile(view, locals);
+  assert.match(officerHtml, /action="\/organizations\/3\/events\/4\/delete"/);
+  assert.match(officerHtml, /data-event-title="Draft Event"/);
+  assert.doesNotMatch(officerHtml, /onsubmit=/);
+
+  const unauthorizedHtml = await ejs.renderFile(view, { ...locals, canDeleteEvent: false });
+  assert.doesNotMatch(unauthorizedHtml, /\/events\/4\/delete/);
+});
+
+test('organization calendar renders saved draft events with a Draft label', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'calendar.ejs');
+  const locals = {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer' },
+    month: '2026-11',
+    view: 'month',
+    cells: [{
+      date: '2026-11-10',
+      day: 10,
+      items: [{
+        id: 22,
+        title: 'Saved Draft',
+        status: 'draft',
+        start_at: new Date('2026-11-10T09:00:00'),
+        poster_path: null,
+      }],
+    }],
+    events: [{
+      id: 22,
+      title: 'Saved Draft',
+      status: 'draft',
+      start_at: new Date('2026-11-10T09:00:00'),
+      end_at: new Date('2026-11-10T10:00:00'),
+      location: 'Hall',
+    }],
+    previousMonth: '2026-10',
+    nextMonth: '2026-12',
+    canViewEvents: true,
+    canCreateEvent: false,
+    canEditEvent: false,
+    canDeleteEvent: true,
+    csrfToken: 'csrf',
+  };
+  const html = await ejs.renderFile(view, locals);
+  assert.match(html, /Saved Draft/);
+  assert.match(html, /· Draft/);
+  assert.match(html, /action="\/organizations\/3\/events\/22\/delete"/);
+  assert.match(html, /name="returnTo" value="calendar"/);
+  assert.doesNotMatch(html, /onsubmit=/);
+
+  const undatedHtml = await ejs.renderFile(view, {
+    ...locals,
+    undatedDrafts: [{ id: 23, title: 'Undated Draft', status: 'draft' }],
+    cells: [],
+    events: [],
+  });
+  assert.match(undatedHtml, /action="\/organizations\/3\/events\/23\/delete"/);
+
+  const listHtml = await ejs.renderFile(view, {
+    ...locals,
+    view: 'list',
+    events: [
+      { id: 24, title: 'Listed Draft', status: 'draft', location: null, start_at: null, end_at: null },
+      { id: 25, title: 'Published Event', status: 'published', location: null, start_at: null, end_at: null },
+    ],
+  });
+  assert.match(listHtml, /action="\/organizations\/3\/events\/24\/delete"/);
+  assert.doesNotMatch(listHtml, /action="\/organizations\/3\/events\/25\/delete"/);
+
+  const unauthorizedHtml = await ejs.renderFile(view, { ...locals, canDeleteEvent: false });
+  assert.doesNotMatch(unauthorizedHtml, /\/events\/22\/delete/);
+});

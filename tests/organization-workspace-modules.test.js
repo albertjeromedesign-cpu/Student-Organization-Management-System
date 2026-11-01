@@ -1,0 +1,814 @@
+const assert = require('node:assert/strict');
+const fs = require('fs/promises');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const test = require('node:test');
+const express = require('express');
+const request = require('supertest');
+const ejs = require('ejs');
+const { pool } = require('../config/database');
+const { listOrganizationEvents } = require('../services/organization-events.service');
+const { normalizeCalendarMonth, shiftCalendarMonth, buildCalendarCells } = require('../utils/calendar');
+const {
+  listMeetingMinutes,
+  getMeetingMinutes,
+  createMeetingMinutes,
+  verifyMeetingMinutesManage,
+  getMeetingMinutesDocument,
+  isMinutesUploadPosition,
+  validateMeetingMinutesUpload,
+} = require('../services/organization-workspace-modules.service');
+const { loadConfig } = require('../config/env');
+const { GLOBAL_PERMISSION_KEYS, PERMISSION_DETAILS } = require('../config/permission-keys');
+const root = path.join(__dirname, '..');
+
+const sourceMinutes = {
+  id: 31,
+  title: 'Monthly meeting',
+  meeting_date: new Date('2026-06-15T00:00:00Z'),
+  content: 'Initial record',
+  document_path: null,
+  original_filename: null,
+  correction_of_id: null,
+  correction_reason: null,
+};
+
+function mockConnection(t, {
+  allowAccess = true,
+  minutes = sourceMinutes,
+  positionTitle = 'Secretary',
+  membershipRole = 'officer',
+} = {}) {
+  const calls = [];
+  const steps = [];
+  const connection = {
+    beginTransaction: async () => steps.push('begin'),
+    execute: async (sql, params = []) => {
+      calls.push({ sql, params });
+      if (sql.includes('FROM organization_members om')) {
+        return [allowAccess ? [{
+          id: 1,
+          membership_role: membershipRole,
+          position_title: positionTitle,
+          has_permission: 0,
+        }] : []];
+      }
+      if (sql.includes('FROM organization_meeting_minutes')) return [minutes ? [minutes] : []];
+      if (sql.startsWith('INSERT INTO organization_meeting_minutes')) return [{ insertId: 99 }];
+      if (sql.startsWith('UPDATE organizations') || sql.startsWith('UPDATE organization_meeting_minutes')) return [{ affectedRows: 1 }];
+      if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
+      return [[]];
+    },
+    commit: async () => steps.push('commit'),
+    rollback: async () => steps.push('rollback'),
+    release: () => steps.push('release'),
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  return { calls, steps, connection };
+}
+
+test('official meeting minutes validation requires a title and actual date', () => {
+  assert.equal(validateMeetingMinutesUpload({
+    title: 'Meeting',
+    meetingDate: '2026-06-15',
+  }).isValid, true);
+  assert.equal(validateMeetingMinutesUpload({
+    title: 'Meeting',
+    meetingDate: '2026-02-31',
+  }).isValid, false);
+  assert.equal(validateMeetingMinutesUpload({ title: '', meetingDate: '2026-06-15' }).errors.title, 'Meeting title is required.');
+});
+
+test('organization calendar month navigation reuses an organization-scoped event query', async (t) => {
+  let captured;
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    captured = { sql, params };
+    return [[{
+      id: 8,
+      organization_id: 7,
+      title: 'Council assembly',
+      calendar_date: '2026-06-15',
+    }]];
+  });
+  const events = await listOrganizationEvents(7, '2026-06');
+  assert.equal(normalizeCalendarMonth('2026-06'), '2026-06');
+  assert.equal(normalizeCalendarMonth('2026-13'), null);
+  assert.equal(shiftCalendarMonth('2026-06', -1), '2026-05');
+  assert.deepEqual(captured.params, [
+    7,
+    '2026-07-01 00:00:00',
+    '2026-06-01 00:00:00',
+    '2026-07-01 00:00:00',
+    '2026-06-01 00:00:00',
+  ]);
+  assert.match(captured.sql, /e\.organization_id = \?/);
+  assert.match(captured.sql, /e\.start_at IS NULL AND e\.status = 'draft'/);
+  assert.match(captured.sql, /e\.status = 'draft' AND e\.start_at >= \? AND e\.start_at < \?/);
+  assert.match(captured.sql, /e\.start_at < \? AND e\.end_at > \?/);
+  assert.deepEqual(buildCalendarCells('2026-06', events)[15].items.map((event) => event.id), [8]);
+});
+
+test('meeting minutes permissions remain explicitly assignable', async () => {
+  const addedKeys = ['organization.minutes_view', 'organization.minutes_manage'];
+  for (const key of addedKeys) {
+    assert.ok(GLOBAL_PERMISSION_KEYS.includes(key));
+    assert.ok(PERMISSION_DETAILS[key]);
+  }
+});
+
+test('System Admin permission assignment page exposes minutes grants but no removed settings grant', async () => {
+  const html = await ejs.renderFile(path.join(root, 'views', 'admin', 'user-detail.ejs'), {
+    currentUser: { permissions: ['system.permission_manage'] },
+    user: { id: 54, fullName: 'Test User', email: 'user@example.test', username: 'test', account_status: 'active', roleNames: [] },
+    accountStatuses: ['active', 'pending', 'suspended'],
+    collegeDepartments: [],
+    hasAmbiguousCollegeDepartment: false,
+    allRoles: [{ id: 1, name: 'student', description: 'Standard student account.' }],
+    allPermissions: GLOBAL_PERMISSION_KEYS,
+    permissionDetails: PERMISSION_DETAILS,
+    userPermissions: ['organization.minutes_view'],
+    csrfToken: 'test-csrf',
+    canManageUsers: true,
+    canManagePermissions: true,
+  });
+  assert.match(html, /action="\/admin\/users\/54\/role"/);
+  assert.match(html, /name="roles" value="student"/);
+  assert.match(html, /name="_csrf" value="test-csrf"/);
+  assert.match(html, /status-badge--active">Active/);
+  assert.match(html, /name="permissions" value="organization\.minutes_view" checked/);
+  assert.match(html, /name="permissions" value="organization\.minutes_manage"/);
+  assert.doesNotMatch(html, /settings_manage|Organization Settings/);
+});
+
+test('user detail renders active, pending, and suspended account states accurately', async () => {
+  const expectedLabels = { active: 'Active', pending: 'Pending', suspended: 'Suspended' };
+  for (const [status, label] of Object.entries(expectedLabels)) {
+    const html = await ejs.renderFile(path.join(root, 'views', 'admin', 'user-detail.ejs'), {
+      currentUser: { permissions: [] },
+      user: { id: 54, fullName: 'Test User', email: 'user@example.test', account_status: status, roleNames: [] },
+      accountStatuses: ['active', 'pending', 'suspended'],
+      collegeDepartments: [],
+      hasAmbiguousCollegeDepartment: false,
+      allRoles: [],
+      allPermissions: [],
+      permissionDetails: PERMISSION_DETAILS,
+      userPermissions: [],
+      csrfToken: 'test-csrf',
+      canManageUsers: false,
+      canManagePermissions: false,
+    });
+    assert.match(html, new RegExp(`status-badge--${status}">${label}`));
+    assert.doesNotMatch(html, /action="\/admin\/users\/54\/status"/);
+    assert.doesNotMatch(html, /action="\/admin\/users\/54\/role"/);
+  }
+});
+
+test('an organization officer uploads official minutes with file metadata and audit information', async (t) => {
+  const config = loadConfig();
+  const uploadDirectory = path.join(config.documents.storagePath, '.uploads');
+  await fs.mkdir(uploadDirectory, { recursive: true });
+  const sourcePath = path.join(uploadDirectory, randomUUID());
+  const pdfContent = Buffer.from('%PDF-1.7 test document');
+  await fs.writeFile(sourcePath, pdfContent);
+  const { calls, steps } = mockConnection(t);
+  let storedDocumentPath;
+  t.after(async () => {
+    await fs.rm(sourcePath, { force: true });
+    if (storedDocumentPath) await fs.rm(path.join(config.documents.storagePath, storedDocumentPath), { force: true });
+  });
+
+  const id = await createMeetingMinutes({
+    organizationId: 7,
+    actorId: 54,
+    input: { title: 'Monthly meeting', meetingDate: '2026-06-15' },
+    file: {
+      path: sourcePath,
+      originalname: 'official-minutes.pdf',
+      mimetype: 'application/pdf',
+      size: pdfContent.length,
+    },
+  });
+
+  const insert = calls.find(({ sql }) => sql.startsWith('INSERT INTO organization_meeting_minutes'));
+  const audit = calls.find(({ sql }) => sql.includes('INSERT INTO audit_logs'));
+  assert.equal(id, 99);
+  assert.deepEqual(insert.params.slice(0, 4), [7, 54, 'Monthly meeting', '2026-06-15']);
+  storedDocumentPath = insert.params[4];
+  assert.equal(insert.params[5], 'official-minutes.pdf');
+  assert.equal(insert.params[6], 'application/pdf');
+  assert.equal(insert.params[7], pdfContent.length);
+  assert.match(insert.sql, /document_path, original_filename, mime_type, file_size/);
+  assert.equal(JSON.parse(audit.params[4]).organizationId, 7);
+  assert.deepEqual(steps, ['begin', 'commit', 'release']);
+  await fs.access(path.join(config.documents.storagePath, storedDocumentPath));
+});
+
+test('Secretary, Executive Secretary, and VP for Internal Affairs can upload official minutes', async (t) => {
+  const config = loadConfig();
+  const uploadDirectory = path.join(config.documents.storagePath, '.uploads');
+  await fs.mkdir(uploadDirectory, { recursive: true });
+  const positions = [
+    'Secretary',
+    'Executive Secretary',
+    'Vice President for Internal Affairs',
+    'VP for Internal Affairs',
+  ];
+  const sourcePaths = [];
+  const storedPaths = [];
+  t.after(async () => {
+    await Promise.all(sourcePaths.map((filePath) => fs.rm(filePath, { force: true })));
+    await Promise.all(storedPaths.map((filename) => fs.rm(path.join(config.documents.storagePath, filename), { force: true })));
+  });
+
+  for (const [index, positionTitle] of positions.entries()) {
+    assert.equal(isMinutesUploadPosition(positionTitle), true);
+    const sourcePath = path.join(uploadDirectory, randomUUID());
+    sourcePaths.push(sourcePath);
+    const pdfContent = Buffer.from('%PDF-1.7 authorized upload');
+    await fs.writeFile(sourcePath, pdfContent);
+    const { calls } = mockConnection(t, { positionTitle });
+
+    await createMeetingMinutes({
+      organizationId: 7,
+      actorId: 54 + index,
+      input: { title: `Meeting ${index}`, meetingDate: '2026-06-15' },
+      file: {
+        path: sourcePath,
+        originalname: 'official-minutes.pdf',
+        mimetype: 'application/pdf',
+        size: pdfContent.length,
+      },
+    });
+    const insert = calls.find(({ sql }) => sql.startsWith('INSERT INTO organization_meeting_minutes'));
+    assert.ok(insert, `${positionTitle} should persist the meeting record`);
+    storedPaths.push(insert.params[4]);
+  }
+});
+
+test('other officer positions cannot upload unless explicitly granted minutes management permission', async (t) => {
+  const capturedQueries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    capturedQueries.push({ sql, params });
+    return [[{
+      membership_role: 'officer',
+      position_title: 'Treasurer',
+      has_permission: 0,
+    }]];
+  });
+
+  assert.equal(isMinutesUploadPosition('Treasurer'), false);
+  await assert.rejects(
+    verifyMeetingMinutesManage(7, 88),
+    (error) => error.status === 403 && /Only the Secretary/.test(error.message)
+  );
+  assert.match(capturedQueries[0].sql, /om\.position_title/);
+  assert.match(capturedQueries[0].sql, /om\.membership_status = 'active'/);
+  assert.deepEqual(capturedQueries[0].params, ['organization.minutes_manage', 7, 88]);
+});
+
+test('explicit minutes management permission still authorizes an otherwise ineligible position', async (t) => {
+  t.mock.method(pool, 'execute', async () => [[{
+    membership_role: 'officer',
+    position_title: 'Treasurer',
+    has_permission: 1,
+  }]]);
+
+  await assert.doesNotReject(verifyMeetingMinutesManage(7, 88));
+});
+
+test('other recorded organization positions can view shared minutes without upload access', async (t) => {
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('FROM organization_members om')) {
+      return [[{
+        membership_role: 'member',
+        position_title: 'Auditor',
+        has_permission: 0,
+      }]];
+    }
+    if (sql.includes('FROM organization_meeting_minutes m')) return [[sourceMinutes]];
+    return [[]];
+  });
+
+  const record = await getMeetingMinutes(7, 99, 31);
+  assert.equal(record.minutes.id, 31);
+  await assert.rejects(verifyMeetingMinutesManage(7, 99), (error) => error.status === 403);
+});
+
+test('officers in the same organization can list, open, and download shared meeting records', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('FROM organization_members om')) {
+      return [[{ membership_role: 'officer', has_permission: 0 }]];
+    }
+    if (sql.includes('FROM organization_meeting_minutes m')) return [[{
+      ...sourceMinutes, document_path: 'minutes.pdf', original_filename: 'official-minutes.pdf',
+    }]];
+    if (sql.includes('FROM organization_meeting_minutes') && sql.includes('document_path')) {
+      return [[{
+        document_path: 'minutes.pdf',
+        original_filename: 'official-minutes.pdf',
+        mime_type: 'application/pdf',
+      }]];
+    }
+    return [[]];
+  });
+
+  const firstOfficerRecords = await listMeetingMinutes(7, 54);
+  const secondOfficerRecords = await listMeetingMinutes(7, 66);
+  const firstOfficerMinutes = await getMeetingMinutes(7, 54, 31);
+  const secondOfficerDocument = await getMeetingMinutesDocument(7, 66, 31);
+
+  assert.equal(firstOfficerRecords.length, 1);
+  assert.equal(secondOfficerRecords.length, 1);
+  assert.equal(firstOfficerMinutes.minutes.title, 'Monthly meeting');
+  assert.equal(secondOfficerDocument.original_filename, 'official-minutes.pdf');
+  assert.ok(queries.filter(({ sql }) => sql.includes('FROM organization_meeting_minutes m')).every(({ params }) => params.at(-1) === 7));
+  assert.ok(queries.some(({ sql }) => /membership_role/.test(sql)));
+  assert.ok(queries.some(({ sql }) => /EXISTS\s*\([\s\S]*user_permissions/.test(sql)));
+});
+
+test('the meeting document route serves the same organization file to two officers and denies another organization', async (t) => {
+  const config = loadConfig();
+  const storedFilename = `${randomUUID()}.pdf`;
+  const filePath = path.join(config.documents.storagePath, storedFilename);
+  await fs.writeFile(filePath, '%PDF-1.7 shared meeting minutes');
+  let currentUserId = 54;
+  t.after(() => fs.rm(filePath, { force: true }));
+
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('SELECT * FROM organizations WHERE id')) {
+      const organizationId = Number(params[0]);
+      return [[{
+        id: organizationId,
+        organization_code: organizationId === 7 ? 'CSC' : 'SSC',
+        name: organizationId === 7 ? 'Council' : 'SSC',
+        organization_status: 'active',
+      }]];
+    }
+    if (sql.includes('SELECT om.*, o.name AS organization_name')) {
+      const organizationId = Number(params[0]);
+      const userId = Number(params[1]);
+      const isMember = (organizationId === 7 && [54, 66, 77].includes(userId))
+        || (organizationId === 8 && userId === 88);
+      return [isMember ? [{
+        organization_id: organizationId,
+        user_id: userId,
+        membership_status: 'active',
+        membership_role: userId === 77 ? 'member' : 'officer',
+        position_title: userId === 77 ? 'Auditor' : 'Officer',
+        organization_status: 'active',
+      }] : []];
+    }
+    if (sql.includes('FROM organization_members om')) {
+      const userId = Number(params[2]);
+      return [[{
+        membership_role: userId === 77 ? 'member' : 'officer',
+        position_title: userId === 77 ? 'Auditor' : 'Officer',
+        has_permission: 0,
+      }]];
+    }
+    if (sql.includes('FROM organization_meeting_minutes m')) {
+      return [[{
+        ...sourceMinutes,
+        organization_id: 7,
+        document_path: storedFilename,
+        original_filename: 'official-minutes.pdf',
+        mime_type: 'application/pdf',
+        file_size: 31,
+        creator_name: 'Minutes Uploader',
+        created_at: new Date('2026-06-16T09:00:00Z'),
+        updated_at: new Date('2026-06-16T09:00:00Z'),
+      }]];
+    }
+    if (sql.includes('FROM organization_meeting_minutes') && sql.includes('document_path')) {
+      return [[{
+        document_path: storedFilename,
+        original_filename: 'official-minutes.pdf',
+        mime_type: 'application/pdf',
+      }]];
+    }
+    return [[]];
+  });
+
+  const app = express();
+  app.use((req, res, next) => {
+    req.currentUser = { id: currentUserId, accountStatus: 'active', roles: [], permissions: [] };
+    req.session = {};
+    res.renderPage = (view, locals) => res.status(res.statusCode).json({ view, locals });
+    next();
+  });
+  app.use('/organizations', require('../routes/organization-workspace.routes'));
+  app.use((error, req, res, next) => res.status(error.status || 500).json({ message: error.message }));
+
+  for (const userId of [54, 66, 77]) {
+    currentUserId = userId;
+    const listResponse = await request(app).get('/organizations/7/minutes');
+    assert.equal(listResponse.status, 200);
+    assert.equal(listResponse.body.locals.minutes.length, 1);
+    assert.equal(listResponse.body.locals.canViewMinutes, true);
+    const openResponse = await request(app).get('/organizations/7/minutes/31/document');
+    assert.equal(openResponse.status, 200);
+    assert.equal(openResponse.headers['content-type'], 'application/pdf');
+    assert.match(openResponse.headers['content-disposition'], /inline; filename="official-minutes\.pdf"/);
+    assert.match(openResponse.body.toString(), /shared meeting minutes/);
+    const downloadResponse = await request(app).get('/organizations/7/minutes/31/document/download');
+    assert.equal(downloadResponse.status, 200);
+    assert.match(downloadResponse.headers['content-disposition'], /attachment; filename="?official-minutes\.pdf"?/);
+  }
+
+  currentUserId = 88;
+  const crossOrganizationResponse = await request(app).get('/organizations/7/minutes/31/document');
+  assert.equal(crossOrganizationResponse.status, 403);
+});
+
+test('an officer from another organization and a regular student cannot access minutes without permission', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('FROM organization_members om')) {
+      return Number(params[2]) === 99
+        ? [[{ membership_role: 'member', has_permission: 0 }]]
+        : [[]];
+    }
+    if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
+    return [[]];
+  });
+
+  await assert.rejects(listMeetingMinutes(7, 88), (error) => error.status === 403);
+  await assert.rejects(getMeetingMinutesDocument(7, 99, 31), (error) => error.status === 403);
+  assert.equal(queries.some(({ sql }) => sql.includes('FROM organization_meeting_minutes m')), false);
+  assert.equal(queries.some(({ sql }) => sql.includes('FROM organization_meeting_minutes') && sql.includes('document_path')), false);
+});
+
+test('an explicitly authorized non-officer can access minutes through the existing permission system', async (t) => {
+  let accessQuery;
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('FROM organization_members om')) {
+      accessQuery = { sql, params };
+      return [[{ membership_role: 'member', has_permission: 1 }]];
+    }
+    if (sql.includes('FROM organization_meeting_minutes m')) return [[sourceMinutes]];
+    return [[]];
+  });
+
+  const record = await getMeetingMinutes(7, 99, 31);
+
+  assert.equal(record.minutes.id, 31);
+  assert.deepEqual(accessQuery.params, ['organization.minutes_view', 7, 99]);
+  assert.match(accessQuery.sql, /om\.membership_status = 'active'/);
+  assert.match(accessQuery.sql, /u\.account_status = 'active'/);
+});
+
+test('minutes upload denies non-officers without explicit permission before inserting', async (t) => {
+  const config = loadConfig();
+  const uploadDirectory = path.join(config.documents.storagePath, '.uploads');
+  await fs.mkdir(uploadDirectory, { recursive: true });
+  const sourcePath = path.join(uploadDirectory, randomUUID());
+  await fs.writeFile(sourcePath, '%PDF-1.7 denied upload');
+  const { calls, steps } = mockConnection(t, { allowAccess: false });
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
+    return [[]];
+  });
+  t.after(() => fs.rm(sourcePath, { force: true }));
+
+  await assert.rejects(createMeetingMinutes({
+    organizationId: 7,
+    actorId: 54,
+    input: { title: 'Monthly meeting', meetingDate: '2026-06-15' },
+    file: {
+      path: sourcePath,
+      originalname: 'official-minutes.pdf',
+      mimetype: 'application/pdf',
+      size: 22,
+    },
+  }), (error) => error.status === 403);
+  assert.equal(calls.some(({ sql }) => sql.startsWith('INSERT INTO organization_meeting_minutes')), false);
+  assert.deepEqual(steps, ['begin', 'rollback', 'release']);
+  await assert.rejects(fs.access(sourcePath));
+});
+
+test('minutes upload rejects a file whose content does not match its declared PDF type', async (t) => {
+  const config = loadConfig();
+  const uploadDirectory = path.join(config.documents.storagePath, '.uploads');
+  await fs.mkdir(uploadDirectory, { recursive: true });
+  const sourcePath = path.join(uploadDirectory, randomUUID());
+  await fs.writeFile(sourcePath, 'not a PDF');
+  const { steps } = mockConnection(t);
+  t.after(() => fs.rm(sourcePath, { force: true }));
+
+  await assert.rejects(createMeetingMinutes({
+    organizationId: 7,
+    actorId: 54,
+    input: { title: 'Monthly meeting', meetingDate: '2026-06-15' },
+    file: {
+      path: sourcePath,
+      originalname: 'fake-minutes.pdf',
+      mimetype: 'application/pdf',
+      size: 9,
+    },
+  }), { status: 400, message: /valid PDF or DOCX/ });
+  assert.deepEqual(steps, []);
+  await assert.rejects(fs.access(sourcePath));
+});
+
+test('organization settings endpoints are removed for active members', async (t) => {
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('SELECT * FROM organizations WHERE id')) {
+      return [[{ id: Number(params[0]), organization_status: 'active', organization_code: 'CSC', name: 'Council' }]];
+    }
+    if (sql.includes('SELECT om.*, o.name AS organization_name')) {
+      return [[{ organization_id: 7, user_id: 54, membership_status: 'active', membership_role: 'officer' }]];
+    }
+    return [[]];
+  });
+  const app = express();
+  app.use(express.urlencoded({ extended: false }));
+  app.use((req, res, next) => {
+    req.currentUser = { id: 54, accountStatus: 'active', roles: [], permissions: ['organization.branding_manage'] };
+    req.session = {};
+    next();
+  });
+  app.use('/organizations', require('../routes/organization-workspace.routes'));
+  app.use((error, req, res, next) => res.status(error.status || 500).json({ message: error.message }));
+
+  const getSettings = await request(app).get('/organizations/7/settings');
+  const postSettings = await request(app).post('/organizations/7/settings').type('form').send({ name: 'Changed' });
+  assert.equal(getSettings.status, 404);
+  assert.equal(postSettings.status, 404);
+});
+
+test('direct HTTP requests cannot bypass minutes or branding permission checks', async (t) => {
+  const organizations = new Map([
+    [7, { id: 7, organization_code: 'CSC', name: 'Council', organization_status: 'active' }],
+    [8, { id: 8, organization_code: 'SSC', name: 'SSC', organization_status: 'active' }],
+  ]);
+  const accessChecks = [];
+  const membershipStatus = 'active';
+  let currentPermissions = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('SELECT * FROM organizations WHERE id')) return [[organizations.get(Number(params[0]))].filter(Boolean)];
+    if (sql.includes('SELECT om.*, o.name AS organization_name')) {
+      const orgId = Number(params[0]);
+      return orgId === 7
+        ? [[{ organization_id: 7, user_id: 54, membership_status: membershipStatus, membership_role: 'member' }]]
+        : [[]];
+    }
+    if (sql.includes('INSERT INTO audit_logs')) {
+      accessChecks.push(params);
+      return [{ affectedRows: 1 }];
+    }
+    return [[]];
+  });
+  const app = express();
+  app.use(express.urlencoded({ extended: false }));
+  app.use((req, res, next) => {
+    req.currentUser = { id: 54, accountStatus: 'active', roles: [], permissions: currentPermissions };
+    req.session = {};
+    res.renderPage = (view, locals) => res.status(res.statusCode).json({ view, locals });
+    next();
+  });
+  app.use('/organizations', require('../routes/organization-workspace.routes'));
+  app.use((error, req, res, next) => res.status(error.status || 500).json({ message: error.message }));
+
+  const deniedList = await request(app).get('/organizations/7/minutes').set('Accept', 'application/json');
+  const deniedDetail = await request(app).get('/organizations/7/minutes/31').set('Accept', 'application/json');
+  const deniedCreate = await request(app).post('/organizations/7/minutes').type('form').send({ title: 'x' });
+  const deniedEdit = await request(app).get('/organizations/7/minutes/31/edit').set('Accept', 'application/json');
+  const deniedCorrection = await request(app).get('/organizations/7/minutes/31/correct').set('Accept', 'application/json');
+  const deniedUpdate = await request(app).post('/organizations/7/minutes/31/update').type('form').send({ content: 'x' });
+  const deniedBranding = await request(app).post('/organizations/7/branding/logo').type('form');
+  const deniedCalendar = await request(app).get('/organizations/7/calendar').set('Accept', 'application/json');
+  const crossOrganization = await request(app).get('/organizations/8/minutes').set('Accept', 'application/json');
+  const unavailableMinutesDelete = await request(app).post('/organizations/7/minutes/31/delete').type('form');
+
+  for (const response of [deniedList, deniedDetail, deniedCreate, deniedBranding, deniedCalendar, crossOrganization]) {
+    assert.equal(response.status, 403);
+  }
+  assert.equal(deniedEdit.status, 404);
+  assert.equal(deniedCorrection.status, 404);
+  assert.equal(deniedUpdate.status, 404);
+  assert.equal(unavailableMinutesDelete.status, 404);
+  currentPermissions = ['organization.document_manage'];
+  const documentPermissionCannotManageBranding = await request(app).post('/organizations/7/branding/logo').type('form');
+  assert.equal(documentPermissionCannotManageBranding.status, 403);
+
+  let adminPermissions = [];
+  const adminApp = express();
+  adminApp.use(express.urlencoded({ extended: false }));
+  adminApp.use((req, res, next) => {
+    req.currentUser = { id: 1, accountStatus: 'active', roles: ['system_admin'], permissions: adminPermissions };
+    req.session = {};
+    res.renderPage = (view, locals) => res.status(res.statusCode).json({ view, locals });
+    next();
+  });
+  adminApp.use('/admin', require('../routes/admin.routes'));
+  adminApp.use((error, req, res, next) => res.status(error.status || 500).json({ message: error.message }));
+  const deniedPermissionAssignment = await request(adminApp)
+    .post('/admin/users/54/permissions')
+    .set('Accept', 'application/json')
+    .type('form')
+    .send({ permissions: 'organization.minutes_manage' });
+  const deniedUserList = await request(adminApp).get('/admin/users').set('Accept', 'application/json');
+  const deniedStatusUpdate = await request(adminApp).post('/admin/users/54/status').type('form').send({ status: 'active' });
+  const deniedRoleUpdate = await request(adminApp).post('/admin/users/54/role').type('form').send({ roles: 'system_admin' });
+  const deniedOrganizationList = await request(adminApp).get('/admin/organizations').set('Accept', 'application/json');
+  const invalidUserId = await request(adminApp).get('/admin/users/not-an-id').set('Accept', 'application/json');
+  assert.equal(deniedPermissionAssignment.status, 403);
+  assert.equal(deniedUserList.status, 403);
+  assert.equal(deniedStatusUpdate.status, 403);
+  assert.equal(deniedRoleUpdate.status, 403);
+  assert.equal(deniedOrganizationList.status, 403);
+  assert.equal(invalidUserId.status, 400);
+
+  adminPermissions = ['system.permission_manage'];
+  const permissionManagerUserList = await request(adminApp).get('/admin/users').set('Accept', 'application/json');
+  assert.equal(permissionManagerUserList.status, 200);
+  assert.equal(permissionManagerUserList.body.view, 'admin/users');
+  const permissionManagerOrganizationList = await request(adminApp).get('/admin/organizations').set('Accept', 'application/json');
+  assert.equal(permissionManagerOrganizationList.status, 403);
+
+  const permissionWrites = [];
+  const permissionConnection = {
+    beginTransaction: async () => {},
+    execute: async (sql, params = []) => {
+      permissionWrites.push({ sql, params });
+      if (sql.includes('SELECT account_status')) return [[{ account_status: 'active' }], []];
+      if (sql.startsWith('SELECT r.name')) return [[{ name: 'system_admin' }], []];
+      if (sql.startsWith('SELECT permission_key')) return [[{ permission_key: 'system.permission_manage' }], []];
+      return [{ affectedRows: 1 }, []];
+    },
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+  };
+  t.mock.method(pool, 'getConnection', async () => permissionConnection);
+  const savedExplicitPermissions = await request(adminApp)
+    .post('/admin/users/1/permissions')
+    .type('form')
+    .send({ permissions: ['system.permission_manage', 'system.user_manage', 'system.organization_manage'] });
+  assert.equal(savedExplicitPermissions.status, 302);
+  assert.equal(savedExplicitPermissions.headers.location, '/admin/users/1');
+  const insertedGrants = permissionWrites.find(({ sql }) => sql.startsWith('INSERT INTO user_permissions'));
+  assert.deepEqual(
+    insertedGrants.params.filter((value) => typeof value === 'string'),
+    ['system.permission_manage', 'system.user_manage', 'system.organization_manage']
+  );
+
+  adminPermissions = ['system.organization_manage'];
+  const organizationManagerList = await request(adminApp).get('/admin/organizations').set('Accept', 'application/json');
+  assert.equal(organizationManagerList.status, 200);
+  assert.equal(organizationManagerList.body.view, 'admin/organizations');
+  assert.ok(accessChecks.length >= 5);
+});
+
+test('minutes upload page uses organization-scoped officer access without manual edit routes', async (t) => {
+  const queries = [];
+  let positionTitle = 'Secretary';
+  let membershipRole = 'officer';
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('SELECT * FROM organizations WHERE id')) {
+      return [[{ id: Number(params[0]), organization_code: 'CSC', name: 'Council', organization_status: 'active' }]];
+    }
+    if (sql.includes('SELECT om.*, o.name AS organization_name')) {
+      return [[{
+        organization_id: 7,
+        user_id: 54,
+        membership_status: 'active',
+        membership_role: membershipRole,
+        position_title: positionTitle,
+      }]];
+    }
+    if (sql.includes('FROM organization_members om')) {
+      return [[{ membership_role: membershipRole, position_title: positionTitle, has_permission: 0 }]];
+    }
+    return [[]];
+  });
+  const app = express();
+  app.use((req, res, next) => {
+    req.currentUser = { id: 54, accountStatus: 'active', roles: [], permissions: [] };
+    req.session = {};
+    res.renderPage = (view, locals) => res.status(res.statusCode).json({ view, locals });
+    next();
+  });
+  app.use('/organizations', require('../routes/organization-workspace.routes'));
+  app.use((error, req, res, next) => res.status(error.status || 500).json({ message: error.message }));
+
+  const page = await request(app).get('/organizations/7/minutes/new');
+  assert.equal(page.status, 200);
+  assert.equal(page.body.view, 'organization/minutes-form');
+  assert.equal(page.body.locals.canManageMinutes, true);
+  assert.ok(queries.some(({ sql }) => sql.includes('membership_role')));
+
+  positionTitle = 'Auditor';
+  membershipRole = 'member';
+  const otherOfficerNewPage = await request(app).get('/organizations/7/minutes/new');
+  assert.equal(otherOfficerNewPage.status, 403);
+  const otherOfficerListPage = await request(app).get('/organizations/7/minutes');
+  assert.equal(otherOfficerListPage.status, 200);
+  assert.equal(otherOfficerListPage.body.locals.canViewMinutes, true);
+  assert.equal(otherOfficerListPage.body.locals.canManageMinutes, false);
+  const directUpload = await request(app)
+    .post('/organizations/7/minutes')
+    .field('title', 'Unauthorized upload')
+    .field('meetingDate', '2026-06-15');
+  assert.equal(directUpload.status, 403);
+
+  assert.equal((await request(app).get('/organizations/7/minutes/31/edit')).status, 404);
+  assert.equal((await request(app).post('/organizations/7/minutes/31/update')).status, 404);
+  assert.equal((await request(app).get('/organizations/7/minutes/31/correct')).status, 404);
+});
+
+test('workspace navigation and minutes render from the existing organization context', async () => {
+  const common = {
+    organization: { id: 7, name: 'Council', organization_code: 'CSC', organization_status: 'active' },
+    membership: { membership_role: 'officer' },
+    currentUser: { id: 54, roles: [], permissions: ['organization.minutes_view', 'organization.minutes_manage'] },
+    canViewEvents: true,
+    canViewActivities: true,
+    canViewDocuments: true,
+    canViewMinutes: true,
+    canManageMinutes: true,
+    canManageBranding: false,
+    activeNav: 'workspace-minutes',
+    csrfToken: 'test-csrf',
+  };
+  const nav = await ejs.renderFile(path.join(root, 'views', 'organization', 'partials', 'nav.ejs'), common);
+  assert.match(nav, /PAGE NAVIGATOR/i);
+  assert.match(nav, /href="\/organizations\/7\/minutes" aria-current="page"/);
+  assert.match(nav, /Dashboard[\s\S]*?Calendar[\s\S]*?Resources[\s\S]*?Minutes[\s\S]*?Org\. Directory/);
+  assert.doesNotMatch(nav, /Settings|\/settings/);
+  const calendar = await ejs.renderFile(path.join(root, 'views', 'organization', 'calendar.ejs'), {
+    ...common,
+    activeNav: 'workspace-calendar',
+    events: [{
+      id: 8, title: 'Council assembly', start_at: new Date('2026-06-15T10:00:00Z'),
+      end_at: new Date('2026-06-15T11:00:00Z'), calendar_date: '2026-06-15',
+      poster_path: null, location: 'Campus', status: 'published',
+    }],
+    month: '2026-06',
+    view: 'month',
+    previousMonth: '2026-05',
+    nextMonth: '2026-07',
+    canCreateEvent: false,
+    cells: buildCalendarCells('2026-06', [{
+      id: 8, title: 'Council assembly', start_at: new Date('2026-06-15T10:00:00Z'),
+      calendar_date: '2026-06-15', poster_path: null, status: 'published',
+    }]),
+  });
+  assert.match(calendar, /Organization Calendar/);
+  assert.match(calendar, /Council assembly/);
+  assert.match(calendar, /href="\/organizations\/7\/calendar" aria-current="page"/);
+  const detail = await ejs.renderFile(path.join(root, 'views', 'organization', 'minutes-detail.ejs'), {
+    ...common,
+    minutes: {
+      ...sourceMinutes,
+      organization_id: 7,
+      creator_name: 'Officer',
+      created_at: new Date(),
+      document_path: 'minutes.pdf',
+      original_filename: 'official-minutes.pdf',
+      file_size: 1024,
+    },
+  });
+  assert.match(detail, /Uploaded by Officer/);
+  assert.match(detail, /official-minutes\.pdf/);
+  assert.match(detail, /Open minutes/);
+  assert.match(detail, /Download minutes/);
+  assert.doesNotMatch(detail, /Initial record/);
+  const meetings = await ejs.renderFile(path.join(root, 'views', 'organization', 'minutes.ejs'), {
+    ...common,
+    minutes: [{
+      id: 31,
+      title: 'Council meeting',
+      meeting_date: '2026-06-15',
+      document_path: 'stored.pdf',
+      original_filename: 'official-minutes.pdf',
+      creator_name: 'Minutes Uploader',
+      correction_of_id: null,
+    }],
+  });
+  assert.match(meetings, /Uploaded by|Minutes Uploader/);
+  assert.match(meetings, /Open document/);
+  assert.match(meetings, /Download document/);
+  assert.doesNotMatch(meetings, /\/edit|\/correct|Add correction/);
+  const readOnlyMeetings = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'minutes.ejs'),
+    { ...common, canManageMinutes: false, minutes: [] }
+  );
+  assert.doesNotMatch(readOnlyMeetings, /Upload official minutes|Upload first minutes/);
+  const uploadForm = await ejs.renderFile(path.join(root, 'views', 'organization', 'minutes-form.ejs'), {
+    ...common,
+    values: { title: 'Council meeting', meetingDate: '2026-06-15' },
+    errors: {},
+    maxFileBytes: 10485760,
+  });
+  assert.match(uploadForm, /Upload Official Meeting Minutes/);
+  assert.match(uploadForm, /name="title"/);
+  assert.match(uploadForm, /name="meetingDate"/);
+  assert.match(uploadForm, /name="minutesDocument" type="file"/);
+  assert.match(uploadForm, /accept="\.pdf,\.docx/);
+  assert.doesNotMatch(uploadForm, /textarea|participants|correctionReason|name="content"/i);
+});

@@ -1,0 +1,76 @@
+<div class="page-admin-event-publication-detail">
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow"><%= event.organization_name %> � Event publication review</p>
+      <h1 class="page-title"><%= event.title %></h1>
+      <p class="muted-text">Confirm the event details and review the attached Approved Event Document before deciding.</p>
+    </div>
+    <a class="button button--secondary" href="/admin/event-publications">Back to review queue</a>
+  </header>
+  <section class="workspace-grid">
+    <article class="panel workspace-panel workspace-panel--wide">
+      <h2 class="card-title">Event details</h2>
+      <dl class="workspace-details">
+        <dt>Organization</dt><dd><%= event.organization_name %> (<%= event.organization_code %>)</dd>
+        <dt>Summary</dt><dd><%= event.summary %></dd>
+        <dt>Description</dt><dd><%= event.description %></dd>
+        <dt>Venue</dt><dd><%= event.location %></dd>
+        <dt>Category</dt><dd><%= event.category %></dd>
+        <dt>Schedule</dt><dd><%= event.start_at.toLocaleString() %> – <%= event.end_at.toLocaleString() %></dd>
+        <dt>Registration</dt><dd><%= event.registration_opens_at ? event.registration_opens_at.toLocaleString() : 'Not set' %> – <%= event.registration_closes_at ? event.registration_closes_at.toLocaleString() : 'Not set' %></dd>
+        <dt>Capacity</dt><dd><%= event.capacity === null ? 'No capacity limit' : event.capacity %></dd>
+        <dt>Waitlist</dt><dd><%= event.waitlist_enabled ? 'Enabled' : 'Disabled' %></dd>
+        <dt>Submitted by</dt><dd><%= event.creator_name || 'Former account' %></dd>
+        <dt>Approved Event Document</dt>
+        <dd>
+          <% if (event.approved_proposal_document_id) { %>
+            <a class="text-link" href="/admin/event-publications/<%= event.id %>/proposal-document"><%= event.approved_proposal_document_name %></a>
+            <a class="text-link" href="/admin/event-publications/<%= event.id %>/proposal-document/download">Download</a>
+            <span class="caption"><%= event.approved_proposal_document_mime_type %> � <%= (event.approved_proposal_document_file_size / 1024).toFixed(0) %> KB</span>
+            <% if (!event.approved_proposal_document_available) { %><span class="pill pill--danger">Unavailable or unsupported file</span><% } %>
+          <% } else { %><span class="pill pill--danger">Missing</span><% } %>
+        </dd>
+      </dl>
+      <p class="workspace-note">ORBIT does not verify that an uploaded file received external approval. The organization is responsible for attaching the approved document; review the file before approving publication.</p>
+      <div class="workspace-actions">
+        <form method="POST" action="/admin/event-publications/<%= event.id %>/approve">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button class="button button--primary" type="submit"
+            data-confirm-context="Approve publication"
+            data-confirm-title="Approve event publication?"
+            data-confirm-message="Approve “<%= event.title || 'Untitled event' %>” for publication? This records the event as approved and makes it eligible for public visibility."
+            data-confirm-label="Approve publication" <%= event.approved_proposal_document_available ? '' : 'disabled' %>>Approve publication</button>
+        </form>
+        <% if (!event.approved_proposal_document_available) { %><p class="form-error">Approval is unavailable until the organization provides an accessible PDF, PNG, or JPEG Approved Event Document.</p><% } %>
+      </div>
+      <form class="workspace-form" method="POST" action="/admin/event-publications/<%= event.id %>/return">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="workspace-field">
+          <label for="publication-return-reason">Reason for return</label>
+          <textarea id="publication-return-reason" name="reviewNote" maxlength="1000" rows="3" required></textarea>
+        </div>
+        <button class="button button--secondary" type="submit"
+          data-confirm-context="Return event"
+          data-confirm-title="Return this event for corrections?"
+          data-confirm-message="Return “<%= event.title || 'Untitled event' %>” to its organization with the review note below?"
+          data-confirm-label="Return for corrections">Return for corrections</button>
+      </form>
+    </article>
+    <article class="panel workspace-panel">
+      <p class="eyebrow">Event history</p>
+      <h2 class="card-title">Submission and review</h2>
+      <% if (history.length) { %>
+        <ol class="workspace-history">
+          <% history.forEach(function(entry) { %>
+            <li>
+              <strong><%= entry.action.replaceAll('_', ' ') %></strong>
+              <span><%= entry.actor_name || 'Former account' %> � <%= entry.created_at.toLocaleString() %></span>
+              <% if (entry.comment) { %><p><%= entry.comment %></p><% } %>
+              <% if (entry.previous_status || entry.new_status) { %><span class="caption"><%= entry.previous_status || 'Created' %> → <%= entry.new_status %></span><% } %>
+            </li>
+          <% }) %>
+        </ol>
+      <% } else { %><p class="workspace-empty">No event review history has been recorded.</p><% } %>
+    </article>
+  </section>
+</div>

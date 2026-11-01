@@ -1,0 +1,46 @@
+<div class="workspace-page governance-page">
+  <header class="workspace-page__heading">
+    <div>
+      <p class="eyebrow">Assigned approvals</p>
+      <h1>My proposal reviews</h1>
+      <p>Only proposals explicitly assigned to your active reviewer account appear here.</p>
+    </div>
+  </header>
+
+  <form class="bento-card governance-filters" method="GET" action="/proposal-review">
+    <label>Review stage
+      <select name="stage">
+        <option value="">All assigned stages</option>
+        <% [['council_head', 'College Council Head'], ['council_adviser', 'College Council Adviser'], ['ssc', 'SSC'], ['saso', 'SASO'], ['ssc_policy', 'SSC policy authority']].forEach(function(stage) { %>
+          <option value="<%= stage[0] %>" <%= filters.stage === stage[0] ? 'selected' : '' %>><%= stage[1] %></option>
+        <% }); %>
+      </select>
+    </label>
+    <label>Search title or organization<input type="search" name="q" maxlength="100" value="<%= filters.q %>"></label>
+    <div class="workspace-actions"><button class="button button--primary" type="submit">Apply filters</button><a class="button button--secondary" href="/proposal-review">Clear</a></div>
+  </form>
+
+  <% if (proposals.length) { %>
+    <section class="bento-card governance-table-card" aria-label="Assigned proposal reviews">
+      <div class="governance-table-wrap">
+        <table class="governance-table">
+          <thead><tr><th scope="col">Proposal</th><th scope="col">Organization</th><th scope="col">Event scope</th><th scope="col">Date</th><th scope="col">Current stage</th><th scope="col">Action</th></tr></thead>
+          <tbody>
+            <% proposals.forEach(function(proposal) { %>
+              <tr>
+                <td><strong><%= proposal.title %></strong><span class="caption"><%= proposal.summary %></span></td>
+                <td><%= proposal.organization_name %></td>
+                <td><%= proposal.event_scope.replaceAll('_', ' ') %></td>
+                <td><%= proposal.proposed_start_at.toLocaleString() %></td>
+                <td><span class="pill"><%= proposal.status.replaceAll('_', ' ') %></span></td>
+                <td><a class="text-link" href="/proposal-review/<%= proposal.id %>">Review proposal</a></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  <% } else { %>
+    <section class="bento-card workspace-empty"><h2><%= filters.q || filters.stage ? 'No matching proposals' : 'No proposals assigned' %></h2><p><%= filters.q || filters.stage ? 'No assigned proposals match the selected filters.' : 'There are no proposals waiting for your approval at this time.' %></p></section>
+  <% } %>
+</div>

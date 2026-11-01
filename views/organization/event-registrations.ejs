@@ -1,0 +1,114 @@
+<div class="workspace-page workspace-page--with-nav">
+  <%- include('partials/nav') %>
+  <header class="workspace-page__heading">
+    <div>
+      <p class="eyebrow"><%= organization.name %></p>
+      <h1>Event registrations</h1>
+      <p><%= event.title || 'Untitled event' %> Â <%= event.location || 'Venue not set' %></p>
+    </div>
+    <a class="button button--secondary" href="/organizations/<%= organization.id %>/events/<%= event.id %>">Event details</a>
+  </header>
+
+  <section class="registration-summary" aria-label="Registration summary">
+    <article class="bento-card registration-summary__item">
+      <span>Total successful registrations</span>
+      <strong><%= summary.registeredCount %></strong>
+    </article>
+    <% if (event.capacity !== null) { %>
+      <article class="bento-card registration-summary__item">
+        <span>Registration capacity</span>
+        <strong><%= event.capacity %></strong>
+      </article>
+      <article class="bento-card registration-summary__item">
+        <span>Available slots</span>
+        <strong><%= summary.availableSlots %></strong>
+      </article>
+    <% } %>
+    <% if (summary.waitlistedCount > 0) { %>
+      <article class="bento-card registration-summary__item">
+        <span>Waitlisted</span>
+        <strong><%= summary.waitlistedCount %></strong>
+      </article>
+    <% } %>
+  </section>
+
+  <section class="bento-card workspace-panel registration-panel" aria-labelledby="registrations-title">
+    <div class="workspace-panel__heading">
+      <div>
+        <h2 id="registrations-title">Registered students</h2>
+        <p class="caption"><%= totalRows %> matching registration<%= totalRows === 1 ? '' : 's' %></p>
+      </div>
+      <form class="registration-export" method="GET" action="/organizations/<%= organization.id %>/events/<%= event.id %>/registrations/export.csv">
+        <input type="hidden" name="search" value="<%= search %>">
+        <input type="hidden" name="status" value="<%= status %>">
+        <button class="button button--secondary" type="submit">Export CSV</button>
+      </form>
+    </div>
+
+    <form class="registration-filters" method="GET" action="/organizations/<%= organization.id %>/events/<%= event.id %>/registrations">
+      <div class="field">
+        <label for="registration-search">Search by student name or ID</label>
+        <input id="registration-search" type="search" name="search" value="<%= search %>" maxlength="100" placeholder="Enter a name or student ID">
+      </div>
+      <div class="field">
+        <label for="registration-status">Registration status</label>
+        <select id="registration-status" name="status">
+          <option value="">All statuses</option>
+          <option value="registered" <%= status === 'registered' ? 'selected' : '' %>>Registered</option>
+          <option value="waitlisted" <%= status === 'waitlisted' ? 'selected' : '' %>>Waitlisted</option>
+          <option value="cancelled" <%= status === 'cancelled' ? 'selected' : '' %>>Cancelled</option>
+        </select>
+      </div>
+      <div class="registration-filters__actions">
+        <button class="button button--primary" type="submit">Apply filters</button>
+        <% if (search || status) { %><a class="text-link" href="/organizations/<%= organization.id %>/events/<%= event.id %>/registrations">Clear filters</a><% } %>
+      </div>
+    </form>
+
+    <% if (registrations.length) { %>
+      <div class="registration-table-wrap">
+        <table class="registration-table">
+          <thead>
+            <tr>
+              <th scope="col">Student ID</th>
+              <th scope="col">Student name</th>
+              <th scope="col">College / department</th>
+              <th scope="col">Registration date</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% registrations.forEach(function(registration) { %>
+              <tr>
+                <td><%= registration.student_id || 'Not provided' %></td>
+                <td><%= [registration.first_name, registration.middle_name, registration.last_name].filter(Boolean).join(' ') %></td>
+                <td><%= registration.department_name || 'Not provided' %></td>
+                <td><%= registration.registered_at ? new Date(registration.registered_at).toLocaleString() : 'Not available' %></td>
+                <td><span class="pill <%= registration.status === 'registered' ? 'pill--success' : registration.status === 'cancelled' ? 'pill--danger' : 'pill--warning' %>"><%= registration.status.replaceAll('_', ' ') %></span></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+      <% if (totalPages > 1) { %>
+        <nav class="registration-pagination" aria-label="Registration pages">
+          <span>Page <%= page %> of <%= totalPages %></span>
+          <div class="workspace-actions">
+            <% if (page > 1) { %><a class="button button--secondary button--small" href="?page=<%= page - 1 %>&amp;search=<%= encodeURIComponent(search) %>&amp;status=<%= encodeURIComponent(status) %>">Previous</a><% } %>
+            <% if (page < totalPages) { %><a class="button button--secondary button--small" href="?page=<%= page + 1 %>&amp;search=<%= encodeURIComponent(search) %>&amp;status=<%= encodeURIComponent(status) %>">Next</a><% } %>
+          </div>
+        </nav>
+      <% } %>
+    <% } else if (summary.totalCount === 0) { %>
+      <div class="workspace-empty registration-empty">
+        <h3>No students have registered yet</h3>
+        <p>Student registrations for this event will appear here.</p>
+      </div>
+    <% } else { %>
+      <div class="workspace-empty registration-empty">
+        <h3>No registrations match these filters</h3>
+        <p>Try a different student name, ID, or registration status.</p>
+      </div>
+    <% } %>
+  </section>
+</div>

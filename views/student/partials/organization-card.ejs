@@ -1,0 +1,12 @@
+<article class="bento-card workspace-panel organization-card<% if (featured) { %> organization-card--featured<% } %>" data-organization-code="<%= organization.organization_code %>" data-magic-bento-card>
+  <div class="workspace-panel__heading">
+    <span class="eyebrow"><%= featured ? 'Main governing council Â ' : '' %><%= organization.organization_code %></span>
+    <span class="pill"><%= Number(organization.active_members_count) %> members</span>
+  </div>
+  <img class="organization-card__logo" src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.logo_path ? `${organization.name} logo` : 'Default organization logo' %>">
+  <div>
+    <h2><a class="text-link" href="/student/organizations/<%= organization.id %>"><%= organization.name %></a></h2>
+    <p class="workspace-copy"><%= organization.description || 'This recognized organization has not added a description yet.' %></p>
+  </div>
+  <a class="button button--primary" href="/student/organizations/<%= organization.id %>">View Organization</a>
+</article>

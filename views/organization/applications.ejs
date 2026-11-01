@@ -1,0 +1,27 @@
+<div class="workspace-page workspace-page--with-nav">
+  <%- include('partials/nav') %>
+  <header class="workspace-page__heading"><div><p class="eyebrow"><%= organization.name %></p><h1>Membership applications</h1><p>Review requests for this organization only. Approval creates an ordinary member membership.</p></div></header>
+  <div class="workspace-filter"><span>Filter:</span><% ['pending', 'approved', 'rejected', 'withdrawn'].forEach(function(value) { %><a class="pill<% if (status === value) { %> pill--selected<% } %>" href="?status=<%= value %>"><%= value %></a><% }) %></div>
+  <% if (applications.length) { %>
+    <section class="workspace-grid workspace-grid--single">
+      <% applications.forEach(function(application) { %>
+        <article class="bento-card workspace-panel list-action-row">
+          <div class="list-action-row__content">
+          <div class="workspace-panel__heading"><div><h2><%= application.first_name %> <%= application.last_name %></h2><span class="caption">Submitted <%= application.submitted_at.toLocaleString() %></span></div><span class="pill"><%= application.status %></span></div>
+          <p><%= application.message || 'No message was included.' %></p>
+          <% if (application.review_note) { %><p class="workspace-note"><strong>Review note:</strong> <%= application.review_note %></p><% } %>
+          <% if (application.reviewed_at) { %><p class="caption">Reviewed <%= application.reviewed_at.toLocaleString() %></p><% } %>
+          </div>
+          <% if (application.status === 'pending') { %>
+            <form class="workspace-review-form" action="/organizations/<%= organization.id %>/applications/<%= application.id %>/review" method="POST">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <label for="note-<%= application.id %>">Optional review note</label><textarea id="note-<%= application.id %>" name="reviewNote" maxlength="2000" rows="3"></textarea>
+              <div class="workspace-actions list-action-row__actions"><button class="button button--primary" type="submit" name="decision" value="approved">Approve application</button><button class="button button--secondary" type="submit" name="decision" value="rejected">Reject application</button></div>
+            </form>
+          <% } %>
+        </article>
+      <% }) %>
+    </section>
+    <% if (totalPages > 1) { %><nav class="workspace-pagination" aria-label="Application pages"><% if (page > 1) { %><a href="?status=<%= status %>&page=<%= page - 1 %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %><span>Page <%= page %> of <%= totalPages %></span><% if (page < totalPages) { %><a href="?status=<%= status %>&page=<%= page + 1 %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %></nav><% } %>
+  <% } else { %><section class="bento-card workspace-empty">No <%= status %> applications.</section><% } %>
+</div>

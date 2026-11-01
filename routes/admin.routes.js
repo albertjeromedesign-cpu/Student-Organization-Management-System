@@ -1,0 +1,152 @@
+// Admin routes for System Administrator dashboard and management
+const express = require('express');
+const requireAuth = require('../middleware/require-auth');
+const requireRole = require('../middleware/require-role');
+const requireUserPermission = require('../middleware/require-user-permission');
+const controller = require('../controllers/admin.controller');
+const brandingController = require('../controllers/organization-branding.controller');
+const eventPublicationsController = require('../controllers/admin-event-publications.controller');
+const organizationDirectoriesController = require('../controllers/admin-organization-directories.controller');
+
+const router = express.Router();
+
+router.use(requireAuth);
+router.use(requireRole('system_admin'));
+
+function validatePositiveIntegerParam(req, res, next, value, name) {
+  if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) {
+    const error = new Error(`Invalid ${name}.`);
+    error.status = 400;
+    return next(error);
+  }
+  return next();
+}
+
+router.param('userId', validatePositiveIntegerParam);
+router.param('orgId', validatePositiveIntegerParam);
+router.param('membershipId', validatePositiveIntegerParam);
+router.param('eventId', validatePositiveIntegerParam);
+router.param('academicYearId', validatePositiveIntegerParam);
+router.param('positionId', validatePositiveIntegerParam);
+router.param('assignmentId', validatePositiveIntegerParam);
+
+const canViewUsers = requireUserPermission(['system.user_manage', 'system.permission_manage']);
+const canManageUsers = requireUserPermission('system.user_manage');
+const canManageOrganizations = requireUserPermission('system.organization_manage');
+
+router.get('/', controller.showDashboard);
+router.get('/event-publications', requireUserPermission('system.event_publication_review'), eventPublicationsController.showQueue);
+router.get('/event-publications/:eventId', requireUserPermission('system.event_publication_review'), eventPublicationsController.showReview);
+router.get('/event-publications/:eventId/proposal-document', requireUserPermission('system.event_publication_review'), eventPublicationsController.openProposalDocument);
+router.get('/event-publications/:eventId/proposal-document/download', requireUserPermission('system.event_publication_review'), eventPublicationsController.downloadProposalDocument);
+router.post('/event-publications/:eventId/approve', requireUserPermission('system.event_publication_review'), eventPublicationsController.approveEvent);
+router.post('/event-publications/:eventId/return', requireUserPermission('system.event_publication_review'), eventPublicationsController.returnEvent);
+router.get('/users', canViewUsers, controller.listUsers);
+router.get('/users/:userId', canViewUsers, controller.showUser);
+router.post('/users/:userId/delete', canManageUsers, controller.deleteUser);
+router.post('/users/:userId/status', canManageUsers, controller.updateUserStatus);
+router.post('/users/:userId/college-department', canManageUsers, controller.updateUserCollegeDepartment);
+router.post('/users/:userId/role', canManageUsers, controller.updateUserRole);
+router.post('/users/:userId/permissions', requireUserPermission('system.permission_manage'), controller.updateUserPermissions);
+router.post('/users/:userId/memberships', canManageUsers, controller.addUserMembership);
+router.post('/users/:userId/memberships/:membershipId', canManageUsers, controller.updateUserMembership);
+router.post('/users/:userId/memberships/:membershipId/remove', canManageUsers, controller.removeUserMembership);
+
+router.get('/organizations', canManageOrganizations, controller.listOrganizations);
+router.get('/organization-academic-years', canManageOrganizations, organizationDirectoriesController.showAcademicYears);
+router.post('/organization-academic-years', canManageOrganizations, organizationDirectoriesController.createAcademicYear);
+router.post(
+  '/organization-academic-years/:orgId/templates',
+  canManageOrganizations,
+  organizationDirectoriesController.savePositionTemplate
+);
+router.post(
+  '/organization-academic-years/:orgId/templates/reorder',
+  canManageOrganizations,
+  organizationDirectoriesController.reorderPositionTemplates
+);
+router.post(
+  '/organization-academic-years/:orgId/templates/:templateId/delete',
+  canManageOrganizations,
+  organizationDirectoriesController.deletePositionTemplate
+);
+router.post(
+  '/organization-academic-years/:orgId/templates/:templateId',
+  canManageOrganizations,
+  organizationDirectoriesController.savePositionTemplate
+);
+router.post(
+  '/organization-academic-years/:orgId/templates/:templateId/status',
+  canManageOrganizations,
+  organizationDirectoriesController.setPositionTemplateActive
+);
+router.get('/organizations/create', canManageOrganizations, controller.showCreateOrganizationForm);
+router.post('/organizations/create', canManageOrganizations, controller.createOrganization);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/settings',
+  canManageOrganizations,
+  organizationDirectoriesController.updateAcademicYear
+);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/delete',
+  canManageOrganizations,
+  organizationDirectoriesController.deleteAcademicYear
+);
+router.get(
+  '/organizations/:orgId/academic-years/:academicYearId',
+  canManageOrganizations,
+  organizationDirectoriesController.showOrganizationAcademicYear
+);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/positions',
+  canManageOrganizations,
+  organizationDirectoriesController.savePosition
+);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/positions/reorder',
+  canManageOrganizations,
+  organizationDirectoriesController.reorderPositions
+);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/positions/:positionId/delete',
+  canManageOrganizations,
+  organizationDirectoriesController.deletePosition
+);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/positions/:positionId',
+  canManageOrganizations,
+  organizationDirectoriesController.savePosition
+);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/positions/:positionId/status',
+  canManageOrganizations,
+  organizationDirectoriesController.setPositionActive
+);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/positions/:positionId/assignment',
+  canManageOrganizations,
+  organizationDirectoriesController.saveMember
+);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/members',
+  canManageOrganizations,
+  organizationDirectoriesController.saveMember
+);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/members/:assignmentId',
+  canManageOrganizations,
+  organizationDirectoriesController.saveMember
+);
+router.post(
+  '/organizations/:orgId/branding/:asset',
+  canManageOrganizations,
+  brandingController.validateAsset,
+  brandingController.uploadBranding
+);
+router.get('/organizations/:orgId', canManageOrganizations, controller.showOrganization);
+router.post('/organizations/:orgId/delete', canManageOrganizations, controller.deleteOrganization);
+router.post('/organizations/:orgId/members', canManageOrganizations, controller.addMembership);
+router.post('/organizations/:orgId/members/:membershipId', canManageOrganizations, controller.updateMembership);
+router.post('/organizations/:orgId/members/:membershipId/remove', canManageOrganizations, controller.removeMembership);
+
+module.exports = router;

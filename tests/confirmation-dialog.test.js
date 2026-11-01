@@ -1,0 +1,194 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const test = require('node:test');
+
+function createConfirmationHarness() {
+  const script = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'confirmation-dialog.js'), 'utf8');
+  const dialogListeners = {};
+  const documentListeners = {};
+  const attributes = {};
+  let submitter;
+  let actualSubmissions = 0;
+  let requestSubmitCalls = 0;
+  let focusReturned = false;
+  const activeElement = {
+    isConnected: true,
+    focus: () => { focusReturned = true; },
+  };
+  const context = { textContent: '' };
+  const title = { textContent: '' };
+  const message = { textContent: '' };
+  const confirmClasses = new Set();
+  const confirmButton = {
+    textContent: '',
+    classList: {
+      remove: (...classes) => classes.forEach((className) => confirmClasses.delete(className)),
+      add: (className) => confirmClasses.add(className),
+    },
+    addEventListener: (eventName, handler) => { confirmButton[eventName] = handler; },
+  };
+  const cancelButton = {
+    addEventListener: (eventName, handler) => { cancelButton[eventName] = handler; },
+    focus() {},
+  };
+  const dialog = {
+    open: false,
+    returnValue: '',
+    querySelector: (selector) => ({
+      '[data-confirmation-context]': context,
+      '[data-confirmation-title]': title,
+      '[data-confirmation-message]': message,
+      '[data-confirmation-cancel]': cancelButton,
+      '[data-confirmation-accept]': confirmButton,
+    })[selector],
+    addEventListener: (eventName, handler) => { dialogListeners[eventName] = handler; },
+    showModal() { this.open = true; },
+    close(value) {
+      if (value) this.returnValue = value;
+      this.open = false;
+      dialogListeners.close();
+    },
+  };
+  const form = {
+    __confirmationApproved: null,
+    dataset: {},
+    hasAttribute: (name) => Object.hasOwn(attributes, name),
+    getAttribute: (name) => attributes[name] || null,
+    setAttribute: (name, value) => { attributes[name] = value; },
+    removeAttribute: (name) => { delete attributes[name]; },
+    querySelector: () => submitter,
+    requestSubmit(button) {
+      requestSubmitCalls += 1;
+      const resumedEvent = createSubmitEvent(button);
+      documentListeners.submit(resumedEvent);
+      if (!resumedEvent.defaultPrevented) actualSubmissions += 1;
+    },
+  };
+  function createSubmitEvent(button) {
+    let defaultPrevented = false;
+    return {
+      target: { closest: () => form },
+      submitter: button,
+      get defaultPrevented() { return defaultPrevented; },
+      preventDefault() { defaultPrevented = true; },
+    };
+  }
+  submitter = {
+    dataset: {
+      confirmContext: 'Delete draft event',
+      confirmTitle: 'Delete this draft event?',
+      confirmMessage: 'Delete “Orientation” from the organization calendar?',
+      confirmLabel: 'Delete draft',
+      confirmVariant: 'danger',
+    },
+    hasAttribute: (name) => name === 'data-confirm-message',
+  };
+  const document = {
+    activeElement,
+    querySelector: () => dialog,
+    addEventListener: (eventName, handler) => { documentListeners[eventName] = handler; },
+  };
+  const window = {};
+  vm.runInNewContext(script, { document, window, console });
+
+  return {
+    activeElement,
+    cancelButton,
+    confirmButton,
+    confirmClasses,
+    context,
+    dialog,
+    escape: () => {
+      dialogListeners.keydown({
+        key: 'Escape',
+        preventDefault() {},
+      });
+    },
+    documentListeners,
+    focusWasReturned: () => focusReturned,
+    form,
+    message,
+    requestSubmitCalls: () => requestSubmitCalls,
+    title,
+    actualSubmissions: () => actualSubmissions,
+    submitter,
+  };
+}
+
+test('confirmed forms resume once with their original submitter', async () => {
+  const harness = createConfirmationHarness();
+  const event = {
+    target: { closest: () => harness.form },
+    submitter: harness.submitter,
+    preventDefault() { this.defaultPrevented = true; },
+  };
+  harness.documentListeners.submit(event);
+
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.context.textContent, 'Delete draft event');
+  assert.equal(harness.title.textContent, 'Delete this draft event?');
+  assert.equal(harness.message.textContent, 'Delete “Orientation” from the organization calendar?');
+  assert.equal(harness.confirmButton.textContent, 'Delete draft');
+  assert.equal(harness.confirmClasses.has('button--danger'), true);
+
+  harness.confirmButton.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.requestSubmitCalls(), 1);
+  assert.equal(harness.actualSubmissions(), 1);
+  assert.equal(harness.form.getAttribute('aria-busy'), 'true');
+  assert.equal(harness.focusWasReturned(), true);
+});
+
+test('Escape cancels without submitting and restores focus', async () => {
+  const harness = createConfirmationHarness();
+  harness.documentListeners.submit({
+    target: { closest: () => harness.form },
+    submitter: harness.submitter,
+    preventDefault() {},
+  });
+
+  harness.escape();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.requestSubmitCalls(), 0);
+  assert.equal(harness.actualSubmissions(), 0);
+  assert.equal(harness.focusWasReturned(), true);
+});
+
+test('shared modal markup exposes accessible dialog semantics and actions', () => {
+  const partial = fs.readFileSync(path.join(__dirname, '..', 'views', 'partials', 'confirmation-dialog.ejs'), 'utf8');
+  const deleteDraftForm = fs.readFileSync(path.join(__dirname, '..', 'views', 'organization', 'partials', 'event-delete-form.ejs'), 'utf8');
+  assert.match(partial, /<dialog[^>]+aria-labelledby="confirmation-dialog-title"/);
+  assert.match(partial, /aria-describedby="confirmation-dialog-message"/);
+  assert.match(partial, /data-confirmation-cancel/);
+  assert.match(partial, /data-confirmation-accept/);
+  assert.match(deleteDraftForm, /data-confirm-title="Delete this draft event\?"/);
+  assert.match(deleteDraftForm, /data-confirm-variant="danger"/);
+});
+
+test('high-impact application flows use the shared confirmation API', () => {
+  const root = path.join(__dirname, '..', 'views');
+  const sources = [
+    'admin/event-publication-detail.ejs',
+    'admin/organization-detail.ejs',
+    'admin/organizations.ejs',
+    'admin/user-detail.ejs',
+    'admin/users.ejs',
+    'governance/proposal-detail.ejs',
+    'organization/calendar.ejs',
+    'organization/event-detail.ejs',
+    'organization/event-form.ejs',
+    'organization/partials/event-edit-modal.ejs',
+    'organization/events.ejs',
+    'organization/tasks.ejs',
+    'proposal-review/detail.ejs',
+    'student/event-detail.ejs',
+  ];
+
+  for (const source of sources) {
+    const template = fs.readFileSync(path.join(root, source), 'utf8');
+    assert.match(template, /data-confirm-title=/, `${source} should provide action-specific confirmation text`);
+  }
+});

@@ -1,0 +1,394 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const ejs = require('ejs');
+const express = require('express');
+const path = require('path');
+const request = require('supertest');
+const { pool } = require('../config/database');
+const eventController = require('../controllers/organization-events.controller');
+const organizationWorkspaceRoutes = require('../routes/organization-workspace.routes');
+const renderPage = require('../middleware/render-page');
+const {
+  getEventRegistrationPage,
+  getEventRegistrationsForExport,
+  RegistrationManagementError,
+} = require('../services/event-registration-management.service');
+
+test('registration management scopes event and attendee queries to the organization and applies filters', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('FROM events e')) {
+      return [[{
+        id: 19,
+        organization_id: 7,
+        title: 'Student Forum',
+        capacity: 50,
+        status: 'published',
+      }]];
+    }
+    if (sql.includes('COUNT(IF(status =')) {
+      return [[{ registered_count: 34, waitlisted_count: 3, total_count: 41 }]];
+    }
+    if (sql.includes('SELECT COUNT(*) AS count')) return [[{ count: 30 }]];
+    if (sql.includes('SELECT u.student_id')) return [[{ student_id: 'S-1', status: 'registered' }]];
+    return [[]];
+  });
+
+  const data = await getEventRegistrationPage(7, 19, {
+    page: '2',
+    search: '  Lee_  ',
+    status: 'registered',
+  });
+
+  assert.equal(data.page, 2);
+  assert.equal(data.totalRows, 30);
+  assert.equal(data.summary.registeredCount, 34);
+  assert.equal(data.summary.availableSlots, 16);
+  const eventQuery = queries.find(({ sql }) => sql.includes('FROM events e'));
+  assert.deepEqual(eventQuery.params, [19, 7]);
+  assert.match(eventQuery.sql, /e\.organization_id = \?/);
+  const attendeeQuery = queries.find(({ sql }) => sql.includes('SELECT u.student_id'));
+  assert.deepEqual(attendeeQuery.params, [19, 'registered', '%Lee!_%', '%Lee!_%', 25, 25]);
+  assert.match(attendeeQuery.sql, /department\.name AS department_name/);
+  assert.doesNotMatch(attendeeQuery.sql, /u\.email/);
+});
+
+test('registration management rejects unsupported status filters', async (t) => {
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('FROM events e')) {
+      return [[{ id: 19, organization_id: 7, title: 'Event', capacity: null }]];
+    }
+    return [[{ registered_count: 0, waitlisted_count: 0, total_count: 0 }]];
+  });
+
+  await assert.rejects(
+    getEventRegistrationPage(7, 19, { status: 'unknown' }),
+    (error) => error instanceof RegistrationManagementError
+      && error.message === 'Choose a valid registration status.'
+  );
+});
+
+test('event IDs owned by another organization are not exposed', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    return [[]];
+  });
+
+  await assert.rejects(
+    getEventRegistrationPage(3, 19),
+    (error) => error instanceof RegistrationManagementError && error.status === 404
+  );
+  assert.equal(queries.length, 1);
+  assert.deepEqual(queries[0].params, [19, 3]);
+});
+
+test('registration export fetches all matching rows for the scoped event and escapes formulas', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('FROM events e')) {
+      return [[{ id: 22, organization_id: 9, title: 'Arts "Night"' }]];
+    }
+    if (sql.includes('SELECT u.student_id')) {
+      return [[{
+        student_id: '=HYPERLINK("x")',
+        first_name: 'Ava',
+        middle_name: null,
+        last_name: 'Student',
+        department_name: '+Formula Dept',
+        status: 'registered',
+        registered_at: new Date('2026-10-24T10:00:00.000Z'),
+        waitlist_position: null,
+      }]];
+    }
+    return [[]];
+  });
+
+  const { registrations } = await getEventRegistrationsForExport(9, 22, {
+    search: 'Ava',
+    status: 'registered',
+  });
+
+  assert.equal(registrations.length, 1);
+  const eventQuery = queries.find(({ sql }) => sql.includes('FROM events e'));
+  assert.deepEqual(eventQuery.params, [22, 9]);
+  const registrationQuery = queries.find(({ sql }) => sql.includes('SELECT u.student_id'));
+  assert.deepEqual(registrationQuery.params, [22, 'registered', '%Ava%', '%Ava%']);
+  assert.doesNotMatch(registrationQuery.sql, /LIMIT/);
+
+  let headers;
+  let csv;
+  await eventController.exportRegistrations({
+    currentOrganization: { id: 9 },
+    params: { eventId: '22' },
+    query: { search: 'Ava', status: 'registered' },
+  }, {
+    set(value) {
+      headers = value;
+    },
+    send(value) {
+      csv = value;
+      return value;
+    },
+  }, (error) => {
+    throw error;
+  });
+
+  assert.match(headers['Content-Disposition'], /arts-night-registrations-\d{4}-\d{2}-\d{2}\.csv/);
+  assert.match(csv, /"Student ID","Student Name","College \/ Department"/);
+  assert.match(csv, /"'=HYPERLINK\(""x""\)"/);
+  assert.match(csv, /"'\+Formula Dept"/);
+  assert.match(csv, /"registered"/);
+});
+
+test('registration page renders a clear empty state and supported details', async () => {
+  const viewPath = path.join(__dirname, '..', 'views', 'organization', 'event-registrations.ejs');
+  const html = await ejs.renderFile(viewPath, {
+    organization: { id: 9, name: 'Student Council', organization_code: 'SC' },
+    membership: { membership_role: 'officer', position_title: 'Public Relations Officer' },
+    canViewEvents: true,
+    currentUser: { id: 5 },
+    event: { id: 22, title: 'Arts Night', location: 'Main Hall', capacity: 100 },
+    summary: { registeredCount: 0, waitlistedCount: 0, totalCount: 0, availableSlots: 100 },
+    registrations: [],
+    search: '',
+    status: '',
+    totalRows: 0,
+    page: 1,
+    totalPages: 1,
+  });
+
+  assert.match(html, /Total successful registrations/);
+  assert.match(html, /Available slots/);
+  assert.match(html, /No students have registered yet/);
+  assert.match(html, /Export CSV/);
+});
+
+test('event list only exposes registration management for users with event-view permission', async () => {
+  const viewPath = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
+  const locals = {
+    organization: { id: 9, name: 'Student Council', organization_code: 'SC' },
+    membership: { membership_role: 'officer', position_title: 'Officer' },
+    events: [{
+      id: 22,
+      title: 'Arts Night',
+      location: 'Main Hall',
+      start_at: new Date('2026-10-24T10:00:00Z'),
+      status: 'published',
+      poster_path: null,
+    }],
+    drafts: [],
+    csrfToken: 'token',
+    canCreateEvent: false,
+    canEditEvent: false,
+    canDeleteEvent: false,
+    canSubmitEvent: false,
+    canCancelEvent: false,
+  };
+
+  const authorizedHtml = await ejs.renderFile(viewPath, {
+    ...locals,
+    canManageRegistrations: true,
+  });
+  const unauthorizedHtml = await ejs.renderFile(viewPath, {
+    ...locals,
+    canManageRegistrations: false,
+  });
+
+  assert.match(authorizedHtml, /href="\/organizations\/9\/events\/22\/registrations">Manage Registrations/);
+  assert.doesNotMatch(unauthorizedHtml, /Manage Registrations/);
+});
+
+test('Organization Workspace calendar cards and rows expose scoped registration links only with event-view permission', async () => {
+  const viewPath = path.join(__dirname, '..', 'views', 'organization', 'calendar.ejs');
+  const event = {
+    id: 22,
+    title: 'Arts Night',
+    location: 'Main Hall',
+    start_at: new Date('2026-10-24T10:00:00Z'),
+    end_at: new Date('2026-10-24T11:00:00Z'),
+    calendar_date: '2026-10-24',
+    poster_path: null,
+    status: 'published',
+  };
+  const locals = {
+    organization: { id: 9, name: 'Student Council', organization_code: 'SC' },
+    membership: { membership_role: 'officer', position_title: 'Officer' },
+    month: '2026-10',
+    view: 'month',
+    events: [event],
+    cells: [{
+      day: 24,
+      date: '2026-10-24',
+      items: [event],
+    }],
+    previousMonth: '2026-09',
+    nextMonth: '2026-11',
+    canViewEvents: true,
+    canCreateEvent: false,
+    canEditEvent: false,
+    canDeleteEvent: false,
+    canManageRegistrations: true,
+    csrfToken: 'token',
+    createEventValues: { category: 'General', waitlistEnabled: '1' },
+    createEventErrors: {},
+    maxPosterBytes: 5 * 1024 * 1024,
+  };
+
+  const monthHtml = await ejs.renderFile(viewPath, locals);
+  assert.match(monthHtml, /href="\/organizations\/9\/events\/22\/registrations">Manage Registrations/);
+
+  const tableHtml = await ejs.renderFile(viewPath, {
+    ...locals,
+    view: 'list',
+    canManageRegistrations: false,
+  });
+  assert.doesNotMatch(tableHtml, /href="\/organizations\/9\/events\/22\/registrations"/);
+
+  const authorizedTableHtml = await ejs.renderFile(viewPath, {
+    ...locals,
+    view: 'list',
+    canManageRegistrations: true,
+  });
+  assert.match(authorizedTableHtml, /href="\/organizations\/9\/events\/22\/registrations">Manage Registrations/);
+});
+
+test('the mounted Organization Workspace renders the calendar action and serves the authorized event page', async (t) => {
+  const statements = [];
+  let permissions = ['organization.event_view'];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    statements.push({ sql, params });
+    if (sql.includes('SELECT * FROM organizations WHERE id = ?')) {
+      return [[{
+        id: Number(params[0]),
+        name: 'Student Council',
+        organization_code: 'SC',
+        organization_status: 'active',
+      }]];
+    }
+    if (sql.includes('SELECT om.*, o.name AS organization_name')) {
+      return [[{
+        id: 17,
+        organization_id: Number(params[0]),
+        user_id: Number(params[1]),
+        membership_role: 'officer',
+        position_title: 'Officer',
+        membership_status: 'active',
+      }]];
+    }
+    if (sql.includes('LEFT JOIN event_approved_proposal_documents')) {
+      return [[{
+        id: 22,
+        organization_id: 9,
+        title: 'Arts Night',
+        summary: 'An event.',
+        description: 'Event details.',
+        location: 'Main Hall',
+        category: 'Arts',
+        start_at: new Date('2026-10-24T10:00:00Z'),
+        end_at: new Date('2026-10-24T11:00:00Z'),
+        calendar_date: '2026-10-24',
+        status: 'published',
+      }]];
+    }
+    if (sql.includes('FROM events e') && sql.includes('e.deleted_at IS NULL')) {
+      return params[1] === 9
+        ? [[{
+          id: 22,
+          organization_id: 9,
+          title: 'Arts Night',
+          summary: 'An event.',
+          description: 'Event details.',
+          location: 'Main Hall',
+          category: 'Arts',
+          start_at: new Date('2026-10-24T10:00:00Z'),
+          end_at: new Date('2026-10-24T11:00:00Z'),
+          capacity: 100,
+          waitlist_enabled: 1,
+          status: 'published',
+        }]]
+        : [[]];
+    }
+    if (sql.includes('COUNT(IF(status =')) {
+      return [[{ registered_count: 1, waitlisted_count: 0, total_count: 1 }]];
+    }
+    if (sql.includes('SELECT COUNT(*) AS count')) return [[{ count: 1 }]];
+    if (sql.includes('SELECT u.student_id')) {
+      return [[{
+        student_id: 'S-100',
+        first_name: 'Alex',
+        middle_name: null,
+        last_name: 'Student',
+        department_name: 'Engineering',
+        status: 'registered',
+        registered_at: new Date('2026-10-20T08:00:00Z'),
+        waitlist_position: null,
+      }]];
+    }
+    return [{ affectedRows: 1 }];
+  });
+
+  const app = express();
+  app.set('view engine', 'ejs');
+  app.set('views', path.join(__dirname, '..', 'views'));
+  app.use(renderPage);
+  app.use((req, _res, next) => {
+    req.session = {};
+    req.currentUser = {
+      id: 5,
+      accountStatus: 'active',
+      roles: [],
+      permissions,
+    };
+    next();
+  });
+  app.use('/organizations', organizationWorkspaceRoutes);
+  app.use((error, _req, res, _next) => {
+    res.status(error.status || 500).json({ message: error.message });
+  });
+
+  const client = request(app);
+  const calendar = await client.get('/organizations/9/calendar?month=2026-10&view=list');
+  assert.equal(calendar.status, 200);
+  assert.match(calendar.text, /Manage Registrations/);
+  assert.match(calendar.text, /href="\/organizations\/9\/events\/22\/registrations"/);
+
+  const registrationsChooser = await client.get('/organizations/9/events?section=registrations');
+  assert.equal(registrationsChooser.status, 200);
+  assert.match(
+    registrationsChooser.text,
+    /href="\/organizations\/9\/events\?section=registrations" aria-current="page"[\s\S]*?<span>Manage Registrations<\/span>/
+  );
+
+  const draftsChooser = await client.get('/organizations/9/events?section=drafts');
+  assert.equal(draftsChooser.status, 200);
+  assert.match(
+    draftsChooser.text,
+    /href="\/organizations\/9\/events\?section=drafts#organization-drafts-title" aria-current="page"[\s\S]*?<span>Drafts<\/span>/
+  );
+
+  const registrationPage = await client.get('/organizations/9/events/22/registrations');
+  assert.equal(registrationPage.status, 200);
+  assert.match(registrationPage.text, /Event registrations/);
+  assert.match(registrationPage.text, /Arts Night/);
+  assert.match(registrationPage.text, /Alex Student/);
+
+  permissions = [];
+  const deniedPage = await client
+    .get('/organizations/9/events/22/registrations')
+    .set('Accept', 'application/json');
+  assert.equal(deniedPage.status, 403);
+  assert.doesNotMatch(deniedPage.text, /Alex Student|S-100/);
+
+  permissions = ['organization.event_view'];
+  const crossOrganizationPage = await client
+    .get('/organizations/10/events/22/registrations')
+    .set('Accept', 'application/json');
+  assert.equal(crossOrganizationPage.status, 404);
+  assert.ok(statements.some(({ sql, params }) =>
+    sql.includes('FROM events e') && sql.includes('e.deleted_at IS NULL')
+      && params[0] === 22 && params[1] === 10
+  ));
+});

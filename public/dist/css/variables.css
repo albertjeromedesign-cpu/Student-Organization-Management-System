@@ -1,0 +1,76 @@
+/* Design tokens. Every other stylesheet reads from these variables. */
+:root {
+  /* Surfaces */
+  --color-page: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-secondary: #f7f7f9;
+  --color-surface-muted: #f1f0f3;
+
+  /* Neutral surfaces with CSPC blue for interaction and action states. */
+  --color-text: #18171b;
+  --color-text-muted: #626067;
+  --color-text-subtle: #797780;
+  --color-text-on-dark: #ffffff;
+  --color-text-on-dark-muted: #d6deea;
+  --color-brand: #2457c5;
+  --color-brand-hover: #123b70;
+  --color-brand-active: #0d2e57;
+  --color-brand-soft: #eaf1ff;
+  --color-brand-soft-hover: #e3eefb;
+  --color-brand-border: rgba(36, 87, 197, 0.22);
+  --color-brand-focus: rgba(36, 87, 197, 0.2);
+  --color-action-primary: var(--color-brand);
+  --color-action-primary-hover: #123b70;
+  --color-secondary: #2563EB;
+  --color-text-on-primary: #ffffff;
+  --color-danger-hover: #b42318;
+  --color-danger-active: #912018;
+  --color-disabled-border: #c7c7c7;
+  --color-disabled-surface: #e5e5e5;
+  --color-disabled-text: #737373;
+
+  /* Lines and accents. Gold is reserved for small decorative highlights. */
+  --color-border: #e8e5ec;
+  --color-border-strong: #d6d1dc;
+  --color-accent: #3B82F6;
+  --color-success: #27845a;
+  --color-danger: #d92d20;
+  --color-warning: #94691a;
+  --color-overlay: rgb(18 30 44 / 56%);
+
+  /* Shape */
+  --radius-card: 16px;
+  --radius-control: 12px;
+  --radius-inner: 10px;
+  --radius-pill: 999px;
+
+  /* Elevation */
+  --shadow-card: 0 1px 2px rgba(25, 20, 32, 0.035), 0 8px 24px rgba(25, 20, 32, 0.025);
+
+  /* Typography */
+  --font-main: "Geist", sans-serif;
+
+  --text-display: clamp(2.5rem, 1.5rem + 3.4vw, 3.5rem);
+  --text-h1: clamp(2rem, 1.5rem + 1.8vw, 2.875rem);
+  --text-h2: clamp(1.625rem, 1.3rem + 1.3vw, 2.375rem);
+  --text-h3: 1.25rem;
+  --text-lead: clamp(1.0625rem, 1rem + 0.3vw, 1.25rem);
+  --text-body: 0.9375rem;
+  --text-small: 0.875rem;
+  --text-caption: 0.78125rem;
+
+  /* Layout */
+  --header-height: 58px;
+  --container-width: 1600px;
+  --landing-header-width: 1300px;
+  --sidebar-width: 292px;
+  --gutter: clamp(18px, 1.2vw, 24px);
+  --gap: clamp(16px, 1.5vw, 24px);
+  --card-padding: clamp(18px, 2vw, 26px);
+  --card-padding-large: clamp(24px, 3vw, 38px);
+  --section-space: clamp(24px, 2.4vw, 36px);
+
+  /* Motion */
+  --transition: 160ms ease;
+  --magic-accent: var(--color-brand);
+}

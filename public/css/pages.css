@@ -1,0 +1,1554 @@
+/* auth simple */
+.page-auth--simple {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 70vh;
+  padding: 2rem;
+}
+.auth-simple {
+  max-width: 360px;
+  width: 100%;
+  text-align: center;
+}
+.auth-simple__brand {
+  margin-bottom: 1.5rem;
+  display: flex;
+  justify-content: center;
+}
+.auth-simple__title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+.auth-simple__desc {
+  color: var(--color-text-muted);
+  margin-bottom: 1.25rem;
+}
+.auth-simple__note {
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
+  margin-top: 0.75rem;
+}
+
+/* =========================================================================
+   Auth Split — Login & Register shared layout
+   ========================================================================= */
+
+/* --- Spacing scale used throughout auth pages ---
+   4px  — micro (hint-to-error)
+   8px  — small (label-to-input, header internal gaps)
+   12px — medium (form-group gaps within rows, register form gap)
+   16px — default (grid gap, section gap)
+   20px — large (center content gap, login form gap)
+   24px — xlarge (footer separation, mobile vertical margins)
+   28px — xxlarge (login divider clearance)
+   ------------------------------------------------ */
+
+body:has(.page-auth--split) {
+  display: block;
+  min-height: 100vh;
+  background: var(--color-page);
+  color: var(--color-text);
+  overflow: hidden;
+}
+
+body:has(.page-auth--split) > main.container--app {
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.page-auth--split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 16px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  background: var(--color-page);
+  color: var(--color-text);
+}
+
+/* --- Left panel (form side) --- */
+
+.auth-split__left {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  padding: clamp(28px, 3vw, 40px) clamp(20px, 2.8vw, 40px);
+  color: var(--color-text);
+}
+
+/* Top bar: brand + back link */
+
+.auth-split__topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.auth-split__brand {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  color: inherit;
+  text-decoration: none;
+}
+
+.auth-split__brand .brand__name {
+  color: var(--color-text);
+}
+
+.auth-split__brand .brand__subtitle {
+  color: var(--color-text-muted);
+}
+
+.auth-split__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color var(--transition);
+}
+
+.auth-split__back .nav-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.auth-split__back:hover {
+  color: var(--color-brand);
+}
+
+/* Center content area — shared between login and register */
+
+/* Login only — the whole form stack (heading, fields, divider, Google button,
+   helper copy) is one centered group on both axes; labels inside stay left
+   aligned to their own inputs. */
+.page-auth--split:not(.page-auth--register) .auth-split__center {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-self: center;
+  justify-self: center;
+  gap: 16px;
+  width: min(100%, 400px);
+  min-width: 0;
+  margin-block: 0;
+}
+
+.auth-split__center {
+  display: grid;
+  /* `safe` fallback: when the row is shorter than the content, alignment
+     drops to the start edge instead of clipping the header underneath the
+     brand bar; overflow itself is handled by page-level scrolling. */
+  align-content: start;
+  gap: 16px;
+  width: min(100%, 440px);
+  min-width: 0;
+  margin-block: clamp(12px, 2vh, 20px);
+}
+
+/* Login only — one-column alignment plus a slightly rebalanced two columns.
+   The split sits a touch closer to 50/50 than the previous 1.1fr/0.9fr so the
+   CRT panel reads as a peer visual without re-growing the browser scrollbar
+   risk (register keeps the shared 1.05fr/0.95fr split for its wider form and
+   its own spacing below). */
+.page-auth--split:not(.page-auth--register) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+/* Login only — three rows: brand bar, form, disclaimer. The middle row takes
+   all remaining height, so the form group is genuinely centered between the
+   header and footer rather than offset by fixed margins. */
+.page-auth--split:not(.page-auth--register) .auth-split__left {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  row-gap: 16px;
+  overflow: visible;
+  background: var(--color-page);
+  padding: clamp(20px, 2.4vw, 32px) clamp(24px, 3.2vw, 48px);
+}
+
+/* Login only — heading and description share the centered axis of the group.
+   Register keeps its left-aligned header from the base rule. The 16px margin
+   plus the stack gap gives the 32px (mb-8) header-to-form rhythm. */
+.page-auth--split:not(.page-auth--register) .auth-split__header {
+  margin-bottom: 16px;
+  text-align: center;
+}
+
+/* Login only — supporting copy under the Google button is centered with the
+   heading so the whole stack reads as one balanced column; field labels stay
+   left-aligned to their inputs. */
+.page-auth--split:not(.page-auth--register) .auth-split__note,
+.page-auth--split:not(.page-auth--register) .auth-split__switch {
+  text-align: center;
+}
+
+/* Login only — disclaimer sits on the panel's horizontal axis rather than the
+   content edge, with its copy centered inside the readable 68ch measure. */
+.page-auth--split:not(.page-auth--register) .auth-split__footer {
+  margin-inline: auto;
+  text-align: center;
+}
+
+.page-auth--split:not(.page-auth--register) .auth-split__right {
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  height: calc(100dvh - 32px);
+  border: 1px solid var(--color-border);
+  border-radius: 24px;
+  background:
+    radial-gradient(
+      circle at 16% 6%,
+      color-mix(in srgb, var(--color-brand) 10%, transparent),
+      transparent 58%
+    ),
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--color-brand) 8%, var(--color-surface)) 0%,
+      color-mix(in srgb, var(--color-secondary) 6%, var(--color-surface-secondary)) 55%,
+      var(--color-surface) 100%
+    );
+  box-shadow: var(--shadow-card);
+}
+
+/* Header block — title + description */
+
+.auth-split__header {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.auth-split__title {
+  margin: 0;
+  color: var(--color-text);
+  font-size: clamp(1.75rem, 2.6vw, 2.25rem);
+  line-height: 1.12;
+}
+
+.auth-split__desc {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-body);
+  line-height: 1.6;
+}
+
+/* Form */
+
+.auth-split__form {
+  display: grid;
+  gap: 20px;
+}
+
+/* Login only — 16px field rhythm (gap-4); register keeps its shared 20px. */
+.page-auth--split:not(.page-auth--register) .auth-split__form {
+  gap: 16px;
+}
+
+.auth-split__left .form-group {
+  display: grid;
+  gap: 8px;
+}
+
+.auth-split__left .form-label {
+  color: var(--color-text);
+  font-size: var(--text-small);
+  font-weight: 500;
+}
+
+.auth-split__left .form-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-small);
+}
+
+/* Login only — a soft slate fill in light mode and a near-black fill in dark
+   mode keep the fields visually recessed without losing the theme tokens.
+   Register keeps its shared surface-colored fields. */
+.page-auth--split:not(.page-auth--register) .auth-split__left .form-input {
+  min-height: 44px;
+  background-color: var(--color-surface-secondary);
+}
+
+html[data-theme="dark"] .page-auth--split:not(.page-auth--register) .auth-split__left .form-input {
+  background-color: color-mix(in srgb, var(--color-surface) 55%, var(--color-page));
+}
+
+.auth-split__left .form-input::placeholder {
+  color: var(--color-text-subtle);
+}
+
+.auth-split__left .form-input:focus-visible {
+  border-color: var(--color-brand);
+  outline: 3px solid var(--color-brand-focus);
+  outline-offset: 1px;
+}
+
+.auth-split__left .form-group--error .form-input {
+  border-color: var(--color-danger);
+}
+
+/* Submit button — consistent height, no extra margin */
+.auth-split__form > .button,
+.auth-split__form .form-actions .button {
+  min-height: 46px;
+}
+
+/* Login only — 44px (h-11) controls in both the credential form and the
+   Google action, matching the inputs for a single crisp column. */
+.page-auth--split:not(.page-auth--register) .auth-split__form > .button,
+.page-auth--split:not(.page-auth--register) .auth-split__form .form-actions .button,
+.page-auth--split:not(.page-auth--register) .auth-split__google {
+  min-height: 44px;
+}
+
+/* Divider — symmetric clearance on both sides so it sits evenly between the
+   credential form above and the Google sign-in it introduces below */
+
+.auth-split__divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+
+.auth-split__divider::before,
+.auth-split__divider::after {
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+  content: "";
+}
+
+/* Google button */
+
+.auth-split__google {
+  gap: 12px;
+  min-height: 46px;
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.auth-split__google:hover:not(:disabled):not([aria-disabled="true"]) {
+  border-color: var(--color-brand-border);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+.auth-split__google .google-button__icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+/* Supporting text — note, switch link.
+   Both keep the full 20px gap of the center column so the note never crowds
+   the Google button above it and the registration link gets its own space. */
+
+.auth-split__note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+}
+
+.auth-split__switch {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+.auth-split__switch .text-link {
+  color: var(--color-brand);
+}
+
+/* Footer */
+
+.auth-split__footer {
+  max-width: 68ch;
+  padding-top: 8px;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+}
+
+.auth-split__footer p {
+  margin: 0;
+}
+
+/* --- Right panel (visual/animation side) --- */
+
+.auth-split__right {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid var(--color-brand-border);
+  border-radius: 20px;
+  background: linear-gradient(
+    145deg,
+    var(--color-brand-soft) 0%,
+    var(--color-surface-secondary) 56%,
+    var(--color-surface) 100%
+  );
+}
+
+.auth-split__right > .crt-warp-container {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+}
+
+.auth-split__panel-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: clamp(32px, 4vw, 56px);
+  pointer-events: none;
+}
+
+.auth-split__panel-copy {
+  max-width: 480px;
+  margin-bottom: auto;
+}
+
+.auth-split__eyebrow {
+  margin: 0 0 12px;
+  color: var(--color-brand);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* Login only — the right visual panel is shared with the register page, so
+   copy sizing changes are scoped here to keep register styling untouched.
+   A soft, theme-adaptive halo (page color) separates the copy from the moving
+   waves without dimming or overlaying the animation itself. */
+.page-auth--split:not(.page-auth--register) .auth-split__panel-content {
+  padding: clamp(32px, 4vw, 48px);
+  text-shadow: 0 1px 2px color-mix(in srgb, var(--color-page) 72%, transparent);
+}
+
+/* Login only — the copy block stays at the top while the feature row claims
+   the remaining height and pins itself to the card's base (mt-auto). */
+.page-auth--split:not(.page-auth--register) .auth-split__panel-copy {
+  margin-bottom: 0;
+}
+
+.page-auth--split:not(.page-auth--register) .auth-split__panel-copy h2 {
+  max-width: 15ch;
+  margin: 0;
+  color: var(--color-text);
+  font-size: clamp(1.75rem, 2.6vw, 2.25rem);
+  line-height: 1.1;
+}
+
+/* Login only — description sits directly over the animated warp gradient, so
+   it keeps the strong text-token mix and heavier weight; its top margin
+   matches the heading's 16px (mb-4) step for an even rhythm. */
+.page-auth--split:not(.page-auth--register) .auth-split__panel-copy > p:last-child {
+  max-width: 42ch;
+  margin: 16px 0 0;
+  color: color-mix(in srgb, var(--color-text) 84%, var(--color-page));
+  font-size: var(--text-body);
+  font-weight: 500;
+  line-height: 1.7;
+}
+
+.page-auth--split:not(.page-auth--register) .auth-split__features {
+  margin-top: auto;
+  gap: clamp(16px, 1.5vw, 24px);
+}
+
+.auth-split__features {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(12px, 1.5vw, 24px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auth-split__features li {
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-brand-border);
+  color: var(--color-text);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+/* =========================================================================
+   Auth Split — Register page overrides
+   ========================================================================= */
+
+.page-auth--register {
+  align-items: start;
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+body:has(.page-auth--register) {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+body:has(.page-auth--register) > main.container--app {
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: visible;
+}
+
+.page-auth--register .auth-split__left {
+  grid-template-rows: auto auto auto;
+  align-content: start;
+  min-height: 100dvh;
+  overflow: visible;
+  /* Match login's horizontal padding; use tighter block padding */
+  padding: clamp(20px, 2.4vw, 32px) clamp(24px, 3.2vw, 48px);
+}
+
+.page-auth--register .auth-split__right {
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  height: calc(100dvh - 32px);
+}
+
+/* Register center panel — wider to accommodate multi-column rows */
+
+.auth-register__center {
+  width: min(100%, 580px);
+  align-content: start;
+  gap: 16px;
+  margin-block: clamp(12px, 2vh, 20px);
+}
+
+.auth-register__header {
+  display: grid;
+  gap: 6px;
+}
+
+.auth-register__header .auth-split__eyebrow {
+  margin: 0;
+}
+
+/* Fieldsets — remove default styling, provide logical grouping */
+
+.auth-register__fieldset {
+  display: contents;
+}
+
+.auth-register__legend {
+  grid-column: 1 / -1;
+  padding: 0;
+  margin: 4px 0 0;
+  border: 0;
+  color: var(--color-text);
+  font-size: var(--text-small);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* Register form — tighter gap than login to keep the long form compact */
+
+.auth-register__form {
+  gap: 12px;
+}
+
+.auth-register__form .form-row {
+  display: grid;
+  align-items: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.auth-register__identity-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.auth-register__email-row,
+.auth-register__password-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Form groups — tighter than login (8px) to keep the long form compact */
+.auth-register__form .form-group {
+  gap: 6px;
+  min-width: 0;
+}
+
+.auth-register__form .form-label {
+  font-size: var(--text-caption);
+}
+
+/* Inputs — match login field height for visual consistency */
+.auth-register__form .form-input {
+  min-height: 44px;
+  padding: 8px 12px;
+}
+
+.auth-register__form select.form-input {
+  min-height: 44px;
+  padding: 8px 12px;
+  appearance: auto;
+}
+
+.auth-register__form .form-hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+}
+
+.auth-register__form .form-error {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+/* Submit button — full width, same height as login */
+.auth-register__actions {
+  margin-top: 4px;
+}
+
+.auth-register__actions .button {
+  width: 100%;
+  min-height: 46px;
+}
+
+/* Sign-in link */
+.auth-register__signin {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+.auth-register__signin .text-link {
+  color: var(--color-brand);
+}
+
+/* Policy disclosure */
+
+.auth-register__policy {
+  padding-top: 4px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+
+.auth-register__policy summary {
+  width: fit-content;
+  padding-top: 8px;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.auth-register__policy-content {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0 2px;
+  line-height: 1.5;
+}
+
+.auth-register__policy-content h2,
+.auth-register__policy-content h3 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--text-small);
+}
+
+.auth-register__policy-content p {
+  margin: 0;
+}
+
+.auth-register__policy-content ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+/* =========================================================================
+   Auth Split — Responsive
+   ========================================================================= */
+
+@media (max-width: 760px) {
+  body:has(.page-auth--split) {
+    overflow-y: auto;
+  }
+
+  body:has(.page-auth--split) > main.container--app {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .page-auth--split {
+    display: block;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 0;
+  }
+
+  .auth-split__left {
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 24px clamp(20px, 6vw, 32px);
+  }
+
+  .auth-split__right {
+    display: none;
+  }
+
+  .auth-split__center {
+    width: 100%;
+    max-width: 440px;
+    margin-block: clamp(28px, 6vh, 48px);
+  }
+
+  .page-auth--register .auth-split__left {
+    grid-template-rows: auto auto auto;
+    align-content: start;
+    min-height: 100vh;
+    min-height: 100dvh;
+    gap: 0;
+    overflow: visible;
+    padding: 22px clamp(18px, 5vw, 28px);
+  }
+
+  .page-auth--register .auth-register__center {
+    width: 100%;
+    max-width: 480px;
+    margin-block: 24px 20px;
+  }
+
+  .page-auth--register .auth-register__identity-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-auth--register .auth-register__email-row,
+  .page-auth--register .auth-register__password-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-auth--register .auth-split__footer {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}
+
+/* Narrow phones — the brand subtitle is a single unbreakable line, so allow
+   the brand block to shrink and ellipsize instead of forcing the header past
+   the panel's right padding. Desktop and tablet keep the full subtitle. */
+@media (max-width: 380px) {
+  .page-auth--split:not(.page-auth--register) .auth-split__brand {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .page-auth--split:not(.page-auth--register) .auth-split__brand .brand__text {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .page-auth--split:not(.page-auth--register) .auth-split__brand .brand__name,
+  .page-auth--split:not(.page-auth--register) .auth-split__brand .brand__subtitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* Tablet — slightly tighter padding */
+@media (max-width: 1100px) and (min-width: 761px) {
+  .auth-split__left {
+    padding: 24px 28px;
+  }
+
+  .auth-split__panel-content {
+    padding: 32px;
+  }
+
+  .auth-split__features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .page-auth--register .auth-split__left {
+    padding: 20px 24px;
+  }
+
+  .page-auth--register .auth-register__identity-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Narrower tablet — 3-col names don't fit */
+@media (max-width: 900px) and (min-width: 761px) {
+  .page-auth--register .auth-register__identity-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Short viewport — allow scrolling */
+@media (max-height: 700px) and (min-width: 761px) {
+  body:has(.page-auth--split) {
+    overflow-y: auto;
+  }
+
+  body:has(.page-auth--split) > main.container--app {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .auth-split__left {
+    min-height: calc(100dvh - 32px);
+    padding-block: 20px;
+  }
+
+  .page-auth--register .auth-split__left {
+    min-height: calc(100dvh - 32px);
+  }
+
+  .auth-split__panel-content {
+    min-height: calc(100dvh - 32px);
+    padding-block: 28px;
+  }
+}
+
+/* Login only — tight desktop viewports up to 800px tall (typical Windows
+   768px screens lose ~70–80px to browser chrome). The fixed-viewport rules
+   above assume the form column fits; here the login stack is compacted so it
+   genuinely fits instead of producing a thin, unnecessary browser scrollbar.
+   Overflow is never clipped: below this range scrolling remains available.
+   Register is excluded by the :not() so its own rules stay authoritative. */
+@media (max-height: 800px) and (min-width: 761px) {
+  body:has(.page-auth--split:not(.page-auth--register)) {
+    overflow-y: auto;
+  }
+
+  body:has(.page-auth--split:not(.page-auth--register)) > main.container--app {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .page-auth--split:not(.page-auth--register) {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .page-auth--split:not(.page-auth--register) .auth-split__left {
+    min-height: calc(100dvh - 32px);
+    padding-block: 20px;
+    gap: 12px;
+  }
+
+  /* Compact vertical rhythm — same order, reduced gaps, comfortable minimums */
+  .page-auth--split:not(.page-auth--register) .auth-split__center {
+    gap: 16px;
+  }
+
+  .page-auth--split:not(.page-auth--register) .auth-split__divider {
+    margin: 4px 0;
+  }
+}
+
+/* =========================================================================
+   Admin & Dashboard layout
+   ========================================================================= */
+
+/* =========================================================================
+   Student dashboard
+   -------------------------------------------------------------------------
+   The dashboard is the only page that renders its content as a 12-column
+   bento grid. Keep every layout rule scoped to .page-student-dashboard so the
+   shared .bento-grid primitive stays available to other portals.
+   ========================================================================= */
+
+.page-student-dashboard {
+  display: grid;
+  gap: var(--section-space);
+  width: 100%;
+  min-width: 0;
+  padding-block: var(--section-space);
+}
+
+.page-student-dashboard > * {
+  min-width: 0;
+}
+
+.dashboard-hero-grid,
+.dashboard-overview-grid {
+  align-items: stretch;
+}
+
+.dashboard-section {
+  min-width: 0;
+}
+
+/* Hero: welcome copy spans eight columns, the metric stack four.
+   Keep these selectors at a single class so the responsive file can switch
+   both children to full width at the same specificity. */
+.dashboard-welcome-card {
+  display: flex;
+  flex-direction: column;
+  grid-column: span 8;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+
+.dashboard-metrics-stack {
+  display: flex;
+  grid-column: span 4;
+  min-width: 0;
+}
+
+.dashboard-welcome-card__head {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.dashboard-welcome-card__title {
+  font-size: var(--text-h1);
+  line-height: 1.08;
+}
+
+.dashboard-welcome-card__lead {
+  max-width: 62ch;
+  color: var(--color-text-muted);
+  font-size: var(--text-lead);
+  line-height: 1.65;
+}
+
+.page-student-dashboard .hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.page-student-dashboard .bento-grid--metrics {
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: stretch;
+  min-width: 0;
+}
+
+.page-student-dashboard .metric-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.page-student-dashboard .metric-card > .caption {
+  line-height: 1.4;
+}
+
+.page-student-dashboard .metric-card__value {
+  color: var(--color-text);
+  font-size: clamp(2rem, 2.4vw, 2.75rem);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 1;
+}
+
+.page-student-dashboard .metric-card .text-link {
+  margin-top: auto;
+  line-height: 1.4;
+}
+
+/* Overview: registered schedule spans eight columns, notifications four. */
+.dashboard-registered-card {
+  grid-column: span 8;
+}
+
+.dashboard-notifs-aside {
+  grid-column: span 4;
+}
+
+.dashboard-registered-card,
+.dashboard-notifs-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+.page-student-dashboard .section-heading-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  min-width: 0;
+}
+
+.page-student-dashboard .section-heading-row > * {
+  min-width: 0;
+}
+
+.page-student-dashboard .section-heading-row > .text-link,
+.page-student-dashboard .section-heading-row > .button {
+  flex: 0 0 auto;
+}
+
+.page-student-dashboard .activity-cards-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  min-width: 0;
+}
+
+.page-student-dashboard .event-poster {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-inner);
+  background: var(--color-surface-muted);
+  object-fit: cover;
+}
+
+.page-student-dashboard .activity-item-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-inner);
+  background: var(--color-surface-secondary);
+}
+
+.page-student-dashboard .activity-item-card__header,
+.page-student-dashboard .featured-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.page-student-dashboard .activity-item-card__title {
+  font-size: var(--text-h3);
+  line-height: 1.3;
+}
+
+.page-student-dashboard .activity-item-card__title a:hover {
+  color: var(--color-brand);
+}
+
+.page-student-dashboard .activity-item-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: auto;
+}
+
+.page-student-dashboard .notif-feed {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.page-student-dashboard .notif-mini-card {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-inner);
+  background: var(--color-surface);
+}
+
+.page-student-dashboard .notif-mini-card--unread {
+  border-inline-start: 3px solid var(--color-brand);
+  background: var(--color-brand-soft);
+}
+
+.page-student-dashboard .notif-mini-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.page-student-dashboard .notif-mini-card__title {
+  font-size: var(--text-small);
+  line-height: 1.35;
+}
+
+.page-student-dashboard .notif-mini-card .caption {
+  line-height: 1.5;
+}
+
+.page-student-dashboard .notif-time {
+  color: var(--color-text-subtle);
+}
+
+.page-student-dashboard .quick-link-box {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: var(--radius-inner);
+  background: var(--color-surface);
+}
+
+.page-student-dashboard .quick-link-box .caption {
+  line-height: 1.5;
+}
+
+.page-student-dashboard .dashboard-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+/* Featured activity directory beneath the overview. */
+.page-student-dashboard .featured-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+  min-width: 0;
+  margin-top: var(--gap);
+}
+
+.page-student-dashboard .featured-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.page-student-dashboard .featured-card__title {
+  font-size: var(--text-h3);
+  line-height: 1.3;
+}
+
+.page-student-dashboard .featured-card__title a:hover {
+  color: var(--color-brand);
+}
+
+.page-student-dashboard .featured-card__summary {
+  line-height: 1.55;
+}
+
+.page-student-dashboard .featured-card__meta {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.page-student-dashboard .featured-card__actions {
+  margin-top: auto;
+}
+
+/* Admin app pages render directly inside <main>. The content wrapper is a grid
+   child of the app container, so it must be allowed to shrink below its content
+   size; without this the admin dashboard content overflows the container. */
+main > [class^="page-admin-"] > * {
+  min-width: 0;
+}
+
+main > [class^="page-student-"] > * {
+  min-width: 0;
+}
+
+.page-admin-organization-years .table-scroll,
+.page-admin-organization-year .table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.page-admin-event-publication-detail .workspace-grid {
+  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 0.8fr);
+}
+
+@media (max-width: 760px) {
+  .page-admin-event-publication-detail .workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.page-admin-users .admin-filters {
+  display: grid;
+}
+
+.page-admin-users .data-table th,
+.page-admin-users .data-table td {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .page-admin-users .admin-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.admin-user-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.admin-user-detail-grid > .bento-card--danger {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 760px) {
+  .admin-user-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Hero showcase styling is isolated in hero-showcase.css. */
+
+.page-home > .section {
+  margin-top: clamp(64px, 8vw, 104px);
+}
+
+.landing-section-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 24px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.landing-section-heading h2,
+.landing-community h2,
+.landing-about h2 {
+  color: var(--color-text);
+  font-size: var(--text-h2);
+}
+
+.landing-section-heading > div {
+  display: grid;
+  gap: 8px;
+}
+
+.landing-section-heading .text-link,
+.landing-preview__link {
+  color: var(--color-brand);
+  font-size: var(--text-small);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.landing-section-heading .text-link:hover,
+.landing-preview__link:hover {
+  color: var(--color-brand-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.landing-organization-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.landing-organization-card {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition),
+    transform var(--transition);
+}
+
+.landing-organization-card:hover,
+.landing-organization-card:focus-visible {
+  transform: translateY(-2px);
+  border-color: var(--color-brand-border);
+  box-shadow: 0 8px 24px rgba(25, 20, 32, 0.08);
+}
+
+.landing-organization-card__logo {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border: 1px solid var(--color-brand-border);
+  border-radius: var(--radius-inner);
+  background: var(--color-brand-soft);
+}
+
+.landing-organization-card__logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.landing-organization-card__copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.landing-organization-card__copy small {
+  color: var(--color-brand);
+  font-size: var(--text-caption);
+  font-weight: 700;
+}
+
+.landing-organization-card__copy strong {
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font-size: var(--text-small);
+  line-height: 1.35;
+}
+
+.landing-organization-card__copy > span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  line-height: 1.45;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.landing-organization-card > .nav-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--color-text-subtle);
+}
+
+.landing-event-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.landing-event-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.landing-event-card__image {
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--color-surface-secondary);
+}
+
+.landing-event-card__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 220ms ease;
+}
+
+.landing-event-card__image:hover img {
+  transform: scale(1.03);
+}
+
+.landing-event-card__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px;
+}
+
+.landing-event-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  width: 100%;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+
+.landing-event-card__body h3 {
+  color: var(--color-text);
+  font-size: var(--text-h3);
+}
+
+.landing-event-card__body h3 a:hover {
+  color: var(--color-brand);
+}
+
+.landing-event-card__body p {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+.landing-event-card__body .landing-event-card__location {
+  color: var(--color-text-subtle);
+}
+
+.landing-event-card__body .landing-preview__link {
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.landing-empty {
+  padding: 20px 22px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-secondary);
+  color: var(--color-text-muted);
+}
+
+.landing-community {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(240px, 0.8fr);
+  align-items: center;
+  gap: clamp(24px, 5vw, 64px);
+  padding: clamp(28px, 5vw, 56px);
+  border: 1px solid var(--color-brand-border);
+  border-radius: var(--radius-card);
+  background: var(--color-brand-soft);
+}
+
+.landing-community > div {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+}
+
+.landing-community > div > p:last-child,
+.landing-about > p:last-child {
+  max-width: 68ch;
+  color: var(--color-text-muted);
+  line-height: 1.7;
+}
+
+.landing-community__links {
+  display: grid;
+  gap: 8px;
+}
+
+.landing-community__links a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 15px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-brand);
+  font-size: var(--text-small);
+  font-weight: 600;
+  transition:
+    border-color var(--transition),
+    background-color var(--transition);
+}
+
+.landing-community__links a:hover,
+.landing-community__links a:focus-visible {
+  border-color: var(--color-brand-border);
+  background: var(--color-brand-soft-hover);
+}
+
+.page-home > .landing-about {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  max-width: 900px;
+  padding-top: 28px;
+  border-top: 1px solid var(--color-border);
+}
+
+.site-header--landing ~ .site-footer > .container {
+  width: min(var(--landing-header-width), 88vw);
+}
+
+@media (max-width: 1024px) {
+  .landing-organization-grid,
+  .landing-event-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .hero-section {
+    gap: 18px;
+  }
+
+  .landing-section-heading {
+    align-items: flex-start;
+  }
+
+  .landing-section-heading .text-link {
+    white-space: normal;
+  }
+
+  .landing-organization-grid,
+  .landing-event-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .landing-community {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

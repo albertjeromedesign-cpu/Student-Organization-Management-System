@@ -1,0 +1,555 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const express = require('express');
+const ejs = require('ejs');
+const request = require('supertest');
+const test = require('node:test');
+const { pool } = require('../config/database');
+const adminRoutes = require('../routes/admin.routes');
+
+function createAdminApp(user) {
+  const app = express();
+  app.use(express.urlencoded({ extended: false }));
+  app.use((req, res, next) => {
+    req.currentUser = user;
+    req.session = {};
+    res.renderPage = (view, locals) => res.status(res.statusCode || 200).json({ view, ...locals });
+    next();
+  });
+  app.use('/admin', adminRoutes);
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    return res.status(error.status || 500).json({ message: error.message });
+  });
+  return app;
+}
+
+function mockDeleteConnection(t, {
+  userId = 42,
+  email = 'student@example.test',
+  roles = ['student'],
+  permissions = [],
+  adminIds = [10, 11],
+  failOnDelete = null,
+  deleteAffectedRows = 1,
+} = {}) {
+  const statements = [];
+  let committed = false;
+  let rolledBack = false;
+  const connection = {
+    beginTransaction: async () => {},
+    commit: async () => { committed = true; },
+    rollback: async () => { rolledBack = true; },
+    release: () => {},
+    execute: async (sql, params = []) => {
+      statements.push({ sql, params });
+      if (sql.includes('SELECT id, email, account_status FROM users')) {
+        return [[{ id: userId, email, account_status: 'active' }]];
+      }
+      if (sql.includes('SELECT r.name FROM user_roles')) {
+        return [roles.map((name) => ({ name }))];
+      }
+      if (sql.includes('SELECT permission_key FROM user_permissions')) {
+        return [permissions.map((permission_key) => ({ permission_key }))];
+      }
+      if (sql.includes('INNER JOIN user_permissions up')) return [[]];
+      if (sql.includes('FROM users u') && sql.includes("r.name = 'system_admin'")) {
+        return [adminIds.map((id) => ({ id }))];
+      }
+      if (sql.includes('DELETE FROM users') && failOnDelete) {
+        const error = new Error('Foreign key restriction');
+        error.code = failOnDelete;
+        throw error;
+      }
+      if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
+      if (sql.includes('DELETE FROM users')) return [{ affectedRows: deleteAffectedRows }];
+      return [{ affectedRows: 1 }];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(pool, 'execute', async () => [{ affectedRows: 1 }]);
+  return {
+    statements,
+    get committed() { return committed; },
+    get rolledBack() { return rolledBack; },
+  };
+}
+
+test('System Administrator can delete an eligible account and receives a refreshed-list destination', async (t) => {
+  const fake = mockDeleteConnection(t);
+  const app = createAdminApp({
+    id: 10,
+    roles: ['system_admin'],
+    permissions: ['system.user_manage'],
+  });
+
+  const response = await request(app)
+    .post('/admin/users/42/delete')
+    .set('Accept', 'application/json')
+    .set('X-Requested-With', 'XMLHttpRequest')
+    .type('form')
+    .send({ _csrf: 'test-token' });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, {
+    success: true,
+    message: 'User deleted successfully.',
+    redirectUrl: '/admin/users',
+  });
+  assert.equal(fake.committed, true);
+  assert.equal(fake.rolledBack, false);
+  assert.ok(fake.statements.some(({ sql, params }) =>
+    sql.includes('DELETE FROM sessions') && params[0] === '42'
+  ));
+  assert.ok(fake.statements.some(({ sql }) => sql.includes('DELETE FROM event_registrations')));
+  assert.ok(fake.statements.some(({ sql }) => sql.includes('DELETE FROM notifications')));
+  assert.ok(fake.statements.some(({ sql }) => sql.includes('DELETE FROM organization_members')));
+  assert.ok(fake.statements.some(({ sql }) => sql.includes('UPDATE membership_applications SET user_id = NULL')));
+  assert.ok(fake.statements.some(({ sql }) => sql.includes('UPDATE event_attendance SET user_id = NULL')));
+  assert.ok(fake.statements.some(({ sql, params }) =>
+    sql.includes('UPDATE organization_year_members SET user_id = NULL') && params[0] === 42
+  ));
+  assert.ok(fake.statements.some(({ sql }) => sql.includes("SET status = 'withdrawn', review_note = 'Applicant account deleted'")));
+  assert.ok(fake.statements.some(({ sql }) => sql.includes('DELETE FROM users')));
+  assert.ok(!fake.statements.some(({ sql }) => sql.includes('DELETE FROM membership_applications')));
+  assert.ok(!fake.statements.some(({ sql }) => sql.includes('DELETE FROM event_attendance')));
+});
+
+test('System Administrator authorization is enforced on the delete route', async (t) => {
+  const fake = mockDeleteConnection(t);
+  const app = createAdminApp({
+    id: 10,
+    roles: ['student'],
+    permissions: ['system.user_manage'],
+  });
+  const response = await request(app)
+    .post('/admin/users/42/delete')
+    .set('Accept', 'application/json');
+
+  assert.equal(response.status, 403);
+  assert.equal(fake.committed, false);
+  assert.equal(fake.statements.some(({ sql }) => sql.includes('DELETE FROM users')), false);
+});
+
+test('self-deletion is blocked before starting a transaction', async (t) => {
+  let connectionRequested = false;
+  t.mock.method(pool, 'getConnection', async () => {
+    connectionRequested = true;
+    throw new Error('Should not start a delete transaction');
+  });
+  const app = createAdminApp({
+    id: 42,
+    roles: ['system_admin'],
+    permissions: ['system.user_manage'],
+  });
+  const response = await request(app)
+    .post('/admin/users/42/delete')
+    .set('Accept', 'application/json')
+    .set('X-Requested-With', 'XMLHttpRequest');
+
+  assert.equal(response.status, 409);
+  assert.match(response.body.message, /cannot delete your own account/);
+  assert.equal(connectionRequested, false);
+});
+
+test('the last System Administrator cannot be deleted', async (t) => {
+  const fake = mockDeleteConnection(t, {
+    roles: ['system_admin'],
+    adminIds: [42],
+  });
+  const app = createAdminApp({
+    id: 10,
+    roles: ['system_admin'],
+    permissions: ['system.user_manage'],
+  });
+  const response = await request(app)
+    .post('/admin/users/42/delete')
+    .set('Accept', 'application/json')
+    .set('X-Requested-With', 'XMLHttpRequest');
+
+  assert.equal(response.status, 409);
+  assert.match(response.body.message, /last remaining System Administrator/);
+  assert.equal(fake.committed, false);
+  assert.equal(fake.rolledBack, true);
+  assert.equal(fake.statements.some(({ sql }) => sql.includes('DELETE FROM users')), false);
+});
+
+test('the last active permission-managing administrator cannot be deleted', async (t) => {
+  const fake = mockDeleteConnection(t, {
+    roles: ['system_admin'],
+    permissions: ['system.permission_manage'],
+    adminIds: [42, 99],
+  });
+  const app = createAdminApp({
+    id: 10,
+    roles: ['system_admin'],
+    permissions: ['system.user_manage'],
+  });
+  const response = await request(app)
+    .post('/admin/users/42/delete')
+    .set('Accept', 'application/json')
+    .set('X-Requested-With', 'XMLHttpRequest');
+
+  assert.equal(response.status, 409);
+  assert.match(response.body.message, /last active System Administrator with system.permission_manage/);
+  assert.equal(fake.committed, false);
+  assert.equal(fake.rolledBack, true);
+  assert.equal(fake.statements.some(({ sql }) => sql.includes('DELETE FROM users')), false);
+});
+
+test('System Administrator without user-management permission cannot delete accounts', async (t) => {
+  const fake = mockDeleteConnection(t);
+  const app = createAdminApp({
+    id: 10,
+    roles: ['system_admin'],
+    permissions: [],
+  });
+  const response = await request(app)
+    .post('/admin/users/42/delete')
+    .set('Accept', 'application/json');
+
+  assert.equal(response.status, 403);
+  assert.equal(fake.committed, false);
+  assert.equal(fake.statements.some(({ sql }) => sql.includes('DELETE FROM users')), false);
+});
+
+test('the configured bootstrap administrator account is protected', async (t) => {
+  const previousEmail = process.env.SEED_ADMIN_EMAIL;
+  process.env.SEED_ADMIN_EMAIL = 'root-admin@example.test';
+  t.after(() => {
+    if (previousEmail === undefined) delete process.env.SEED_ADMIN_EMAIL;
+    else process.env.SEED_ADMIN_EMAIL = previousEmail;
+  });
+  const fake = mockDeleteConnection(t, { email: 'ROOT-ADMIN@example.test' });
+  const app = createAdminApp({
+    id: 10,
+    roles: ['system_admin'],
+    permissions: ['system.user_manage'],
+  });
+  const response = await request(app)
+    .post('/admin/users/42/delete')
+    .set('Accept', 'application/json')
+    .set('X-Requested-With', 'XMLHttpRequest');
+
+  assert.equal(response.status, 409);
+  assert.match(response.body.message, /bootstrap System Administrator account is protected/);
+  assert.equal(fake.committed, false);
+  assert.equal(fake.rolledBack, true);
+  assert.equal(fake.statements.some(({ sql }) => sql.includes('DELETE FROM users')), false);
+});
+
+test('foreign-key restrictions return a clear error and roll back all deletion writes', async (t) => {
+  const fake = mockDeleteConnection(t, { failOnDelete: 'ER_ROW_IS_REFERENCED_2' });
+  const app = createAdminApp({
+    id: 10,
+    roles: ['system_admin'],
+    permissions: ['system.user_manage'],
+  });
+  const response = await request(app)
+    .post('/admin/users/42/delete')
+    .set('Accept', 'application/json')
+    .set('X-Requested-With', 'XMLHttpRequest');
+
+  assert.equal(response.status, 409);
+  assert.match(response.body.message, /still referenced by records/);
+  assert.equal(fake.committed, false);
+  assert.equal(fake.rolledBack, true);
+});
+
+test('a user delete that affects no row cannot report success', async (t) => {
+  const fake = mockDeleteConnection(t, { deleteAffectedRows: 0 });
+  const app = createAdminApp({
+    id: 10,
+    roles: ['system_admin'],
+    permissions: ['system.user_manage'],
+  });
+  const response = await request(app)
+    .post('/admin/users/42/delete')
+    .set('Accept', 'application/json')
+    .set('X-Requested-With', 'XMLHttpRequest');
+
+  assert.equal(response.status, 409);
+  assert.equal(response.body.success, false);
+  assert.match(response.body.message, /account was not deleted/);
+  assert.equal(fake.committed, false);
+  assert.equal(fake.rolledBack, true);
+});
+
+test('schema migration preserves academic-year assignment rows without retaining deleted user references', () => {
+  const root = path.join(__dirname, '..');
+  const schema = fs.readFileSync(path.join(root, 'database', 'schema.sql'), 'utf8');
+  const migration = fs.readFileSync(
+    path.join(root, 'database', 'migrations', '036_preserve_organization_year_member_history.sql'),
+    'utf8'
+  );
+
+  const yearMembersTable = schema.match(/CREATE TABLE IF NOT EXISTS `organization_year_members` \([\s\S]*?\n\) ENGINE=/);
+  assert.ok(yearMembersTable);
+  assert.match(yearMembersTable[0], /`user_id` BIGINT NULL/);
+  assert.match(yearMembersTable[0], /fk_org_year_member_user` FOREIGN KEY \(`user_id`\).*ON DELETE SET NULL/);
+  assert.match(migration, /MODIFY `user_id` BIGINT NULL/);
+  assert.match(migration, /ON DELETE SET NULL/);
+  assert.match(migration, /036_preserve_organization_year_member_history/);
+});
+
+test('delete confirmation names the selected user and cancellation sends no request', async () => {
+  const root = path.join(__dirname, '..');
+  const html = await ejs.renderFile(path.join(root, 'views', 'admin', 'users.ejs'), {
+    csrfToken: 'test-token',
+    users: [{
+      id: 42,
+      first_name: 'Taylor',
+      last_name: 'Student',
+      email: 'taylor@example.test',
+      role_names: 'student',
+      account_status: 'active',
+      created_at: new Date('2026-01-01T00:00:00Z'),
+    }],
+    roleOptions: [],
+    accountStatuses: [],
+    filters: { search: '', role: '', status: '' },
+    canViewUserAdministration: true,
+    canManageUsers: true,
+    currentUser: { id: 10 },
+  });
+  assert.match(html, /data-user-name="Taylor Student"/);
+  assert.match(html, /action="\/admin\/users\/42\/delete" class="inline-form" data-admin-user-delete/);
+  assert.match(html, /data-confirm-title="Delete this user account\?"/);
+  assert.match(html, /data-confirm-message="Delete Taylor Student\?/);
+  assert.match(html, /role="region" aria-label="User accounts" tabindex="0"/);
+  assert.match(html, /View \/ Edit/);
+
+  const styles = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
+  assert.match(styles, /\.page-admin-users \.admin-filters\s*\{\s*display:\s*grid;/);
+  assert.match(styles, /\.page-admin-users \.data-table th,\s*\.page-admin-users \.data-table td\s*\{[^}]*overflow-wrap:\s*anywhere;/);
+  assert.match(styles, /@media \(max-width: 760px\)[\s\S]*?\.page-admin-users \.admin-filters\s*\{\s*grid-template-columns:/);
+  const sharedStyles = fs.readFileSync(path.join(root, 'public', 'css', 'components.css'), 'utf8');
+  assert.match(sharedStyles, /\.confirmation-dialog::backdrop/);
+
+  const script = fs.readFileSync(path.join(root, 'public', 'js', 'admin-user-delete.js'), 'utf8');
+  let submitHandler;
+  let fetchCalls = 0;
+  let prevented = false;
+  let confirmationOptions;
+  const button = {
+    disabled: false,
+    textContent: 'Delete',
+    dataset: {},
+  };
+  const form = {
+    dataset: {
+      userName: 'Taylor Student',
+      confirmContext: 'Delete user',
+      confirmTitle: 'Delete this user account?',
+      confirmMessage: 'Delete Taylor Student?',
+      confirmLabel: 'Delete user',
+      confirmVariant: 'danger',
+    },
+    getAttribute: () => null,
+    hasAttribute: () => false,
+    setAttribute() {},
+    removeAttribute() {},
+    querySelector: (selector) => selector.includes('button') ? button : null,
+  };
+  const document = {
+    addEventListener: (eventName, handler) => {
+      if (eventName === 'submit') submitHandler = handler;
+    },
+  };
+  vm.runInNewContext(script, {
+    document,
+    window: {
+      OrbitConfirm: {
+        confirm: async (options) => {
+          confirmationOptions = options;
+          return false;
+        },
+      },
+    },
+    fetch: () => { fetchCalls += 1; throw new Error('Canceled action must not send a request'); },
+    console,
+    URLSearchParams,
+    FormData,
+  });
+
+  await submitHandler({
+    target: { closest: () => form },
+    preventDefault: () => { prevented = true; },
+  });
+  assert.equal(prevented, true);
+  assert.equal(JSON.stringify(confirmationOptions), JSON.stringify({
+    context: 'Delete user',
+    title: 'Delete this user account?',
+    message: 'Delete Taylor Student?',
+    confirmLabel: 'Delete user',
+    variant: 'danger',
+  }));
+  assert.equal(fetchCalls, 0);
+  assert.equal(button.disabled, false);
+});
+
+test('user list explains when deletion is unavailable for self or missing permission', async () => {
+  const root = path.join(__dirname, '..');
+  const user = {
+    id: 42,
+    first_name: 'Taylor',
+    last_name: 'Student',
+    email: 'taylor@example.test',
+    role_names: 'student',
+    account_status: 'active',
+    created_at: new Date('2026-01-01T00:00:00Z'),
+  };
+  const commonLocals = {
+    csrfToken: 'test-token',
+    users: [user],
+    roleOptions: [],
+    accountStatuses: [],
+    filters: { search: '', role: '', status: '' },
+    canViewUserAdministration: true,
+  };
+
+  const selfHtml = await ejs.renderFile(path.join(root, 'views', 'admin', 'users.ejs'), {
+    ...commonLocals,
+    canManageUsers: true,
+    currentUser: { id: 42 },
+  });
+  assert.match(selfHtml, /<button type="button" class="button button--danger button--small" disabled>Delete<\/button>/);
+  assert.match(selfHtml, /You cannot delete your own account\./);
+  assert.doesNotMatch(selfHtml, /action="\/admin\/users\/42\/delete"/);
+
+  const permissionHtml = await ejs.renderFile(path.join(root, 'views', 'admin', 'users.ejs'), {
+    ...commonLocals,
+    canManageUsers: false,
+    currentUser: { id: 10 },
+  });
+  assert.match(permissionHtml, /You need user-management permission to delete accounts\./);
+  assert.doesNotMatch(permissionHtml, /action="\/admin\/users\/42\/delete"/);
+});
+
+test('user detail view lays out account editing and permissions responsively', async () => {
+  const root = path.join(__dirname, '..');
+  const html = await ejs.renderFile(path.join(root, 'views', 'admin', 'user-detail.ejs'), {
+    user: {
+      id: 42,
+      fullName: 'Taylor Student',
+      first_name: 'Taylor',
+      last_name: 'Student',
+      username: 'taylor',
+      email: 'taylor@example.test',
+      account_status: 'active',
+      roleNames: ['student'],
+    },
+    accountStatuses: ['active', 'pending', 'suspended'],
+    collegeDepartments: [],
+    hasAmbiguousCollegeDepartment: false,
+    allRoles: [],
+    allPermissions: ['system.user_manage'],
+    permissionDetails: {
+      'system.user_manage': { label: 'Manage users', description: 'Manage user accounts.' },
+    },
+    userPermissions: [],
+    canManageUsers: true,
+    canManagePermissions: true,
+    currentUser: { id: 10 },
+    csrfToken: 'test-token',
+  });
+  const styles = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
+
+  assert.match(html, /class="page-header admin-page-header"/);
+  assert.match(html, /Taylor Student/);
+  assert.match(html, /href="\/admin\/users">Back to User Management/);
+  assert.match(html, /class="admin-user-detail-grid"/);
+  assert.match(html, /Account Status/);
+  assert.match(html, /Global Roles/);
+  assert.match(html, /College Department/);
+  assert.match(html, /Direct Permission Grants/);
+  assert.match(html, /Danger Zone/);
+  assert.match(styles, /\.admin-user-detail-grid\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(styles, /\.admin-user-detail-grid > \.bento-card--danger\s*\{\s*grid-column:\s*1\s*\/\s*-1;/);
+  assert.match(styles, /@media \(max-width: 760px\)[\s\S]*?\.admin-user-detail-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+});
+
+test('confirmed deletion shows loading state and blocks duplicate submissions', async () => {
+  const script = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'admin-user-delete.js'), 'utf8');
+  let submitHandler;
+  let fetchCalls = 0;
+  let busy = null;
+  let confirming = false;
+  let location;
+  let resolveFetch;
+  let confirmCalls = 0;
+  const feedback = { hidden: true, className: '', textContent: '', classList: { add() {} } };
+  const button = { disabled: false, textContent: 'Delete', dataset: {} };
+  const form = {
+    dataset: { userName: 'Taylor Student' },
+    action: '/admin/users/42/delete',
+    getAttribute: () => busy,
+    hasAttribute: (name) => name === 'data-delete-confirming' ? confirming : busy === 'true',
+    setAttribute: (name, value) => {
+      if (name === 'data-delete-confirming') confirming = true;
+      if (name === 'aria-busy') busy = value;
+    },
+    removeAttribute: (name) => {
+      if (name === 'data-delete-confirming') confirming = false;
+      if (name === 'aria-busy') busy = null;
+    },
+    querySelector: (selector) => selector.startsWith('button') ? button : feedback,
+  };
+  class FakeFormData {
+    [Symbol.iterator]() {
+      return [['_csrf', 'test-token']][Symbol.iterator]();
+    }
+  }
+  const document = {
+    addEventListener: (eventName, handler) => {
+      if (eventName === 'submit') submitHandler = handler;
+    },
+  };
+  vm.runInNewContext(script, {
+    document,
+    window: {
+      OrbitConfirm: {
+        confirm: async () => {
+          confirmCalls += 1;
+          return true;
+        },
+      },
+      location: { assign: (destination) => { location = destination; } },
+    },
+    fetch: () => {
+      fetchCalls += 1;
+      return new Promise((resolve) => { resolveFetch = resolve; });
+    },
+    console,
+    URLSearchParams,
+    FormData: FakeFormData,
+  });
+  const submitEvent = () => ({
+    target: { closest: () => form },
+    preventDefault() {},
+  });
+
+  const firstSubmission = submitHandler(submitEvent());
+  const secondSubmission = submitHandler(submitEvent());
+  await Promise.all([firstSubmission, secondSubmission]);
+  assert.equal(confirmCalls, 1);
+  assert.equal(fetchCalls, 1);
+  assert.equal(button.disabled, true);
+  assert.equal(button.textContent, 'Deleting...');
+  assert.equal(busy, 'true');
+  assert.equal(feedback.hidden, false);
+  assert.equal(feedback.textContent, 'Deleting user...');
+
+  resolveFetch({
+    ok: true,
+    text: async () => JSON.stringify({
+      success: true,
+      message: 'User deleted successfully.',
+      redirectUrl: '/admin/users',
+    }),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(location, '/admin/users');
+});

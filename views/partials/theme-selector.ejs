@@ -1,0 +1,16 @@
+<li class="site-nav__theme-item">
+  <div class="theme-selector" role="group" aria-label="Color theme">
+    <span class="theme-selector__label">Theme</span>
+    <div class="theme-selector__options">
+      <button class="theme-selector__option" type="button" data-theme-choice="light" aria-pressed="false" aria-label="Light mode" title="Light mode">
+        <%- include('nav-icon', { name: 'sun' }) %><span>Light</span>
+      </button>
+      <button class="theme-selector__option" type="button" data-theme-choice="dark" aria-pressed="false" aria-label="Dark mode" title="Dark mode">
+        <%- include('nav-icon', { name: 'moon' }) %><span>Dark</span>
+      </button>
+      <button class="theme-selector__option" type="button" data-theme-choice="system" aria-pressed="true" aria-label="System default" title="System default">
+        <%- include('nav-icon', { name: 'monitor' }) %><span>System</span>
+      </button>
+    </div>
+  </div>
+</li>

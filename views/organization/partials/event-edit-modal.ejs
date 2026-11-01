@@ -1,0 +1,34 @@
+<% const editEvent = locals.event || null; %>
+<% const editDocuments = locals.eligibleEventDocuments || []; %>
+<% const editMaxPosterBytes = locals.maxPosterBytes || 5 * 1024 * 1024; %>
+<dialog class="event-create-dialog" data-event-edit-dialog aria-labelledby="event-edit-title"
+  data-open-on-load="<%= locals.eventEditOpen ? 'true' : 'false' %>"
+  data-event-status="<%= editEvent ? editEvent.status : '' %>"
+  data-document-name="<%= editEvent ? editEvent.approved_proposal_document_name || '' : '' %>"
+  data-document-url="<%= editEvent && editEvent.approved_proposal_document_id ? `/organizations/${organization.id}/documents/${editEvent.approved_proposal_document_id}/download` : '' %>">
+  <form class="event-create-dialog__content workspace-form" data-event-edit-form novalidate action="/organizations/<%= organization.id %>/events/<%= editEvent ? editEvent.id : 'invalid' %>/update" method="POST" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <header class="event-create-dialog__header">
+      <div>
+        <p class="eyebrow"><%= organization.name %></p>
+        <h2 id="event-edit-title" data-event-edit-title>Edit event</h2>
+        <p>Save incomplete changes as a draft, or publish only after completing all required details.</p>
+      </div>
+      <button class="event-create-dialog__close" type="button" data-close-event-edit-modal aria-label="Close">×</button>
+    </header>
+    <p class="event-document-current" data-event-document-current <%= editEvent && editEvent.approved_proposal_document_name ? '' : 'hidden' %>>
+      Currently attached: <strong data-event-document-name><%= editEvent ? editEvent.approved_proposal_document_name || '' : '' %></strong>
+      <a class="text-link" data-event-document-link href="<%= editEvent && editEvent.approved_proposal_document_id ? `/organizations/${organization.id}/documents/${editEvent.approved_proposal_document_id}/download` : '' %>" target="_blank" rel="noopener">Open current document</a>
+    </p>
+    <%- include('event-form-fields', { organization, event: null, values: locals.eventEditValues || { category: 'General', waitlistEnabled: '1' }, errors: locals.eventEditErrors || {}, maxPosterBytes: editMaxPosterBytes, eligibleEventDocuments: editDocuments, formIdPrefix: 'edit-event' }) %>
+    <div class="workspace-actions">
+      <button class="button button--secondary" type="submit" name="eventAction" value="draft" data-save-event-draft <%= editEvent && editEvent.status !== 'draft' ? 'hidden' : '' %>>Save as Draft</button>
+      <button class="button button--primary" type="submit" name="eventAction" value="publish" data-publish-event
+        data-confirm-context="Publish event"
+        data-confirm-title="Publish this event?"
+        data-confirm-message="Publish this event now? An active Approved Document from this organization's Organization Documents is required."
+        data-confirm-label="Publish event"><span data-publish-event-label>Publish event</span></button>
+      <button class="button button--secondary" type="button" data-close-event-edit-modal>Cancel</button>
+    </div>
+  </form>
+</dialog>

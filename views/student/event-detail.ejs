@@ -1,0 +1,53 @@
+<div class="workspace-page">
+  <header class="workspace-page__heading">
+    <div><p class="eyebrow"><%= event.organization_name %></p><h1><%= event.title %></h1><p><%= event.summary || '' %></p></div>
+    <a class="button button--secondary" href="/student/activities">Back to activities</a>
+  </header>
+
+  <section class="workspace-grid">
+    <article class="bento-card workspace-panel">
+      <img class="event-poster" src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>">
+      <h2>Activity details</h2>
+      <p><%= event.description || event.summary || 'No additional description has been provided.' %></p>
+      <dl class="account-details-grid">
+        <div class="account-detail-item"><dt class="caption">When</dt><dd><time datetime="<%= new Date(event.start_at).toISOString() %>"><%= new Date(event.start_at).toLocaleString() %></time> – <time datetime="<%= new Date(event.end_at).toISOString() %>"><%= new Date(event.end_at).toLocaleString() %></time></dd></div>
+        <div class="account-detail-item"><dt class="caption">Where</dt><dd><%= event.location %></dd></div>
+        <div class="account-detail-item"><dt class="caption">Category</dt><dd><%= event.category || 'General' %></dd></div>
+        <div class="account-detail-item"><dt class="caption">Organizer</dt><dd><a class="text-link" href="/student/organizations/<%= event.organization_id %>"><%= event.organization_name %></a></dd></div>
+        <div class="account-detail-item"><dt class="caption">Availability</dt><dd><%= event.availability.badge %></dd></div>
+        <div class="account-detail-item"><dt class="caption">Places</dt><dd><%= event.availability.capacity === null ? 'No capacity limit' : `${event.availability.seatsRemaining} remaining` %></dd></div>
+      </dl>
+    </article>
+
+    <aside class="bento-card workspace-panel">
+      <h2>Registration</h2>
+      <% if (!locals.currentUser && event.availability.canRegister) { %>
+        <p>Sign in to register for this activity.</p>
+        <a class="button button--primary" href="/login?returnTo=<%= encodeURIComponent(`/student/activities/${event.id}`) %>">Sign in to register</a>
+      <% } else if (!locals.currentUser) { %>
+        <p>Registration is not available for this activity.</p>
+      <% } else if (event.user_registration_status === 'registered') { %>
+        <p>You are registered for this activity.</p>
+        <form action="/student/activities/<%= event.id %>/cancel-registration" method="POST" data-confirm-context="Cancel registration" data-confirm-title="Cancel your registration?" data-confirm-message="Cancel your registration for “<%= event.title %>”?" data-confirm-label="Cancel registration" data-confirm-variant="danger">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button class="button button--secondary" type="submit">Cancel registration</button>
+        </form>
+      <% } else if (event.user_registration_status === 'waitlisted') { %>
+        <p>You are on the waitlist<% if (event.user_waitlist_pos) { %> at position #<%= event.user_waitlist_pos %><% } %>.</p>
+        <form action="/student/activities/<%= event.id %>/cancel-registration" method="POST" data-confirm-context="Leave waitlist" data-confirm-title="Leave this waitlist?" data-confirm-message="Remove yourself from the waitlist for “<%= event.title %>”?" data-confirm-label="Leave waitlist" data-confirm-variant="danger">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button class="button button--secondary" type="submit">Leave waitlist</button>
+        </form>
+      <% } else if (event.availability.canRegister) { %>
+        <% if (event.availability.isFull) { %><p>This activity is full; registration will add you to the waitlist.</p><% } else { %><p>Registration is currently available.</p><% } %>
+        <form action="/student/activities/<%= event.id %>/register" method="POST">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button class="button button--primary" type="submit"><%= event.availability.isFull ? 'Join waitlist' : 'Register for activity' %></button>
+        </form>
+      <% } else { %>
+        <p>Registration is not available for this activity.</p>
+      <% } %>
+      <p class="caption"><%= Number(event.registered_count || 0) %> registered<% if (event.capacity !== null) { %> � capacity <%= event.capacity %><% } %></p>
+    </aside>
+  </section>
+</div>

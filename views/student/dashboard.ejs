@@ -1,0 +1,207 @@
+<div class="page-student-dashboard">
+  
+  <%# Section 1: Welcome & Summary Bento Grid %>
+  <section class="bento-grid dashboard-hero-grid" aria-labelledby="welcome-title">
+    
+    <%# Hero Welcome Card %>
+    <article class="bento-card bento-card--large dashboard-welcome-card" data-magic-bento-card>
+      <div class="dashboard-welcome-card__head">
+        <p class="eyebrow">Student portal Â SSC-coordinated engagement</p>
+        <h1 id="welcome-title" class="dashboard-welcome-card__title">
+          Welcome back, <%= user.firstName %>!
+        </h1>
+        <p class="dashboard-welcome-card__lead">
+          Connect with recognized campus organizations, discover published activities, and manage your official CSPC participation history.
+        </p>
+      </div>
+
+      <div class="hero__actions">
+        <a class="button button--primary" href="/student/activities">Browse Activities</a>
+        <a class="button button--secondary" href="/student/organizations">Explore Organizations</a>
+      </div>
+    </article>
+
+    <%# Metrics Summary Cards %>
+    <div class="dashboard-metrics-stack">
+      <div class="bento-grid bento-grid--metrics">
+        <article class="bento-card metric-card" data-magic-bento-card>
+          <span class="caption">Upcoming Activities</span>
+          <p class="metric-card__value"><%= metrics.upcomingEvents %></p>
+          <a class="text-link caption" href="/student/activities?availability=upcoming">View schedule &rarr;</a>
+        </article>
+
+        <article class="bento-card metric-card" data-magic-bento-card>
+          <span class="caption">Verified Attendance</span>
+          <p class="metric-card__value"><%= metrics.verifiedParticipation %></p>
+          <a class="text-link caption" href="/student/participation">Participation record &rarr;</a>
+        </article>
+
+        <article class="bento-card metric-card" data-magic-bento-card>
+          <span class="caption">Pending Applications</span>
+          <p class="metric-card__value"><%= metrics.pendingApplications %></p>
+          <a class="text-link caption" href="/student/membership-applications">Track status &rarr;</a>
+        </article>
+
+        <article class="bento-card metric-card" data-magic-bento-card>
+          <span class="caption">Unread Notifications</span>
+          <p class="metric-card__value"><%= metrics.unreadNotifications %></p>
+          <a class="text-link caption" href="/student/notifications">Notification center &rarr;</a>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <%# Section 2: Upcoming Registered Activities & Recent Notifications %>
+  <section class="dashboard-section">
+    <div class="bento-grid dashboard-overview-grid">
+      
+      <%# Upcoming Registered Events (Span 8) %>
+      <div class="bento-card bento-card--large dashboard-registered-card">
+        <header class="section-heading-row">
+          <div>
+            <p class="eyebrow">My Registered Schedule</p>
+            <h2 class="card-title">Upcoming Activities</h2>
+          </div>
+          <a class="text-link caption" href="/student/activities">Browse all</a>
+        </header>
+
+        <% if (upcomingRegistered && upcomingRegistered.length > 0) { %>
+          <div class="activity-cards-list">
+            <% upcomingRegistered.forEach(function(item) { %>
+              <article class="activity-item-card" data-magic-bento-card>
+                <img class="event-poster" src="<%= item.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= item.poster_path ? `Poster for ${item.title}` : 'Event poster placeholder' %>">
+                <div class="activity-item-card__header">
+                  <span class="pill pill--dark"><%= item.category || 'General' %></span>
+                  <span class="pill pill--<%= item.registration_status === 'registered' ? 'success' : 'accent' %>">
+                    <%= item.registration_status === 'registered' ? 'Confirmed' : 'Waitlisted #' + item.waitlist_position %>
+                  </span>
+                </div>
+                <h3 class="activity-item-card__title">
+                  <a href="/student/activities/<%= item.id %>"><%= item.title %></a>
+                </h3>
+                <p class="caption">
+                  Organized by <strong><%= item.organization_name %></strong> &middot; <%= item.location %>
+                </p>
+                <div class="activity-item-card__footer">
+                  <span class="caption activity-meta-item">
+                    <%- include('../partials/nav-icon', { name: 'calendar' }) %>
+                    <%= new Date(item.start_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) %>
+                  </span>
+                  <a class="button button--secondary button--small" href="/student/activities/<%= item.id %>">View Details</a>
+                </div>
+              </article>
+            <% }); %>
+          </div>
+        <% } else { %>
+          <div class="empty-state">
+            <p class="empty-state__title">No upcoming event registrations</p>
+            <p class="caption">
+              You haven't registered for any upcoming activities yet. Explore our published activity feed to join seminars, workshops, and campus events.
+            </p>
+            <div class="dashboard-empty-actions">
+              <a class="button button--primary button--small" href="/student/activities">Discover Activities</a>
+            </div>
+          </div>
+        <% } %>
+      </div>
+
+      <%# Recent Notifications (Span 4) %>
+      <aside class="bento-card bento-card--muted dashboard-notifs-aside">
+        <header class="section-heading-row">
+          <div>
+            <span class="pill">Alerts</span>
+            <h2 class="card-title dashboard-notifs-title">Recent Updates</h2>
+          </div>
+          <a class="text-link caption" href="/student/notifications">View all (<%= metrics.unreadNotifications %>)</a>
+        </header>
+
+        <% if (recentNotifications && recentNotifications.length > 0) { %>
+          <div class="notif-feed">
+            <% recentNotifications.forEach(function(notif) { %>
+              <div class="notif-mini-card<% if (!notif.read_at) { %> notif-mini-card--unread<% } %>">
+                <div class="notif-mini-card__top">
+                  <strong class="notif-mini-card__title"><%= notif.title %></strong>
+                  <% if (!notif.read_at) { %><% } %>
+                </div>
+                <p class="caption"><%= notif.message %></p>
+                <span class="caption notif-time">
+                  <%= new Date(notif.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) %>
+                </span>
+              </div>
+            <% }); %>
+          </div>
+        <% } else { %>
+          <div class="empty-state">
+            <p class="empty-state__title">All caught up!</p>
+            <p class="caption">No notifications to display right now.</p>
+          </div>
+        <% } %>
+
+        <div class="divider"></div>
+
+        <div class="quick-link-box">
+          <span class="caption">Have pending membership applications?</span>
+          <a class="text-link caption" href="/student/membership-applications">Track organization review status &rarr;</a>
+        </div>
+      </aside>
+
+    </div>
+  </section>
+
+  <%# Section 3: Featured Upcoming Published Activities %>
+  <section class="dashboard-section" aria-labelledby="featured-activities-title">
+    <div class="bento-card bento-card--large">
+      <header class="section-heading-row">
+        <div>
+          <p class="eyebrow">Discover Activities</p>
+          <h2 id="featured-activities-title" class="section-heading__title">Published Campus Opportunities</h2>
+        </div>
+        <a class="button button--secondary button--small" href="/student/activities">View Full Feed &rarr;</a>
+      </header>
+
+      <% if (featuredActivities && featuredActivities.length > 0) { %>
+        <div class="featured-grid">
+          <% featuredActivities.forEach(function(activity) { %>
+            <article class="bento-card bento-card--muted featured-card" data-magic-bento-card>
+              <img class="event-poster" src="<%= activity.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= activity.poster_path ? `Poster for ${activity.title}` : 'Event poster placeholder' %>">
+              <div class="featured-card__head">
+                <span class="pill"><%= activity.category %></span>
+                <span class="pill pill--<%= activity.availability.badgeType %>">
+                  <%= activity.availability.badge %>
+                </span>
+              </div>
+
+              <h3 class="card-title featured-card__title">
+                <a href="/student/activities/<%= activity.id %>"><%= activity.title %></a>
+              </h3>
+
+              <p class="caption featured-card__summary">
+                <%= activity.summary %>
+              </p>
+
+              <div class="divider featured-card__divider"></div>
+
+              <div class="featured-card__meta">
+                <p class="caption activity-meta-item"><%- include('../partials/nav-icon', { name: 'building' }) %><strong><%= activity.organization_name %></strong></p>
+                <p class="caption activity-meta-item"><%- include('../partials/nav-icon', { name: 'map-pin' }) %><%= activity.location %></p>
+                <p class="caption activity-meta-item"><%- include('../partials/nav-icon', { name: 'calendar' }) %><%= new Date(activity.start_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) %></p>
+              </div>
+
+              <div class="featured-card__actions">
+                <a class="button button--primary button--full button--small" href="/student/activities/<%= activity.id %>">
+                  <%= activity.user_registration_status ? 'View Registration' : 'View & Register' %>
+                </a>
+              </div>
+            </article>
+          <% }); %>
+        </div>
+      <% } else { %>
+        <div class="empty-state">
+          <p class="empty-state__title">No events available yet</p>
+          <p class="caption">Published events will appear here when organizations make them available.</p>
+        </div>
+      <% } %>
+    </div>
+  </section>
+
+</div>

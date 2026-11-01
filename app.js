@@ -1,0 +1,107 @@
+const path = require('path');
+const express = require('express');
+const helmet = require('helmet');
+
+const { loadConfig } = require('./config/env');
+const { sessionMiddleware } = require('./config/session');
+const { csrfProtection, attachCsrfToken, handleCsrfError } = require('./middleware/csrf');
+const attachCurrentUser = require('./middleware/attach-current-user');
+const attachNotificationCount = require('./middleware/attach-notification-count');
+const flashMiddleware = require('./middleware/flash');
+const renderPage = require('./middleware/render-page');
+const notFound = require('./middleware/not-found');
+const errorHandler = require('./middleware/error-handler');
+
+const publicRoutes = require('./routes/public.routes');
+const authRoutes = require('./routes/auth.routes');
+const accountRoutes = require('./routes/account.routes');
+const studentRoutes = require('./routes/student.routes');
+const notificationRoutes = require('./routes/notifications.routes');
+const organizationWorkspaceRoutes = require('./routes/organization-workspace.routes');
+const devRoutes = require('./routes/dev.routes');
+
+const config = loadConfig();
+const app = express();
+
+// Configure trusted reverse proxy narrowly if enabled
+if (config.trustProxy) {
+  app.set('trust proxy', 1);
+}
+
+app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, 'views'));
+
+// Allows the Inter font and stock imagery used by the landing page Drift Wall.
+// The upgrade-insecure-requests directive is only useful behind HTTPS, so it
+// is skipped in development where the app is served over plain http://localhost.
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        'default-src': ["'self'"],
+        'style-src': ["'self'", 'https://fonts.googleapis.com'],
+        'font-src': ["'self'", 'https://fonts.gstatic.com'],
+        'img-src': [
+          "'self'",
+          'data:',
+          'blob:',
+          'https://googleusercontent.com',
+          'https://*.googleusercontent.com',
+          'https://picsum.photos',
+          'https://fastly.picsum.photos',
+        ],
+        'upgrade-insecure-requests': config.isProduction ? [] : null,
+      },
+    },
+  })
+);
+
+app.use(express.urlencoded({ extended: false, limit: '100kb' }));
+app.use(express.json({ limit: '100kb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+app.use((req, res, next) => {
+  res.set({
+    'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+    Pragma: 'no-cache',
+    Expires: '0',
+  });
+  next();
+});
+app.use(renderPage);
+
+// 1. Session store (persistent MySQL)
+app.use(sessionMiddleware);
+
+// 2. Load the authenticated user before CSRF checks so unauthenticated requests
+// to protected routes can be handled by those routes' authentication guards.
+app.use(attachCurrentUser);
+
+// 3. CSRF protection & token exposure to templates
+app.use(csrfProtection);
+app.use(attachCsrfToken);
+
+// 4. User authentication context & session flash consumer
+app.use(attachNotificationCount);
+app.use(flashMiddleware);
+
+// 5. Application routes
+app.use(publicRoutes);
+app.use(authRoutes);
+app.use('/account', accountRoutes);
+app.use('/notifications', notificationRoutes);
+app.use('/student', studentRoutes);
+app.use('/organizations', organizationWorkspaceRoutes);
+// Register admin routes
+const adminRoutes = require('./routes/admin.routes');
+app.use('/admin', adminRoutes);
+
+if (!config.isProduction) {
+  app.use('/dev', devRoutes);
+}
+
+// 6. Error handling pipeline
+app.use(handleCsrfError);
+app.use(notFound);
+app.use(errorHandler);
+
+module.exports = app;

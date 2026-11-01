@@ -1,0 +1,24 @@
+<div class="workspace-page workspace-page--with-nav">
+  <%- include('partials/nav') %>
+  <header class="workspace-page__heading">
+    <div>
+      <p class="eyebrow"><%= organization.name %></p>
+      <h1><%= event ? 'Edit event' : 'Create event' %></h1>
+      <p>Complete the event details. Save a draft to continue later, or publish using the existing event workflow.</p>
+    </div>
+    <a class="button button--secondary" href="/organizations/<%= organization.id %>/calendar">Back to calendar</a>
+  </header>
+  <form class="bento-card workspace-form" novalidate action="<%= event ? `/organizations/${organization.id}/events/${event.id}/update` : `/organizations/${organization.id}/events` %>" method="POST" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <%- include('partials/event-form-fields', { organization, event, values, errors, maxPosterBytes, eligibleEventDocuments: typeof eligibleEventDocuments === 'undefined' ? [] : eligibleEventDocuments }) %>
+    <div class="workspace-actions">
+      <% if (!event || event.status === 'draft') { %><button class="button button--secondary" type="submit" name="eventAction" value="draft">Save as Draft</button><% } %>
+      <button class="button button--primary" type="submit" name="eventAction" value="publish"
+        data-confirm-context="Publish event"
+        data-confirm-title="Publish this event?"
+        data-confirm-message="Publish “<%= values.title || (event && event.title) || 'Untitled event' %>”? An active Approved Document from this organization's Organization Documents is required."
+        data-confirm-label="Publish event"><%= event ? 'Save and publish changes' : 'Publish event' %></button>
+      <a class="button button--secondary" href="/organizations/<%= organization.id %>/calendar">Cancel</a>
+    </div>
+  </form>
+</div>

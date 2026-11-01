@@ -1,0 +1,1027 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const path = require('node:path');
+const ejs = require('ejs');
+const request = require('supertest');
+const express = require('express');
+const { pool } = require('../config/database');
+const app = require('../app');
+const organizationWorkspaceRouter = require('../routes/organization-workspace.routes');
+const studentRouter = require('../routes/student.routes');
+const notificationRouter = require('../routes/notifications.routes');
+const organizationsController = require('../controllers/organizations.controller');
+const renderPage = require('../middleware/render-page');
+const { resolveActiveNav, resolveBreadcrumbs } = require('../utils/navigation');
+const auditService = require('../services/audit.service');
+
+const root = path.join(__dirname, '..');
+
+test('navigation active states follow routes for all portal roles', () => {
+  const routeStates = [
+    ['/admin', 'admin-dashboard'],
+    ['/admin/organization-academic-years', 'admin-organization-academic-years'],
+    ['/admin/organizations/4/academic-years/12', 'admin-organization-academic-years'],
+    ['/admin/organizations/create', 'admin-organizations'],
+    ['/admin/organizations/4', 'admin-organizations'],
+    ['/admin/users/4', 'admin-users'],
+    ['/admin/proposal-workflows', null],
+    ['/admin/proposal-reviewers', null],
+    ['/proposal-review', null],
+    ['/proposal-review/12', null],
+    ['/ssc', null],
+    ['/ssc/dashboard', null],
+    ['/ssc/governance', null],
+    ['/ssc/governance/proposals/7', null],
+    ['/ssc/calendar', null],
+    ['/student/dashboard', 'dashboard'],
+    ['/student/activities/2', 'activities'],
+    ['/student/organizations/3', 'organizations'],
+    ['/student/organizations/3/members/12', 'organizations'],
+    ['/student/participation', 'participation'],
+    ['/student/membership-applications', 'membership-applications'],
+    ['/student/notifications/5', 'notifications'],
+    ['/notifications', 'notifications'],
+    ['/notifications/5', 'notifications'],
+    ['/student/profile', 'profile'],
+    ['/account', null],
+    ['/organizations/7/workspace', 'workspace-workspace'],
+    ['/organizations/7/calendar?month=2026-06', 'workspace-calendar'],
+    ['/organizations/7/events?section=drafts', 'workspace-event-drafts'],
+    ['/organizations/7/events?section=registrations', 'workspace-event-registrations'],
+    ['/organizations/7/events/new', 'workspace-event-create'],
+    ['/organizations/7/events/8/registrations', 'workspace-event-registrations'],
+    ['/organizations/7/events/8/edit', 'workspace-events'],
+    ['/organizations/7/minutes/new', 'workspace-minutes'],
+    ['/organizations/9/workspace', 'workspace-workspace'],
+    ['/organizations/9/members', 'workspace-members'],
+    ['/organizations/9/applications', 'workspace-applications'],
+    ['/organizations/9/proposals/7', null],
+    ['/organizations/9/events/3/edit', 'workspace-events'],
+    ['/organizations/9/tasks', 'workspace-tasks'],
+    ['/organizations/9/my-tasks', 'workspace-my-tasks'],
+    ['/organizations/9/documents/3/download', 'workspace-documents'],
+  ];
+
+  for (const [pathname, expected] of routeStates) {
+    assert.equal(resolveActiveNav(pathname), expected, pathname);
+  }
+  assert.equal(resolveActiveNav('/organizations/7/settings'), null);
+  assert.equal(resolveActiveNav('/unknown'), null);
+
+  assert.deepEqual(
+    resolveBreadcrumbs('/organizations/9/proposals/7', {
+      memberships: [{ organization_id: 9, organization_name: 'College Student Council' }],
+    }),
+    [
+      { label: 'College Student Council', href: '/organizations/9/workspace' },
+      { label: 'Activity record', href: null },
+      { label: 'Activity record #7', href: null },
+    ]
+  );
+  assert.deepEqual(resolveBreadcrumbs('/'), []);
+  assert.deepEqual(resolveBreadcrumbs('/ssc/dashboard'), [{ label: 'Dashboard', href: null }]);
+  assert.deepEqual(
+    resolveBreadcrumbs('/student/organizations/4/members/12'),
+    [
+      { label: 'Student portal', href: '/student/dashboard' },
+      { label: 'Organization #4', href: '/student/organizations/4' },
+      { label: 'Members', href: null },
+    ]
+  );
+  assert.deepEqual(
+    resolveBreadcrumbs('/organizations/9/my-tasks', {
+      memberships: [{ organization_id: 9, organization_name: 'College Student Council' }],
+    }),
+    [
+      { label: 'College Student Council', href: '/organizations/9/workspace' },
+      { label: 'My Tasks', href: null },
+    ]
+  );
+  assert.deepEqual(
+    resolveBreadcrumbs('/organizations/9/tasks', {
+      memberships: [{ organization_id: 9, organization_name: 'College Student Council' }],
+    }),
+    [
+      { label: 'College Student Council', href: '/organizations/9/workspace' },
+      { label: 'Tasks', href: null },
+    ]
+  );
+  assert.deepEqual(
+    resolveBreadcrumbs('/organizations/9/tasks/4', {
+      memberships: [{ organization_id: 9, organization_name: 'College Student Council' }],
+    }),
+    [
+      { label: 'College Student Council', href: '/organizations/9/workspace' },
+      { label: 'Tasks', href: '/organizations/9/tasks' },
+      { label: 'Task #4', href: null },
+    ]
+  );
+  assert.deepEqual(
+    resolveBreadcrumbs('/some-section/4/tasks'),
+    [
+      { label: 'Some Section', href: '/some-section' },
+      { label: 'Tasks', href: null },
+    ]
+  );
+});
+
+test('shared system type branding stays compact and on one line responsively', async () => {
+  const brand = fs.readFileSync(path.join(root, 'views', 'partials', 'logo-branded.ejs'), 'utf8');
+  const componentCss = fs.readFileSync(path.join(root, 'public', 'css', 'components.css'), 'utf8');
+  const responsiveCss = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
+
+  assert.match(brand, /brand__subtitle[^>]*><%= locals\.brandSubtitle \|\| 'Student Organization Management System' %>/);
+  assert.match(componentCss, /\.brand__subtitle\s*\{[^}]*font-size:\s*9px;[^}]*line-height:\s*1\.1;[^}]*white-space:\s*nowrap;/);
+  assert.match(responsiveCss, /\.brand__text\s*\{\s*max-width:\s*none;/);
+  assert.doesNotMatch(responsiveCss, /\.brand__subtitle\s*\{\s*display:\s*none;/);
+});
+
+test('shared breadcrumbs omit unknown numeric placeholders and retain valid navigation labels', () => {
+  const user = {
+    memberships: [{ organization_id: 9, organization_name: 'College Student Council' }],
+  };
+  const paths = [
+    ['/student/dashboard', 'Dashboard'],
+    ['/organizations/9/workspace', 'College Student Council'],
+    ['/organizations/9/documents', 'Documents'],
+    ['/organizations/9/calendar', 'Calendar'],
+    ['/organizations/9/tasks', 'Tasks'],
+  ];
+
+  for (const [pathname, lastLabel] of paths) {
+    const breadcrumbs = resolveBreadcrumbs(pathname, user);
+    assert.equal(breadcrumbs[breadcrumbs.length - 1].label, lastLabel, pathname);
+    assert.ok(breadcrumbs.every((crumb) => !/^Record #\d+$/.test(crumb.label)), pathname);
+  }
+
+  const unknownNumericSegment = resolveBreadcrumbs('/some-section/4/tasks');
+  assert.deepEqual(unknownNumericSegment, [
+    { label: 'Some Section', href: '/some-section' },
+    { label: 'Tasks', href: null },
+  ]);
+});
+
+test('organization planning management routes are removed while retained record details remain available', async () => {
+  const proposalRoutes = organizationWorkspaceRouter.stack
+    .filter((layer) => layer.route && String(layer.route.path).includes('proposals'))
+    .map((layer) => layer.route.path);
+  assert.deepEqual(proposalRoutes, ['/:organizationId/proposals/:proposalId']);
+});
+
+test('primary navigation exposes role-appropriate destinations and route state', async () => {
+  const file = path.join(root, 'views', 'partials', 'header.ejs');
+  const adminHtml = await ejs.renderFile(file, {
+    currentUser: {
+      roles: ['system_admin'],
+      permissions: ['system.permission_manage', 'system.event_publication_review'],
+      memberships: [],
+    },
+    activeNav: resolveActiveNav('/admin'),
+    currentPath: '/admin',
+    csrfToken: 'test-token',
+  });
+  const organizationAdminHtml = await ejs.renderFile(file, {
+    currentUser: {
+      roles: ['system_admin'],
+      permissions: ['system.organization_manage'],
+      memberships: [],
+    },
+    activeNav: resolveActiveNav('/admin/organization-academic-years'),
+    currentPath: '/admin/organization-academic-years',
+    csrfToken: 'test-token',
+  });
+  const dashboardHtml = await ejs.renderFile(path.join(root, 'views', 'admin', 'dashboard.ejs'), {
+    stats: { userCount: 10, orgCount: 7, activeOrg: 7, pendingEventPublicationCount: 0 },
+    canViewUserAdministration: false,
+    canManageOrganizations: true,
+    canReviewEventPublications: true,
+  });
+
+  const studentHtml = await ejs.renderFile(file, {
+    currentUser: {
+      accountStatus: 'active',
+      roles: ['student'],
+      permissions: [],
+      memberships: [{
+        organization_id: 9, membership_role: 'member', organization_name: 'College Student Council',
+        membership_status: 'active', organization_status: 'active',
+        logo_path: '/uploads/organizations/council-logo.png',
+      }],
+    },
+    activeNav: resolveActiveNav('/organizations/9/proposals/7'),
+    currentPath: '/organizations/9/proposals/7',
+    csrfToken: 'test-token',
+  });
+  const sscHtml = await ejs.renderFile(file, {
+    currentUser: {
+      accountStatus: 'active',
+      roles: ['ssc_staff'],
+      permissions: ['organization.event_review'],
+      memberships: [],
+    },
+    activeNav: null,
+    currentPath: '/',
+    csrfToken: 'test-token',
+  });
+  const sscWorkspaceRouteHtml = await ejs.renderFile(file, {
+    currentUser: {
+      accountStatus: 'active',
+      roles: ['ssc_staff'],
+      permissions: [],
+      memberships: [
+        {
+          organization_id: 4,
+          organization_code: 'SSC',
+          membership_role: 'officer',
+          organization_name: 'Supreme Student Council',
+          logo_path: '/uploads/organizations/ssc-logo.png',
+          membership_status: 'active',
+          organization_status: 'active',
+        },
+        {
+          organization_id: 9,
+          organization_code: 'CSC',
+          membership_role: 'officer',
+          organization_name: 'College Student Council',
+          logo_path: '/uploads/organizations/csc-logo.png',
+          membership_status: 'active',
+          organization_status: 'active',
+        },
+      ],
+    },
+    activeNav: null,
+    currentPath: '/organizations/4/workspace',
+    workspaceReturnId: 4,
+    csrfToken: 'test-token',
+  });
+  const sscStudentWorkspaceHtml = await ejs.renderFile(file, {
+    currentUser: {
+      accountStatus: 'active',
+      roles: ['student', 'ssc_staff'],
+      permissions: [],
+      memberships: [{
+        organization_id: 4,
+        organization_code: 'SSC',
+        membership_role: 'officer',
+        organization_name: 'Supreme Student Council',
+        membership_status: 'active',
+        organization_status: 'active',
+      }],
+    },
+    activeNav: 'dashboard',
+    currentPath: '/student/dashboard',
+    workspaceReturnId: 4,
+    csrfToken: 'test-token',
+  });
+  const collegeCouncilStudentWorkspaceHtml = await ejs.renderFile(file, {
+    currentUser: {
+      accountStatus: 'active',
+      roles: ['student', 'college_council'],
+      permissions: [],
+      memberships: [{
+        organization_id: 9,
+        organization_code: 'CCS-SC',
+        membership_role: 'officer',
+        organization_name: 'College of Computer Studies Student Council',
+        membership_status: 'active',
+        organization_status: 'active',
+      }],
+    },
+    activeNav: 'dashboard',
+    currentPath: '/student/dashboard',
+    workspaceReturnId: 9,
+    csrfToken: 'test-token',
+  });
+  const governorHtml = await ejs.renderFile(file, {
+    currentUser: {
+      accountStatus: 'active',
+      roles: ['college_council'],
+      permissions: ['organization.activity_view'],
+      memberships: [{
+        organization_id: 9, membership_role: 'officer', organization_name: 'College Student Council',
+        membership_status: 'active', organization_status: 'active',
+      }],
+    },
+    activeNav: null,
+    currentPath: '/organizations/9/workspace',
+    csrfToken: 'test-token',
+  });
+  const sasoHtml = await ejs.renderFile(file, {
+    currentUser: { accountStatus: 'active', roles: ['saso_reviewer'], permissions: ['organization.proposal_saso_review'], memberships: [] },
+    activeNav: null,
+    currentPath: '/student/profile',
+    csrfToken: 'test-token',
+  });
+  const adviserHtml = await ejs.renderFile(file, {
+    currentUser: {
+      accountStatus: 'active',
+      roles: ['college_council'],
+      permissions: ['organization.proposal_adviser_review'],
+      memberships: [],
+    },
+    activeNav: 'proposal-review',
+    currentPath: '/proposal-review',
+    csrfToken: 'test-token',
+  });
+  const guestHtml = await ejs.renderFile(file, {
+    currentUser: null,
+    activeNav: null,
+    currentPath: '/',
+    csrfToken: 'test-token',
+  });
+
+  assert.match(guestHtml, /<header class="site-header site-header--landing">/);
+  assert.doesNotMatch(adminHtml, /site-header--landing/);
+  assert.doesNotMatch(studentHtml, /site-header--landing/);
+  const layoutCss = fs.readFileSync(path.join(root, 'public', 'css', 'layout.css'), 'utf8');
+  const themeCss = fs.readFileSync(path.join(root, 'public', 'css', 'themes.css'), 'utf8');
+  assert.match(layoutCss, /\.site-header--landing\s*~\s*main\s+\.page-home\s*\{\s*padding-top:\s*0;/);
+  assert.match(layoutCss, /\.site-header--landing\s*\{[^}]*--landing-header-width:\s*1300px;/);
+  assert.match(layoutCss, /\.site-header--landing\s*\{[^}]*--landing-header-width:\s*1300px;[^}]*position:\s*fixed;[^}]*inset:\s*0 auto auto 50%;[^}]*width:\s*100vw;[^}]*transform:\s*translateX\(-50%\);[^}]*background-color:\s*transparent;[^}]*width 700ms cubic-bezier\(0\.4,\s*0,\s*0\.2,\s*1\)/);
+  assert.match(layoutCss, /\.site-header--landing:not\(\.is-scrolled\)\s*\{[^}]*top:\s*3%;[^}]*left:\s*50%;[^}]*right:\s*auto;[^}]*width:\s*93vw;[^}]*transform:\s*translateX\(-50%\);/);
+  assert.match(layoutCss, /\.site-header--landing\.is-scrolled\s*\{[^}]*top:\s*3%;[^}]*left:\s*50%;[^}]*right:\s*auto;[^}]*width:\s*min\(var\(--landing-header-width\),\s*88vw\);[^}]*transform:\s*translateX\(-50%\);[^}]*border-radius:\s*var\(--radius-pill\);[^}]*background-color:\s*color-mix/);
+  assert.match(layoutCss, /\.site-header--landing\s*\{[^}]*box-shadow 700ms cubic-bezier\(0\.4,\s*0,\s*0\.2,\s*1\),\s*backdrop-filter 700ms cubic-bezier\(0\.4,\s*0,\s*0\.2,\s*1\)/);
+  assert.doesNotMatch(layoutCss, /\.site-header--landing\s*\{[^}]*left 700ms|transform 700ms/);
+  assert.match(layoutCss, /\.site-header--landing\.is-scrolled\s*>\s*\.container\s*\{[^}]*width:\s*100%;/);
+  assert.match(layoutCss, /@media \(prefers-reduced-motion:\s*reduce\)\s*\{\s*\.site-header--landing\s*\{\s*transition:\s*none;/);
+  assert.doesNotMatch(layoutCss, /\.site-header--landing[^}]*transform:\s*scale\(/);
+  const mainScript = fs.readFileSync(path.join(root, 'public', 'js', 'main.js'), 'utf8');
+  assert.doesNotMatch(mainScript, /setLandingHeaderWidth/);
+  assert.match(mainScript, /window\.scrollY\s*>\s*24/);
+  assert.match(mainScript, /window\.setTimeout\(function\s*\(\)\s*\{[^}]*if\s*\(window\.scrollY\s*>\s*24\)\s*header\.classList\.add\('is-scrolled'\);[^}]*\},\s*125\)/);
+  assert.match(mainScript, /window\.clearTimeout\(landingScrollDelay\)/);
+  assert.match(mainScript, /header\.classList\.remove\('is-scrolled'\)/);
+  assert.doesNotMatch(mainScript, /window\.scrollY\s*\/\s*scrollRange|header\.style\.(?:width|left|borderRadius|backgroundColor)/);
+  assert.match(adminHtml, /href="\/admin"[^>]*data-nav="admin-dashboard"/);
+  assert.doesNotMatch(adminHtml, /Proposal Workflows|Proposal Reviewer Assignments/);
+  assert.match(adminHtml, /class="brand" href="\/admin"/);
+  assert.doesNotMatch(adminHtml, /data-nav="organizations"|data-nav="activities"|data-nav="transparency"|data-nav="notifications"/);
+  assert.match(adminHtml, /href="\/account\/profile"[^>]*data-nav="profile"/);
+  assert.match(adminHtml, /action="\/logout" method="POST"/);
+  assert.match(adminHtml, /Administration/);
+  assert.match(adminHtml, /href="\/admin\/users"/);
+  assert.doesNotMatch(adminHtml, /Event Publication Review|admin-event-publications|href="\/admin\/event-publications"/);
+  assert.doesNotMatch(adminHtml, /href="\/admin\/organizations"/);
+  assert.doesNotMatch(adminHtml, /Organization Positions &amp; Academic Years/);
+  assert.match(organizationAdminHtml, /<details class="site-nav__group-details" open>/);
+  assert.match(organizationAdminHtml, /href="\/admin\/organization-academic-years"[^>]*data-nav="admin-organization-academic-years" aria-current="page"/);
+  assert.match(organizationAdminHtml, /Organization Positions &amp; Academic Years/);
+  assert.match(dashboardHtml, /href="\/admin\/organization-academic-years"[^>]*>Organization Positions &amp; Academic Years<\/a>/);
+  assert.doesNotMatch(dashboardHtml, /Event Publication Review|href="\/admin\/event-publications"/);
+  assert.doesNotMatch(studentHtml, /site-nav__workspace-details|Organization workspaces/);
+  assert.ok(studentHtml.indexOf('data-nav="notifications"') > studentHtml.indexOf('data-nav="dashboard"'));
+  assert.ok(studentHtml.indexOf('href="/organizations/9/workspace"') > studentHtml.indexOf('data-nav="notifications"'));
+  assert.ok(studentHtml.indexOf('data-nav="profile"') > studentHtml.indexOf('href="/organizations/9/workspace"'));
+  assert.ok(studentHtml.indexOf('<li class="site-nav__theme-item">') > studentHtml.indexOf('data-nav="profile"'));
+  assert.match(studentHtml, /<li class="site-nav__theme-item">[\s\S]*?<\/li>\s*<\/ul>/);
+  assert.match(adminHtml, /<li class="site-nav__theme-item">[\s\S]*?<\/li>\s*<\/ul>/);
+  assert.match(studentHtml, /href="\/organizations\/9\/workspace"[^>]*aria-label="Open College Student Council workspace dashboard"/);
+  assert.match(studentHtml, /class="site-nav__link site-nav__organization-link"[\s\S]*?href="\/organizations\/9\/workspace"/);
+  assert.match(studentHtml, /class="site-nav__organization-avatar"[\s\S]*?<\/span>\s*Workspaces\s*<\/a>/);
+  assert.doesNotMatch(studentHtml, /class="site-nav__link site-nav__organization-link[^"]*(?:is-active|active)[^"]*"|class="site-nav__link site-nav__organization-link"[^>]*aria-current=/);
+  const componentCss = fs.readFileSync(path.join(root, 'public', 'css', 'components.css'), 'utf8');
+  const responsiveCss = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
+  assert.match(componentCss, /\.site-nav__link\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*gap:\s*7px;[^}]*font-size:\s*0\.8125rem;[^}]*font-weight:\s*500;/);
+  assert.match(responsiveCss, /@media \(min-width: 1281px\)\s*\{[\s\S]*?\.site-nav__link\s*\{[^}]*max-width:\s*100%;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
+  assert.match(responsiveCss, /@media \(max-width: 1280px\)\s*\{[\s\S]*?\.site-nav__list\s*\{[^}]*flex-direction:\s*column;[\s\S]*?\.site-nav__link\s*\{[^}]*min-height:\s*48px;[\s\S]*?\.site-nav__organization-link\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*100%;/);
+  assert.match(studentHtml, /class="site-nav__organization-logo"\s+data-organization-avatar\s+src="\/uploads\/organizations\/council-logo\.png"/);
+  assert.match(studentHtml, /site-nav__organization-avatar-fallback[^>]*hidden/);
+  assert.doesNotMatch(studentHtml, /organization-logo-placeholder\.svg/);
+  assert.match(sscWorkspaceRouteHtml, /href="\/organizations\/4\/workspace"/);
+  assert.match(sscWorkspaceRouteHtml, /class="site-nav__organization-logo"[\s\S]*?src="\/uploads\/organizations\/ssc-logo\.png"/);
+  assert.doesNotMatch(sscWorkspaceRouteHtml, /src="\/uploads\/organizations\/csc-logo\.png"/);
+  assert.match(sscWorkspaceRouteHtml, /Events &amp; Activities/);
+  assert.match(sscWorkspaceRouteHtml, /href="\/student\/dashboard"[^>]*data-nav="dashboard"/);
+  assert.match(sscStudentWorkspaceHtml, /data-nav="dashboard" aria-current="page"/);
+  assert.match(sscStudentWorkspaceHtml, /Events &amp; Activities/);
+  assert.match(sscStudentWorkspaceHtml, /Organizations/);
+  assert.match(sscStudentWorkspaceHtml, /href="\/organizations\/4\/workspace"/);
+  assert.match(collegeCouncilStudentWorkspaceHtml, /Events &amp; Activities/);
+  assert.match(collegeCouncilStudentWorkspaceHtml, /href="\/organizations\/9\/workspace"/);
+  assert.match(studentHtml, /My activity/);
+  assert.match(adminHtml, /href="\/admin"[^>]*aria-current="page"/);
+  assert.doesNotMatch(sscHtml, /Activity Approvals|href="\/ssc\/governance\/events"/);
+  assert.match(sscHtml, /Recent notifications/);
+  assert.doesNotMatch(sscHtml, /SSC Overview|Governance Overview|href="\/ssc(?:\/|")/);
+  assert.match(studentHtml, /View all notifications/);
+  for (const html of [guestHtml, studentHtml, governorHtml]) {
+    assert.match(html, /href="\/student\/organizations"[^>]*data-nav="organizations"/);
+    assert.match(html, /href="\/student\/activities"[^>]*data-nav="activities"/);
+    assert.doesNotMatch(html, /data-nav="transparency"|>Transparency<\/a>/);
+  }
+  assert.match(guestHtml, /href="\/login"[^>]*data-nav="signin"[^>]*>[\s\S]*?Sign in<\/a>/);
+  assert.match(guestHtml, /href="\/register"[^>]*data-nav="register"/);
+  assert.doesNotMatch(guestHtml, /data-nav="dashboard"|data-nav="profile"|data-nav="notifications"|\/organizations\/\d+\/workspace/);
+  assert.doesNotMatch(adminHtml, /href="\/student\/dashboard"[^>]*data-nav="dashboard"/);
+  assert.ok(guestHtml.indexOf('data-nav="signin"') > guestHtml.indexOf('data-nav="about"'));
+  assert.ok(guestHtml.indexOf('data-nav="register"') > guestHtml.indexOf('data-nav="signin"'));
+  assert.match(governorHtml, /data-unread-count-url="\/notifications\/unread-count"/);
+  assert.match(governorHtml, /href="\/organizations\/9\/workspace"/);
+  assert.doesNotMatch(governorHtml, /href="\/organizations\/9\/(members|applications|proposals|events|tasks|documents)/);
+  const multipleMembershipsHtml = await ejs.renderFile(file, {
+    currentUser: {
+      accountStatus: 'active',
+      roles: ['student'],
+      permissions: [],
+      memberships: [
+        {
+          organization_id: 9, membership_role: 'member', organization_name: 'First Council',
+          membership_status: 'active', organization_status: 'active',
+        },
+        {
+          organization_id: 12, membership_role: 'officer', organization_name: 'Currently Selected Council',
+          membership_status: 'active', organization_status: 'active',
+        },
+      ],
+    },
+    activeNav: 'workspace-workspace',
+    currentPath: '/organizations/12/workspace',
+    csrfToken: 'test-token',
+  });
+  const noActiveWorkspaceHtml = await ejs.renderFile(file, {
+    currentUser: {
+      accountStatus: 'active',
+      roles: ['student'],
+      permissions: [],
+      memberships: [
+        {
+          organization_id: 9, membership_role: 'member', organization_name: 'First Council',
+          membership_status: 'active', organization_status: 'active',
+        },
+        {
+          organization_id: 12, membership_role: 'officer', organization_name: 'Second Council',
+          membership_status: 'active', organization_status: 'active',
+        },
+      ],
+    },
+    activeNav: 'dashboard',
+    currentPath: '/student/dashboard',
+    csrfToken: 'test-token',
+  });
+  const singleMembershipHtml = await ejs.renderFile(file, {
+    currentUser: {
+      accountStatus: 'active',
+      roles: ['student'],
+      permissions: [],
+      memberships: [{
+        organization_id: 9, membership_role: 'member', organization_name: 'Only Council',
+        membership_status: 'active', organization_status: 'active',
+      }],
+    },
+    activeNav: 'dashboard',
+    currentPath: '/student/dashboard',
+    csrfToken: 'test-token',
+  });
+  const unauthorizedWorkspaceHtml = await ejs.renderFile(file, {
+    currentUser: {
+      accountStatus: 'active',
+      roles: ['student'],
+      permissions: [],
+      memberships: [{
+        organization_id: 9, membership_role: 'member', organization_name: 'First Council',
+        membership_status: 'inactive', organization_status: 'active',
+      }],
+    },
+    activeNav: 'workspace-workspace',
+    currentPath: '/organizations/9/workspace',
+    csrfToken: 'test-token',
+  });
+  assert.match(multipleMembershipsHtml, /href="\/organizations\/12\/workspace"/);
+  assert.match(multipleMembershipsHtml, /class="site-nav__organization-avatar"[\s\S]*?<\/span>\s*Workspaces\s*<\/a>/);
+  assert.match(multipleMembershipsHtml, /site-nav__organization-avatar-fallback"[^>]*>[\s\S]*?CSC[\s\S]*?<\/span>/);
+  assert.doesNotMatch(multipleMembershipsHtml, /site-nav__organization-avatar-fallback[^>]*>[^<]*<svg/);
+  assert.doesNotMatch(multipleMembershipsHtml, /site-nav__organization-logo/);
+  assert.match(multipleMembershipsHtml, /class="site-nav__organization-avatar-fallback"/);
+  assert.doesNotMatch(multipleMembershipsHtml, /First Council/);
+  assert.doesNotMatch(noActiveWorkspaceHtml, /site-nav__organization-link|Workspaces/);
+  assert.match(singleMembershipHtml, /href="\/organizations\/9\/workspace"/);
+  assert.match(singleMembershipHtml, /class="site-nav__organization-avatar"[\s\S]*?<\/span>\s*Workspaces\s*<\/a>/);
+  assert.match(singleMembershipHtml, /Only Council/);
+  assert.doesNotMatch(unauthorizedWorkspaceHtml, /site-nav__organization-link|First Council/);
+  assert.match(sasoHtml, /data-unread-count-url="\/notifications\/unread-count"/);
+  assert.doesNotMatch(sasoHtml, /href="\/proposal-review"/);
+  assert.doesNotMatch(adviserHtml, /href="\/proposal-review"/);
+  assert.doesNotMatch(sscHtml, /href="\/ssc\/governance"/);
+});
+
+test('organization workspace modules omit the global footer while other pages retain it', async () => {
+  const layout = path.join(root, 'views', 'layouts', 'main.ejs');
+  const workspacePaths = [
+    '/organizations/9/workspace',
+    '/organizations/9/events',
+    '/organizations/9/documents/3/download',
+    '/organizations/9/tasks',
+    '/organizations/9/minutes/4',
+  ];
+  const otherPaths = [
+    '/',
+    '/student/organizations/9',
+    '/student/dashboard',
+    '/login',
+    '/admin',
+  ];
+  const renderLayout = (currentPath) => ejs.renderFile(layout, {
+    pageTitle: 'Test page',
+    pageDescription: 'Test page.',
+    extraStyles: [],
+    extraScripts: [],
+    activeNav: null,
+    currentPath,
+    breadcrumbs: [],
+    flash: null,
+    body: '<div>Page content</div>',
+    currentUser: null,
+  });
+
+  for (const currentPath of workspacePaths) {
+    const html = await renderLayout(currentPath);
+    assert.doesNotMatch(html, /class="site-footer"/, currentPath);
+    assert.match(html, /class="container[^"]*container--workspace/, currentPath);
+  }
+
+  for (const currentPath of otherPaths) {
+    const html = await renderLayout(currentPath);
+    assert.match(html, /class="site-footer"/, currentPath);
+    assert.doesNotMatch(html, /class="container[^"]*container--workspace/, currentPath);
+    // landing page (/) keeps its full container; every other page gets container--app
+    if (currentPath === '/') {
+      assert.doesNotMatch(html, /container--app/, currentPath + ' — landing must not have container--app');
+    } else {
+      assert.match(html, /container--app/, currentPath + ' — non-landing must have container--app');
+    }
+  }
+});
+
+test('organization workspace sidebar fills the available viewport with inset spacing', () => {
+  const organizationCss = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
+  const layoutCss = fs.readFileSync(path.join(root, 'public', 'css', 'layout.css'), 'utf8');
+  const responsiveCss = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
+  const mainLayout = fs.readFileSync(path.join(root, 'views', 'layouts', 'main.ejs'), 'utf8');
+
+  assert.match(organizationCss, /\.workspace-page--with-nav\s*\{[^}]*--workspace-nav-width:\s*var\(--sidebar-width\);/);
+  assert.match(organizationCss, /\.workspace-page--with-nav > \.workspace-nav\s*\{[^}]*position:\s*fixed;[^}]*top:\s*calc\(var\(--header-height\) \+ var\(--gutter\)\);[^}]*bottom:\s*var\(--gap\);[^}]*left:\s*max\(var\(--gutter\),\s*\(100vw - var\(--container-width\)\) \/ 2\);/);
+  assert.match(organizationCss, /\.workspace-page--with-nav > :not\(\.workspace-nav\)\s*\{[^}]*margin-left:\s*calc\(var\(--workspace-nav-width\) \+ var\(--workspace-nav-gap\)\);/);
+  assert.match(layoutCss, /\.container--workspace\s*\{[^}]*width:\s*min\(100% - \(var\(--gutter\) \* 2\),\s*var\(--container-width\)\);/);
+  assert.match(mainLayout, /class="container<%= isOrganizationWorkspace \? ' container--workspace' : '' %>/);
+  // container--app is added on all non-landing pages to enforce the shared scrolled-navbar width
+  assert.match(mainLayout, /isLandingPage \? '' : ' container--app'/);
+  assert.match(layoutCss, /\.container--app\s*\{[^}]*--container-width:\s*var\(--landing-header-width\)/);
+  assert.match(responsiveCss, /@media \(max-width:\s*1100px\) and \(min-width:\s*761px\)\s*\{[^}]*--workspace-nav-width:\s*min\(220px,\s*28vw\);[^}]*--workspace-nav-gap:\s*var\(--gap\);/);
+  assert.doesNotMatch(organizationCss, /\.workspace-page--with-nav > \.workspace-nav\s*\{[^}]*width:\s*248px;/);
+});
+
+test('organization profiles render the full primary navbar for SSC and college council members', async (t) => {
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('FROM organizations o') && sql.includes('o.id, o.organization_code')) {
+      const organizationId = Number(params[params.length - 1]);
+      const isSsc = organizationId === 4;
+      return [[{
+        id: organizationId,
+        organization_code: isSsc ? 'SSC' : 'CCS-SC',
+        name: isSsc ? 'Supreme Student Council' : 'College Council',
+        organization_type: isSsc ? 'central_council' : 'college_council',
+        description: 'Organization profile',
+        logo_path: isSsc ? '/uploads/organizations/ssc-logo.png' : '/uploads/organizations/ccs-logo.png',
+        cover_path: null,
+        membership_applications_open: 1,
+        organization_status: 'active',
+        active_members_count: 5,
+        user_membership_role: 'officer',
+        user_membership_status: 'active',
+        user_position_title: 'Public Relations Officer',
+        user_has_pending_app: null,
+        user_college_department_id: isSsc ? null : organizationId,
+      }]];
+    }
+    if (sql.includes('FROM events e')) return [[]];
+    if (sql.includes('FROM organization_documents d')) return [[]];
+    return [[]];
+  });
+
+  const currentUser = {
+    id: 50,
+    accountStatus: 'active',
+    roles: ['ssc_staff'],
+    permissions: [],
+    memberships: [
+      {
+        organization_id: 4,
+        organization_name: 'Supreme Student Council',
+        membership_role: 'officer',
+        membership_status: 'active',
+        organization_status: 'active',
+        logo_path: '/uploads/organizations/ssc-logo.png',
+      },
+      {
+        organization_id: 9,
+        organization_name: 'College Council',
+        membership_role: 'officer',
+        membership_status: 'active',
+        organization_status: 'active',
+        logo_path: '/uploads/organizations/ccs-logo.png',
+      },
+    ],
+  };
+  const pageApp = express();
+  pageApp.set('view engine', 'ejs');
+  pageApp.set('views', path.join(root, 'views'));
+  pageApp.use((req, res, next) => {
+    req.currentUser = currentUser;
+    res.locals.currentUser = currentUser;
+    res.locals.csrfToken = 'navigation-test-token';
+    next();
+  });
+  pageApp.use(renderPage);
+  pageApp.get('/student/organizations/:id', organizationsController.showOrganizationDetail);
+  pageApp.use((error, req, res, next) => res.status(error.status || 500).send(error.stack));
+
+  const browser = request(pageApp);
+  for (const [organizationId, organizationName, logo] of [
+    [4, 'Supreme Student Council', 'ssc-logo.png'],
+    [9, 'College Council', 'ccs-logo.png'],
+  ]) {
+    const response = await browser.get(`/student/organizations/${organizationId}`).expect(200);
+    const html = response.text;
+    assert.match(html, /href="\/student\/dashboard"[^>]*data-nav="dashboard"/);
+    assert.match(html, /href="\/student\/activities"[^>]*data-nav="activities"/);
+    assert.match(html, /href="\/student\/organizations"[^>]*data-nav="organizations"/);
+    assert.match(html, /href="\/student\/participation"[^>]*data-nav="participation"/);
+    assert.match(html, /href="\/student\/membership-applications"[^>]*data-nav="membership-applications"/);
+    assert.match(html, /data-nav="notifications"/);
+    assert.match(html, /href="\/student\/profile"[^>]*data-nav="profile"/);
+    assert.match(html, /class="nav-icon"/);
+    assert.match(html, new RegExp(`href="/organizations/${organizationId}/workspace"`));
+    assert.match(html, new RegExp(`src="/uploads/organizations/${logo}"`));
+    assert.match(html, new RegExp(`<h1>${organizationName}</h1>`));
+    assert.match(html, /\/css\/responsive\.css/);
+  }
+
+  const responsiveCss = await fs.promises.readFile(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
+  assert.match(responsiveCss, /@media \(min-width: 1281px\)[\s\S]*?\.site-nav__list\s*\{[^}]*flex-wrap:\s*wrap/s);
+  assert.match(responsiveCss, /@media \(max-width: 1280px\)[\s\S]*?\.site-nav\.is-open[\s\S]*?overflow-y:\s*auto/s);
+});
+
+test('organization workspace navigation groups only working pages and highlights the active module', async () => {
+  const file = path.join(root, 'views', 'organization', 'partials', 'nav.ejs');
+  const base = {
+    organization: { id: 9, name: 'College Student Council', organization_code: 'CSC' },
+    membership: { membership_role: 'president' },
+    activeNav: 'workspace-events',
+    canManageMembers: true,
+    canViewActivities: true,
+    canViewEvents: true,
+    canCreateEvent: true,
+    canViewTasks: true,
+    canViewDocuments: true,
+    canManageBranding: true,
+  };
+  const presidentHtml = await ejs.renderFile(file, base);
+
+  assert.doesNotMatch(presidentHtml, /Student Portal|href="\/student\/dashboard"/);
+  assert.match(presidentHtml, /Organization Workspace/);
+  assert.match(presidentHtml, /<strong>College Student Council<\/strong>/);
+  assert.doesNotMatch(presidentHtml, /site-nav__organization-avatar|data-organization-avatar/);
+  assert.match(presidentHtml, /president · CSC/);
+  assert.match(presidentHtml, /Page Navigator/);
+  assert.match(presidentHtml, /Organization Management/);
+  assert.match(presidentHtml, /Org\. Directory/);
+  assert.doesNotMatch(presidentHtml, /Settings/);
+  assert.match(presidentHtml, /Membership Applications/);
+  assert.match(presidentHtml, /Calendar/);
+  assert.match(presidentHtml, /<summary>Events &amp; Activities<\/summary>/);
+  assert.match(presidentHtml, /href="\/organizations\/9\/calendar" aria-current="page"[\s\S]*?<span>Calendar<\/span>/);
+  assert.match(presidentHtml, /href="\/organizations\/9\/events\/new"[\s\S]*?<span>Create Event<\/span>/);
+  assert.match(presidentHtml, /href="\/organizations\/9\/events\?section=drafts#organization-drafts-title"[\s\S]*?<span>Drafts<\/span>/);
+  assert.match(presidentHtml, /href="\/organizations\/9\/events\?section=registrations"[\s\S]*?<span>Manage Registrations<\/span>/);
+  assert.match(presidentHtml, /class="workspace-nav__section workspace-nav__events" open/);
+  assert.ok(
+    presidentHtml.indexOf('Events &amp; Activities') < presidentHtml.indexOf('Resources')
+  );
+  assert.doesNotMatch(presidentHtml, /Forms|Planning|\/proposals/);
+  assert.match(presidentHtml, /Task Management/);
+  assert.match(presidentHtml, /Resources/);
+  assert.match(presidentHtml, /href="\/organizations\/9\/calendar"[\s\S]*?<span>Calendar<\/span>/);
+  assert.match(presidentHtml, /href="\/organizations\/9\/workspace"[\s\S]*?<span>Dashboard<\/span>/);
+  assert.doesNotMatch(presidentHtml, /Announcements|Reports|Audit History/);
+
+  const eventsSubpages = [
+    ['workspace-calendar', '/organizations/9/calendar'],
+    ['workspace-event-create', '/organizations/9/events/new'],
+    ['workspace-event-drafts', '/organizations/9/events?section=drafts#organization-drafts-title'],
+    ['workspace-event-registrations', '/organizations/9/events?section=registrations'],
+  ];
+  for (const [activeNav, href] of eventsSubpages) {
+    const html = await ejs.renderFile(file, { ...base, activeNav });
+    assert.match(html, /class="workspace-nav__section workspace-nav__events" open/);
+    assert.match(html, new RegExp(`href="${href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}" aria-current="page"`));
+  }
+
+  const sscHtml = await ejs.renderFile(file, {
+    ...base,
+    organization: {
+      id: 4,
+      name: 'Supreme Student Council',
+      organization_code: 'SSC',
+      logo_path: '/uploads/organizations/ssc-logo.png',
+    },
+    membership: { membership_role: 'officer' },
+    activeNav: 'workspace-workspace',
+    currentUser: {
+      id: 44,
+      roles: ['supreme_student_council', 'ssc_staff'],
+      permissions: ['organization.task_view', 'organization.proposal_view', 'organization.proposal_ssc_stage_review'],
+    },
+  });
+  assert.doesNotMatch(sscHtml, /site-nav__organization-avatar|data-organization-avatar/);
+  assert.match(sscHtml, /href="\/organizations\/4\/my-tasks"/);
+  assert.doesNotMatch(sscHtml, /Governance Overview|href="\/ssc(?:\/|")/);
+
+  const memberTasksHtml = await ejs.renderFile(file, {
+    ...base,
+    membership: { membership_role: 'member' },
+    currentUser: { id: 55, roles: [], permissions: ['organization.task_view'] },
+    canManageMembers: false,
+    canViewTasks: true,
+    activeNav: 'workspace-my-tasks',
+  });
+  assert.match(memberTasksHtml, /href="\/organizations\/9\/my-tasks" aria-current="page"[\s\S]*?<span>My Tasks<\/span>/);
+  assert.doesNotMatch(memberTasksHtml, /Task Management|Organization Management/);
+  assert.equal((memberTasksHtml.match(/href="\/organizations\/9\/my-tasks"/g) || []).length, 1);
+
+  const officerTasksHtml = await ejs.renderFile(file, {
+    ...base,
+    membership: { membership_role: 'officer' },
+    currentUser: { id: 44, roles: [], permissions: ['organization.task_view'] },
+    canManageMembers: false,
+    canViewTasks: true,
+    activeNav: 'workspace-tasks',
+  });
+  assert.doesNotMatch(officerTasksHtml, /Forms|Planning|\/proposals/);
+  assert.match(officerTasksHtml, /href="\/organizations\/9\/my-tasks"[\s\S]*?<span>My Tasks<\/span>/);
+  assert.match(officerTasksHtml, /href="\/organizations\/9\/tasks" aria-current="page"[\s\S]*?<span>Task Management<\/span>/);
+
+  const memberHtml = await ejs.renderFile(file, {
+    ...base,
+    membership: { membership_role: 'member' },
+    canManageMembers: false,
+    canViewEvents: false,
+    canViewTasks: false,
+    canViewDocuments: false,
+    canManageBranding: false,
+  });
+  assert.match(memberHtml, /Org\. Directory/);
+  assert.doesNotMatch(memberHtml, /Membership Applications|Events &amp; Activities|Calendar|Task Management|Resources/);
+  assert.doesNotMatch(memberHtml, /href="\/organizations\/9\/proposals|Forms|Planning/);
+});
+
+test('an authenticated SSC-only account can use the existing student portal route', async (t) => {
+  t.mock.method(pool, 'execute', async () => [[{ unread: 2 }]]);
+  const testApp = express();
+  testApp.use((req, res, next) => {
+    req.currentUser = { id: 54, accountStatus: 'active', roles: ['ssc_staff'], permissions: [] };
+    next();
+  });
+  testApp.use('/student', studentRouter);
+
+  const response = await request(testApp).get('/student/notifications/unread-count');
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, { unreadCount: 2 });
+});
+
+test('SSC and College Council share all permission-eligible workspace navigation', async () => {
+  const file = path.join(root, 'views', 'organization', 'partials', 'nav.ejs');
+  const sharedLocals = {
+    membership: { membership_role: 'president', position_title: 'President' },
+    activeNav: 'workspace-workspace',
+    canManageMembers: true,
+    canViewEvents: true,
+    canViewDocuments: true,
+    canViewMinutes: true,
+    canManageMinutes: true,
+    canManageBranding: true,
+    canViewTasks: true,
+  };
+  const collegeCouncilHtml = await ejs.renderFile(file, {
+    ...sharedLocals,
+    organization: { id: 9, name: 'College Council', organization_code: 'CCS-SC' },
+    currentUser: {
+      id: 44,
+      roles: ['college_council'],
+      permissions: [],
+    },
+  });
+  const sscHtml = await ejs.renderFile(file, {
+    ...sharedLocals,
+    organization: { id: 4, name: 'Supreme Student Council', organization_code: 'SSC' },
+    currentUser: {
+      id: 55,
+      roles: ['supreme_student_council', 'ssc_admin'],
+      permissions: [],
+    },
+  });
+  const organizationLinks = (html) =>
+    [...html.matchAll(/href="(\/organizations\/\d+[^"]*)"/g)]
+      .map((match) => match[1].replace(/^\/organizations\/\d+/, ''));
+  const coreLinks = organizationLinks(collegeCouncilHtml);
+
+  assert.deepEqual(organizationLinks(sscHtml), coreLinks);
+  assert.doesNotMatch(sscHtml, /Governance Overview|SSC Overview/);
+  assert.doesNotMatch(collegeCouncilHtml, /Governance Overview|SSC Overview/);
+});
+
+test('profile editing and sign out remain available without account overview navigation', async () => {
+  const headerFile = path.join(root, 'views', 'partials', 'header.ejs');
+  const profileFile = path.join(root, 'views', 'student', 'profile.ejs');
+  const roles = [
+    { roles: ['student'] },
+    { roles: ['ssc_staff'] },
+    { roles: ['college_council'] },
+    { roles: ['saso_reviewer'] },
+    { roles: ['system_admin'] },
+  ];
+
+  for (const { roles: userRoles } of roles) {
+    const headerHtml = await ejs.renderFile(headerFile, {
+      currentUser: { roles: userRoles, permissions: [], memberships: [] },
+      activeNav: 'profile',
+      currentPath: '/student/profile',
+      csrfToken: 'test-token',
+    });
+    if (userRoles.includes('system_admin')) {
+      assert.doesNotMatch(headerHtml, /href="\/student\/profile"[^>]*data-nav="profile"/, userRoles.join(', '));
+      assert.match(headerHtml, /action="\/logout" method="POST"/, userRoles.join(', '));
+      assert.doesNotMatch(headerHtml, /data-nav="notifications"/, userRoles.join(', '));
+      continue;
+    }
+    assert.doesNotMatch(headerHtml, /action="\/logout"/, userRoles.join(', '));
+    assert.match(headerHtml, /href="\/student\/profile"[^>]*data-nav="profile"/, userRoles.join(', '));
+    assert.doesNotMatch(headerHtml, /href="\/account"|Account Overview/i, userRoles.join(', '));
+  }
+
+  const profileHtml = await ejs.renderFile(profileFile, {
+    user: {
+      firstName: 'Demo',
+      middleName: '',
+      lastName: 'User',
+      studentId: '',
+      email: 'demo@example.test',
+    },
+    csrfToken: 'test-token',
+    errors: {},
+  });
+
+  const logoutIndex = profileHtml.indexOf('action="\/logout"');
+  const cardStart = profileHtml.indexOf('class="bento-card workspace-form"');
+  const cardEnd = profileHtml.indexOf('</div>', logoutIndex);
+  assert.doesNotMatch(profileHtml, /Account overview|href="\/account"/i);
+  assert.ok(logoutIndex >= 0);
+  assert.ok(cardStart < logoutIndex);
+  assert.ok(cardEnd > logoutIndex);
+  assert.match(profileHtml, /action="\/logout" method="POST" class="inline-form">[\s\S]*?name="_csrf" value="test-token"[\s\S]*?<button type="submit" class="button button--danger button--logout">Sign Out<\/button>/);
+  const componentCss = fs.readFileSync(path.join(root, 'public', 'css', 'components.css'), 'utf8');
+  assert.match(componentCss, /\.button--logout\s*\{[^}]*background:\s*var\(--color-danger\);[^}]*color:\s*var\(--color-text-on-dark\);/);
+  assert.match(profileHtml, /<button class="button button--primary" type="submit" form="student-profile-form">Save profile<\/button>/);
+});
+
+test('sidebar layout styles are scoped to organization pages that include the sidebar', async () => {
+  const organizationViews = path.join(root, 'views', 'organization');
+  const viewsWithSidebar = fs.readdirSync(organizationViews)
+    .filter((file) => file.endsWith('.ejs'))
+    .filter((file) => fs.readFileSync(path.join(organizationViews, file), 'utf8').includes("include('partials/nav')"));
+  const css = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
+  const responsiveCss = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
+  const componentCss = fs.readFileSync(path.join(root, 'public', 'css', 'components.css'), 'utf8');
+  const studentOrganizationDetail = fs.readFileSync(
+    path.join(root, 'views', 'student', 'organization-detail.ejs'),
+    'utf8'
+  );
+
+  assert.ok(viewsWithSidebar.length > 0);
+  for (const file of viewsWithSidebar) {
+    const markup = fs.readFileSync(path.join(organizationViews, file), 'utf8');
+    assert.match(markup, /class="workspace-page workspace-page--with-nav"/, file);
+  }
+  assert.match(css, /\.workspace-page--with-nav\s*\{[^}]*display:\s*flow-root;/);
+  assert.doesNotMatch(css, /\.workspace-page--with-nav > \.workspace-nav\s*\{[^}]*position:\s*absolute;/);
+  assert.match(css, /@media \(max-width: 760px\) \{[\s\S]*?\.workspace-page--with-nav > \.workspace-nav\s*\{[^}]*position:\s*static;[^}]*float:\s*none;/);
+  assert.doesNotMatch(css, /\.workspace-page\s*>\s*:not\(\.workspace-nav\)/);
+  assert.match(css, /\.workspace-page\s*\{[\s\S]*?display:\s*flex;[\s\S]*?padding:\s*var\(--section-space\)\s+0;/);
+  assert.match(componentCss, /\.site-nav__organization-avatar\s*\{[^}]*width:\s*26px;[^}]*height:\s*26px;[^}]*border-radius:\s*50%;[^}]*overflow:\s*hidden;/);
+  assert.match(componentCss, /\.site-nav__organization-logo\s*\{[^}]*object-fit:\s*cover;/);
+  const mainScript = fs.readFileSync(path.join(root, 'public', 'js', 'main.js'), 'utf8');
+  assert.match(mainScript, /image\.addEventListener\('error', showFallback/);
+  assert.match(mainScript, /if \(image\.complete && image\.naturalWidth === 0\) showFallback\(\);/);
+  assert.match(responsiveCss, /\.site-nav__organization-link\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*100%;/);
+  assert.match(css, /\.workspace-nav__card\s*\{[\s\S]*?border:\s*1px solid var\(--color-border\);[\s\S]*?background:\s*var\(--color-surface\);[\s\S]*?box-shadow:\s*var\(--shadow-card\);/);
+  const workspaceNavCard = css.match(/\.workspace-nav__card\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(css, /\.workspace-page--with-nav > \.workspace-nav\s*\{[^}]*position:\s*fixed;[^}]*top:\s*calc\(var\(--header-height\) \+ var\(--gutter\)\);[^}]*bottom:\s*var\(--gap\);/);
+  assert.match(workspaceNavCard, /min-height:\s*0;[^}]*height:\s*100%;/);
+  assert.doesNotMatch(workspaceNavCard, /overflow-y:\s*auto;/);
+  assert.match(css, /\.workspace-nav__scroll\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/);
+  assert.doesNotMatch(css, /workspace-nav-accent|workspace-nav__card::before|#fffdfd|rgba\(220,\s*89,\s*116/);
+  assert.match(css, /\.workspace-nav__links a\[aria-current="page"\]\s*\{[\s\S]*?background:\s*var\(--color-brand-soft\);[\s\S]*?color:\s*var\(--color-brand\);/);
+  assert.match(responsiveCss, /@media \(max-width:\s*900px\)\s*\{[\s\S]*?\.page-auth \.auth-card,[\s\S]*?\.page-auth \.auth-info-card\s*\{[\s\S]*?grid-column:\s*1\s*\/\s*-1;/);
+  assert.match(studentOrganizationDetail, /class="workspace-page"/);
+  assert.doesNotMatch(studentOrganizationDetail, /workspace-page--with-nav|include\(['"]\.\.\/organization\/partials\/nav/);
+});
+
+test('organization workspace navigation marks exactly the current page', async () => {
+  const organizationNav = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'partials', 'nav.ejs'),
+    {
+      organization: { id: 9, name: 'College Student Council', organization_code: 'CSC' },
+      membership: { membership_role: 'president' },
+      activeNav: resolveActiveNav('/organizations/9/events/3/edit'),
+      canManageMembers: true,
+      canViewActivities: true,
+      canViewEvents: true,
+      canViewTasks: true,
+      canViewDocuments: true,
+    }
+  );
+  assert.match(organizationNav, /class="workspace-nav__scroll"/);
+  assert.match(organizationNav, /href="\/organizations\/9\/calendar" aria-current="page"/);
+  assert.equal((organizationNav.match(/aria-current="page"/g) || []).length, 1);
+});
+
+test('navigation destinations resolve to protected portal routes', async (t) => {
+  const destinations = [
+    '/admin',
+    '/admin/organizations',
+    '/admin/users',
+    '/student/dashboard',
+    '/student/participation',
+    '/student/membership-applications',
+    '/student/notifications',
+    '/notifications',
+    '/notifications/unread-count',
+    '/notifications/recent',
+    '/student/profile',
+    '/organizations/9/workspace',
+    '/organizations/9/minutes',
+    '/organizations/9/calendar',
+    '/organizations/9/members',
+    '/organizations/9/applications',
+    '/organizations/9/events',
+    '/organizations/9/tasks',
+    '/organizations/9/documents',
+  ];
+
+  for (const destination of destinations) {
+    await t.test(`GET ${destination} reaches authentication`, async () => {
+      const response = await request(app).get(destination);
+      assert.equal(response.status, 302);
+      assert.match(response.headers.location, /^\/login\?returnTo=/);
+    });
+  }
+});
+
+test('public activity and organization pages are accessible without authentication', async () => {
+  const { listActiveOrganizations } = require('../services/organization.service');
+  const organizations = await listActiveOrganizations();
+  assert.ok(organizations.length > 0, 'the integration database has active organizations');
+
+  for (const destination of [
+    '/student/activities',
+    '/student/organizations',
+    `/student/organizations/${organizations[0].id}`,
+  ]) {
+    const response = await request(app).get(destination);
+    assert.equal(response.status, 200, `${destination} is public`);
+    assert.doesNotMatch(response.headers.location || '', /^\/login/);
+  }
+
+  const publicDocumentResponse = await request(app)
+    .get(`/student/organizations/${organizations[0].id}/documents/999999`);
+  assert.equal(publicDocumentResponse.status, 404);
+  assert.doesNotMatch(publicDocumentResponse.headers.location || '', /^\/login/);
+});
+
+test('guest account actions require login and preserve a same-site page destination', async () => {
+  const response = await request(app)
+    .post('/student/activities/1/register')
+    .set('Host', '127.0.0.1')
+    .set('Referer', 'http://127.0.0.1/student/activities/1');
+
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.location, '/login?returnTo=%2Fstudent%2Factivities%2F1');
+
+  for (const destination of [
+    '/student/activities/1/cancel-registration',
+    '/student/organizations/1/apply',
+    '/student/organizations/1/withdraw-application',
+    '/student/profile',
+  ]) {
+    const protectedAction = await request(app).post(destination);
+    assert.equal(protectedAction.status, 302, `${destination} requires login`);
+    assert.match(protectedAction.headers.location, /^\/login\?returnTo=/);
+  }
+});
+
+test.after(async () => {
+  const { closePool } = require('../config/database');
+  const { closeSessionStore } = require('../config/session');
+  await closeSessionStore();
+  await closePool();
+});

@@ -1,0 +1,60 @@
+<div class="page-admin-proposal-reviewers">
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow">System Administrator</p>
+      <h1 class="page-title">Proposal reviewer assignments</h1>
+      <p class="muted-text">Assign each stage explicitly. System Administrator status alone never grants approval authority.</p>
+    </div>
+    <div class="workspace-actions">
+      <a class="button button--secondary" href="/admin/proposal-workflows">Workflow rules</a>
+      <a class="button button--secondary" href="/admin">Back to dashboard</a>
+    </div>
+  </header>
+
+  <section class="panel">
+    <p class="caption">Primary college head assignments must be active council presidents; adviser assignments must be active advisers. Alternates must be active council members with the matching explicit alternate permission. SSC reviewers must be active SSC staff/admin with the SSC-stage permission. SASO reviewers and policy authorities require their specific permissions. Grant permissions from the user account page before assigning an alternate or SASO reviewer.</p>
+    <% assignmentGroups.forEach(function(group) { %>
+      <form method="POST" action="/admin/proposal-reviewers" class="stacked-form">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="stageKey" value="<%= group.stage %>">
+        <% if (group.organization) { %><input type="hidden" name="organizationId" value="<%= group.organization.id %>"><% } %>
+        <h2 class="card-title"><%= group.label %></h2>
+        <label class="field">
+          <span>Primary reviewer</span>
+          <select name="primaryUserId">
+            <option value="">No primary assigned</option>
+            <% group.options.filter(function(user) { return user.primaryEligible; }).forEach(function(user) { %>
+              <option value="<%= user.id %>" <%= Number(group.assignment.primary_user_id) === Number(user.id) ? 'selected' : '' %>><%= user.label %></option>
+            <% }); %>
+          </select>
+        </label>
+        <label class="field">
+          <span>Designated alternate</span>
+          <select name="alternateUserId">
+            <option value="">No alternate assigned</option>
+            <% group.options.filter(function(user) { return user.alternateEligible; }).forEach(function(user) { %>
+              <option value="<%= user.id %>" <%= Number(group.assignment.alternate_user_id) === Number(user.id) ? 'selected' : '' %>><%= user.label %></option>
+            <% }); %>
+          </select>
+        </label>
+        <div class="form-actions"><button class="button button--primary" type="submit">Save reviewer assignment</button></div>
+      </form>
+      <hr>
+    <% }); %>
+  </section>
+
+  <section class="panel">
+    <h2 class="card-title">Pending without an eligible reviewer</h2>
+    <p class="caption">These proposals remain pending and are never approved automatically. Resolve the reviewer or alternate assignment above.</p>
+    <% if (unassignedProposals.length) { %>
+      <div class="governance-table-wrap">
+        <table class="governance-table">
+          <thead><tr><th scope="col">Proposal</th><th scope="col">Organization</th><th scope="col">Current stage</th><th scope="col">Status</th></tr></thead>
+          <tbody>
+            <% unassignedProposals.forEach(function(proposal) { %><tr><td><%= proposal.title %></td><td><%= proposal.organization_name %></td><td><%= stageLabels[proposal.current_review_stage] %></td><td><span class="pill"><%= proposal.status.replaceAll('_', ' ') %></span></td></tr><% }); %>
+          </tbody>
+        </table>
+      </div>
+    <% } else { %><p class="workspace-empty">All pending proposals have an eligible assigned reviewer.</p><% } %>
+  </section>
+</div>

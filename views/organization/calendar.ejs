@@ -1,0 +1,141 @@
+<div class="workspace-page workspace-page--with-nav">
+  <% const calendarDraftsWithoutDate = locals.undatedDrafts || []; %>
+  <%- include('partials/nav') %>
+  <header class="workspace-page__heading">
+    <div><p class="eyebrow"><%= organization.name %></p><h1>Organization Calendar</h1><p>View scheduled and published events for this organization.</p></div>
+    <div class="workspace-actions">
+      <a class="button button--secondary" href="/organizations/<%= organization.id %>/events">Manage events</a>
+      <% if (canCreateEvent) { %><button class="button button--primary" type="button" data-open-event-modal>Create Event</button><% } %>
+    </div>
+  </header>
+  <% if (canCreateEvent) { %>
+    <dialog class="event-create-dialog event-create-dialog--create" data-event-create-dialog aria-labelledby="event-create-title">
+      <form class="event-create-dialog__content workspace-form" novalidate action="/organizations/<%= organization.id %>/events" method="POST" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <header class="event-create-dialog__header">
+          <div>
+            <p class="eyebrow"><%= organization.name %></p>
+            <h2 id="event-create-title">Create Event</h2>
+            <p>Attach a required Approved Document from this organization's Organization Documents.</p>
+          </div>
+          <button class="event-create-dialog__close" type="button" data-close-event-modal aria-label="Close">Ã—</button>
+        </header>
+        <div class="event-create-dialog__body">
+          <%- include('partials/event-form-fields', { organization, event: null, values: createEventValues, errors: createEventErrors, maxPosterBytes, eligibleEventDocuments: typeof eligibleEventDocuments === 'undefined' ? [] : eligibleEventDocuments, formIdPrefix: 'create-event' }) %>
+        </div>
+        <div class="workspace-actions event-create-dialog__actions">
+          <button class="button button--secondary" type="submit" name="eventAction" value="draft">Save as Draft</button>
+          <button class="button button--primary" type="submit" name="eventAction" value="publish"
+            data-confirm-context="Publish event"
+            data-confirm-title="Publish this event?"
+            data-confirm-message="Publish this event now? An Approved Document from this organization's Organization Documents is required."
+            data-confirm-label="Publish event">Publish event</button>
+          <button class="button button--secondary" type="button" data-close-event-modal>Cancel</button>
+        </div>
+      </form>
+    </dialog>
+  <% } %>
+  <% if (locals.canEditEvent) { %><%- include('partials/event-edit-modal') %><% } %>
+
+  <form class="bento-card governance-calendar-filters" method="GET" action="/organizations/<%= organization.id %>/calendar">
+    <label>Month<input type="month" name="month" value="<%= month %>"></label>
+    <input type="hidden" name="view" value="<%= view %>">
+    <div class="workspace-actions">
+      <button class="button button--primary" type="submit">Show calendar</button>
+      <a class="button button--secondary" href="/organizations/<%= organization.id %>/calendar?month=<%= month %>&view=<%= view === 'list' ? 'month' : 'list' %>">Switch to <%= view === 'list' ? 'month' : 'list' %> view</a>
+    </div>
+  </form>
+
+  <section class="bento-card workspace-panel">
+    <div class="workspace-panel__heading">
+      <a class="button button--secondary" href="/organizations/<%= organization.id %>/calendar?month=<%= previousMonth %>&view=<%= view %>" aria-label="Previous month">Previous</a>
+      <h2><%= new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' }) %></h2>
+      <a class="button button--secondary" href="/organizations/<%= organization.id %>/calendar?month=<%= nextMonth %>&view=<%= view %>" aria-label="Next month">Next</a>
+    </div>
+    <% if (view === 'month') { %>
+      <div class="governance-calendar" aria-label="Organization activities for <%= month %>">
+        <% ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].forEach(function(day) { %><div class="governance-calendar__weekday"><%= day %></div><% }) %>
+        <% cells.forEach(function(cell) { %>
+          <% if (cell) { %>
+            <section class="governance-calendar__day" aria-label="<%= cell.date %>, <%= cell.items.length %> events">
+              <strong><%= cell.day %></strong>
+              <% cell.items.forEach(function(item) { %>
+                <a class="governance-calendar__item" href="/organizations/<%= organization.id %>/events/<%= item.id %>">
+                  <img class="event-poster event-poster--calendar" src="<%= item.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= item.poster_path ? `Poster for ${item.title}` : 'Event poster placeholder' %>">
+                  <%= item.title || 'Untitled draft' %>
+                  <span><%= item.start_at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) %> Â <%= item.status === 'draft' ? 'Draft' : item.status.replace('_', ' ') %></span>
+                </a>
+                <% if (locals.canManageRegistrations && item.status !== 'draft') { %>
+                  <div class="workspace-actions calendar-event-actions">
+                    <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= item.id %>/registrations">Manage Registrations</a>
+                  </div>
+                <% } %>
+                <% if (item.status === 'draft' && (locals.canEditEvent || locals.canDeleteEvent)) { %>
+                  <div class="workspace-actions">
+                    <% if (locals.canEditEvent) { %><button class="button button--secondary button--small" type="button"
+                        data-open-event-edit-modal
+                        data-update-url="/organizations/<%= organization.id %>/events/<%= item.id %>/update"
+                        data-event-values="<%= JSON.stringify(item.formValues || {}) %>"
+                        data-event-status="<%= item.status %>"
+                        data-document-name="<%= item.approved_proposal_document_name || '' %>"
+                        data-document-url="/organizations/<%= organization.id %>/documents/<%= item.approved_proposal_document_id || '' %>"
+                        data-poster-path="<%= item.poster_path || '' %>">Edit Event</button><% } %>
+                    <% if (locals.canDeleteEvent) { %><%- include('partials/event-delete-form', { organization, event: item, csrfToken, returnTo: 'calendar' }) %><% } %>
+                  </div>
+                <% } %>
+              <% }) %>
+            </section>
+          <% } else { %><div class="governance-calendar__day governance-calendar__day--empty" aria-hidden="true"></div><% } %>
+        <% }) %>
+      </div>
+      <% if (calendarDraftsWithoutDate.length) { %>
+        <section class="workspace-panel" aria-labelledby="undated-drafts-title">
+          <h3 id="undated-drafts-title">Drafts without a scheduled date</h3>
+          <ul class="workspace-list">
+            <% calendarDraftsWithoutDate.forEach(function(item) { %>
+              <li class="list-action-row">
+                <div class="list-action-row__content">
+                  <a class="text-link" href="/organizations/<%= organization.id %>/events/<%= item.id %>"><%= item.title || 'Untitled draft' %></a>
+                  <span class="pill">Draft</span>
+                </div>
+                <% if (locals.canEditEvent) { %>
+                  <div class="list-action-row__actions">
+                    <button class="button button--secondary button--small" type="button" data-open-event-edit-modal data-update-url="/organizations/<%= organization.id %>/events/<%= item.id %>/update" data-event-values="<%= JSON.stringify(item.formValues || {}) %>" data-event-status="<%= item.status %>" data-document-name="<%= item.approved_proposal_document_name || '' %>" data-document-url="/organizations/<%= organization.id %>/documents/<%= item.approved_proposal_document_id || '' %>" data-poster-path="<%= item.poster_path || '' %>">Edit Event</button>
+                    <% if (locals.canDeleteEvent) { %><%- include('partials/event-delete-form', { organization, event: item, csrfToken, returnTo: 'calendar' }) %><% } %>
+                  </div>
+                <% } else if (locals.canDeleteEvent) { %>
+                  <div class="list-action-row__actions"><%- include('partials/event-delete-form', { organization, event: item, csrfToken, returnTo: 'calendar' }) %></div>
+                <% } %>
+              </li>
+            <% }) %>
+          </ul>
+        </section>
+      <% } %>
+      <% if (!events.length) { %><p class="workspace-empty">No events available yet for this month.</p><% } %>
+    <% } else if (events.length) { %>
+      <div class="governance-table-wrap">
+        <table class="governance-table">
+          <thead><tr><th scope="col">Event</th><th scope="col">Location</th><th scope="col">Start</th><th scope="col">End</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+          <tbody><% events.forEach(function(item) { %>
+            <tr>
+              <td><a class="text-link" href="/organizations/<%= organization.id %>/events/<%= item.id %>"><%= item.title || 'Untitled draft' %></a></td>
+              <td><%= item.location || 'Not set' %></td>
+              <td><%= item.start_at ? item.start_at.toLocaleString() : 'Not scheduled' %></td>
+              <td><%= item.end_at ? item.end_at.toLocaleString() : 'Not set' %></td>
+              <td><span class="pill"><%= item.status === 'draft' ? 'Draft' : item.status.replace('_', ' ') %></span></td>
+              <td>
+                <div class="workspace-actions">
+                  <% if (locals.canManageRegistrations && item.status !== 'draft') { %><a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= item.id %>/registrations">Manage Registrations</a><% } %>
+                  <% if (locals.canEditEvent && ['draft', 'rejected', 'published'].includes(item.status)) { %><button class="button button--secondary button--small" type="button" data-open-event-edit-modal data-update-url="/organizations/<%= organization.id %>/events/<%= item.id %>/update" data-event-values="<%= JSON.stringify(item.formValues || {}) %>" data-event-status="<%= item.status %>" data-document-name="<%= item.approved_proposal_document_name || '' %>" data-document-url="/organizations/<%= organization.id %>/documents/<%= item.approved_proposal_document_id || '' %>" data-poster-path="<%= item.poster_path || '' %>">Edit Event</button><% } %>
+                  <% if (locals.canDeleteEvent && item.status === 'draft') { %><%- include('partials/event-delete-form', { organization, event: item, csrfToken, returnTo: 'calendar' }) %><% } %>
+                </div>
+              </td>
+            </tr>
+          <% }) %></tbody>
+        </table>
+      </div>
+    <% } else { %>
+      <p class="workspace-empty">No events available yet for this month.</p>
+    <% } %>
+  </section>
+</div>

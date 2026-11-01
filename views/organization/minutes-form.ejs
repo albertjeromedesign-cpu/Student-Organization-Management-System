@@ -1,0 +1,36 @@
+<div class="workspace-page workspace-page--with-nav">
+  <%- include('partials/nav') %>
+  <header class="workspace-page__heading">
+    <div>
+      <p class="eyebrow"><%= organization.name %></p>
+      <h1>Upload Official Meeting Minutes</h1>
+      <p>Record the meeting title and the date it took place, then upload its official minutes document.</p>
+    </div>
+    <a class="button button--secondary" href="/organizations/<%= organization.id %>/minutes">Back to meetings</a>
+  </header>
+  <% if (locals.flash && locals.flash.message) { %><div class="flash flash--<%= locals.flash.type || 'info' %>" role="status"><%= locals.flash.message %></div><% } %>
+
+  <form class="bento-card workspace-form" action="/organizations/<%= organization.id %>/minutes" method="POST" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="workspace-form__grid">
+      <div class="workspace-field">
+        <label for="minutes-title">Meeting Title</label>
+        <input id="minutes-title" name="title" type="text" maxlength="255" required value="<%= values.title || '' %>" aria-invalid="<%= errors.title ? 'true' : 'false' %>">
+        <% if (errors.title) { %><span class="form-alert form-alert--danger"><%= errors.title %></span><% } %>
+      </div>
+      <div class="workspace-field">
+        <label for="minutes-date">Meeting Date</label>
+        <input id="minutes-date" name="meetingDate" type="date" required value="<%= values.meetingDate || '' %>" aria-invalid="<%= errors.meetingDate ? 'true' : 'false' %>">
+        <span class="caption">Enter the actual date the meeting took place.</span>
+        <% if (errors.meetingDate) { %><span class="form-alert form-alert--danger"><%= errors.meetingDate %></span><% } %>
+      </div>
+      <div class="workspace-field workspace-field--wide">
+        <label for="minutes-document">Official Meeting Minutes Document</label>
+        <input id="minutes-document" name="minutesDocument" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required aria-invalid="<%= errors.minutesDocument ? 'true' : 'false' %>">
+        <span class="caption">PDF or DOCX, up to <%= Math.floor(maxFileBytes / 1048576) %> MB.</span>
+        <% if (errors.minutesDocument) { %><span class="form-alert form-alert--danger"><%= errors.minutesDocument %></span><% } %>
+      </div>
+    </div>
+    <button class="button button--primary" type="submit">Upload meeting minutes</button>
+  </form>
+</div>

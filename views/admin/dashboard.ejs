@@ -1,0 +1,42 @@
+<div class="page-admin-dashboard">
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow">System Administrator</p>
+      <h1 class="page-title">Dashboard</h1>
+    </div>
+  </header>
+
+  <section class="panel">
+    <div class="section-heading-row">
+      <div>
+        <p class="eyebrow">Overview</p>
+        <h2 class="card-title">System snapshot</h2>
+      </div>
+    </div>
+
+    <div class="detail-grid">
+      <div data-magic-bento-card>
+        <dt>Total users</dt>
+        <dd><%= stats.userCount %></dd>
+      </div>
+      <div data-magic-bento-card>
+        <dt>Total organizations</dt>
+        <dd><%= stats.orgCount %></dd>
+      </div>
+      <div data-magic-bento-card>
+        <dt>Active organizations</dt>
+        <dd><%= stats.activeOrg %></dd>
+      </div>
+    </div>
+
+    <div class="form-actions form-actions--admin-overview">
+      <% if (canViewUserAdministration) { %>
+        <a href="/admin/users" class="button button--primary">User Management</a>
+      <% } %>
+      <% if (canManageOrganizations) { %>
+        <a href="/admin/organizations" class="button button--secondary">Organization Management</a>
+        <a href="/admin/organization-academic-years" class="button button--secondary">Organization Positions &amp; Academic Years</a>
+      <% } %>
+    </div>
+  </section>
+</div>

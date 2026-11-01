@@ -1,0 +1,102 @@
+<div class="workspace-form__grid">
+  <% const eventFormIdPrefix = typeof formIdPrefix === 'string' ? formIdPrefix : 'event'; %>
+  <% const eventFieldId = (field) => `${eventFormIdPrefix}-${field}`; %>
+  <% const availableEventDocuments = eligibleEventDocuments || []; %>
+  <div class="workspace-field workspace-field--wide">
+    <label for="<%= eventFieldId('title') %>">Event title</label>
+    <input id="<%= eventFieldId('title') %>" name="title" maxlength="255" value="<%= values.title || '' %>">
+    <% if (errors.title) { %><span class="form-error"><%= errors.title %></span><% } %>
+  </div>
+  <div class="workspace-field">
+    <label for="<%= eventFieldId('category') %>">Category</label>
+    <input id="<%= eventFieldId('category') %>" name="category" maxlength="100" value="<%= values.category || 'General' %>">
+    <% if (errors.category) { %><span class="form-error"><%= errors.category %></span><% } %>
+  </div>
+  <div class="workspace-field">
+    <label for="<%= eventFieldId('location') %>">Location</label>
+    <input id="<%= eventFieldId('location') %>" name="proposedLocation" maxlength="255" value="<%= values.proposedLocation || '' %>">
+    <% if (errors.proposedLocation) { %><span class="form-error"><%= errors.proposedLocation %></span><% } %>
+  </div>
+  <div class="workspace-field workspace-field--wide">
+    <label for="<%= eventFieldId('summary') %>">Summary</label>
+    <textarea id="<%= eventFieldId('summary') %>" name="summary" maxlength="500" rows="2"><%= values.summary || '' %></textarea>
+    <% if (errors.summary) { %><span class="form-error"><%= errors.summary %></span><% } %>
+  </div>
+  <div class="workspace-field workspace-field--wide">
+    <label for="<%= eventFieldId('description') %>">Description</label>
+    <textarea id="<%= eventFieldId('description') %>" name="description" maxlength="10000" rows="5"><%= values.description || '' %></textarea>
+    <% if (errors.description) { %><span class="form-error"><%= errors.description %></span><% } %>
+  </div>
+  <div class="workspace-field">
+    <label for="<%= eventFieldId('start') %>">Start date and time</label>
+    <input id="<%= eventFieldId('start') %>" type="datetime-local" name="proposedStartAt" value="<%= values.proposedStartAt || '' %>">
+    <% if (errors.proposedStartAt) { %><span class="form-error"><%= errors.proposedStartAt %></span><% } %>
+  </div>
+  <div class="workspace-field">
+    <label for="<%= eventFieldId('end') %>">End date and time</label>
+    <input id="<%= eventFieldId('end') %>" type="datetime-local" name="proposedEndAt" value="<%= values.proposedEndAt || '' %>">
+    <% if (errors.proposedEndAt) { %><span class="form-error"><%= errors.proposedEndAt %></span><% } %>
+  </div>
+  <div class="workspace-field">
+    <label for="<%= eventFieldId('registration-opens') %>">Registration opens <span class="caption">Optional</span></label>
+    <input id="<%= eventFieldId('registration-opens') %>" type="datetime-local" name="registrationOpensAt" value="<%= values.registrationOpensAt || '' %>">
+    <% if (errors.registrationOpensAt) { %><span class="form-error"><%= errors.registrationOpensAt %></span><% } %>
+  </div>
+  <div class="workspace-field">
+    <label for="<%= eventFieldId('registration-closes') %>">Registration closes <span class="caption">Optional</span></label>
+    <input id="<%= eventFieldId('registration-closes') %>" type="datetime-local" name="registrationClosesAt" value="<%= values.registrationClosesAt || '' %>">
+    <% if (errors.registrationClosesAt) { %><span class="form-error"><%= errors.registrationClosesAt %></span><% } %>
+  </div>
+  <div class="workspace-field">
+    <label for="<%= eventFieldId('capacity') %>">Capacity <span class="caption">Optional</span></label>
+    <input id="<%= eventFieldId('capacity') %>" type="number" min="0" max="1000000" name="capacity" value="<%= values.capacity === null || values.capacity === undefined ? '' : values.capacity %>">
+    <% if (errors.capacity) { %><span class="form-error"><%= errors.capacity %></span><% } %>
+  </div>
+  <div class="workspace-field">
+    <label for="<%= eventFieldId('waitlist') %>">Waitlist</label>
+    <select id="<%= eventFieldId('waitlist') %>" name="waitlistEnabled">
+      <option value="1" <%= values.waitlistEnabled !== '0' ? 'selected' : '' %>>Enabled</option>
+      <option value="0" <%= values.waitlistEnabled === '0' ? 'selected' : '' %>>Disabled</option>
+    </select>
+    <% if (errors.waitlistEnabled) { %><span class="form-error"><%= errors.waitlistEnabled %></span><% } %>
+  </div>
+  <div class="workspace-field workspace-field--wide event-poster-field">
+    <label for="<%= eventFieldId('poster-input') %>">Event poster <span class="caption">Optional Â landscape 16:9</span></label>
+    <img class="event-poster event-poster--preview" id="<%= eventFieldId('poster-preview') %>"
+      src="<%= event && event.poster_path ? event.poster_path : '/images/event-poster-placeholder.svg' %>"
+      data-current-src="<%= event && event.poster_path ? event.poster_path : '/images/event-poster-placeholder.svg' %>"
+      alt="<%= event && event.poster_path ? `Current poster for ${event.title}` : 'Event poster placeholder' %>">
+    <input id="<%= eventFieldId('poster-input') %>" name="poster" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" aria-describedby="<%= eventFieldId('poster-help') %> <%= eventFieldId('poster-error') %>">
+    <small id="<%= eventFieldId('poster-help') %>" class="caption">JPG, PNG, or WebP Â Max <%= Math.floor(maxPosterBytes / (1024 * 1024)) %> MB.</small>
+    <span id="<%= eventFieldId('poster-error') %>" class="form-error" role="alert"><%= errors.poster || '' %></span>
+  </div>
+  <div class="workspace-field workspace-field--wide">
+    <p class="event-document-label"><strong>Approved Document</strong> <span class="caption">Required</span></p>
+    <% if (event && event.approved_proposal_document_name) { %>
+      <p class="event-document-current">Currently attached: <strong><%= event.approved_proposal_document_name %></strong>
+        <% if (event.approved_proposal_document_id) { %><a class="text-link" href="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id %>" target="_blank" rel="noopener">Open current document</a><% } %>
+      </p>
+    <% } %>
+    <% if (availableEventDocuments.length) { %>
+      <label for="<%= eventFieldId('approved-event-document-id') %>">Select a document from this organization's Organization Documents</label>
+      <select id="<%= eventFieldId('approved-event-document-id') %>" name="approvedEventDocumentId" data-approved-document-select>
+        <option value=""><%= event && event.approved_proposal_document_id ? 'Keep the current document' : 'Choose a document' %></option>
+        <% availableEventDocuments.forEach(function(document) { %>
+          <option value="<%= document.id %>" data-open-url="/organizations/<%= organization.id %>/documents/<%= document.id %>" <%= String(values.approvedEventDocumentId || '') === String(document.id) ? 'selected' : '' %>><%= document.original_filename %></option>
+        <% }) %>
+      </select>
+      <a class="text-link event-document-open" data-approved-document-open href="#" target="_blank" rel="noopener" hidden>Preview or open selected document</a>
+      <ul class="event-document-options" aria-label="Organization document details">
+        <% availableEventDocuments.forEach(function(document) { %>
+          <li>
+            <strong><%= document.original_filename %></strong>
+            <span><%= document.mime_type %> Â Uploaded <%= new Date(document.created_at).toLocaleDateString() %></span>
+          </li>
+        <% }) %>
+      </ul>
+    <% } else { %>
+      <p class="caption">No documents available in this organization's repository.</p>
+    <% } %>
+    <span id="<%= eventFieldId('approved-event-document-error') %>" class="form-error" role="alert"><%= errors.approvedEventDocument || '' %></span>
+  </div>
+</div>

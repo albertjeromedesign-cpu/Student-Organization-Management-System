@@ -1,0 +1,104 @@
+<%
+  const stageNames = {
+    council_head: 'College Council Head',
+    council_adviser: 'College Council Adviser',
+    ssc: 'Supreme Student Council',
+    saso: 'Student Affairs and Services Office',
+    ssc_policy: 'Designated SSC Policy Authority',
+  };
+  const currentStage = proposal.current_review_stage;
+%>
+<div class="workspace-page governance-page">
+  <header class="workspace-page__heading">
+    <div><p class="eyebrow"><%= proposal.organization_name %> � <%= stageNames[currentStage] %></p><h1><%= proposal.title %></h1><p><%= proposal.summary %></p></div>
+    <span class="pill"><%= proposal.status.replaceAll('_', ' ') %></span>
+  </header>
+  <a class="button button--secondary" href="/proposal-review">Back to my review queue</a>
+
+  <section class="workspace-grid">
+    <article class="bento-card workspace-panel workspace-panel--wide">
+      <img class="event-poster" src="<%= proposal.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= proposal.poster_path ? `Poster for ${proposal.title}` : 'Event poster placeholder' %>">
+      <h2>Proposal details</h2>
+      <dl class="workspace-details">
+        <dt>Description</dt><dd><%= proposal.description %></dd>
+        <dt>Objectives</dt><dd><%= proposal.objectives || 'Not provided' %></dd>
+        <dt>Requirements</dt><dd><%= proposal.requirements || 'Not provided' %></dd>
+        <dt>Event scope</dt><dd><%= proposal.event_scope.replaceAll('_', ' ') %></dd>
+        <dt>Participating organizations</dt><dd><%= participants.length ? participants.map(function(item) { return item.name; }).join(', ') : 'None listed' %></dd>
+        <dt>Location</dt><dd><%= proposal.proposed_location %></dd>
+        <dt>Proposed budget</dt><dd><%= proposal.proposed_budget === null ? 'Not specified' : Number(proposal.proposed_budget).toLocaleString(undefined, { style: 'currency', currency: 'PHP' }) %></dd>
+        <dt>Responsible officers</dt><dd><%= proposal.responsible_officers || 'Not provided' %></dd>
+        <dt>Proposed schedule</dt><dd><%= proposal.proposed_start_at.toLocaleString() %> – <%= proposal.proposed_end_at.toLocaleString() %></dd>
+        <dt>Category</dt><dd><%= proposal.category %> � <%= proposal.workflow_category %></dd>
+        <dt>Created by</dt><dd><%= proposal.creator_name || 'Former account' %></dd>
+        <dt>SSC approval required</dt><dd><%= proposal.status === 'pending_policy_review' ? 'Awaiting policy-authority decision' : Number(proposal.ssc_approval_required) ? 'Yes' : 'No' %></dd>
+        <dt>Current reviewer</dt><dd>You � <%= reviewerSlot === 'alternate' ? 'designated alternate' : 'primary reviewer' %></dd>
+      </dl>
+    </article>
+    <article class="bento-card workspace-panel">
+      <p class="eyebrow">Approval route</p><h2>Required stages</h2>
+      <ol class="workspace-history">
+        <% availableStages.forEach(function(stage) { %>
+          <li><strong><%= stageNames[stage] %></strong><span><%= completedStages.includes(stage) ? 'Approved' : stage === currentStage ? 'Awaiting your decision' : 'Pending' %></span></li>
+        <% }) %>
+      </ol>
+      <% if (proposal.ssc_approval_required && currentStage !== 'ssc' && !completedStages.includes('ssc')) { %><p class="workspace-note">SSC approval is required before SASO may make the final decision.</p><% } %>
+    </article>
+  </section>
+
+  <section class="bento-card workspace-panel">
+    <p class="eyebrow">Supporting documents</p><h2>Pre-event compliance</h2>
+    <% if (complianceItems.length) { %>
+      <div class="governance-table-wrap">
+        <table class="governance-table">
+          <thead><tr><th scope="col">Requirement</th><th scope="col">Evidence</th><th scope="col">Status</th><th scope="col">Review</th></tr></thead>
+          <tbody>
+            <% complianceItems.forEach(function(item) { %>
+              <tr>
+                <td><strong><%= item.requirement_name %></strong><span class="caption"><%= item.requirement_description %><%= item.is_required ? ' Required' : ' Optional' %></span></td>
+                <td><% if (item.document_id) { %><a class="text-link" href="/proposal-review/<%= proposal.id %>/compliance/<%= item.id %>/document"><%= item.original_filename %></a><a class="text-link" href="/proposal-review/<%= proposal.id %>/compliance/<%= item.id %>/document/download">Download</a><% } else { %>No document submitted<% } %></td>
+                <td><span class="pill"><%= item.status.replaceAll('_', ' ') %></span><% if (item.review_note || item.organization_note) { %><span class="caption"><%= item.review_note || item.organization_note %></span><% } %></td>
+                <td>
+                  <% if (item.document_id && ['submitted', 'revision_requested'].includes(item.status)) { %>
+                    <form class="governance-review-form" action="/proposal-review/<%= proposal.id %>/compliance/<%= item.id %>" method="POST">
+                      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                      <label>Review note<input name="reviewNote" maxlength="1000"></label>
+                      <button class="button button--secondary" name="decision" value="accepted" type="submit">Accept document</button>
+                      <button class="button button--secondary" name="decision" value="revision_requested" type="submit">Request document revision</button>
+                    </form>
+                  <% } else { %>—<% } %>
+                </td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    <% } else { %><p class="workspace-empty">No pre-event document requirements are configured.</p><% } %>
+  </section>
+
+  <section class="bento-card workspace-panel">
+    <p class="eyebrow">Decision record</p><h2><%= stageNames[currentStage] %> review</h2>
+    <p class="workspace-note">A rejection or return requires a reason. Returns preserve prior completed approvals; a resubmission resumes at the returned stage.</p>
+    <form class="governance-decision-form" action="/proposal-review/<%= proposal.id %>/action" method="POST">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <label>Decision notes<textarea name="reviewNote" rows="4" maxlength="2000" aria-describedby="proposal-review-note-help"></textarea></label>
+      <p id="proposal-review-note-help" class="caption">Required when returning, requesting SSC approval, or rejecting.</p>
+      <div class="workspace-actions">
+        <% if (currentStage === 'ssc_policy') { %>
+          <button class="button button--primary" name="action" value="confirm_ssc_required" type="submit" data-confirm-context="Confirm approval requirement" data-confirm-title="Require SSC approval for this proposal?" data-confirm-message="Record that “<%= proposal.title %>” requires an additional SSC approval stage?" data-confirm-label="Confirm requirement">Confirm SSC approval is required</button>
+          <button class="button button--secondary" name="action" value="confirm_ssc_not_required" type="submit" data-confirm-context="Confirm approval requirement" data-confirm-title="Continue without SSC approval?" data-confirm-message="Record that “<%= proposal.title %>” does not require an additional SSC approval stage?" data-confirm-label="Continue without SSC approval">Confirm SSC approval is not required</button>
+        <% } else { %>
+          <button class="button button--primary" name="action" value="approve" type="submit" data-confirm-context="Approve proposal" data-confirm-title="Approve this review stage?" data-confirm-message="Approve “<%= proposal.title %>” at the <%= stageNames[currentStage] %> stage?" data-confirm-label="Approve stage">Approve this stage</button>
+          <button class="button button--secondary" name="action" value="request_revision" type="submit" data-confirm-context="Return for revision" data-confirm-title="Return this proposal for revision?" data-confirm-message="Return “<%= proposal.title %>” to the organization for revision? Add the required reason in the decision notes." data-confirm-label="Return for revision">Return for revision</button>
+          <% if (currentStage === 'saso' && !Number(proposal.ssc_approval_required)) { %><button class="button button--secondary" name="action" value="request_ssc" type="submit" data-confirm-context="Request SSC approval" data-confirm-title="Request SSC approval?" data-confirm-message="Return “<%= proposal.title %>” to request SSC approval? Add the required reason in the decision notes." data-confirm-label="Request SSC approval">Return: SSC approval required</button><% } %>
+          <button class="button button--danger" name="action" value="reject" type="submit" data-confirm-context="Reject proposal" data-confirm-title="Reject this proposal?" data-confirm-message="Reject “<%= proposal.title %>”? This records a rejection in the proposal history. Add the required reason in the decision notes." data-confirm-label="Reject proposal" data-confirm-variant="danger">Reject proposal</button>
+        <% } %>
+      </div>
+    </form>
+  </section>
+
+  <section class="bento-card workspace-panel">
+    <p class="eyebrow">Immutable history</p><h2>Previous decisions and changes</h2>
+    <% if (history.length) { %><ol class="workspace-history"><% history.forEach(function(entry) { %><li><strong><%= entry.action.replaceAll('_', ' ') %><%= entry.stage_key ? ` � ${stageNames[entry.stage_key] || entry.stage_key}` : '' %></strong><span><%= entry.actor_name || 'Former account' %><%= entry.actor_role ? ` � ${entry.actor_role.replaceAll('_', ' ')}` : '' %> � <%= entry.created_at.toLocaleString() %></span><% if (entry.comment) { %><p><%= entry.comment %></p><% } %><% if (entry.previous_status || entry.new_status) { %><span class="caption"><%= entry.previous_status || 'New' %> → <%= entry.new_status %></span><% } %></li><% }) %></ol><% } else { %><p class="workspace-empty">No earlier actions are recorded.</p><% } %>
+  </section>
+</div>

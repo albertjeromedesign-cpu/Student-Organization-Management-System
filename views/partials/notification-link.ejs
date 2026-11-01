@@ -1,0 +1,47 @@
+<%
+  const notificationUnreadCount = Number(locals.unreadNotificationCount) || 0;
+  const navigationNotifications = Array.isArray(locals.recentNotifications) ? locals.recentNotifications : [];
+%>
+<li class="notification-menu-item site-nav__account-start">
+  <details class="notification-menu">
+    <summary class="site-nav__link notification-nav-link" data-nav="notifications" data-unread-count-url="/notifications/unread-count" data-notifications-url="/notifications/recent" data-csrf-token="<%= locals.csrfToken || '' %>" aria-label="Notifications<% if (notificationUnreadCount > 0) { %>, <%= notificationUnreadCount %> unread<% } %>"<% if (activeNav === 'notifications') { %> aria-current="page"<% } %>>
+      <%- include('nav-icon', { name: 'bell' }) %>
+      <span>Notifications</span>
+      <span class="notification-badge" data-notification-badge<% if (notificationUnreadCount === 0) { %> hidden<% } %> aria-hidden="true"><%= notificationUnreadCount %></span>
+    </summary>
+    <section class="notification-menu__panel" aria-label="Recent notifications">
+      <div class="notification-menu__heading">
+        <strong>Recent notifications</strong>
+        <form action="/notifications/read-all" method="POST">
+          <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+          <button class="notification-menu__action" type="submit" data-mark-all-button<% if (notificationUnreadCount === 0) { %> hidden<% } %>>Mark all read</button>
+        </form>
+      </div>
+      <ul class="notification-menu__list" data-notification-list>
+      <% if (navigationNotifications.length) { %>
+          <% navigationNotifications.forEach(function(notification) { %>
+            <li class="notification-menu__item<% if (!notification.read_at) { %> is-unread<% } %>">
+              <form action="/notifications/<%= notification.id %>/open" method="POST" class="notification-menu__open-form">
+                <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+                <button class="notification-menu__open" type="submit">
+                  <span class="notification-menu__title"><%= notification.title %></span>
+                  <span class="notification-menu__message"><%= notification.message %></span>
+                  <time class="notification-menu__time" datetime="<%= new Date(notification.created_at).toISOString() %>"><%= new Date(notification.created_at).toLocaleString() %></time>
+                </button>
+              </form>
+              <% if (!notification.read_at) { %>
+                <form action="/notifications/<%= notification.id %>/read" method="POST" class="notification-menu__read-form">
+                  <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+                  <button class="notification-menu__action" type="submit" aria-label="Mark <%= notification.title %> as read">Mark read</button>
+                </form>
+              <% } %>
+            </li>
+          <% }); %>
+      <% } %>
+      </ul>
+      <p class="notification-menu__empty" data-notification-empty<% if (navigationNotifications.length) { %> hidden<% } %>>You’re all caught up.</p>
+      <p class="notification-menu__error" data-notification-error role="status" hidden>Notifications could not refresh. The displayed count may be out of date.</p>
+      <a class="notification-menu__all" href="/notifications">View all notifications</a>
+    </section>
+  </details>
+</li>

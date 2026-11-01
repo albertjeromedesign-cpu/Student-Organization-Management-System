@@ -1,0 +1,160 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const request = require('supertest');
+const app = require('../app');
+
+test('Application public endpoints (Degraded Mode & Public Routes)', async (t) => {
+  const agent = request(app);
+
+  await t.test('GET / renders the public landing page (Phase 1 preservation)', async () => {
+    const res = await agent.get('/');
+    assert.strictEqual(res.status, 200);
+    assert.match(res.text, /CSPC ORBIT/);
+    assert.match(res.text, /Your campus\.[\s\S]*Your orgs\.[\s\S]*Connected forever\./);
+    assert.match(res.text, /Discover student organizations, meet their officers, explore campus events, and access official organizational documents/);
+    assert.match(res.text, /href="\/student\/organizations">Explore Organizations<\/a>/);
+    assert.match(res.text, /href="\/student\/activities">View Campus Events<\/a>/);
+    assert.match(res.text, /<header class="site-header site-header--landing">/);
+    assert.match(res.text, /<section class="hero-section"/);
+    assert.match(res.text, /href="\/css\/hero-showcase\.css"/);
+    assert.match(res.text, /src="\/js\/hero-showcase\.js"/);
+    assert.match(res.headers['content-security-policy'], /img-src[^;]*https:\/\/picsum\.photos[^;]*https:\/\/fastly\.picsum\.photos/);
+    assert.match(res.text, /href="\/student\/organizations">Explore the directory/);
+    assert.match(res.text, /Upcoming events/);
+    assert.match(res.text, /Public officers/);
+    assert.match(res.text, /id="about"/);
+    assert.match(res.text, /href="\/student\/organizations"[^>]*data-nav="organizations"/);
+    assert.match(res.text, /href="\/student\/activities"[^>]*data-nav="activities"/);
+    assert.match(res.text, /href="\/#about"[^>]*data-nav="about"/);
+    assert.match(res.text, /href="\/login"[^>]*data-nav="signin"/);
+    assert.match(res.text, /data-theme-choice="dark"/);
+    assert.match(res.text, /name="description" content="Discover student organizations, meet their officers, explore campus events/);
+  });
+
+  await t.test('GET /login still renders after a visitor session cannot be stored in MySQL', async () => {
+    const visitor = request.agent(app);
+    const home = await visitor.get('/');
+    assert.strictEqual(home.status, 200);
+    assert.ok(home.headers['set-cookie']);
+    assert.match(home.headers['cache-control'], /no-store/);
+    assert.match(home.headers['set-cookie'].join('; '), /cspc_orbit_sid/i);
+
+    const login = await visitor.get('/login');
+    assert.strictEqual(login.status, 200);
+    assert.match(login.text, /Sign In/);
+    assert.match(login.text, /Student Organization Management System for Camarines Sur Polytechnic Colleges/);
+    assert.match(login.text, /name="_csrf"/);
+    assert.match(login.text, /name="returnTo" value=""/);
+    assert.match(login.headers['cache-control'], /no-store/);
+  });
+
+  await t.test('GET /health reports running status', async () => {
+    const res = await agent.get('/health');
+    assert.strictEqual(res.status, 200);
+    assert.ok(res.body.app);
+    assert.strictEqual(res.body.app.status, 'running');
+  });
+
+  await t.test('GET /health/database reports accurate database status', async () => {
+    const res = await agent.get('/health/database');
+    // If DB is offline, returns 503 degraded; if online, returns 200
+    assert.ok([200, 503].includes(res.status));
+    assert.ok(res.body.database);
+  });
+
+  await t.test('GET /non-existent-route returns custom 404 page', async () => {
+    const res = await agent.get('/this-path-does-not-exist');
+    assert.strictEqual(res.status, 404);
+    assert.match(res.text, /Page not found/);
+  });
+
+  await t.test('retired proposal-review route is not mounted', async () => {
+    const res = await agent.get('/proposal-review');
+    assert.strictEqual(res.status, 404);
+    assert.match(res.text, /Page not found/);
+  });
+});
+
+test('Authentication routes & CSRF protection', async (t) => {
+  const agent = request(app);
+
+  await t.test('GET /login renders the sign in page with CSRF token', async () => {
+    const res = await agent.get('/login');
+    assert.strictEqual(res.status, 200);
+    assert.match(res.text, /name="_csrf"/);
+    assert.match(res.text, /Sign In/);
+    assert.match(res.text, /Username or Email Address/);
+  });
+
+  await t.test('GET /register renders the registration page with CSRF token', async () => {
+    const res = await agent.get('/register');
+    assert.strictEqual(res.status, 200);
+    assert.match(res.text, /name="_csrf"/);
+    assert.match(res.text, /Create an Account/);
+  });
+
+  await t.test('Access denied page remains available', async () => {
+    const res = await agent.get('/access-denied');
+    assert.strictEqual(res.status, 403);
+    assert.match(res.text, /Access Denied/);
+    assert.match(res.text, /href="\/login">Sign in/);
+  });
+
+  await t.test('Account Overview route is no longer available', async () => {
+    const res = await agent.get('/account');
+    assert.strictEqual(res.status, 404);
+  });
+
+  await t.test('GET /student/profile requires authentication and redirects to login', async () => {
+    const res = await agent.get('/student/profile');
+    assert.strictEqual(res.status, 302);
+    assert.match(res.headers.location, /\/login\?returnTo=%2Fstudent%2Fprofile/);
+    assert.match(res.headers['cache-control'], /no-store/);
+  });
+
+  await t.test('Organization workspace requires authentication', async () => {
+    const res = await agent.get('/organizations/1/workspace');
+    assert.strictEqual(res.status, 302);
+    assert.match(res.headers.location, /\/login\?returnTo=%2Forganizations%2F1%2Fworkspace/);
+  });
+
+  await t.test('removed SSC overview endpoints return 404', async () => {
+    for (const destination of ['/ssc/', '/ssc/dashboard', '/ssc/governance']) {
+      const res = await agent.get(destination);
+      assert.strictEqual(res.status, 404, `${destination} should no longer be registered`);
+      assert.match(res.headers['cache-control'], /no-store/);
+    }
+  });
+
+  await t.test('POST /login without CSRF token is rejected with 403 Forbidden', async () => {
+    const res = await agent
+      .post('/login')
+      .type('form')
+      .send({ email: 'test@cspc.edu.ph', password: 'Password123!' });
+    assert.strictEqual(res.status, 403);
+    assert.match(res.text, /Session Expired or Invalid|invalid csrf token/i);
+  });
+
+  await t.test('unauthenticated POSTs to protected routes redirect to login before CSRF validation', async () => {
+    for (const destination of ['/logout', '/student/profile', '/organizations/1/tasks', '/admin/users']) {
+      const res = await agent.post(destination).send({});
+      assert.strictEqual(res.status, 302, `${destination} should redirect unauthenticated users`);
+      assert.match(res.headers.location, /^\/login\?returnTo=/);
+      assert.match(res.headers['cache-control'], /no-store/);
+    }
+  });
+
+  await t.test('POST /login without CSRF token remains rejected', async () => {
+    const res = await agent.post('/login').send({});
+    assert.strictEqual(res.status, 403);
+  });
+});
+
+test.after(async () => {
+  const { closePool } = require('../config/database');
+  const { closeSessionStore } = require('../config/session');
+  await closeSessionStore();
+  await closePool();
+});

@@ -1,0 +1,172 @@
+const {
+  getOrganizationsDirectory,
+  getOrganizationDetailsById,
+} = require('../services/organization.service');
+const fs = require('fs/promises');
+
+const {
+  DOCUMENT_CATEGORIES,
+  getPublicOrganizationDocument,
+  listPublicOrganizationDocuments,
+  WorkspaceError,
+} = require('../services/organization-workspace.service');
+const directoryService = require('../services/organization-academic-year.service');
+const { isPublicRelationsOfficer } = require('../services/organization-branding.service');
+const { sendDocumentFile } = require('../utils/document-files');
+
+function idOr404(value, label) {
+  const id = Number(value);
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new WorkspaceError(`${label} not found.`, 404);
+  }
+  return id;
+}
+
+async function listOrganizations(req, res, next) {
+  try {
+    const { keyword, page } = req.query;
+
+    const data = await getOrganizationsDirectory({
+      keyword,
+      page,
+      limit: 9,
+      currentUserId: req.currentUser?.id || null,
+    });
+
+    res.renderPage('student/organizations', {
+      pageTitle: 'Student Organizations Directory',
+      activeNav: 'organizations',
+      extraStyles: ['/css/organization.css'],
+      organizations: data.organizations,
+      sscOrganization: data.sscOrganization,
+      totalCount: data.totalCount,
+      page: data.page,
+      totalPages: data.totalPages,
+      keyword: keyword || '',
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function showOrganizationDetail(req, res, next) {
+  try {
+    const organization = await getOrganizationDetailsById(req.params.id, {
+      currentUserId: req.currentUser?.id || null,
+    });
+
+    if (!organization) {
+      res.status(404);
+      return res.renderPage('pages/404', {
+        pageTitle: 'Organization Not Found',
+        pageDescription: 'The requested student organization does not exist or is currently inactive.',
+      });
+    }
+    const documents = await listPublicOrganizationDocuments(organization.id);
+
+    res.renderPage('student/organization-detail', {
+      pageTitle: `${organization.name}`,
+      activeNav: 'organizations',
+      workspaceReturnId: organization.user_membership_status === 'active' ? organization.id : null,
+      extraStyles: ['/css/organization.css', '/js/public-organization-documents.css'],
+      extraScripts: ['/js/student-organization-documents.js', '/js/public-organization-documents.js'],
+      organization,
+      directoryUrl: `/student/organizations/${organization.id}/members`,
+      documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),
+      documents,
+      canManageBranding: organization.user_membership_status === 'active' &&
+        isPublicRelationsOfficer(organization.user_position_title),
+      brandingAction: `/organizations/${organization.id}/branding`,
+      brandingReturnTo: `/student/organizations/${organization.id}`,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function showOrganizationMembers(req, res, next) {
+  try {
+    const organizationId = idOr404(req.params.id, 'Organization');
+    const organization = await getOrganizationDetailsById(organizationId, {
+      currentUserId: req.currentUser?.id || null,
+    });
+    if (!organization) {
+      return res.status(404).renderPage('pages/404', {
+        pageTitle: 'Organization Not Found',
+        pageDescription: 'The requested student organization does not exist or is currently inactive.',
+      });
+    }
+
+    const academicYears = await directoryService.listOrganizationDirectoryYears(organizationId);
+    const requestedYearId = req.params.academicYearId || req.query.academicYearId;
+    const selectedAcademicYear = requestedYearId
+      ? academicYears.find((year) => Number(year.id) === Number(requestedYearId))
+      : academicYears[0];
+    if (requestedYearId && !selectedAcademicYear) {
+      return res.status(404).renderPage('pages/404', { pageTitle: 'School Year Not Found' });
+    }
+    const members = selectedAcademicYear
+      ? await directoryService.getPublicOrganizationYearMembers(organizationId, selectedAcademicYear.id)
+      : [];
+
+    return res.renderPage('student/organization-members', {
+      pageTitle: `${organization.name} Members Directory`,
+      activeNav: 'organizations',
+      extraStyles: ['/css/organization.css'],
+      extraScripts: ['/js/organization-members-directory.js'],
+      extraScripts: ['/js/organization-members-directory.js'],
+      organization,
+      academicYears,
+      selectedAcademicYear: selectedAcademicYear || null,
+      members,
+    });
+  } catch (error) {
+    if (error instanceof WorkspaceError && error.status === 404) {
+      return res.status(404).renderPage('pages/404', { pageTitle: 'Organization Not Found' });
+    }
+    return next(error);
+  }
+}
+
+async function deliverPublicDocument(req, res, next, asDownload) {
+  try {
+    const organizationId = idOr404(req.params.id, 'Organization');
+    const documentId = idOr404(req.params.documentId, 'Document');
+    const document = await getPublicOrganizationDocument(organizationId, documentId);
+    if (!document) throw new WorkspaceError('Public organization document not found.', 404);
+    try {
+      await fs.access(document.filePath);
+    } catch (error) {
+      if (error.code === 'ENOENT') throw new WorkspaceError('Public organization document not found.', 404);
+      throw error;
+    }
+    return sendDocumentFile(res, next, {
+      filePath: document.filePath,
+      filename: document.original_filename,
+      mimeType: document.mime_type,
+      forceDownload: asDownload,
+    });
+  } catch (error) {
+    if (error instanceof WorkspaceError) return res.status(error.status).renderPage('pages/404', {
+      pageTitle: 'Document Not Found | CSPC ORBIT',
+      pageDescription: 'The requested public organization document is unavailable.',
+    });
+    return next(error);
+  }
+}
+
+async function openPublicDocument(req, res, next) {
+  return deliverPublicDocument(req, res, next, false);
+}
+
+async function downloadPublicDocument(req, res, next) {
+  return deliverPublicDocument(req, res, next, true);
+}
+
+module.exports = {
+  listOrganizations,
+  showOrganizationDetail,
+  showOrganizationMembers,
+  openPublicDocument,
+  downloadPublicDocument,
+};

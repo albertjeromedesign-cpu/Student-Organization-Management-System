@@ -1,0 +1,56 @@
+<div class="page-admin-organization-create">
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow">System Administrator</p>
+      <h1 class="page-title">Create Organization</h1>
+    </div>
+    <a class="button button--secondary" href="/admin/organizations">Back to list</a>
+  </header>
+
+  <section class="panel">
+    <form method="POST" action="/admin/organizations/create" class="stacked-form">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+
+      <div class="inline-form-grid">
+        <label class="field">
+          <span>Organization code</span>
+          <input type="text" name="code" placeholder="DEMO_CSPS" required />
+        </label>
+
+        <label class="field">
+          <span>Organization type</span>
+          <select name="type">
+            <% if (Array.isArray(organizationTypes)) { %>
+              <% organizationTypes.forEach(function(type) { %>
+                <option value="<%= type %>"><%= type %></option>
+              <% }); %>
+            <% } %>
+          </select>
+        </label>
+      </div>
+
+      <label class="field">
+        <span>Name</span>
+        <input type="text" name="name" placeholder="Computer Studies and Programming Society" required />
+      </label>
+
+      <label class="field">
+        <span>Description</span>
+        <textarea name="description" rows="5" placeholder="Brief description of the organization"></textarea>
+      </label>
+
+      <label class="field">
+        <span>Status</span>
+        <select name="status">
+          <% ['active', 'pending', 'inactive'].forEach(function(status) { %>
+            <option value="<%= status %>"><%= status %></option>
+          <% }); %>
+        </select>
+      </label>
+
+      <div class="form-actions">
+        <button type="submit" class="button button--primary">Create organization</button>
+      </div>
+    </form>
+  </section>
+</div>

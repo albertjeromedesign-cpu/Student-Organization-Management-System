@@ -1,0 +1,64 @@
+<div class="workspace-page workspace-page--with-nav">
+  <%- include('partials/nav') %>
+  <header class="workspace-page__heading"><div><p class="eyebrow"><%= organization.name %></p><h1>Organization documents</h1><p>Public category files are available to students; other organization files retain their existing visibility.</p></div></header>
+  <% if (locals.flash && locals.flash.message) { %><div class="flash flash--<%= locals.flash.type || 'info' %>" role="status"><%= locals.flash.message %></div><% } %>
+  <section class="organization-document-search bento-card" aria-label="Search and filter organization documents" data-organization-document-search>
+    <label for="organization-document-search">Search documents</label>
+    <input id="organization-document-search" type="search" data-document-search-input
+      placeholder="Search by filename or document description"
+      aria-describedby="organization-document-search-help organization-document-search-results">
+    <div class="organization-document-filters" role="group" aria-label="Filter documents by category">
+      <button class="organization-document-filter is-selected" type="button" data-document-category-filter="all" aria-pressed="true">All Files</button>
+      <% documentCategories.forEach(function(category) { %>
+        <button class="organization-document-filter" type="button" data-document-category-filter="<%= category.value %>" aria-pressed="false"><%= category.label %></button>
+      <% }) %>
+    </div>
+    <div class="organization-document-search__footer">
+      <small id="organization-document-search-help" class="caption">Search across Treasurer Files, Secretary Files, and Legislative Files.</small>
+      <span id="organization-document-search-results" class="caption" role="status" aria-live="polite" data-document-search-results><%= documents.length %> <%= documents.length === 1 ? 'document' : 'documents' %></span>
+    </div>
+  </section>
+  <% if (canUploadDocuments) { %>
+    <form class="bento-card workspace-form" action="/organizations/<%= organization.id %>/documents" method="POST" enctype="multipart/form-data">
+      <h2>Upload a document</h2><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="workspace-form__grid">
+        <div class="workspace-field"><label for="document-file">File (PDF, PNG, JPEG, DOC, DOCX, XLS, or XLSX; max <%= Math.ceil(maxFileBytes / 1048576) %> MB)</label><input id="document-file" type="file" name="document" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,application/pdf,image/png,image/jpeg,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></div>
+        <div class="workspace-field"><label for="document-category">Category</label><select id="document-category" name="category" required><option value="">Select a category</option><% documentUploadCategories.forEach(function(category) { %><option value="<%= category.value %>" data-authorized-positions="<%= JSON.stringify(category.authorizedPositions) %>"><%= category.label %></option><% }) %></select></div>
+        <div class="workspace-field"><label for="document-authorized-positions">Authorized position(s) for this category</label><select id="document-authorized-positions" multiple size="2" disabled aria-describedby="document-position-hint"><option>Select a category to view its authorized positions</option></select><span class="caption" id="document-position-hint">This list is informational. Upload permission is checked against your recorded organization position.</span></div>
+        <div class="workspace-field workspace-field--wide"><label for="document-description">Description (optional)</label><textarea id="document-description" name="description" maxlength="1000" rows="2"></textarea></div>
+      </div>
+      <button class="button button--primary" type="submit">Upload file</button>
+    </form>
+  <% } %>
+  <section class="workspace-grid workspace-grid--single" data-document-search-list>
+    <% documents.forEach(function(document) { %>
+      <% const documentCategory = documentCategories.find(function(category) { return category.value === document.category; }); %>
+      <% const categoryClass = documentCategory ? documentCategory.value : 'uncategorized'; %>
+      <article class="bento-card workspace-panel document-category-card document-category-card--<%= categoryClass %>"
+        id="document-<%= document.id %>" data-searchable-document
+        data-document-category="<%= categoryClass %>"
+        data-document-search-text="<%= [document.original_filename, document.description || ''].join(' ') %>">
+        <div class="document-category-card__main list-action-row">
+          <div class="document-category-card__file list-action-row__content">
+            <span class="document-category-card__icon" aria-hidden="true"></span>
+            <div class="document-category-card__details">
+              <h2><%= document.original_filename %></h2>
+              <div class="document-category-card__metadata">
+                <span><%= document.mime_type %></span>
+                <span><%= (document.file_size / 1024).toFixed(0) %> KB</span>
+                <span>Updated <%= new Date(document.updated_at || document.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) %></span>
+                <span>Uploaded by <%= document.uploader_name || 'Former account' %></span>
+              </div>
+            </div>
+          </div>
+          <div class="document-category-card__side list-action-row__actions">
+            <span class="pill document-category-badge document-category-badge--<%= categoryClass %>"><%= documentCategory ? documentCategory.label : document.visibility %></span>
+            <div class="workspace-actions"><a class="button button--secondary" href="/organizations/<%= organization.id %>/documents/<%= document.id %>">Open</a><a class="button button--secondary" href="/organizations/<%= organization.id %>/documents/<%= document.id %>/download">Download</a><% if (canManageDocuments) { %><form action="/organizations/<%= organization.id %>/documents/<%= document.id %>/archive" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary" type="submit">Archive</button></form><% } %></div>
+          </div>
+        </div>
+        <% if (document.description) { %><p class="document-category-card__description"><%= document.description %></p><% } %>
+      </article>
+    <% }) %>
+    <p class="bento-card workspace-empty organization-document-search__empty" data-document-search-empty <%= documents.length ? 'hidden' : '' %>><%= documents.length ? 'No documents match the selected category and search.' : 'No documents are available to your organization role.' %></p>
+  </section>
+</div>

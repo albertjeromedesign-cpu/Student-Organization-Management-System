@@ -1,0 +1,113 @@
+<div class="page-admin-organization-detail">
+  <%- include('../organization/partials/branding-header', { organization, canManageBranding, brandingAction, brandingReturnTo: `/admin/organizations/${organization.id}` }) %>
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow">System Administrator</p>
+      <h1 class="page-title"><%= organization.name %></h1>
+    </div>
+    <div class="form-actions">
+      <a class="button button--secondary" href="/admin/organizations">Back to organizations</a>
+      <form method="POST" action="/admin/organizations/<%= organization.id %>/delete" class="inline-form" data-confirm-context="Delete organization" data-confirm-title="Delete this organization?" data-confirm-message="Delete “<%= organization.name %>” and its organization record and memberships? This cannot be undone." data-confirm-label="Delete organization" data-confirm-variant="danger">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+        <button type="submit" class="button button--danger">Delete organization</button>
+      </form>
+    </div>
+  </header>
+
+  <section class="panel">
+    <div class="section-heading-row">
+      <div>
+        <p class="eyebrow">Organization overview</p>
+        <h2 class="card-title">Details</h2>
+      </div>
+      <span class="status-badge status-badge--<%= organization.organization_status %>"><%= organization.organization_status %></span>
+    </div>
+
+    <dl class="detail-grid">
+      <div><dt>Code</dt><dd><%= organization.organization_code %></dd></div>
+      <div><dt>Type</dt><dd><%= organization.organization_type %></dd></div>
+      <div><dt>Created</dt><dd><%= new Date(organization.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) %></dd></div>
+      <div><dt>Description</dt><dd><%= organization.description || 'No description provided.' %></dd></div>
+    </dl>
+  </section>
+
+  <section class="panel">
+    <div class="section-heading-row">
+      <div>
+        <p class="eyebrow">Membership updates</p>
+        <h2 class="card-title">Add member</h2>
+      </div>
+    </div>
+
+    <form method="POST" action="/admin/organizations/<%= organization.id %>/members" class="stacked-form">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+      <div class="inline-form-grid">
+        <label class="field">
+          <span>User ID</span>
+          <input type="number" name="userId" min="1" required />
+        </label>
+        <label class="field">
+          <span>Role</span>
+          <select name="role">
+            <% ['member', 'officer', 'president', 'vice_president', 'secretary', 'treasurer', 'adviser'].forEach(function(position) { %>
+              <option value="<%= position %>"><%= position %></option>
+            <% }); %>
+          </select>
+        </label>
+        <label class="field">
+          <span>Status</span>
+          <select name="status">
+            <% ['active', 'pending', 'inactive', 'rejected'].forEach(function(status) { %>
+              <option value="<%= status %>"><%= status %></option>
+            <% }); %>
+          </select>
+        </label>
+      </div>
+      <div class="form-actions"><button type="submit" class="button button--primary">Add membership</button></div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="section-heading-row">
+      <div>
+        <p class="eyebrow">Members</p>
+        <h2 class="card-title">Current roster</h2>
+      </div>
+    </div>
+
+    <% if (Array.isArray(members) && members.length) { %>
+      <div class="member-list">
+        <% members.forEach(function(member) { %>
+          <article class="membership-card">
+            <div>
+              <strong><%= member.full_name %></strong>
+              <div class="muted-text"><%= member.email %> � <%= member.position_title || member.membership_role %></div>
+            </div>
+            <div class="membership-card__controls">
+              <form method="POST" action="/admin/organizations/<%= organization.id %>/members/<%= member.membership_id %>">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                <select name="role">
+                  <% ['member', 'officer', 'president', 'vice_president', 'secretary', 'treasurer', 'adviser'].forEach(function(position) { %>
+                    <option value="<%= position %>" <%= member.membership_role === position ? 'selected' : '' %>><%= position %></option>
+                  <% }); %>
+                </select>
+                <select name="status">
+                  <% ['active', 'pending', 'inactive', 'rejected'].forEach(function(status) { %>
+                    <option value="<%= status %>" <%= member.membership_status === status ? 'selected' : '' %>><%= status %></option>
+                  <% }); %>
+                </select>
+                <button type="submit" class="button button--secondary button--small">Save</button>
+              </form>
+              <form method="POST" action="/admin/organizations/<%= organization.id %>/members/<%= member.membership_id %>/remove" data-confirm-context="Remove member" data-confirm-title="Remove this member?" data-confirm-message="Remove <%= `${member.first_name} ${member.last_name}`.trim() %> from <%= organization.name %>?" data-confirm-label="Remove member" data-confirm-variant="danger">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                <button type="submit" class="button button--danger button--small">Remove</button>
+              </form>
+            </div>
+          </article>
+        <% }); %>
+      </div>
+    <% } else { %>
+      <p class="empty-state-text">No members have been assigned to this organization yet.</p>
+    <% } %>
+  </section>
+</div>

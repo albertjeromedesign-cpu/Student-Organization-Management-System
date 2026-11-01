@@ -1,0 +1,6 @@
+<%# Reserved for later phases. Pass flash = { type: 'success' | 'error' | 'info', message: '...' }. Renders nothing when no flash is given. %>
+<% if (locals.flash && locals.flash.message) { %>
+  <div class="flash flash--<%= locals.flash.type || 'info' %>" role="status">
+    <%= locals.flash.message %>
+  </div>
+<% } %>

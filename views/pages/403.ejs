@@ -1,0 +1,17 @@
+<section class="bento-grid bento-grid--single" aria-labelledby="forbidden-title">
+  <article class="bento-card bento-card--large message-card">
+    <p class="eyebrow">Error 403</p>
+    <h1 id="forbidden-title" class="message-card__title"><%= locals.forbiddenTitle || 'Access Denied.' %></h1>
+    <p class="message-card__text">
+      <%= locals.forbiddenMessage || 'You do not have the required permissions or organization scope to access this page.' %>
+    </p>
+    <div class="message-card__actions">
+      <% if (locals.currentUser) { %>
+        <a class="button button--primary" href="/student/profile">Back to profile</a>
+      <% } else { %>
+        <a class="button button--primary" href="/login">Sign in</a>
+      <% } %>
+      <a class="button button--secondary" href="/">Back to home</a>
+    </div>
+  </article>
+</section>

@@ -1,0 +1,449 @@
+/* Tablet and below */
+@media (max-width: 1024px) {
+  .hero-section {
+    padding-inline: 8px;
+  }
+
+  .landing-preview--discovery,
+  .landing-preview--spotlight,
+  .landing-preview--event,
+  .landing-preview--documents {
+    grid-column: span 6;
+  }
+
+  .landing-event-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .landing-community {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-hero {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-hero__visual {
+    min-height: 360px;
+  }
+
+  .home-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-organization-grid,
+  .home-event-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .page-home .home-transparency-heading,
+  .page-home .home-about__card {
+    grid-column: 1 / -1;
+  }
+
+  .page-home .home-transparency-grid {
+    grid-column: 1 / -1;
+  }
+
+  .audience-stack {
+    grid-column: 1 / -1;
+  }
+
+  .steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 32px;
+  }
+}
+
+/* Keep desktop navigation readable when a role has many organization links. */
+@media (min-width: 1281px) {
+  .site-header__bar {
+    flex-wrap: nowrap;
+  }
+
+  .brand {
+    flex: 0 0 auto;
+  }
+
+  .brand__text {
+    max-width: none;
+  }
+
+  .site-nav {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .site-nav__list {
+    flex-wrap: wrap;
+    gap: 2px 4px;
+  }
+
+  .site-nav__list > li {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .site-nav__account-start {
+    margin-inline-start: 0;
+  }
+
+  .site-nav__link {
+    max-width: 100%;
+    gap: 7px;
+    padding-inline: 9px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Mobile navigation. The menu only collapses once main.js has run (.is-enhanced),
+   so the links stay reachable if JavaScript fails to load. */
+@media (max-width: 1280px) {
+  .site-header__bar {
+    border-radius: 0;
+  }
+
+  .site-header--landing {
+    border-radius: var(--radius-card);
+  }
+
+  .site-header--landing.is-scrolled,
+  .site-header--landing.is-scrolled.is-menu-open {
+    border-radius: var(--radius-card);
+  }
+
+  .site-header--landing.is-scrolled > .container {
+    width: 100%;
+  }
+
+  .site-header--landing.is-scrolled .site-header__bar {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .site-header--landing.is-scrolled .site-nav {
+    flex: 1 0 100%;
+    width: 100%;
+  }
+
+  .is-enhanced .nav-toggle {
+    display: inline-flex;
+    margin-inline-start: auto;
+  }
+
+  .is-enhanced .site-nav {
+    display: none;
+    width: 100%;
+  }
+
+  .is-enhanced .site-nav.is-open {
+    display: block;
+    padding-bottom: 6px;
+    max-height: min(60vh, 480px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .site-nav {
+    width: 100%;
+  }
+
+  .site-nav__list {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding-top: 8px;
+  }
+
+  .site-nav__link {
+    min-height: 48px;
+  }
+
+  .site-nav__organization-link {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .site-nav__workspace-menu {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    padding: 2px 0 4px 16px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .notification-menu__panel {
+    position: static;
+    width: 100%;
+    max-height: min(55vh, 420px);
+    margin-top: 4px;
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 1100px) and (min-width: 761px) {
+  .workspace-page--with-nav {
+    --workspace-nav-width: min(220px, 28vw);
+    --workspace-nav-gap: var(--gap);
+  }
+
+  .workspace-page--with-nav > :not(.workspace-nav) {
+    margin-left: calc(var(--workspace-nav-width) + var(--workspace-nav-gap));
+  }
+
+  .workspace-page--with-nav > .workspace-nav {
+    width: var(--workspace-nav-width);
+  }
+}
+
+@media (max-width: 900px) {
+  .page-auth .auth-card,
+  .page-auth .auth-info-card {
+    grid-column: 1 / -1;
+  }
+
+  .dashboard-welcome-card,
+  .dashboard-metrics-stack,
+  .dashboard-registered-card,
+  .dashboard-notifs-aside {
+    grid-column: 1 / -1;
+  }
+
+  .dashboard-welcome-card {
+    gap: 32px;
+  }
+
+  .dashboard-metrics-stack .bento-grid--metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-overview-grid {
+    gap: var(--gap);
+  }
+
+  .page-student-dashboard .featured-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Mobile */
+@media (max-width: 640px) {
+  .hero-section {
+    min-height: auto;
+    padding: calc(var(--header-height) + 20px) 4px 96px;
+  }
+
+  .hero-title {
+    font-size: clamp(2.25rem, 10.5vw, 3.5rem);
+  }
+
+  .hero-cta-group .button {
+    flex: 1 1 100%;
+  }
+
+  .landing-section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .landing-preview--discovery,
+  .landing-preview--spotlight,
+  .landing-preview--event,
+  .landing-preview--documents {
+    grid-column: 1 / -1;
+  }
+
+  .landing-event-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .landing-organization-card {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .landing-organization-card__logo {
+    width: 40px;
+    height: 40px;
+  }
+
+  .landing-community {
+    padding: 22px;
+  }
+
+  .list-action-row {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .list-action-row__actions {
+    justify-content: flex-start;
+  }
+
+  .notification-menu__item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root {
+    --gutter: 16px;
+    --card-padding: 20px;
+    --card-padding-large: 24px;
+  }
+
+  .account-details-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-page-header {
+    align-items: flex-start;
+    padding: 20px;
+  }
+
+  .form-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .audience-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-hero__copy {
+    padding: var(--card-padding-large);
+  }
+
+  .home-hero__visual {
+    min-height: 260px;
+  }
+
+  .home-hero__title {
+    max-width: 15ch;
+  }
+
+  .home-section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .page-home .audience-stack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-organization-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-event-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-home .home-about__card {
+    grid-column: 1 / -1;
+  }
+
+  .principles,
+  .steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-home .home-hero__actions .button {
+    flex: 1 1 100%;
+  }
+
+  .home-quick-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 9px;
+    padding: 12px;
+  }
+
+  .home-quick-card > .nav-icon {
+    display: none;
+  }
+
+  .home-organization-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .home-organization-card > .nav-icon {
+    display: none;
+  }
+
+  .home-organization-card__logo {
+    width: 42px;
+    height: 42px;
+  }
+
+  .page-student-dashboard {
+    gap: var(--gap);
+    padding-top: 4px;
+  }
+
+  .dashboard-welcome-card {
+    gap: 28px;
+  }
+
+  .dashboard-welcome-card .hero__actions .button {
+    flex: 1 1 100%;
+  }
+
+  .dashboard-metrics-stack .metric-card {
+    padding: 16px;
+  }
+
+  .page-student-dashboard .activity-cards-list,
+  .page-student-dashboard .featured-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-registered-card > .section-heading-row,
+  .dashboard-notifs-aside > .section-heading-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .workspace-actions,
+  .form-actions {
+    width: 100%;
+  }
+
+  .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .workspace-actions > .button,
+  .form-actions > .button {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 380px) {
+  .dashboard-metrics-stack .bento-grid--metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .confirmation-dialog__actions {
+    flex-direction: column-reverse;
+  }
+
+  .confirmation-dialog__actions .button {
+    width: 100%;
+  }
+}

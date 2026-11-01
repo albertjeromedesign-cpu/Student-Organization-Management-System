@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<% const isOrganizationWorkspace = /^\/organizations\/\d+\/(?:workspace|minutes|members|applications|proposals|calendar|events|my-tasks|tasks|documents)(?:\/|$)/.test(currentPath || ''); %>
+<%- include('../partials/head', {
+  title: pageTitle,
+  description: pageDescription,
+  extraStyles: extraStyles
+}) %>
+<% const isLandingPage = (currentPath || '') === '/'; %>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <% if (!locals.hideChrome) { %><%- include('../partials/header', { activeNav: activeNav }) %><% } %>
+
+  <main id="main-content" class="container<%= isOrganizationWorkspace ? ' container--workspace' : '' %><%= isLandingPage ? '' : ' container--app' %>">
+    <% if (breadcrumbs && breadcrumbs.length > 1) { %>
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <ol>
+          <% breadcrumbs.forEach(function(crumb, index) { %>
+            <li class="breadcrumbs__item">
+              <% if (crumb.href) { %>
+                <a href="<%= crumb.href %>"><%= crumb.label %></a>
+              <% } else { %>
+                <span aria-current="page"><%= crumb.label %></span>
+              <% } %>
+              <% if (index < breadcrumbs.length - 1) { %><span class="breadcrumbs__separator" aria-hidden="true">/</span><% } %>
+            </li>
+          <% }); %>
+        </ol>
+      </nav>
+    <% } %>
+    <%- include('../partials/flash-message', { flash: locals.flash }) %>
+    <%- body %>
+  </main>
+
+  <% if (!locals.hideChrome && !isOrganizationWorkspace) { %>
+    <%- include('../partials/footer') %>
+  <% } %>
+  <%- include('../partials/confirmation-dialog') %>
+
+  <script src="/js/main.js" defer></script>
+  <script src="/js/theme.js" defer></script>
+  <script src="/js/magic-bento.js" defer></script>
+  <script src="/js/confirmation-dialog.js" defer></script>
+  <% extraScripts.forEach(function (src) { %>
+  <script src="<%= src %>" defer></script>
+  <% }) %>
+</body>
+</html>

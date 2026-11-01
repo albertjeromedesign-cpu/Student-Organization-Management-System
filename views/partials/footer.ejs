@@ -1,0 +1,25 @@
+<footer class="site-footer">
+  <div class="container">
+    <div class="bento-card bento-card--muted site-footer__card">
+      <div class="site-footer__brand">
+        <div class="brand">
+          <%- include('logo-branded') %>
+        </div>
+        <p class="site-footer__text">
+          <% if (locals.currentPath === '/') { %>
+            Connecting students. Supporting organizations. Encouraging transparency.
+          <% } else { %>
+            CSPC ORBIT is a Student Organization Management System for Camarines Sur Polytechnic Colleges, supporting centralized organization coordination and structured workflows.
+          <% } %>
+        </p>
+      </div>
+
+      <div class="divider" role="presentation"></div>
+
+      <p class="site-footer__legal">
+        &copy; <%= new Date().getFullYear() %> CSPC ORBIT. This is a proposed academic project and is not an official
+        CSPC service unless formally authorized by the institution.
+      </p>
+    </div>
+  </div>
+</footer>

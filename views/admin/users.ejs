@@ -1,0 +1,113 @@
+<div class="page-admin-users">
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow">System Administrator</p>
+      <h1 class="page-title">User Management</h1>
+    </div>
+    <a class="button button--primary" href="/admin">Return to dashboard</a>
+  </header>
+
+  <section class="panel admin-filter-panel">
+    <form method="GET" action="/admin/users" class="admin-filters">
+      <label class="field">
+        <span>Search</span>
+        <input type="search" name="search" value="<%= filters.search %>" placeholder="Name, email, or student ID" />
+      </label>
+
+      <label class="field">
+        <span>Role</span>
+        <select name="role">
+          <option value="">All roles</option>
+          <% if (Array.isArray(roleOptions)) { %>
+            <% roleOptions.forEach(function(role) { %>
+              <option value="<%= role.name %>" <%= filters.role === role.name ? 'selected' : '' %>><%= role.name %></option>
+            <% }); %>
+          <% } %>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Status</span>
+        <select name="status">
+          <option value="">All statuses</option>
+          <% if (Array.isArray(accountStatuses)) { %>
+            <% accountStatuses.forEach(function(status) { %>
+              <option value="<%= status %>" <%= filters.status === status ? 'selected' : '' %>><%= status %></option>
+            <% }); %>
+          <% } %>
+        </select>
+      </label>
+
+      <div class="form-actions form-actions--inline">
+        <button type="submit" class="button button--primary button--small">Apply filters</button>
+        <a class="button button--secondary button--small" href="/admin/users">Reset</a>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="table-scroll" role="region" aria-label="User accounts" tabindex="0">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Roles</th>
+            <th>Status</th>
+            <th>Created</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% if (Array.isArray(users) && users.length) { %>
+            <% users.forEach(function(user) { %>
+              <tr>
+                <td>
+                  <strong><%= user.first_name %> <%= user.last_name %></strong>
+                  <% if (user.username) { %><div class="muted-text">@<%= user.username %></div><% } %>
+                  <% if (user.position_titles) { %><div class="muted-text"><%= user.position_titles %></div><% } %>
+                  <% if (user.student_id) { %><div class="muted-text"><%= user.student_id %></div><% } %>
+                </td>
+                <td><%= user.email %></td>
+                <td><%= user.role_names || 'No global role' %></td>
+                <td>
+                  <span class="status-badge status-badge--<%= user.account_status %>"><%= user.account_status %></span>
+                </td>
+                <td><%= new Date(user.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) %></td>
+                <td>
+                  <div class="inline-actions">
+                    <% if (canViewUserAdministration) { %>
+                      <a class="button button--secondary button--small" href="/admin/users/<%= user.id %>">View / Edit</a>
+                    <% } %>
+                    <% if (canManageUsers && locals.currentUser && Number(user.id) !== Number(locals.currentUser.id)) { %>
+                      <form method="POST" action="/admin/users/<%= user.id %>/delete" class="inline-form" data-admin-user-delete data-user-name="<%= `${user.first_name} ${user.last_name}`.trim() %>" data-confirm-context="Delete user" data-confirm-title="Delete this user account?" data-confirm-message="Delete <%= `${user.first_name} ${user.last_name}`.trim() %>? Historical records may be retained without the user's identity." data-confirm-label="Delete user" data-confirm-variant="danger">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                        <span class="admin-user-delete-feedback" role="status" aria-live="polite" hidden></span>
+                        <button type="submit" class="button button--danger button--small">Delete</button>
+                      </form>
+                    <% } else { %>
+                      <div class="admin-user-delete-unavailable">
+                        <button type="button" class="button button--danger button--small" disabled>Delete</button>
+                        <% if (!canManageUsers) { %>
+                          <span>You need user-management permission to delete accounts.</span>
+                        <% } else if (!locals.currentUser) { %>
+                          <span>Deletion is unavailable until your account is verified.</span>
+                        <% } else { %>
+                          <span>You cannot delete your own account.</span>
+                        <% } %>
+                      </div>
+                    <% } %>
+                  </div>
+                </td>
+              </tr>
+            <% }); %>
+          <% } else { %>
+            <tr>
+              <td colspan="6" class="empty-cell">No users match the current filters.</td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

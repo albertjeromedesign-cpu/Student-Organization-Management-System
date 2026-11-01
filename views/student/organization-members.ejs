@@ -1,0 +1,103 @@
+<div class="workspace-page organization-year-directory">
+  <%- include('../organization/partials/branding-header', { organization, canManageBranding: false, brandingAction: '', brandingReturnTo: `/student/organizations/${organization.id}` }) %>
+  <header class="workspace-page__heading organization-year-directory__heading">
+    <div>
+      <p class="eyebrow"><%= organization.organization_code %> Â <%= organization.name %></p>
+      <h1>Officers</h1>
+      <p>Browse the organization's listed officers by school year.</p>
+    </div>
+    <a class="button button--secondary" href="/student/organizations/<%= organization.id %>">Organization profile</a>
+  </header>
+
+  <section class="bento-card workspace-panel organization-year-directory__content" aria-label="Organization members by academic year" data-member-directory>
+    <label class="organization-year-directory__search">
+      <span class="sr-only">Search members by name or position</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <circle cx="10.8" cy="10.8" r="6.3"></circle>
+        <path d="m15.5 15.5 4.2 4.2"></path>
+      </svg>
+      <input type="search" data-member-directory-search placeholder="Search by name or position" autocomplete="off" <%= academicYears.length && selectedAcademicYear ? '' : 'disabled' %>>
+    </label>
+
+    <% if (academicYears.length) { %>
+      <nav class="organization-year-directory__tabs" aria-label="Academic years">
+        <% academicYears.forEach(function(year) { %>
+          <a href="/student/organizations/<%= organization.id %>/members/<%= year.id %>"
+             class="organization-year-directory__tab <%= selectedAcademicYear && Number(selectedAcademicYear.id) === Number(year.id) ? 'is-active' : '' %>"
+             <% if (selectedAcademicYear && Number(selectedAcademicYear.id) === Number(year.id)) { %>aria-current="page"<% } %>>
+            <%= year.name %>
+          </a>
+        <% }) %>
+      </nav>
+      <% if (selectedAcademicYear) { %>
+        <% const officers = members.filter(function(member) { return Boolean(member.position_title); }); %>
+        <% const regularMembers = members.filter(function(member) { return !member.position_title; }); %>
+        <section class="member-directory__section" aria-label="Executive Officers" data-directory-section>
+          <header class="member-directory__section-header">
+            <span class="pill pill--small"><%= officers.length %> <%= officers.length === 1 ? 'officer' : 'officers' %></span>
+          </header>
+          <% if (officers.length) { %>
+            <ul class="member-directory__list member-directory__list--officers">
+              <% officers.forEach(function(member) { %>
+                <% const name = [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(' '); %>
+                <% const initials = [member.first_name, member.last_name].filter(Boolean).map(function(part) { return part.charAt(0); }).join('').toUpperCase(); %>
+                <li class="member-directory__item member-directory__item--officer" data-directory-card data-search-text="<%= `${name} ${member.position_title}`.toLowerCase() %>">
+                  <% if (member.google_profile_photo_url && member.user_id) { %>
+                    <img class="member-directory__photo" data-profile-photo-image src="<%= member.google_profile_photo_url %>" alt="Profile photo of <%= name %>" loading="lazy">
+                    <span class="member-directory__avatar" data-profile-photo-fallback hidden aria-hidden="true"><%= initials || 'U' %></span>
+                  <% } else if (!member.google_subject && member.profile_image_path) { %>
+                    <img class="member-directory__photo" src="<%= member.profile_image_path %>" alt="Profile photo of <%= name %>" loading="lazy">
+                  <% } else { %>
+                    <span class="member-directory__avatar" aria-hidden="true"><%= initials %></span>
+                  <% } %>
+                  <div class="member-directory__details">
+                    <strong class="member-directory__name"><%= name %></strong>
+                    <span class="member-directory__position"><%= member.position_title %></span>
+                  </div>
+                </li>
+              <% }) %>
+            </ul>
+          <% } %>
+          <p class="member-directory__empty" data-directory-empty hidden>No executive officers match your search.</p>
+        </section>
+        <% if (regularMembers.length) { %>
+          <section class="member-directory__section member-directory__section--members" aria-labelledby="directory-members-heading" data-directory-section>
+            <header class="member-directory__section-header">
+              <h2 id="directory-members-heading" class="member-directory__section-heading">Members</h2>
+              <span class="pill pill--small"><%= regularMembers.length %> <%= regularMembers.length === 1 ? 'member' : 'members' %></span>
+            </header>
+            <ul class="member-directory__list member-directory__list--members">
+              <% regularMembers.forEach(function(member) { %>
+                <% const name = [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(' '); %>
+                <% const initials = [member.first_name, member.last_name].filter(Boolean).map(function(part) { return part.charAt(0); }).join('').toUpperCase(); %>
+                <li class="member-directory__item member-directory__item--member" data-directory-card data-search-text="<%= `${name} Member`.toLowerCase() %>">
+                  <% if (member.google_profile_photo_url && member.user_id) { %>
+                    <img class="member-directory__photo" data-profile-photo-image src="<%= member.google_profile_photo_url %>" alt="Profile photo of <%= name %>" loading="lazy">
+                    <span class="member-directory__avatar" data-profile-photo-fallback hidden aria-hidden="true"><%= initials || 'U' %></span>
+                  <% } else if (!member.google_subject && member.profile_image_path) { %>
+                    <img class="member-directory__photo" src="<%= member.profile_image_path %>" alt="Profile photo of <%= name %>" loading="lazy">
+                  <% } else { %>
+                    <span class="member-directory__avatar" aria-hidden="true"><%= initials %></span>
+                  <% } %>
+                  <div class="member-directory__details">
+                    <strong class="member-directory__name"><%= name %></strong>
+                    <span class="member-directory__position">Member</span>
+                  </div>
+                </li>
+              <% }) %>
+            </ul>
+            <p class="member-directory__empty" data-directory-empty hidden>No members match your search.</p>
+          </section>
+        <% } %>
+        <% if (!members.length) { %>
+          <p class="member-directory__empty-state" role="status">No members have been listed for <%= selectedAcademicYear.name %>. Other school years are not shown in this directory.</p>
+        <% } %>
+        <p class="member-directory__no-results" data-directory-no-results role="status" hidden>No members match your search.</p>
+      <% } else { %>
+        <p class="member-directory__empty-state" role="status">No organization directory school years are available yet.</p>
+      <% } %>
+    <% } else { %>
+      <p class="member-directory__empty-state" role="status">No organization directory school years are available yet.</p>
+    <% } %>
+  </section>
+</div>

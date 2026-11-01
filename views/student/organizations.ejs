@@ -1,0 +1,31 @@
+<% const sscOrganization = locals.sscOrganization || null; %>
+<div class="workspace-page organization-directory">
+  <header class="workspace-page__heading"><div><p class="eyebrow">Campus community</p><h1>Student organizations</h1><p>Explore active recognized organizations and find a community that matches your interests.</p></div></header>
+  <form class="workspace-filter" method="GET" action="/student/organizations">
+    <label>Search organizations<input type="search" name="keyword" value="<%= keyword %>" maxlength="100" placeholder="Name, code, or description"></label>
+    <button class="button button--primary" type="submit">Search</button>
+    <% if (keyword) { %><a class="button button--secondary" href="/student/organizations">Clear</a><% } %>
+  </form>
+  <section aria-live="polite">
+    <p class="caption"><%= Number(totalCount).toLocaleString() %> active organization<%= totalCount === 1 ? '' : 's' %></p>
+    <% if (sscOrganization || organizations.length) { %>
+      <% if (sscOrganization) { %>
+        <div class="organization-directory__featured">
+        <%- include('partials/organization-card', { organization: sscOrganization, featured: true }) %>
+        </div>
+      <% } %>
+      <% if (organizations.length) { %>
+        <div class="workspace-grid organization-directory__grid">
+          <% organizations.forEach(function(organization) { %>
+            <%- include('partials/organization-card', { organization: organization, featured: false }) %>
+          <% }) %>
+        </div>
+      <% } %>
+      <% if (totalPages > 1) { %><nav class="workspace-actions" aria-label="Organization pages">
+        <% if (page > 1) { %><a class="button button--secondary" href="/student/organizations?<%= new URLSearchParams({ keyword, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %>
+        <span class="caption">Page <%= page %> of <%= totalPages %></span>
+        <% if (page < totalPages) { %><a class="button button--secondary" href="/student/organizations?<%= new URLSearchParams({ keyword, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %>
+      </nav><% } %>
+    <% } else { %><section class="bento-card workspace-empty"><h2>No organizations found</h2><p>Try another search, or check back later.</p></section><% } %>
+  </section>
+</div>

@@ -1,0 +1,170 @@
+<div class="page-admin-organization-years">
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow">System Administrator</p>
+      <h1 class="page-title">Organization Positions &amp; Academic Years</h1>
+      <p class="muted-text">Manage position hierarchies and historical officer assignments separately for each organization and school year.</p>
+    </div>
+    <a class="button button--secondary" href="/admin">Back to dashboard</a>
+  </header>
+
+  <section class="panel">
+    <div class="section-heading-row">
+      <div><p class="eyebrow">Organization scope</p><h2 class="card-title">Select an organization</h2></div>
+    </div>
+    <form class="inline-form-grid organization-year-admin__organization-form" method="GET" action="/admin/organization-academic-years">
+      <label class="field"><span>Organization</span>
+        <select name="organizationId" required>
+          <option value="">Choose an organization</option>
+          <% organizations.forEach(function(organization) { %>
+            <option value="<%= organization.id %>" <%= String(selectedOrganizationId) === String(organization.id) ? 'selected' : '' %>><%= organization.name %> (<%= organization.organization_code %>)</option>
+          <% }) %>
+        </select>
+      </label>
+      <div class="form-actions"><button class="button button--secondary" type="submit">View academic years</button></div>
+    </form>
+  </section>
+
+  <% if (selectedOrganizationId) { %>
+    <section class="panel">
+      <div class="section-heading-row">
+        <div>
+          <p class="eyebrow">Reusable defaults � applies only to future years</p>
+          <h2 class="card-title">Default position template</h2>
+        </div>
+      </div>
+      <p class="muted-text">Drag positions with the grip handle to set their hierarchy. Review and adjust this organization’s starting positions before creating a school year. Changes here do not alter existing academic-year positions or assignments.</p>
+      <% if (positionTemplates.length) { %>
+        <div class="table-scroll organization-year-admin__template-table">
+          <table class="data-table">
+            <thead><tr><th>Position hierarchy</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody data-position-list data-order-key="templateIds" data-delete-kind="template" data-reorder-url="/admin/organization-academic-years/<%= selectedOrganizationId %>/templates/reorder" data-csrf-token="<%= csrfToken %>">
+              <% positionTemplates.forEach(function(position) { %>
+                <tr data-position-row data-position-id="<%= position.id %>">
+                  <td>
+                    <div class="organization-year-admin__position-editor">
+                      <button class="organization-year-admin__position-drag-handle" type="button" aria-label="Reorder <%= position.title %>" aria-keyshortcuts="ArrowUp ArrowDown" title="Drag or use arrow keys to reorder" data-position-drag-handle>
+                        <svg aria-hidden="true" viewBox="0 0 16 16" focusable="false"><path d="M3 3.5h10M3 8h10M3 12.5h10"></path></svg>
+                      </button>
+                      <form class="inline-form-grid organization-year-admin__position-form" method="POST" action="/admin/organization-academic-years/<%= selectedOrganizationId %>/templates/<%= position.id %>">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <label class="field"><span class="sr-only">Template position name</span><input type="text" name="title" maxlength="100" value="<%= position.title %>" required></label>
+                        <button class="button button--secondary button--small" type="submit">Save</button>
+                      </form>
+                    </div>
+                  </td>
+                  <td><%= Number(position.is_active) === 1 ? 'Active' : 'Archived' %></td>
+                  <td>
+                    <div class="organization-year-admin__row-actions">
+                      <form method="POST" action="/admin/organization-academic-years/<%= selectedOrganizationId %>/templates/<%= position.id %>/status">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <input type="hidden" name="isActive" value="<%= Number(position.is_active) === 1 ? '0' : '1' %>">
+                        <button class="button button--secondary button--small" type="submit"><%= Number(position.is_active) === 1 ? 'Archive' : 'Restore' %></button>
+                      </form>
+                      <button class="button button--danger button--small organization-year-admin__delete-button" type="button" data-position-delete data-delete-url="/admin/organization-academic-years/<%= selectedOrganizationId %>/templates/<%= position.id %>/delete" data-position-name="<%= position.title %>" data-delete-kind="template" aria-label="Delete template position <%= position.title %>" title="Delete template position">
+                        <%- include('../partials/nav-icon', { name: 'trash' }) %><span class="sr-only">Delete</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+      <% } else { %>
+        <p class="empty-state-text" data-position-empty-state>No default positions are available. Add the organization’s starting positions below.</p>
+      <% } %>
+      <% if (positionTemplates.length) { %><p class="empty-state-text" data-position-empty-state hidden>No default positions are available. Add the organization’s starting positions below.</p><% } %>
+      <% if (positionTemplates.length) { %><p class="organization-year-admin__reorder-status" role="status" aria-live="polite" data-position-reorder-status hidden></p><% } %>
+      <form class="stacked-form organization-year-admin__new-position" method="POST" action="/admin/organization-academic-years/<%= selectedOrganizationId %>/templates">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <h3>Add a default position</h3>
+        <div class="inline-form-grid">
+          <label class="field"><span>Official position title</span><input type="text" name="title" maxlength="100" required></label>
+        </div>
+        <div class="organization-year-admin__form-actions"><button class="button button--secondary" type="submit">Add to template</button></div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading-row">
+        <div><p class="eyebrow">Academic year catalog</p><h2 class="card-title">Add a school year</h2></div>
+      </div>
+      <form class="stacked-form" method="POST" action="/admin/organization-academic-years">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="organizationId" value="<%= selectedOrganizationId %>">
+        <div class="inline-form-grid organization-year-admin__academic-year-form-fields">
+          <label class="field"><span>Starting year</span><input type="number" name="startYear" min="1900" max="2200" required></label>
+          <label class="field"><span>Ending year</span><input type="number" name="endYear" min="1901" max="2201" required></label>
+          <label class="field"><span>Position source</span>
+            <select name="previousAcademicYearId">
+              <option value="">Organization default template<%= positionTemplates.some(function(position) { return Number(position.is_active) === 1; }) ? '' : ' (no active positions)' %></option>
+              <% previousAcademicYears.forEach(function(year) { %>
+                <option value="<%= year.id %>"><%= year.name %> (<%= Number(year.is_active) === 1 ? 'Active' : 'Archived' %>)</option>
+              <% }) %>
+            </select>
+          </label>
+        </div>
+        <p class="muted-text">The default template is preselected. You can choose a prior year instead. Only active position names and hierarchy are copied; officer and member assignments remain blank.</p>
+        <div class="organization-year-admin__form-actions"><button class="button button--primary" type="submit">Create school year with these positions</button></div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading-row">
+        <div><p class="eyebrow">Saved records</p><h2 class="card-title">Academic years for this organization</h2></div>
+      </div>
+      <p class="organization-year-admin__reorder-status" role="status" aria-live="polite" data-academic-year-delete-status hidden></p>
+      <% if (academicYears.length) { %>
+        <div class="table-scroll organization-year-admin__academic-years-table" data-academic-year-table>
+          <table class="data-table">
+            <thead><tr><th>School year</th><th>Positions</th><th>Assignments</th><th>Status</th><th>Manage</th></tr></thead>
+            <tbody data-academic-year-list>
+              <% academicYears.forEach(function(year) { %>
+                <tr data-academic-year-row>
+                  <td>
+                    <div class="organization-year-admin__year-record">
+                    <form class="organization-year-admin__year-form" method="POST" action="/admin/organizations/<%= selectedOrganizationId %>/academic-years/<%= year.id %>/settings">
+                      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                      <label class="field"><span class="sr-only">School year display name</span><input type="text" name="displayName" maxlength="20" value="<%= year.name %>" required></label>
+                      <label class="field"><span class="sr-only">Academic year status</span>
+                        <select name="isActive">
+                          <option value="1" <%= Number(year.is_active) === 1 ? 'selected' : '' %>>Active</option>
+                          <option value="0" <%= Number(year.is_active) === 1 ? '' : 'selected' %>>Archived</option>
+                        </select>
+                      </label>
+                      <button class="button button--secondary button--small" type="submit">Save</button>
+                    </form>
+                    <span class="caption"><%= year.start_year %>–<%= year.end_year %></span>
+                    </div>
+                  </td>
+                  <td><%= year.position_count %></td>
+                  <td><%= year.assignment_count %></td>
+                  <td><%= Number(year.is_active) === 1 ? 'Active' : 'Archived � history retained' %></td>
+                  <td>
+                    <div class="organization-year-admin__year-actions">
+                      <a class="button button--secondary button--small" href="/admin/organizations/<%= selectedOrganizationId %>/academic-years/<%= year.id %>">Manage positions &amp; officers</a>
+                      <button class="button button--danger button--small organization-year-admin__delete-button" type="button"
+                        data-academic-year-delete
+                        data-delete-url="/admin/organizations/<%= selectedOrganizationId %>/academic-years/<%= year.id %>/delete"
+                        data-academic-year-name="<%= year.name %>"
+                        data-organization-name="<%= selectedOrganizationName %>"
+                        data-csrf-token="<%= csrfToken %>"
+                        aria-label="Delete academic year <%= year.name %> for <%= selectedOrganizationName %>"
+                        title="Delete academic year">
+                        <%- include('../partials/nav-icon', { name: 'trash' }) %><span>Delete</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+        <p class="empty-state-text" data-academic-year-empty-state hidden>No academic years are configured for this organization yet.</p>
+      <% } else { %>
+        <p class="empty-state-text" data-academic-year-empty-state>No academic years are configured for this organization yet.</p>
+      <% } %>
+    </section>
+  <% } %>
+</div>

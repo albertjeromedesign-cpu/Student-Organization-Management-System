@@ -1,0 +1,15 @@
+<section class="bento-grid bento-grid--single" aria-labelledby="error-title">
+  <article class="bento-card bento-card--large message-card">
+    <p class="eyebrow">Error 500</p>
+    <h1 id="error-title" class="message-card__title">Something went wrong.</h1>
+    <p class="message-card__text">
+      An unexpected problem occurred on our side. Please try again in a moment.
+    </p>
+    <% if (locals.errorDetail) { %>
+      <p class="message-card__detail"><strong>Development detail:</strong> <%= locals.errorDetail %></p>
+    <% } %>
+    <div class="message-card__actions">
+      <a class="button button--primary" href="/">Back to home</a>
+    </div>
+  </article>
+</section>

@@ -1,0 +1,31 @@
+<section id="organization-branding-controls" class="organization-branding" aria-label="<%= organization.name %> branding">
+  <div class="organization-branding__cover">
+    <img src="<%= organization.cover_path || '/images/organization-cover-placeholder.svg' %>" alt="">
+  </div>
+  <div class="organization-branding__identity">
+    <img class="organization-branding__logo" src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.logo_path ? `${organization.name} logo` : 'Default organization logo' %>">
+    <% if (canManageBranding && brandingAction) { %>
+      <div class="organization-branding__controls">
+        <form class="organization-branding__form" action="<%= brandingAction %>/logo" method="POST" enctype="multipart/form-data" data-branding-crop="logo">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="returnTo" value="<%= typeof brandingReturnTo !== 'undefined' ? brandingReturnTo : '' %>">
+          <label for="organization-logo-upload">Logo (JPG, PNG, WebP; max 5 MB)</label>
+          <input class="organization-branding__file" id="organization-logo-upload" type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
+          <button class="button button--secondary button--small" type="button" data-branding-open>Choose &amp; crop logo</button>
+          <p class="branding-crop-dialog__error" role="alert" aria-live="polite" data-branding-form-error hidden></p>
+          <%- include('branding-crop-dialog', { asset: 'logo', title: 'Crop organization logo', description: 'Drag the image to reposition it and use the zoom control. The circular outline shows the visible profile picture.' }) %>
+        </form>
+        <form class="organization-branding__form" action="<%= brandingAction %>/cover" method="POST" enctype="multipart/form-data" data-branding-crop="cover">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="returnTo" value="<%= typeof brandingReturnTo !== 'undefined' ? brandingReturnTo : '' %>">
+          <label for="organization-cover-upload">Cover photo (JPG, PNG, WebP; max 5 MB)</label>
+          <input class="organization-branding__file" id="organization-cover-upload" type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
+          <button class="button button--secondary button--small" type="button" data-branding-open>Choose &amp; crop cover</button>
+          <p class="branding-crop-dialog__error" role="alert" aria-live="polite" data-branding-form-error hidden></p>
+          <%- include('branding-crop-dialog', { asset: 'cover', title: 'Crop organization cover photo', description: 'Drag the image to choose its position and use the zoom control. The wide frame shows the cover that will be saved.' }) %>
+        </form>
+      </div>
+    <% } %>
+  </div>
+</section>
+<% if (canManageBranding) { %><script src="/js/organization-branding.js" defer></script><% } %>

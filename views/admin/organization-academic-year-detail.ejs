@@ -1,0 +1,110 @@
+<div class="page-admin-organization-year">
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow"><%= academicYear.name %> Â <%= Number(academicYear.is_active) === 1 ? 'Active' : 'Archived history' %></p>
+      <h1 class="page-title"><%= organization.name %></h1>
+    </div>
+    <div class="form-actions">
+      <a class="button button--secondary" href="/admin/organization-academic-years">School years</a>
+      <a class="button button--secondary" href="/student/organizations/<%= organization.id %>/members/<%= academicYear.id %>" target="_blank" rel="noopener">Preview public directory</a>
+    </div>
+  </header>
+
+  <section class="panel">
+    <div class="section-heading-row">
+      <div><p class="eyebrow">Position hierarchy</p><h2 class="card-title">Manage positions</h2></div>
+    </div>
+    <p class="muted-text">Drag positions with the grip handle to set their hierarchy, or focus a handle and use the arrow keys. Each position can have one student assignment scoped to this organization and school year. Archived positions retain any existing historical assignment.</p>
+    <div class="table-scroll">
+      <table class="data-table organization-year-admin__positions-table">
+        <thead><tr><th>Position name</th><th>Assignment</th><th>Position status</th><th>Actions</th></tr></thead>
+        <tbody data-position-list data-order-key="positionIds" data-delete-kind="academic-year" data-empty-message="No positions have been configured for this organization and year." data-empty-colspan="4" data-reorder-url="<%= directoryPath %>/positions/reorder" data-csrf-token="<%= csrfToken %>">
+          <% positions.forEach(function(position) { %>
+            <tr data-position-row data-position-id="<%= position.id %>">
+              <td>
+                <div class="organization-year-admin__position-editor">
+                  <button class="organization-year-admin__position-drag-handle" type="button" aria-label="Reorder <%= position.title %>" aria-keyshortcuts="ArrowUp ArrowDown" title="Drag or use arrow keys to reorder" data-position-drag-handle>
+                    <svg aria-hidden="true" viewBox="0 0 16 16" focusable="false"><path d="M3 3.5h10M3 8h10M3 12.5h10"></path></svg>
+                  </button>
+                  <form class="inline-form-grid organization-year-admin__position-form" method="POST" action="<%= directoryPath %>/positions/<%= position.id %>">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <label class="field"><input type="text" name="title" aria-label="Position name" maxlength="100" value="<%= position.title %>" required></label>
+                    <button class="button button--secondary button--small" type="submit">Save</button>
+                  </form>
+                </div>
+              </td>
+              <td>
+                <% if (position.assignment_id) { %>
+                  <% const assignedName = [position.assigned_first_name, position.assigned_middle_name, position.assigned_last_name].filter(Boolean).join(' '); %>
+                  <div class="organization-year-admin__member-heading">
+                    <% if (position.assigned_google_profile_photo_url && position.assigned_user_id) { %><img class="member-directory__photo" data-profile-photo-image src="<%= position.assigned_google_profile_photo_url %>" alt="Profile photo of <%= assignedName %>"><span class="member-directory__avatar" data-profile-photo-fallback hidden aria-hidden="true"><%= [position.assigned_first_name, position.assigned_last_name].filter(Boolean).map(function(part) { return part.charAt(0); }).join('').toUpperCase() || 'U' %></span><% } else if (!position.assigned_google_subject && position.profile_image_path) { %><img class="member-directory__photo" src="<%= position.profile_image_path %>" alt="Profile photo of <%= assignedName %>"><% } else { %><span class="member-directory__avatar" aria-hidden="true"><%= [position.assigned_first_name, position.assigned_last_name].filter(Boolean).map(function(part) { return part.charAt(0); }).join('').toUpperCase() || 'U' %></span><% } %>
+                    <div><strong><%= assignedName %></strong><span><%= Number(position.is_listed) === 1 ? 'Publicly listed' : 'Hidden, record retained' %></span></div>
+                  </div>
+                <% } else { %>
+                  <span class="pill">Unfilled</span>
+                <% } %>
+                <% if (Number(position.is_active) === 1 && candidates.length) { %>
+                  <form class="organization-year-admin__assignment-form" method="POST" action="<%= directoryPath %>/members<%= position.assignment_id ? '/' + position.assignment_id : '' %>" data-position-assignment>
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <input type="hidden" name="positionId" value="<%= position.id %>">
+                    <div class="field organization-year-admin__member-picker" data-member-picker>
+                      <label for="position-assignee-<%= position.id %>">Assign student</label>
+                      <input id="position-assignee-<%= position.id %>" type="text" autocomplete="off" placeholder="Type a student name" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="position-assignee-options-<%= position.id %>" data-assignee-search value="<%= position.assignment_id ? [position.assigned_first_name, position.assigned_middle_name, position.assigned_last_name].filter(Boolean).join(' ') : '' %>">
+                      <input type="hidden" name="userId" value="<%= position.assigned_user_id || '' %>" data-assignee-id>
+                      <div id="position-assignee-options-<%= position.id %>" class="organization-year-admin__member-suggestions" role="listbox" aria-label="Matching students" hidden>
+                        <% candidates.forEach(function(candidate) { %>
+                          <% const candidateName = [candidate.first_name, candidate.middle_name, candidate.last_name].filter(Boolean).join(' '); %>
+                          <div id="position-assignee-option-<%= position.id %>-<%= candidate.id %>" class="organization-year-admin__member-suggestion" role="option" aria-selected="false" tabindex="-1" data-member-option data-user-id="<%= candidate.id %>" data-user-name="<%= candidateName %>"><%= candidateName %></div>
+                        <% }) %>
+                        <div class="organization-year-admin__member-no-results" role="status" data-member-no-results hidden>No members found</div>
+                      </div>
+                      <span class="sr-only" data-assignee-feedback aria-live="polite"></span>
+                    </div>
+                    <button class="button button--secondary button--small" type="submit"><%= position.assignment_id ? 'Save assignment' : 'Assign position' %></button>
+                  </form>
+                <% } else if (Number(position.is_active) === 1) { %>
+                  <span class="caption">No eligible organization members are available to assign.</span>
+                <% } %>
+                <% if (Number(position.is_active) === 1 && position.assignment_id) { %>
+                  <form class="organization-year-admin__unassign-form" method="POST" action="<%= directoryPath %>/members/<%= position.assignment_id %>">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <input type="hidden" name="userId" value="<%= position.assigned_user_id %>">
+                    <input type="hidden" name="positionId" value="">
+                    <button class="button button--secondary button--small" type="submit">Remove from position</button>
+                  </form>
+                <% } %>
+                <% if (Number(position.is_active) !== 1 && position.assignment_id) { %>
+                  <span class="caption">Archived positions retain their existing assignment.</span>
+                <% } %>
+              </td>
+              <td><%= Number(position.is_active) === 1 ? 'Active' : 'Archived' %></td>
+              <td>
+                <div class="organization-year-admin__row-actions">
+                  <form method="POST" action="<%= directoryPath %>/positions/<%= position.id %>/status">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <input type="hidden" name="isActive" value="<%= Number(position.is_active) === 1 ? '0' : '1' %>">
+                    <button class="button button--secondary button--small" type="submit"><%= Number(position.is_active) === 1 ? 'Archive' : 'Restore' %></button>
+                  </form>
+                  <button class="button button--danger button--small organization-year-admin__delete-button" type="button" data-position-delete data-delete-url="<%= directoryPath %>/positions/<%= position.id %>/delete" data-position-name="<%= position.title %>" data-delete-kind="academic-year" aria-label="Delete position <%= position.title %>" title="Delete position">
+                    <%- include('../partials/nav-icon', { name: 'trash' }) %><span class="sr-only">Delete</span>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          <% }) %>
+          <% if (!positions.length) { %><tr data-position-empty-row><td colspan="4" class="empty-cell">No positions have been configured for this organization and year.</td></tr><% } %>
+        </tbody>
+      </table>
+    </div>
+    <p class="organization-year-admin__reorder-status" role="status" aria-live="polite" data-position-reorder-status hidden></p>
+    <form class="stacked-form organization-year-admin__new-position" method="POST" action="<%= directoryPath %>/positions">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <h3>Add position</h3>
+      <div class="inline-form-grid">
+        <label class="field"><span>Official position title</span><input type="text" name="title" maxlength="100" required></label>
+      </div>
+      <button class="button button--primary" type="submit">Add position</button>
+    </form>
+  </section>
+
+</div>

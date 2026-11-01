@@ -1,0 +1,36 @@
+<dialog class="branding-crop-dialog" aria-labelledby="branding-crop-title-<%= asset %>" aria-describedby="branding-crop-description-<%= asset %>" data-branding-dialog>
+  <div class="branding-crop-dialog__content">
+    <div class="branding-crop-dialog__header">
+      <div>
+        <p class="eyebrow">Image preview</p>
+        <h2 id="branding-crop-title-<%= asset %>"><%= title %></h2>
+        <p id="branding-crop-description-<%= asset %>"><%= description %></p>
+      </div>
+      <button class="branding-crop-dialog__close" type="button" aria-label="Cancel image crop" data-branding-cancel>&times;</button>
+    </div>
+    <div class="branding-crop-dialog__layout">
+      <div class="branding-crop-dialog__editor">
+        <div class="branding-crop-dialog__stage branding-crop-dialog__stage--<%= asset %>" data-branding-stage>
+          <canvas class="branding-crop-dialog__stage-image" aria-hidden="true" data-branding-stage-image></canvas>
+          <div class="branding-crop-dialog__guide branding-crop-dialog__guide--<%= asset %>" aria-hidden="true"></div>
+        </div>
+        <label class="branding-crop-dialog__zoom">
+          <span>Zoom</span>
+          <input type="range" min="1" max="3" step="0.01" value="1" data-branding-zoom>
+        </label>
+        <p class="branding-crop-dialog__hint">Drag the image to reposition it.</p>
+      </div>
+      <div class="branding-crop-dialog__preview-wrap">
+        <h3>Saved image preview</h3>
+        <canvas class="branding-crop-dialog__preview branding-crop-dialog__preview--<%= asset %>" data-branding-preview></canvas>
+        <p class="branding-crop-dialog__hint">This preview matches the image that will be uploaded.</p>
+      </div>
+    </div>
+    <p class="branding-crop-dialog__error" role="alert" aria-live="polite" data-branding-error></p>
+    <div class="branding-crop-dialog__actions">
+      <button class="button button--secondary" type="button" data-branding-change>Choose another image</button>
+      <button class="button button--secondary" type="button" data-branding-cancel>Cancel</button>
+      <button class="button button--primary" type="button" data-branding-save>Save &amp; upload</button>
+    </div>
+  </div>
+</dialog>

@@ -1,0 +1,331 @@
+const { pool } = require('../config/database');
+const { GLOBAL_PERMISSION_KEYS } = require('../config/permission-keys');
+const { logAuditEvent } = require('./audit.service');
+const { validateCollegeDepartmentId } = require('./college-department.service');
+const { normalizeGoogleProfilePhotoUrl } = require('../utils/google-profile-photo');
+
+/**
+ * Finds an account by email address or username.
+ */
+async function findUserByEmail(identifier) {
+  const [emailRows] = await pool.execute(
+    'SELECT * FROM users WHERE email = ? LIMIT 1',
+    [identifier]
+  );
+  if (emailRows.length) return emailRows[0];
+  const [usernameRows] = await pool.execute(
+    'SELECT * FROM users WHERE username = ? LIMIT 1',
+    [identifier]
+  );
+  return usernameRows[0] || null;
+}
+
+async function findUserByExactEmail(email) {
+  const [rows] = await pool.execute(
+    'SELECT * FROM users WHERE email = ? LIMIT 1',
+    [email]
+  );
+  return rows[0] || null;
+}
+
+/**
+ * Finds an account by ID.
+ */
+async function findUserById(id) {
+  const [rows] = await pool.execute(
+    'SELECT * FROM users WHERE id = ? LIMIT 1',
+    [id]
+  );
+  return rows[0] || null;
+}
+
+async function findUserProfileById(id) {
+  const [rows] = await pool.execute(
+    `SELECT u.*, department.name AS college_department_name
+     FROM users u
+     LEFT JOIN organizations department ON department.id = u.college_department_id
+     WHERE u.id = ? LIMIT 1`,
+    [id]
+  );
+  return rows[0] || null;
+}
+
+/**
+ * Finds an account by Student ID if provided.
+ */
+async function findUserByStudentId(studentId) {
+  if (!studentId) return null;
+  const [rows] = await pool.execute(
+    'SELECT * FROM users WHERE student_id = ? LIMIT 1',
+    [studentId]
+  );
+  return rows[0] || null;
+}
+
+async function findUserByGoogleSubject(subject) {
+  const [rows] = await pool.execute(
+    'SELECT * FROM users WHERE google_subject = ? LIMIT 1',
+    [subject]
+  );
+  return rows[0] || null;
+}
+
+async function linkGoogleSubjectToUser(userId, subject, ipAddress = null) {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute(
+      'SELECT id, google_subject FROM users WHERE id = ? FOR UPDATE',
+      [userId]
+    );
+    if (!rows.length) {
+      const error = new Error('The account could not be found.');
+      error.code = 'ACCOUNT_NOT_FOUND';
+      throw error;
+    }
+    if (rows[0].google_subject && rows[0].google_subject !== subject) {
+      const error = new Error('A different Google identity is already linked.');
+      error.code = 'GOOGLE_IDENTITY_ALREADY_LINKED';
+      throw error;
+    }
+    if (!rows[0].google_subject) {
+      await connection.execute(
+        'UPDATE users SET google_subject = ?, email_verified_at = COALESCE(email_verified_at, CURRENT_TIMESTAMP) WHERE id = ? AND google_subject IS NULL',
+        [subject, userId]
+      );
+      await logAuditEvent({
+        actorUserId: userId,
+        action: 'auth.google.linked',
+        targetType: 'user',
+        targetId: userId,
+        ipAddress,
+        connection,
+      });
+    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+async function updateGoogleProfilePhoto(userId, subject, photoUrl) {
+  const normalizedPhotoUrl = normalizeGoogleProfilePhotoUrl(photoUrl);
+  await pool.execute(
+    `UPDATE users
+     SET google_profile_photo_url = ?
+     WHERE id = ? AND google_subject = ?`,
+    [normalizedPhotoUrl, userId, subject]
+  );
+}
+
+/**
+ * Creates a new student user in an atomic transaction:
+ * 1. Inserts into `users` table
+ * 2. Assigns ONLY the 'student' role in `user_roles`
+ * 3. Records an audit event
+ */
+async function createStudentUser({
+  firstName,
+  middleName,
+  lastName,
+  email,
+  studentId,
+  collegeDepartmentId,
+  passwordHash,
+  googleSubject = null,
+  googleProfilePhotoUrl = null,
+  ipAddress = null,
+}) {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const validCollegeDepartmentId = await validateCollegeDepartmentId(
+      collegeDepartmentId,
+      connection
+    );
+
+    // 1. Insert user
+    const [userResult] = await connection.execute(
+      `INSERT INTO users (first_name, middle_name, last_name, email, student_id, password_hash, college_department_id, google_subject, google_profile_photo_url, email_verified_at, account_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? IS NULL, NULL, CURRENT_TIMESTAMP), 'active')`,
+      [
+        firstName,
+        middleName || null,
+        lastName,
+        email,
+        studentId || null,
+        passwordHash,
+        validCollegeDepartmentId,
+        googleSubject,
+        normalizeGoogleProfilePhotoUrl(googleProfilePhotoUrl),
+        googleSubject,
+      ]
+    );
+
+    const userId = userResult.insertId;
+
+    // 2. Look up the 'student' role ID
+    const [roleRows] = await connection.execute(
+      "SELECT id FROM roles WHERE name = 'student' LIMIT 1"
+    );
+
+    if (roleRows.length > 0) {
+      const studentRoleId = roleRows[0].id;
+      await connection.execute(
+        'INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)',
+        [userId, studentRoleId]
+      );
+    } else {
+      console.warn('[user.service] "student" role not found in database during registration.');
+    }
+
+    // 3. Record audit event
+    await logAuditEvent({
+      actorUserId: userId,
+      action: 'auth.register.success',
+      targetType: 'user',
+      targetId: userId,
+      details: { email, studentId: studentId || null, collegeDepartmentId: validCollegeDepartmentId },
+      ipAddress,
+      connection,
+    });
+
+    await connection.commit();
+
+    return {
+      id: userId,
+      firstName,
+      middleName: middleName || null,
+      lastName,
+      email,
+      google_subject: googleSubject,
+      studentId: studentId || null,
+      collegeDepartmentId: validCollegeDepartmentId,
+      accountStatus: 'active',
+    };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+/**
+ * Updates the user's last login timestamp.
+ */
+async function updateLastLogin(userId) {
+  try {
+    await pool.execute(
+      'UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?',
+      [userId]
+    );
+  } catch (error) {
+    console.error(`[user.service] Failed to update last_login_at for user ${userId}:`, error.message);
+  }
+}
+
+/**
+ * Retrieves the user's assigned role names.
+ */
+async function getUserRoles(userId) {
+  const [rows] = await pool.execute(
+    `SELECT r.name, r.description
+     FROM roles r
+     INNER JOIN user_roles ur ON ur.role_id = r.id
+     WHERE ur.user_id = ?`,
+    [userId]
+  );
+  return rows;
+}
+
+/**
+ * Retrieves the user's organization memberships.
+ */
+async function getUserMemberships(userId) {
+  const [rows] = await pool.execute(
+    `SELECT
+       om.id AS membership_id,
+       om.organization_id,
+       om.membership_role,
+       om.position_title,
+       om.membership_status,
+       om.joined_at,
+       o.organization_code,
+       o.name AS organization_name,
+       o.logo_path,
+       o.organization_status
+     FROM organization_members om
+     INNER JOIN organizations o ON o.id = om.organization_id
+     WHERE om.user_id = ?`,
+    [userId]
+  );
+  return rows;
+}
+
+async function getUserPermissions(userId) {
+  const [rows] = await pool.execute(
+    'SELECT permission_key FROM user_permissions WHERE user_id = ? ORDER BY permission_key',
+    [userId]
+  );
+  return rows.map((row) => row.permission_key);
+}
+
+/**
+ * Loads a full safe user authentication context (user, roles, memberships).
+ * Sensitive fields (password_hash) are omitted.
+ */
+async function getUserAuthContext(userId) {
+  const user = await findUserById(userId);
+  if (!user) return null;
+
+  const roles = await getUserRoles(userId);
+  const memberships = await getUserMemberships(userId);
+  const permissions = roles.some((role) => role.name === 'system_admin')
+    ? [...GLOBAL_PERMISSION_KEYS]
+    : await getUserPermissions(userId);
+
+  return {
+    id: user.id,
+    studentId: user.student_id,
+    collegeDepartmentId: user.college_department_id,
+    firstName: user.first_name,
+    middleName: user.middle_name,
+    lastName: user.last_name,
+    fullName: [user.first_name, user.middle_name, user.last_name].filter(Boolean).join(' '),
+    email: user.email,
+    username: user.username,
+    accountStatus: user.account_status,
+    googleLinked: Boolean(user.google_subject),
+    profilePhotoUrl: user.google_subject
+      ? normalizeGoogleProfilePhotoUrl(user.google_profile_photo_url)
+      : null,
+    emailVerifiedAt: user.email_verified_at,
+    lastLoginAt: user.last_login_at,
+    createdAt: user.created_at,
+    roles: roles.map((r) => r.name),
+    roleDetails: roles,
+    memberships,
+    permissions,
+  };
+}
+
+module.exports = {
+  findUserByEmail,
+  findUserByExactEmail,
+  findUserById,
+  findUserProfileById,
+  findUserByStudentId,
+  findUserByGoogleSubject,
+  linkGoogleSubjectToUser,
+  updateGoogleProfilePhoto,
+  createStudentUser,
+  updateLastLogin,
+  getUserRoles,
+  getUserMemberships,
+  getUserPermissions,
+  getUserAuthContext,
+};

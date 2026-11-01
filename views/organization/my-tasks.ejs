@@ -1,0 +1,100 @@
+<div class="workspace-page workspace-page--with-nav">
+  <% const taskSummary = typeof taskOverview !== 'undefined' && taskOverview ? taskOverview : { all: tasks.length, myTasks: tasks.length, forReview: 0, overdue: 0 }; %>
+  <% const taskStatusLabels = { todo: 'Assigned', in_progress: 'In Progress', pending_verification: 'For Review', verified_complete: 'Completed', needs_more_work: 'Needs Revision', completed: 'Completed', cancelled: 'Cancelled' }; %>
+  <% const taskStatusClasses = { todo: 'todo', in_progress: 'in-progress', pending_verification: 'pending', verified_complete: 'completed', needs_more_work: 'revision', completed: 'completed', cancelled: 'cancelled' }; %>
+  <% const taskHistoryLabels = { created: 'Task created and assigned', progress_saved: 'Progress saved', submitted: 'Submitted for review', resubmitted: 'Resubmitted for review', revision_requested: 'Revision requested', approved: 'Completion approved', cancelled: 'Task cancelled', details_updated: 'Task details updated' }; %>
+  <%- include('partials/nav') %>
+  <header class="workspace-page__heading">
+    <div>
+      <p class="eyebrow"><%= organization.name %></p>
+      <h1>My Tasks</h1>
+      <p>Tasks assigned to you in this organization.</p>
+    </div>
+  </header>
+  <nav class="organization-task-overview" aria-label="Task overview">
+    <a class="organization-task-overview__card" href="/organizations/<%= organization.id %>/tasks"><span>All Tasks</span><strong><%= taskSummary.all %></strong></a>
+    <a class="organization-task-overview__card is-active" href="/organizations/<%= organization.id %>/my-tasks"><span>My Tasks</span><strong><%= taskSummary.myTasks %></strong></a>
+    <a class="organization-task-overview__card" href="/organizations/<%= organization.id %>/tasks?status=pending_verification"><span>For Review</span><strong><%= taskSummary.forReview %></strong></a>
+    <a class="organization-task-overview__card" href="/organizations/<%= organization.id %>/tasks?overdue=1"><span>Overdue</span><strong><%= taskSummary.overdue %></strong></a>
+  </nav>
+  <%- include('partials/task-status-nav', { taskUrlBase: `/organizations/${organization.id}/my-tasks`, filters }) %>
+  <form class="workspace-filter" action="/organizations/<%= organization.id %>/my-tasks" method="GET">
+    <label for="my-task-search">Search</label><input id="my-task-search" type="search" name="search" maxlength="100" placeholder="Task title or description" value="<%= filters.search || '' %>">
+    <label for="my-task-status-filter">Status</label><select id="my-task-status-filter" name="status"><option value="">All</option><% ['todo','in_progress','pending_verification','needs_more_work','completed','cancelled'].forEach(function(value) { %><option value="<%= value %>"<% if (filters.status === value) { %> selected<% } %>><%= taskStatusLabels[value] %></option><% }) %></select>
+    <label for="my-task-priority-filter">Priority</label><select id="my-task-priority-filter" name="priority"><option value="">All</option><% ['low','normal','high','urgent'].forEach(function(value) { %><option value="<%= value %>"<% if (filters.priority === value) { %> selected<% } %>><%= value === 'normal' ? 'Medium' : value %></option><% }) %></select>
+    <label for="my-task-deadline-filter">Deadline</label><select id="my-task-deadline-filter" name="overdue"><option value="">Any deadline</option><option value="1"<% if (filters.overdue) { %> selected<% } %>>Overdue</option></select>
+    <div class="workspace-filter__actions"><button class="button button--secondary" type="submit">Apply filters</button><% if (filters.status || filters.priority || filters.search || filters.overdue) { %><a class="text-link" href="/organizations/<%= organization.id %>/my-tasks">Clear filters</a><% } %></div>
+  </form>
+  <dialog class="organization-task-dialog" data-task-detail-dialog aria-labelledby="task-detail-title">
+    <div class="organization-task-dialog__content">
+      <header class="organization-task-dialog__header"><div><p class="eyebrow"><%= organization.name %></p><h2 id="task-detail-title">Task details</h2><p>Task activity, files, and available actions.</p></div><button class="organization-task-dialog__close" type="button" data-close-task-details aria-label="Close task details">Ã—</button></header>
+      <div class="organization-task-dialog__body" data-task-detail-content></div>
+      <footer class="organization-task-dialog__footer"><button class="button button--secondary" type="button" data-close-task-details>Close</button></footer>
+    </div>
+  </dialog>
+
+  <% if (tasks.length) { %>
+    <section class="workspace-grid workspace-grid--single">
+      <% tasks.forEach(function(task) { %>
+        <% const completionHistory = task.completionHistory || []; %>
+        <% const priorityKey = String(task.priority || '').toLowerCase(); %>
+        <% const priorityLabel = { critical: 'Critical', urgent: 'Urgent', high: 'High', normal: 'Medium', medium: 'Medium', low: 'Low' }[priorityKey] || task.priority; %>
+        <% const completed = ['verified_complete', 'completed'].includes(task.status); %>
+        <% const overdue = !completed && !['cancelled'].includes(task.status) && task.due_at && new Date(task.due_at).getTime() < Date.now(); %>
+        <article class="bento-card workspace-panel organization-task-card<%= completed ? ' organization-task-card--completed' : '' %><%= overdue ? ' organization-task-card--overdue' : '' %>">
+          <div class="organization-task-card__heading">
+            <div class="organization-task-card__title"><h2><%= task.title %></h2><% if (overdue) { %><span class="organization-task-overdue"><span aria-hidden="true">!</span> Overdue</span><% } %></div>
+            <div class="organization-task-card__badges">
+              <span class="organization-task-priority organization-task-priority--<%= ['critical', 'urgent'].includes(priorityKey) ? 'critical' : ['high', 'normal', 'medium', 'low'].includes(priorityKey) ? priorityKey : 'normal' %>"><span class="organization-task-priority__icon" aria-hidden="true"></span><%= priorityLabel %></span>
+              <span class="organization-task-status organization-task-status--<%= taskStatusClasses[task.status] || 'neutral' %>"><%= taskStatusLabels[task.status] || task.status %></span>
+            </div>
+          </div>
+          <div class="organization-task-card__actions"><button class="button button--secondary organization-task-card__details-button" type="button" data-open-task-details>View Details</button></div>
+          <div class="organization-task-card__metadata"><% if (task.related_event_title) { %><span>Event: <%= task.related_event_title %></span><% } %><% if (task.due_at) { %><span class="<%= overdue ? 'organization-task-card__deadline--overdue' : '' %>">Due <%= task.due_at.toLocaleString() %></span><% } else { %><span>No due date</span><% } %><span>Assigned to <%= task.assignee_name || 'You' %></span><span>Reviewer <%= task.reviewer_name || task.assigned_by_name || 'Unassigned' %></span><span>Assigned by <%= task.assigned_by_name || 'Unknown' %></span></div>
+          <% if (completed && task.verified_by_name) { %><span class="caption">Approved by <%= task.verified_by_name %><% if (task.verified_at) { %> Â <%= task.verified_at.toLocaleString() %><% } %></span><% } %>
+          <% if (task.description) { %><p><%= task.description %></p><% } %>
+          <% if (task.status === 'needs_more_work' && task.revision_reason) { %><p class="workspace-note organization-task-revision"><strong>Revision requested:</strong> <%= task.revision_reason %><% if (task.revision_file_required) { %> <strong>A supporting file is required before resubmission.</strong><% } %></p><% } %>
+          <div class="organization-task-card__detail-content">
+          <% if (canUpdateAssignedTasks) { %>
+            <form class="workspace-task-form" action="/organizations/<%= organization.id %>/my-tasks/<%= task.id %>/update" method="POST" enctype="multipart/form-data">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <% if (['todo', 'in_progress', 'needs_more_work'].includes(task.status)) { %>
+                <label for="my-task-status-<%= task.id %>">Task status</label>
+                <select id="my-task-status-<%= task.id %>" name="status">
+                  <% ['todo', 'in_progress'].forEach(function(status) { %>
+                    <option value="<%= status %>"<% if ((task.status === 'needs_more_work' ? 'in_progress' : task.status) === status) { %> selected<% } %>><%= taskStatusLabels[status] %></option>
+                  <% }) %>
+                </select>
+                <label for="task-progress-note-<%= task.id %>">Progress note <span class="caption">Optional</span></label>
+                <textarea id="task-progress-note-<%= task.id %>" name="progressNote" maxlength="5000" rows="2"></textarea>
+                <label for="task-supporting-files-<%= task.id %>">Supporting files <span class="caption"><%= task.revision_file_required ? 'Required for resubmission Â up to 5 files' : 'Optional Â up to 5 files' %></span></label>
+                <input id="task-supporting-files-<%= task.id %>" type="file" name="supportingFiles" multiple accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx"<% if (task.revision_file_required && task.status === 'needs_more_work') { %> data-requires-file="true"<% } %>>
+                <button class="button button--secondary" type="submit" name="action" value="save_progress">Save Progress</button>
+                <% if (task.status === 'in_progress' || task.status === 'needs_more_work') { %>
+                  <label for="task-completion-note-<%= task.id %>">Submission note <span class="caption">Optional</span></label>
+                  <textarea id="task-completion-note-<%= task.id %>" name="completionNote" maxlength="5000" rows="3"></textarea>
+                  <button class="button button--primary" type="submit" name="action" value="submit"><%= Number(task.submission_version || 0) > 0 ? 'Resubmit for Review' : 'Submit for Review' %></button>
+                <% } %>
+              <% } else if (task.status === 'pending_verification') { %>
+                <p class="workspace-note">Submitted for review by <%= task.reviewer_name || task.assigned_by_name || 'an authorized officer' %>.</p>
+              <% } %>
+            </form>
+          <% } %>
+          <details class="organization-task-history"><summary>Task History (<%= completionHistory.length %>)</summary>
+            <% if (completionHistory.length) { %><ol class="organization-task-history__list"><% completionHistory.forEach(function(entry) { %><li><strong><%= taskHistoryLabels[entry.event_type] || entry.event_type %></strong><span><%= entry.actor_name || 'Former user' %> Â <%= entry.created_at.toLocaleString() %></span><% if (entry.submission_version) { %><span>Submission v<%= entry.submission_version %></span><% } %><% if (entry.note) { %><p><%= entry.note %></p><% } %><% if (entry.revision_reason) { %><p class="workspace-note"><strong>Revision feedback:</strong> <%= entry.revision_reason %></p><% } %><% if (entry.attachments && entry.attachments.length) { %><ul><% entry.attachments.forEach(function(attachment) { %><li><a href="/organizations/<%= organization.id %>/tasks/<%= task.id %>/history/<%= entry.id %>/attachments/<%= attachment.id %>"><%= attachment.original_filename %></a></li><% }) %></ul><% } %></li><% }) %></ol><% } else { %><p class="caption">No task history is available.</p><% } %>
+          </details>
+          </div>
+        </article>
+      <% }) %>
+    </section>
+    <% if (totalPages > 1) { %>
+      <nav class="workspace-pagination" aria-label="My task pages">
+        <% if (page > 1) { %><a href="?page=<%= page - 1 %>&status=<%= filters.status %>&priority=<%= filters.priority %>&search=<%= encodeURIComponent(filters.search || '') %>&overdue=<%= filters.overdue || '' %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %>
+        <span>Page <%= page %> of <%= totalPages %></span>
+        <% if (page < totalPages) { %><a href="?page=<%= page + 1 %>&status=<%= filters.status %>&priority=<%= filters.priority %>&search=<%= encodeURIComponent(filters.search || '') %>&overdue=<%= filters.overdue || '' %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %>
+      </nav>
+    <% } %>
+  <% } else { %>
+    <section class="bento-card workspace-empty"><p><% if (filters.status || filters.priority || filters.search || filters.overdue) { %>No tasks match these filters.<% } else { %>No tasks are currently assigned to you in this organization.<% } %></p><% if (filters.status || filters.priority || filters.search || filters.overdue) { %><a class="text-link" href="/organizations/<%= organization.id %>/my-tasks">Clear filters</a><% } %></section>
+  <% } %>
+</div>

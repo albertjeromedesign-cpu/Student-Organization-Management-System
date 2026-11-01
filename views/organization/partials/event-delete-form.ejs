@@ -1,0 +1,11 @@
+<form class="event-delete-form" action="/organizations/<%= organization.id %>/events/<%= event.id %>/delete" method="POST"
+  data-event-title="<%= event.title || 'Untitled draft' %>"
+  data-confirm-context="Delete draft"
+  data-confirm-title="Delete this draft event?"
+  data-confirm-message="Remove “<%= event.title || 'Untitled draft' %>” from the organization workspace? Event history is retained, and shared organization documents will not be deleted."
+  data-confirm-label="Delete Draft"
+  data-confirm-variant="danger">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <% if (returnTo === 'calendar') { %><input type="hidden" name="returnTo" value="calendar"><% } %>
+  <button class="button button--danger button--small" type="submit">Delete Draft</button>
+</form>

@@ -1,0 +1,123 @@
+<div class="page-admin-user-detail">
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow">User Management</p>
+      <h1 class="page-title"><%= user.fullName %></h1>
+      <p class="admin-user-detail__identity"><%= user.username ? `@${user.username} Â ` : '' %><%= user.email %> Â ID <%= user.id %></p>
+    </div>
+    <a class="button button--secondary" href="/admin/users">Back to User Management</a>
+  </header>
+
+  <div class="admin-user-detail-grid">
+    <section class="bento-card">
+      <% if (locals.errors && locals.errors.general) { %>
+        <div class="form-alert form-alert--danger"><span><%= errors.general %></span></div>
+      <% } %>
+      <div class="stack stack--tight">
+        <h2 class="section-heading">Account Status</h2>
+        <p><span class="status-badge status-badge--<%= user.account_status %>"><%= ({ active: 'Active', pending: 'Pending', suspended: 'Suspended' })[user.account_status] || user.account_status %></span></p>
+        <% if (canManageUsers) { %>
+          <form action="/admin/users/<%= user.id %>/status" method="POST" class="inline-form admin-user-detail__status-form">
+            <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+            <label class="form-label" for="status">Change account status</label>
+            <select id="status" name="status" class="form-control">
+              <% accountStatuses.forEach(function(s){ %>
+                <option value="<%= s %>" <%= user.account_status===s ? 'selected' : '' %>><%= ({ active: 'Active', pending: 'Pending', suspended: 'Suspended' })[s] %></option>
+              <% }) %>
+            </select>
+            <button type="submit" class="button button--secondary">Update Status</button>
+          </form>
+        <% } %>
+      </div>
+      <div class="stack stack--tight">
+        <h2 class="section-heading">Global Roles</h2>
+        <p><%= user.roleNames.length ? user.roleNames.join(', ') : 'No global roles assigned.' %></p>
+        <% if (canManageUsers) { %>
+          <form action="/admin/users/<%= user.id %>/role" method="POST" class="stack">
+            <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+            <fieldset class="admin-permission-list">
+              <legend class="section-heading">Assign global roles</legend>
+              <% allRoles.forEach(function(role) { %>
+                <label class="admin-permission-list__item">
+                  <input type="checkbox" name="roles" value="<%= role.name %>" <%= user.roleNames.includes(role.name) ? 'checked' : '' %>>
+                  <span>
+                    <strong><%= role.name %></strong>
+                    <% if (role.description) { %><small><%= role.description %></small><% } %>
+                  </span>
+                </label>
+              <% }) %>
+            </fieldset>
+            <button type="submit" class="button button--secondary">Save roles</button>
+          </form>
+        <% } %>
+      </div>
+      <div class="stack stack--tight">
+        <h2 class="section-heading">College Department</h2>
+        <p><%= user.college_department_name || 'No College Department assigned.' %></p>
+        <% if (hasAmbiguousCollegeDepartment) { %>
+          <p class="form-hint">This account has active memberships in multiple College Councils. Review its department assignment.</p>
+        <% } %>
+        <% if (canManageUsers) { %>
+          <% if (collegeDepartments.length) { %>
+            <form action="/admin/users/<%= user.id %>/college-department" method="POST" class="stack">
+              <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+              <label class="form-label" for="collegeDepartmentId">Assign College Department</label>
+              <select id="collegeDepartmentId" name="collegeDepartmentId" class="form-control" required>
+                <option value="">Select a College Department</option>
+                <% collegeDepartments.forEach(function(department) { %>
+                  <option value="<%= department.id %>" <%= Number(user.college_department_id) === Number(department.id) ? 'selected' : '' %>><%= department.name %></option>
+                <% }) %>
+              </select>
+              <button type="submit" class="button button--secondary">Update Department</button>
+            </form>
+          <% } else { %>
+            <p class="form-hint">No active College Departments are configured.</p>
+          <% } %>
+        <% } %>
+      </div>
+    </section>
+    <section class="bento-card">
+      <header class="bento-card__header">
+        <div>
+          <h2 class="bento-card__title">Direct Permission Grants</h2>
+          <p class="bento-card__subtitle">System Administrator accounts automatically receive all supported permissions. This list manages additional direct grants; Organization Minutes permissions are independent of other roles, and branding updates also require a recorded Public Relations Officer position.</p>
+        </div>
+      </header>
+      <% if (canManagePermissions) { %>
+        <form action="/admin/users/<%= user.id %>/permissions" method="POST" class="stack">
+          <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+          <fieldset class="admin-permission-list">
+            <legend class="section-heading">Supported permissions</legend>
+            <% allPermissions.forEach(function(permission) { %>
+              <label class="admin-permission-list__item">
+                <input type="checkbox" name="permissions" value="<%= permission %>" <%= userPermissions.includes(permission) ? 'checked' : '' %>>
+                <span>
+                  <strong><%= permissionDetails[permission].label %></strong>
+                  <small><%= permission %> Â <%= permissionDetails[permission].description %></small>
+                </span>
+              </label>
+            <% }) %>
+          </fieldset>
+          <button class="button button--primary" type="submit">Save permission grants</button>
+        </form>
+      <% } else { %>
+        <p class="workspace-note">Viewing permission grants requires system.permission_manage.</p>
+      <% } %>
+    </section>
+    <% if (canManageUsers && (!locals.currentUser || Number(user.id) !== Number(locals.currentUser.id))) { %>
+      <section class="bento-card bento-card--danger">
+        <header class="bento-card__header">
+          <div>
+            <h2 class="bento-card__title">Danger Zone</h2>
+            <p class="bento-card__subtitle">Permanently delete this user account.</p>
+          </div>
+        </header>
+        <form action="/admin/users/<%= user.id %>/delete" method="POST" data-admin-user-delete data-user-name="<%= `${user.first_name} ${user.last_name}`.trim() %>" data-confirm-context="Delete user" data-confirm-title="Delete this user account?" data-confirm-message="Delete <%= `${user.first_name} ${user.last_name}`.trim() %>? Historical records may be retained without the user's identity." data-confirm-label="Delete user" data-confirm-variant="danger">
+          <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+          <span class="admin-user-delete-feedback" role="status" aria-live="polite" hidden></span>
+          <button type="submit" class="button button--danger">Delete User</button>
+        </form>
+      </section>
+    <% } %>
+  </div>
+</div>

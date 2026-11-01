@@ -1,0 +1,81 @@
+<div class="workspace-page governance-page">
+  <header class="workspace-page__heading">
+    <div>
+      <p class="eyebrow">Supreme Student Council Â Central governance</p>
+      <h1>Proposal review queue</h1>
+      <p>Review only the organizations assigned to your governance scope. Approval does not publish or create an event.</p>
+    </div>
+    <a class="button button--secondary" href="/ssc/calendar">Activities calendar</a>
+  </header>
+
+  <form class="bento-card governance-filters" method="GET" action="/ssc/governance">
+    <label>Status
+      <select name="status">
+        <option value="open" <%= filters.status === 'open' ? 'selected' : '' %>>Open reviews</option>
+        <option value="all" <%= filters.status === 'all' ? 'selected' : '' %>>All statuses</option>
+        <% ['submitted', 'under_review', 'revision_requested', 'approved', 'rejected'].forEach(function(status) { %>
+          <option value="<%= status %>" <%= filters.status === status ? 'selected' : '' %>><%= status.replace('_', ' ') %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label>Organization
+      <select name="organizationId">
+        <option value="">All assigned organizations</option>
+        <% organizations.forEach(function(organization) { %>
+          <option value="<%= organization.organization_id %>" <%= String(filters.organizationId) === String(organization.organization_id) ? 'selected' : '' %>><%= organization.name %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label>Academic period
+      <select name="academicPeriodId">
+        <option value="">All periods</option>
+        <% periods.forEach(function(period) { %>
+          <option value="<%= period.id %>" <%= String(filters.academicPeriodId) === String(period.id) ? 'selected' : '' %>><%= period.name %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label>Activity date from<input type="date" name="from" value="<%= filters.from %>"></label>
+    <label>Activity date through<input type="date" name="to" value="<%= filters.to %>"></label>
+    <label class="governance-filters__search">Search title or organization<input type="search" name="q" maxlength="100" value="<%= filters.q %>"></label>
+    <div class="workspace-actions">
+      <button class="button button--primary" type="submit">Apply filters</button>
+      <a class="button button--secondary" href="/ssc/governance">Clear</a>
+    </div>
+  </form>
+
+  <section class="bento-card governance-table-card" aria-labelledby="queue-heading">
+    <div class="workspace-panel__heading">
+      <div><h2 id="queue-heading">Submissions</h2><span class="caption"><%= totalCount %> matching proposal<%= totalCount === 1 ? '' : 's' %></span></div>
+      <span class="caption">Page <%= page %> of <%= totalPages %></span>
+    </div>
+    <% if (proposals.length) { %>
+      <div class="governance-table-wrap">
+        <table class="governance-table">
+          <thead><tr><th scope="col">Poster</th><th scope="col">Proposal</th><th scope="col">Organization</th><th scope="col">Proposed schedule</th><th scope="col">Period</th><th scope="col">Status</th><th scope="col">Compliance</th><th scope="col">Review</th></tr></thead>
+          <tbody>
+            <% proposals.forEach(function(proposal) { %>
+              <tr>
+                <td><img class="event-poster event-poster--calendar" src="<%= proposal.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= proposal.poster_path ? `Poster for ${proposal.title}` : 'Event poster placeholder' %>"></td>
+                <td><strong><%= proposal.title %></strong><span class="caption"><%= proposal.objectives || proposal.summary %></span></td>
+                <td><%= proposal.organization_name %></td>
+                <td><time><%= proposal.proposed_start_at.toLocaleString() %></time><span class="caption">to <%= proposal.proposed_end_at.toLocaleString() %></span></td>
+                <td><%= proposal.academic_period_name || 'Unassigned' %></td>
+                <td><span class="pill"><%= proposal.status.replace('_', ' ') %></span></td>
+                <td><%= Number(proposal.unresolved_compliance) %> unresolved</td>
+                <td><a class="text-link" href="/ssc/governance/proposals/<%= proposal.id %>">Review</a></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+      <% if (totalPages > 1) { %>
+        <nav class="governance-pagination" aria-label="Proposal queue pages">
+          <% if (page > 1) { %><a class="button button--secondary" href="/ssc/governance?<%= new URLSearchParams({ ...filters, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %>
+          <% if (page < totalPages) { %><a class="button button--secondary" href="/ssc/governance?<%= new URLSearchParams({ ...filters, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %>
+        </nav>
+      <% } %>
+    <% } else { %>
+      <p class="workspace-empty">There are no proposals matching these filters in your assigned scope.</p>
+    <% } %>
+  </section>
+</div>
