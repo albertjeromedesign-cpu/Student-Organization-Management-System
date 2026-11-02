@@ -84,46 +84,48 @@
           </span>
         </div>
       </div>
-      <figure class="hero-dashboard-preview">
-        <img
-          class="hero-dashboard-preview__image"
-          src="/images/hero-showcase/desktop/organization-directory.png"
-          alt="CSPC ORBIT student organizations page"
-          fetchpriority="high"
-          decoding="async">
-      </figure>
+      <section class="hero-product-showcase" aria-labelledby="hero-product-title">
+        <div class="hero-device-stage" role="group" aria-label="CSPC ORBIT iPad and iPhone previews">
+          <div class="hero-device hero-device--ipad">
+            <img
+              class="hero-device__image hero-device__image--light"
+              src="/images/hero-showcase/devices/iPad-light.png"
+              alt="CSPC ORBIT iPad mockup in light theme"
+              fetchpriority="high"
+              decoding="async">
+            <img
+              class="hero-device__image hero-device__image--dark"
+              src="/images/hero-showcase/devices/iPad-dark.png"
+              alt="CSPC ORBIT iPad mockup in dark theme"
+              decoding="async">
+          </div>
+          <div class="hero-device hero-device--iphone">
+            <img
+              class="hero-device__image hero-device__image--light"
+              src="/images/hero-showcase/devices/iPhone-light.png"
+              alt="CSPC ORBIT iPhone mockup in light theme"
+              decoding="async">
+            <img
+              class="hero-device__image hero-device__image--dark"
+              src="/images/hero-showcase/devices/iPhone-dark.png"
+              alt="CSPC ORBIT iPhone mockup in dark theme"
+              decoding="async">
+          </div>
+        </div>
+        <div class="hero-product-copy">
+          <p class="hero-product-copy__eyebrow">MEET CSPC ORBIT</p>
+          <h2 id="hero-product-title">Your campus, connected in every screen.</h2>
+          <p class="hero-product-copy__description">Discover student organizations, explore campus activities, connect with officers, and access official organizational resources through one connected platform.</p>
+          <ul class="hero-product-features" aria-label="CSPC ORBIT features">
+            <li>Organization Management</li>
+            <li>Events &amp; Activities</li>
+            <li>Student Leadership</li>
+            <li>Official Organization Resources</li>
+          </ul>
+          <a class="button button--primary hero-product-copy__cta" href="/student/organizations">Explore Organizations</a>
+        </div>
+      </section>
     </div>
-  </section>
-
-  <section class="section landing-directory" id="organizations" aria-labelledby="organizations-title">
-    <header class="landing-section-heading">
-      <div>
-        <p class="eyebrow">Find your community</p>
-        <h2 id="organizations-title">Student organizations</h2>
-      </div>
-      <a class="text-link" href="/student/organizations">Explore the directory <span aria-hidden="true">→</span></a>
-    </header>
-    <% if (homeContentUnavailable) { %>
-      <p class="landing-empty" role="status">Organization listings are temporarily unavailable. Please try again later.</p>
-    <% } else if (homeOrganizations.length) { %>
-      <div class="landing-organization-grid">
-        <% homeOrganizations.forEach(function(organization) { %>
-          <a class="landing-organization-card" href="/student/organizations/<%= organization.id %>">
-            <span class="landing-organization-card__logo">
-              <img src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="" loading="lazy">
-            </span>
-            <span class="landing-organization-card__copy">
-              <small><%= organization.organization_code %></small>
-              <strong><%= organization.name %></strong>
-              <% if (organization.description) { %><span><%= organization.description %></span><% } %>
-            </span>
-            <%- include('../partials/nav-icon', { name: 'chevron-right' }) %>
-          </a>
-        <% }); %>
-      </div>
-    <% } else { %>
-      <p class="landing-empty">No active student organizations are available to display right now.</p>
-    <% } %>
   </section>
 
   <section class="section landing-events" id="events" aria-labelledby="events-title">

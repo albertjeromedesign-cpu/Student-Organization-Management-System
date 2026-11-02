@@ -5,7 +5,6 @@ const ejs = require('ejs');
 const { calculateOrbitLayout } = require('../public/js/home-orbit');
 
 const homeView = path.join(__dirname, '..', 'views', 'pages', 'home.ejs');
-const placeholder = '/images/organization-logo-placeholder.svg';
 
 function organization(id, name, logoPath = null, code = `ORG-${id}`, type = 'college_council') {
   return {
@@ -29,18 +28,14 @@ async function renderHome(organizations, overrides = {}) {
   });
 }
 
-test('landing page previews active organizations with the Supreme Student Council first', async () => {
+test('landing page hero reflects active organization count', async () => {
   const rendered = await renderHome([
     { ...organization(1, 'Department Council', '/uploads/department.webp', 'DEPT'), cover_path: '/uploads/department-cover.webp' },
     { ...organization(2, 'Supreme Student Council', '/uploads/ssc.png', 'SSC'), organization_type: 'central_council' },
     organization(3, 'Arts and Culture Club', null, 'CLUB', 'club'),
   ]);
 
-  assert.equal((rendered.match(/class="landing-organization-card"/g) || []).length, 3);
-  assert.ok(rendered.indexOf('href="/student/organizations/2"') < rendered.indexOf('href="/student/organizations/1"'));
-  assert.match(rendered, /href="\/student\/organizations\/2"[\s\S]*?Supreme Student Council/);
-  assert.match(rendered, /href="\/student\/organizations\/1"[\s\S]*?Department Council/);
-  assert.match(rendered, new RegExp(`src="${placeholder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
+  assert.doesNotMatch(rendered, /id="organizations-title"|class="landing-directory"/);
   const hero = rendered.match(/<section class="hero-section"[\s\S]*?<\/section>/)?.[0];
   assert.ok(hero);
   assert.match(hero, /New[\s\S]*?·[\s\S]*?Academic Year 2026–2027[\s\S]*?→/);
@@ -53,7 +48,12 @@ test('landing page previews active organizations with the Supreme Student Counci
   assert.match(hero, /For Students/);
   assert.match(hero, /href="\/login">Organization Workspace<\/a>/);
   assert.match(hero, /For Student Leaders/);
-  assert.match(hero, /class="hero-dashboard-preview__image"[\s\S]*?src="\/images\/hero-showcase\/desktop\/organization-directory\.png"[\s\S]*?alt="CSPC ORBIT student organizations page"/);
+  assert.match(hero, /hero-device--ipad[\s\S]*?src="\/images\/hero-showcase\/devices\/iPad-light\.png"[\s\S]*?src="\/images\/hero-showcase\/devices\/iPad-dark\.png"/);
+  assert.match(hero, /hero-device--iphone[\s\S]*?src="\/images\/hero-showcase\/devices\/iPhone-light\.png"[\s\S]*?src="\/images\/hero-showcase\/devices\/iPhone-dark\.png"/);
+  assert.doesNotMatch(hero, /hero-device__screen-window|hero-device__frame|organization-directory\.png/);
+  assert.match(hero, /MEET CSPC ORBIT[\s\S]*?Your campus, connected in every screen\.[\s\S]*?Discover student organizations, explore campus activities, connect with officers, and access official organizational resources through one connected platform\./);
+  assert.match(hero, /Organization Management[\s\S]*?Events &amp; Activities[\s\S]*?Student Leadership[\s\S]*?Official Organization Resources/);
+  assert.match(hero, /href="\/student\/organizations">Explore Organizations<\/a>/);
   assert.doesNotMatch(hero, /hero-showcase__|data-hero-showcase/);
   assert.doesNotMatch(hero, /hero-orbital/);
 });
@@ -96,6 +96,7 @@ test('hero background accepts a replaceable decorative image source', async () =
   assert.ok(hero);
   assert.match(hero, /class="hero-background" aria-hidden="true">\s*<img class="hero-background__image" src="\/uploads\/campus-cover\.webp" alt="" fetchpriority="high" decoding="async">\s*<canvas class="hero-background__gradient-ascii" data-hero-gradient-ascii aria-hidden="true"><\/canvas>\s*<\/div>/);
   assert.match(showcaseCss, /\.hero-background__image\s*\{[^}]*object-fit:\s*cover;[^}]*filter:\s*saturate\(0\.58\) contrast\(0\.94\) brightness\(0\.62\);/);
+  assert.match(showcaseCss, /\.hero-background__image\s*\{[^}]*object-position:\s*center;/);
   assert.match(showcaseCss, /\.hero-background__image\s*\{[^}]*z-index:\s*0;/);
   assert.match(showcaseCss, /html\[data-theme="light"\]\s+\.hero-background__image\s*\{\s*filter:\s*saturate\(0\.86\) contrast\(1\) brightness\(1\);/);
   assert.match(showcaseCss, /html\[data-theme="light"\]\s+\.hero-background::before\s*\{[^}]*background-image:\s*[\s\S]*?rgb\(239 246 255 \/ 12%\)[\s\S]*?rgb\(239 246 255 \/ 8%\)/);
@@ -134,19 +135,29 @@ test('hero background accepts a replaceable decorative image source', async () =
   assert.match(gradientAsciiScript, /webglcontextlost/);
   assert.doesNotMatch(publicController, /hero-dither\.js/);
   assert.match(showcaseCss, /\.hero-background\s*\{[^}]*inset:\s*0;[^}]*pointer-events:\s*none;/);
-  assert.match(showcaseCss, /--hero-background-bottom-offset:\s*calc\([\s\S]*?var\(--hero-dashboard-height\)[\s\S]*?var\(--hero-section-bottom-space\)/);
+  assert.match(showcaseCss, /--hero-showcase-viewport-height:\s*clamp\(390px,\s*42vw,\s*600px\)/);
+  assert.match(showcaseCss, /--hero-showcase-chrome-height:\s*52px/);
+  assert.match(showcaseCss, /--hero-background-bottom-offset:\s*calc\(\s*var\(--hero-showcase-viewport-height\)\s*\+\s*var\(--hero-showcase-chrome-height\)\s*\+\s*2px\s*\+\s*var\(--hero-section-bottom-space\)\s*\)/);
   assert.match(showcaseCss, /\.hero-background\s*\{[\s\S]*?-webkit-mask-image:\s*linear-gradient\([\s\S]*?#fff 0%[\s\S]*?rgb\(255 255 255 \/ 78%\)[\s\S]*?rgb\(255 255 255 \/ 28%\)[\s\S]*?transparent[\s\S]*?var\(--hero-background-fade-overlap\)/);
   assert.match(showcaseCss, /\.hero-background\s*\{[\s\S]*?mask-mode:\s*alpha;[^}]*mask-repeat:\s*no-repeat;[^}]*-webkit-mask-repeat:\s*no-repeat;/);
   assert.doesNotMatch(showcaseCss, /\.hero-section::after\s*\{/);
   assert.match(showcaseCss, /\.hero-section > \.container\s*\{[^}]*z-index:\s*2;/);
-  assert.match(showcaseCss, /\.hero-dashboard-preview\s*\{[^}]*width:\s*min\(100%,\s*1280px\);[^}]*margin:[^;]*auto 0;[^}]*border-radius:\s*12px;/);
-  assert.match(showcaseCss, /\.hero-dashboard-preview__image\s*\{[^}]*width:\s*100%;[^}]*height:\s*auto;/);
+  assert.match(showcaseCss, /\.hero-product-showcase\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1\.2fr\)\s+minmax\(300px,\s*0\.8fr\);/);
+  assert.match(showcaseCss, /\.hero-device-stage\s*\{[^}]*aspect-ratio:\s*800\s*\/\s*578;/);
+  assert.match(showcaseCss, /\.hero-device__image\s*\{[^}]*display:\s*block;[^}]*width:\s*100%;[^}]*height:\s*auto;[^}]*object-fit:\s*contain;/);
+  assert.match(showcaseCss, /\.hero-device__image--dark\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*visibility:\s*hidden;/);
+  assert.match(showcaseCss, /html\[data-theme="dark"\]\s+\.hero-device__image--light\s*\{\s*visibility:\s*hidden;/);
+  assert.match(showcaseCss, /html\[data-theme="dark"\]\s+\.hero-device__image--dark\s*\{\s*visibility:\s*visible;/);
+  assert.doesNotMatch(showcaseCss, /hero-device__screen-window|hero-device__frame/);
+  assert.match(showcaseCss, /\.hero-device--ipad\s*\{[^}]*width:\s*96%;[^}]*filter:\s*drop-shadow/);
+  assert.match(showcaseCss, /\.hero-device--iphone\s*\{[^}]*top:\s*42%;[^}]*right:\s*-2%;[^}]*width:\s*26%;/);
+  assert.doesNotMatch(showcaseCss, /@media \(max-width: 700px\)[\s\S]*?\.hero-device--iphone\s*\{/);
+  assert.doesNotMatch(showcaseCss, /\.hero-device-stage\s*\{[^}]*perspective|\.hero-device\s*\{[^}]*transform/);
   assert.doesNotMatch(showcaseCss, /hero-showcase__/);
-  assert.match(showcaseCss, /--hero-background-fade-start:\s*330px;[^}]*--hero-background-fade-height:\s*420px;/);
-  assert.match(showcaseCss, /--hero-background-fade-overlap:\s*90px;/);
-  assert.match(showcaseCss, /@media \(max-width: 1024px\)\s*\{\s*\.hero-section\s*\{[^}]*--hero-background-fade-start:\s*300px;[^}]*--hero-background-fade-height:\s*390px;/);
-  assert.match(showcaseCss, /@media \(max-width: 700px\)\s*\{\s*\.hero-section\s*\{[^}]*--hero-background-fade-start:\s*280px;[^}]*--hero-background-fade-height:\s*360px;/);
-  assert.match(showcaseCss, /@media \(max-width: 420px\)\s*\{\s*\.hero-section\s*\{[^}]*--hero-background-fade-start:\s*250px;[^}]*--hero-background-fade-height:\s*330px;/);
+  assert.match(showcaseCss, /--hero-background-fade-start:\s*330px;[^}]*--hero-background-fade-height:\s*420px;[^}]*--hero-background-fade-midpoint-one:\s*130px;[^}]*--hero-background-fade-midpoint-two:\s*300px;[^}]*--hero-background-fade-overlap:\s*90px;/);
+  assert.match(showcaseCss, /@media \(max-width: 1024px\)\s*\{\s*\.hero-section\s*\{[^}]*--hero-showcase-viewport-height:\s*clamp\(350px,\s*50vw,\s*510px\);[^}]*--hero-background-fade-start:\s*300px;[^}]*--hero-background-fade-height:\s*390px;[^}]*--hero-background-fade-midpoint-one:\s*120px;[^}]*--hero-background-fade-midpoint-two:\s*280px;[^}]*--hero-background-fade-overlap:\s*90px;/);
+  assert.match(showcaseCss, /@media \(max-width: 700px\)\s*\{\s*\.hero-section\s*\{[^}]*--hero-showcase-viewport-height:\s*clamp\(330px,\s*96vw,\s*430px\);[^}]*--hero-showcase-chrome-height:\s*46px;[^}]*--hero-section-bottom-space:\s*36px;[^}]*--hero-background-fade-start:\s*280px;[^}]*--hero-background-fade-height:\s*360px;[^}]*--hero-background-fade-midpoint-one:\s*110px;[^}]*--hero-background-fade-midpoint-two:\s*260px;[^}]*--hero-background-fade-overlap:\s*80px;/);
+  assert.match(showcaseCss, /@media \(max-width: 420px\)\s*\{\s*\.hero-section\s*\{[^}]*--hero-showcase-viewport-height:\s*330px;[^}]*--hero-background-fade-start:\s*250px;[^}]*--hero-background-fade-height:\s*330px;[^}]*--hero-background-fade-midpoint-one:\s*100px;[^}]*--hero-background-fade-midpoint-two:\s*240px;[^}]*--hero-background-fade-overlap:\s*80px;/);
 });
 
 test('landing hero background is full-bleed behind the fixed navigation', () => {
@@ -196,31 +207,27 @@ test('hero trust stack shows avatars and the total active organization count', a
   assert.match(showcaseCss, /\.badge-pill\s*\{[^}]*border:\s*1px solid var\(--color-border-strong\);[^}]*background:\s*var\(--color-surface-secondary\);[^}]*color:\s*var\(--color-text\);/);
 });
 
-test('hero preview uses the existing CSPC ORBIT organization directory screenshot', () => {
+test('hero showcase uses separate complete mockup assets for each theme', async () => {
+  const rendered = await renderHome([]);
+  const hero = rendered.match(/<section class="hero-section"[\s\S]*?<\/section>/)?.[0];
   const fs = require('node:fs');
-  const screenshot = path.join(
-    __dirname,
-    '..',
-    'public',
-    'images',
-    'hero-showcase',
-    'desktop',
-    'organization-directory.png',
-  );
-  const file = fs.readFileSync(screenshot);
-  assert.equal(file.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
-  assert.equal(file.readUInt32BE(16), 1440);
-  assert.equal(file.readUInt32BE(20), 980);
+  const headTemplate = fs.readFileSync(path.join(__dirname, '..', 'views', 'partials', 'head.ejs'), 'utf8');
+
+  assert.ok(hero);
+  for (const asset of ['iPad-light.png', 'iPad-dark.png', 'iPhone-light.png', 'iPhone-dark.png']) {
+    assert.ok(hero.includes(`/images/hero-showcase/devices/${asset}`));
+  }
+  assert.match(headTemplate, /src="\/js\/theme-init\.js"/);
 });
 
 test('landing page keeps unavailable and empty organization states', async () => {
   const empty = await renderHome([]);
-  assert.match(empty, /No active student organizations are available to display right now/);
   assert.match(empty, /There are no upcoming published events to display right now/);
+  assert.doesNotMatch(empty, /No active student organizations are available to display right now/);
 
   const unavailable = await renderHome([], { homeContentUnavailable: true });
-  assert.match(unavailable, /Organization listings are temporarily unavailable/);
   assert.match(unavailable, /Published events are temporarily unavailable/);
+  assert.doesNotMatch(unavailable, /Organization listings are temporarily unavailable/);
 });
 
 test('landing page event previews link to supplied public records', async () => {
