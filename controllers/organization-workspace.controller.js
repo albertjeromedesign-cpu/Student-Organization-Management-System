@@ -41,6 +41,14 @@ const {
 const { resolveActiveNav } = require('../utils/navigation');
 const { isPublicRelationsOfficer } = require('../services/organization-branding.service');
 const { DOCUMENT_TYPES, sendDocumentFile } = require('../utils/document-files');
+const {
+  buildCalendarCells,
+  normalizeCalendarMonth,
+  shiftCalendarMonth,
+} = require('../utils/calendar');
+const {
+  getOrganizationWorkspaceContext,
+} = require('../services/organization-workspace-context.service');
 
 const config = loadConfig();
 fsSync.mkdirSync(config.documents.storagePath, { recursive: true });
@@ -138,6 +146,105 @@ function baseLocals(req) {
     activeNav,
     extraStyles: ['/css/organization.css'],
   };
+}
+
+function currentDateString(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function isValidDateString(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function workspaceContextHref(req, month, date) {
+  const url = new URL(req.originalUrl, 'http://cspc-orbit.local');
+  url.searchParams.set('workspaceMonth', month);
+  url.searchParams.set('workspaceDate', date);
+  return `${url.pathname}${url.search}`;
+}
+
+async function loadWorkspaceContext(req, res, next) {
+  if (req.method !== 'GET' || req.path.endsWith('.csv')
+      || !/(?:^|\/)(?:workspace|minutes|members|applications|proposals|calendar|events|my-tasks|tasks|documents)(?:\/|$)/.test(req.path)
+      || /\/(?:documents\/\d+(?:\/download)?|minutes\/\d+\/document(?:\/download)?|tasks\/\d+\/history\/\d+\/attachments\/\d+)$/.test(req.path)) {
+    return next();
+  }
+
+  try {
+    const permissions = req.currentUser.permissions || [];
+    const todayDate = currentDateString();
+    const currentMonth = todayDate.slice(0, 7);
+    let month = currentMonth;
+    let selectedDate = todayDate;
+    let context = {
+      month,
+      selectedDate,
+      eventDates: [],
+      selectedDateEvents: [],
+      canViewEvents: permissions.includes('organization.event_view'),
+      calendarHref: `/organizations/${req.currentOrganization.id}/calendar`,
+    };
+
+    if (context.canViewEvents) {
+      month = normalizeCalendarMonth(req.query.workspaceMonth || currentMonth);
+      if (!month) throw new WorkspaceError('Choose a valid calendar month.');
+
+      const requestedDate = req.query.workspaceDate;
+      selectedDate = requestedDate === undefined
+        ? (month === currentMonth ? todayDate : `${month}-01`)
+        : requestedDate;
+      if (!isValidDateString(selectedDate) || !selectedDate.startsWith(`${month}-`)) {
+        throw new WorkspaceError('Choose a valid date in the selected calendar month.');
+      }
+
+      context = await getOrganizationWorkspaceContext({
+        organizationId: req.currentOrganization.id,
+        permissions,
+        month,
+        selectedDate,
+      });
+    }
+
+    const eventCounts = new Map(
+      context.eventDates.map((item) => [item.calendar_date, Number(item.event_count)])
+    );
+    const calendarCells = context.canViewEvents
+      ? buildCalendarCells(month, []).map((cell) => {
+        if (!cell) return null;
+        const eventCount = eventCounts.get(cell.date) || 0;
+        return {
+          ...cell,
+          eventCount,
+          isToday: cell.date === todayDate,
+          isSelected: cell.date === selectedDate,
+          href: workspaceContextHref(req, month, cell.date),
+        };
+      })
+      : [];
+
+    res.locals.organizationWorkspaceContext = {
+      ...context,
+      organization: req.currentOrganization,
+      membership: req.currentMembership,
+      todayDate,
+      monthLabel: new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }),
+      calendarCells,
+      previousMonthHref: workspaceContextHref(req, shiftCalendarMonth(month, -1), `${shiftCalendarMonth(month, -1)}-01`),
+      nextMonthHref: workspaceContextHref(req, shiftCalendarMonth(month, 1), `${shiftCalendarMonth(month, 1)}-01`),
+    };
+    return next();
+  } catch (error) {
+    return next(error);
+  }
 }
 
 function setFlash(req, type, message) {
@@ -901,6 +1008,7 @@ async function processDocumentArchive(req, res, next) {
 }
 
 module.exports = {
+  loadWorkspaceContext,
   showWorkspace,
   showMeetingMinutes,
   showNewMeetingMinutes,

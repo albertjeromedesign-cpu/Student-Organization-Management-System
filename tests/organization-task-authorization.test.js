@@ -893,7 +893,7 @@ test('my tasks and task management load different task scopes in the same organi
   assert.match(managementHtml, /In Progress/);
   assert.match(managementHtml, /name="overdue"/);
   assert.match(managementHtml, /name="assignedTo"/);
-  assert.match(managementHtml, /Task Management/);
+  assert.doesNotMatch(managementHtml, /class="workspace-nav"/);
   assert.match(managementHtml, /href="\/organizations\/7\/tasks\?status=todo"/);
   assert.match(managementHtml, /href="\/organizations\/7\/tasks\?status=in_progress"/);
   assert.match(managementHtml, /href="\/organizations\/7\/tasks\?status=completed"/);

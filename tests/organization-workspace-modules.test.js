@@ -736,7 +736,8 @@ test('workspace navigation and minutes render from the existing organization con
     csrfToken: 'test-csrf',
   };
   const nav = await ejs.renderFile(path.join(root, 'views', 'organization', 'partials', 'nav.ejs'), common);
-  assert.match(nav, /PAGE NAVIGATOR/i);
+  assert.match(nav, /<summary class="workspace-nav__toggle">Workspace<\/summary>/);
+  assert.doesNotMatch(nav, /PAGE NAVIGATOR|Council|officer/);
   assert.match(nav, /href="\/organizations\/7\/minutes" aria-current="page"/);
   assert.match(nav, /Dashboard[\s\S]*?Calendar[\s\S]*?Resources[\s\S]*?Minutes[\s\S]*?Org\. Directory/);
   assert.doesNotMatch(nav, /Settings|\/settings/);
@@ -760,7 +761,7 @@ test('workspace navigation and minutes render from the existing organization con
   });
   assert.match(calendar, /Organization Calendar/);
   assert.match(calendar, /Council assembly/);
-  assert.match(calendar, /href="\/organizations\/7\/calendar" aria-current="page"/);
+  assert.doesNotMatch(calendar, /class="workspace-nav"/);
   const detail = await ejs.renderFile(path.join(root, 'views', 'organization', 'minutes-detail.ejs'), {
     ...common,
     minutes: {

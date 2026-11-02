@@ -1,10 +1,9 @@
 <div class="workspace-page workspace-page--with-nav">
-  <%- include('partials/nav') %>
   <% const linkedEvent = locals.linkedEvent || null; %>
   <% const historicalWorkflowStatus = ['approved', 'rejected', 'revision_requested', 'under_review'].includes(proposal.status) || proposal.status.startsWith('pending_'); %>
   <header class="workspace-page__heading">
     <div>
-      <p class="eyebrow"><%= organization.name %> Â Retained activity record</p>
+      <p class="eyebrow"><%= organization.name %> ï¿½ Retained activity record</p>
       <h1><%= proposal.title %></h1>
       <p><%= proposal.summary %></p>
     </div>
@@ -41,7 +40,7 @@
         <dt>Linked event</dt>
         <dd>
           <% if (linkedEvent) { %>
-            <a class="text-link" href="/organizations/<%= organization.id %>/events/<%= linkedEvent.id %>">#<%= linkedEvent.id %> Â <%= linkedEvent.title %></a>
+            <a class="text-link" href="/organizations/<%= organization.id %>/events/<%= linkedEvent.id %>">#<%= linkedEvent.id %> ï¿½ <%= linkedEvent.title %></a>
             <span class="pill"><%= linkedEvent.status.replaceAll('_', ' ') %></span>
           <% } else { %><em>No event has been created from this planning record.</em><% } %>
         </dd>
@@ -57,8 +56,8 @@
         <ol class="workspace-history">
           <% history.forEach(function(entry) { %>
             <li>
-              <strong><%= entry.action.replaceAll('_', ' ') %><% if (entry.stage_key) { %> Â <%= entry.stage_key.replaceAll('_', ' ') %><% } %></strong>
-              <span><%= entry.actor_name || 'Former account' %><%= entry.actor_role ? ` Â ${entry.actor_role.replaceAll('_', ' ')}` : '' %> Â <%= entry.created_at.toLocaleString() %></span>
+              <strong><%= entry.action.replaceAll('_', ' ') %><% if (entry.stage_key) { %> ï¿½ <%= entry.stage_key.replaceAll('_', ' ') %><% } %></strong>
+              <span><%= entry.actor_name || 'Former account' %><%= entry.actor_role ? ` ï¿½ ${entry.actor_role.replaceAll('_', ' ')}` : '' %> ï¿½ <%= entry.created_at.toLocaleString() %></span>
               <% if (entry.comment) { %><p><%= entry.comment %></p><% } %>
               <% if (entry.previous_status || entry.new_status) { %><span class="caption"><%= entry.previous_status || 'New' %> â†’ <%= entry.new_status %></span><% } %>
             </li>

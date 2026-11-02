@@ -216,21 +216,6 @@
   }
 }
 
-@media (max-width: 1100px) and (min-width: 761px) {
-  .workspace-page--with-nav {
-    --workspace-nav-width: min(220px, 28vw);
-    --workspace-nav-gap: var(--gap);
-  }
-
-  .workspace-page--with-nav > :not(.workspace-nav) {
-    margin-left: calc(var(--workspace-nav-width) + var(--workspace-nav-gap));
-  }
-
-  .workspace-page--with-nav > .workspace-nav {
-    width: var(--workspace-nav-width);
-  }
-}
-
 @media (max-width: 900px) {
   .page-auth .auth-card,
   .page-auth .auth-info-card {

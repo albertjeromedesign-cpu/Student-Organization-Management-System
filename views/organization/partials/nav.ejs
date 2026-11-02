@@ -1,60 +1,89 @@
 <% const activeNav = locals.activeNav || null; %>
-<% const navigationUser = locals.currentUser || {}; %>
 <% const eventsNavIsOpen = ['workspace-calendar', 'workspace-events', 'workspace-event-create', 'workspace-event-drafts', 'workspace-event-registrations'].includes(activeNav); %>
+<% const myWorkIsOpen = activeNav === 'workspace-my-tasks'; %>
+<% const managementIsOpen = ['workspace-applications', 'workspace-tasks'].includes(activeNav); %>
 <nav class="workspace-nav" aria-label="Organization workspace">
   <div class="workspace-nav__card">
-    <header class="workspace-nav__header">
-      <p>Page Navigator</p>
-      <span class="workspace-nav__divider" aria-hidden="true"></span>
-    </header>
-    <div class="workspace-nav__context">
-      <span class="eyebrow">Organization Workspace</span>
-      <strong><%= organization.name %></strong>
-      <span><%= membership.position_title || membership.membership_role.replaceAll('_', ' ') %> Â <%= organization.organization_code %></span>
-    </div>
-
-    <div class="workspace-nav__scroll">
     <details class="workspace-nav__drawer" open>
-      <summary class="workspace-nav__toggle">Workspace pages</summary>
-      <div class="workspace-nav__links">
-        <a href="/organizations/<%= organization.id %>/workspace"<% if (activeNav === 'workspace-workspace') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'gauge' }) %><span>Dashboard</span></a>
-        <% if (locals.canViewEvents) { %>
-          <details class="workspace-nav__section workspace-nav__events"<% if (eventsNavIsOpen) { %> open<% } %>>
-            <summary>Events &amp; Activities</summary>
-            <div class="workspace-nav__links">
-              <a href="/organizations/<%= organization.id %>/calendar"<% if (activeNav === 'workspace-calendar' || activeNav === 'workspace-events') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'calendar' }) %><span>Calendar</span></a>
-              <% if (locals.canCreateEvent) { %><a href="/organizations/<%= organization.id %>/events/new"<% if (activeNav === 'workspace-event-create') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'calendar' }) %><span>Create Event</span></a><% } %>
-              <a href="/organizations/<%= organization.id %>/events?section=drafts#organization-drafts-title"<% if (activeNav === 'workspace-event-drafts') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'file' }) %><span>Drafts</span></a>
-              <a href="/organizations/<%= organization.id %>/events?section=registrations"<% if (activeNav === 'workspace-event-registrations') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'users' }) %><span>Manage Registrations</span></a>
-            </div>
-          </details>
-        <% } %>
-        <% if (locals.canViewDocuments) { %><a href="/organizations/<%= organization.id %>/documents"<% if (activeNav === 'workspace-documents') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'file' }) %><span>Resources</span></a><% } %>
-        <% if (locals.canViewMinutes || locals.canManageMinutes) { %>
-          <a href="/organizations/<%= organization.id %>/minutes<%= locals.canViewMinutes ? '' : '/new' %>"<% if (activeNav === 'workspace-minutes') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'clipboard' }) %><span>Minutes</span></a>
-        <% } %>
-        <a href="/organizations/<%= organization.id %>/members"<% if (activeNav === 'workspace-members') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'users' }) %><span>Org. Directory</span></a>
+      <summary class="workspace-nav__toggle">Workspace</summary>
+      <div class="workspace-nav__scroll">
+        <div class="branched-menu" data-branched-menu>
+          <span class="branched-menu__marker" aria-hidden="true"></span>
+          <a
+            class="branched-menu__item branched-menu__item--root"
+            href="/organizations/<%= organization.id %>/workspace"
+            <% if (activeNav === 'workspace-workspace') { %>aria-current="page"<% } %>>
+            <%- include('../../partials/nav-icon', { name: 'gauge' }) %><span class="branched-menu__label">Dashboard</span>
+          </a>
+
+          <% if (locals.canViewEvents) { %>
+            <section class="branched-menu__section workspace-nav__events" data-branched-section<% if (eventsNavIsOpen) { %> data-open data-active<% } %>>
+              <button
+                class="branched-menu__head"
+                type="button"
+                id="workspace-events-<%= organization.id %>-toggle"
+                aria-controls="workspace-events-<%= organization.id %>"
+                aria-expanded="<%= eventsNavIsOpen ? 'true' : 'false' %>"
+                data-branched-toggle>Events &amp; Activities</button>
+              <div class="branched-menu__body" id="workspace-events-<%= organization.id %>"<% if (!eventsNavIsOpen) { %> inert<% } %>>
+                <div class="branched-menu__fold">
+                  <div class="branched-menu__tree" data-branched-tree>
+                    <a class="branched-menu__item" href="/organizations/<%= organization.id %>/calendar"<% if (activeNav === 'workspace-calendar' || activeNav === 'workspace-events') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'calendar' }) %><span class="branched-menu__label">Calendar</span></a>
+                    <% if (locals.canCreateEvent) { %><a class="branched-menu__item" href="/organizations/<%= organization.id %>/events/new"<% if (activeNav === 'workspace-event-create') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'calendar' }) %><span class="branched-menu__label">Create Event</span></a><% } %>
+                    <a class="branched-menu__item" href="/organizations/<%= organization.id %>/events?section=drafts#organization-drafts-title"<% if (activeNav === 'workspace-event-drafts') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'file' }) %><span class="branched-menu__label">Drafts</span></a>
+                    <a class="branched-menu__item" href="/organizations/<%= organization.id %>/events?section=registrations"<% if (activeNav === 'workspace-event-registrations') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'users' }) %><span class="branched-menu__label">Manage Registrations</span></a>
+                  </div>
+                </div>
+              </div>
+            </section>
+          <% } %>
+
+          <% if (locals.canViewDocuments) { %><a class="branched-menu__item branched-menu__item--root" href="/organizations/<%= organization.id %>/documents"<% if (activeNav === 'workspace-documents') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'file' }) %><span class="branched-menu__label">Resources</span></a><% } %>
+          <% if (locals.canViewMinutes || locals.canManageMinutes) { %>
+            <a class="branched-menu__item branched-menu__item--root" href="/organizations/<%= organization.id %>/minutes<%= locals.canViewMinutes ? '' : '/new' %>"<% if (activeNav === 'workspace-minutes') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'clipboard' }) %><span class="branched-menu__label">Minutes</span></a>
+          <% } %>
+          <a class="branched-menu__item branched-menu__item--root" href="/organizations/<%= organization.id %>/members"<% if (activeNav === 'workspace-members') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'users' }) %><span class="branched-menu__label">Org. Directory</span></a>
+
+          <% if (locals.currentUser && locals.currentUser.id) { %>
+            <section class="branched-menu__section" data-branched-section<% if (myWorkIsOpen) { %> data-open data-active<% } %>>
+              <button
+                class="branched-menu__head"
+                type="button"
+                id="workspace-my-work-<%= organization.id %>-toggle"
+                aria-controls="workspace-my-work-<%= organization.id %>"
+                aria-expanded="<%= myWorkIsOpen ? 'true' : 'false' %>"
+                data-branched-toggle>My Work</button>
+              <div class="branched-menu__body" id="workspace-my-work-<%= organization.id %>"<% if (!myWorkIsOpen) { %> inert<% } %>>
+                <div class="branched-menu__fold">
+                  <div class="branched-menu__tree" data-branched-tree>
+                    <a class="branched-menu__item" href="/organizations/<%= organization.id %>/my-tasks"<% if (activeNav === 'workspace-my-tasks') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'list-check' }) %><span class="branched-menu__label">My Tasks</span></a>
+                  </div>
+                </div>
+              </div>
+            </section>
+          <% } %>
+
+          <% if (locals.canManageMembers || ((locals.canViewTasks || locals.canManageTasks) && membership.membership_role !== 'member')) { %>
+            <section class="branched-menu__section" data-branched-section<% if (managementIsOpen) { %> data-open data-active<% } %>>
+              <button
+                class="branched-menu__head"
+                type="button"
+                id="workspace-management-<%= organization.id %>-toggle"
+                aria-controls="workspace-management-<%= organization.id %>"
+                aria-expanded="<%= managementIsOpen ? 'true' : 'false' %>"
+                data-branched-toggle>Organization Management</button>
+              <div class="branched-menu__body" id="workspace-management-<%= organization.id %>"<% if (!managementIsOpen) { %> inert<% } %>>
+                <div class="branched-menu__fold">
+                  <div class="branched-menu__tree" data-branched-tree>
+                    <% if (locals.canManageMembers) { %><a class="branched-menu__item" href="/organizations/<%= organization.id %>/applications"<% if (activeNav === 'workspace-applications') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'user-plus' }) %><span class="branched-menu__label">Membership Applications</span></a><% } %>
+                    <% if ((locals.canViewTasks || locals.canManageTasks) && membership.membership_role !== 'member') { %><a class="branched-menu__item" href="/organizations/<%= organization.id %>/tasks"<% if (activeNav === 'workspace-tasks') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'list-check' }) %><span class="branched-menu__label">Task Management</span></a><% } %>
+                  </div>
+                </div>
+              </div>
+            </section>
+          <% } %>
+        </div>
       </div>
     </details>
-
-    <% if (navigationUser.id) { %>
-      <details class="workspace-nav__section" open>
-        <summary>My Work</summary>
-        <div class="workspace-nav__links">
-          <a href="/organizations/<%= organization.id %>/my-tasks"<% if (activeNav === 'workspace-my-tasks') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'list-check' }) %><span>My Tasks</span></a>
-        </div>
-      </details>
-    <% } %>
-
-    <% if (locals.canManageMembers || ((locals.canViewTasks || locals.canManageTasks) && membership.membership_role !== 'member')) { %>
-      <details class="workspace-nav__section" open>
-        <summary>Organization Management</summary>
-        <div class="workspace-nav__links">
-          <% if (locals.canManageMembers) { %><a href="/organizations/<%= organization.id %>/applications"<% if (activeNav === 'workspace-applications') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'user-plus' }) %><span>Membership Applications</span></a><% } %>
-          <% if ((locals.canViewTasks || locals.canManageTasks) && membership.membership_role !== 'member') { %><a href="/organizations/<%= organization.id %>/tasks"<% if (activeNav === 'workspace-tasks') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'list-check' }) %><span>Task Management</span></a><% } %>
-        </div>
-      </details>
-    <% } %>
-    </div>
   </div>
 </nav>

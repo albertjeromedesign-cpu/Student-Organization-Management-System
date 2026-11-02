@@ -1,5 +1,4 @@
 <div class="workspace-page workspace-page--with-nav">
-  <%- include('partials/nav') %>
   <header class="workspace-page__heading"><div><p class="eyebrow"><%= organization.name %></p><h1>Organization documents</h1><p>Public category files are available to students; other organization files retain their existing visibility.</p></div></header>
   <% if (locals.flash && locals.flash.message) { %><div class="flash flash--<%= locals.flash.type || 'info' %>" role="status"><%= locals.flash.message %></div><% } %>
   <section class="organization-document-search bento-card" aria-label="Search and filter organization documents" data-organization-document-search>

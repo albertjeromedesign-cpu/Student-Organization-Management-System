@@ -1,6 +1,5 @@
 <div class="workspace-page workspace-page--with-nav">
-  <%- include('partials/nav') %>
-  <header class="workspace-page__heading"><div><p class="eyebrow"><%= organization.name %></p><h1>Membership applications</h1><p>Review requests for this organization only. Approval creates an ordinary member membership.</p></div></header>
+  <header class="workspace-page__heading"><div><p class="eyebrow"><%= organization.name %></p><h1>Membership applications</h1><p>Approvals add applicants as regular members.</p></div></header>
   <div class="workspace-filter"><span>Filter:</span><% ['pending', 'approved', 'rejected', 'withdrawn'].forEach(function(value) { %><a class="pill<% if (status === value) { %> pill--selected<% } %>" href="?status=<%= value %>"><%= value %></a><% }) %></div>
   <% if (applications.length) { %>
     <section class="workspace-grid workspace-grid--single">

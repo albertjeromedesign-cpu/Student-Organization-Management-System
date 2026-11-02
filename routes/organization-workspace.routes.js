@@ -35,6 +35,7 @@ router.post(
   brandingController.uploadBranding
 );
 router.use('/:organizationId', workspaceAccess);
+router.use('/:organizationId', controller.loadWorkspaceContext);
 
 router.get('/:organizationId/workspace', controller.showWorkspace);
 router.get('/:organizationId/minutes', controller.showMeetingMinutes);

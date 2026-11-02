@@ -757,7 +757,7 @@ test('event direct URLs deny other officers while members with event-view access
   const calendar = await client.get('/organizations/7/calendar').set('Accept', 'text/html');
   assert.equal(calendar.status, 200);
   assert.match(calendar.text, /Organization Calendar/);
-  assert.match(calendar.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span>Task Management<\/span>/);
+  assert.match(calendar.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span class="branched-menu__label">Task Management<\/span>/);
   assert.doesNotMatch(calendar.text, /data-open-event-modal/);
   assert.doesNotMatch(calendar.text, /data-event-edit-dialog/);
   const eventDetails = await client.get('/organizations/7/events/21').set('Accept', 'text/html');
@@ -766,13 +766,13 @@ test('event direct URLs deny other officers while members with event-view access
   assert.doesNotMatch(eventDetails.text, /\/events\/21\/edit/);
   const eventsList = await client.get('/organizations/7/events').set('Accept', 'text/html');
   assert.equal(eventsList.status, 200);
-  assert.match(eventsList.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span>Task Management<\/span>/);
+  assert.match(eventsList.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span class="branched-menu__label">Task Management<\/span>/);
   assert.doesNotMatch(eventsList.text, />Create event</);
 
   membershipRole = 'member';
   const memberCalendar = await client.get('/organizations/7/calendar').set('Accept', 'text/html');
   assert.equal(memberCalendar.status, 200);
-  assert.doesNotMatch(memberCalendar.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span>Task Management<\/span>/);
+  assert.doesNotMatch(memberCalendar.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span class="branched-menu__label">Task Management<\/span>/);
   membershipRole = 'officer';
 
   const newDraft = await client.get('/organizations/7/events/new').set('Accept', 'application/json');

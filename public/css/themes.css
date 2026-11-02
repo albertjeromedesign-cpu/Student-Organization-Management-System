@@ -294,8 +294,8 @@ html[data-theme="dark"] .site-nav__link[aria-current="page"],
 html[data-theme="dark"] .site-nav__link.is-active,
 html[data-theme="dark"] .site-nav__link[aria-current="page"]:hover,
 html[data-theme="dark"] .site-nav__link.is-active:hover,
-html[data-theme="dark"] .workspace-nav__links a[aria-current="page"],
-html[data-theme="dark"] .workspace-nav__links a[aria-current="page"]:hover {
+html[data-theme="dark"] .branched-menu__item[aria-current="page"],
+html[data-theme="dark"] .branched-menu__item[aria-current="page"]:hover {
   background: var(--color-brand-soft);
   color: var(--color-brand);
 }
@@ -484,8 +484,10 @@ html[data-theme="dark"] .workspace-page--with-nav .metric-card > span {
   color: var(--color-text-muted);
 }
 
-html[data-theme="dark"] .workspace-page--with-nav .workspace-nav__links a:hover,
-html[data-theme="dark"] .workspace-page--with-nav .workspace-nav__links a:focus-visible {
+html[data-theme="dark"] .workspace-nav .branched-menu__item:hover,
+html[data-theme="dark"] .workspace-nav .branched-menu__item:focus-visible,
+html[data-theme="dark"] .workspace-nav .branched-menu__head:hover,
+html[data-theme="dark"] .workspace-nav .branched-menu__head:focus-visible {
   background: var(--color-surface-secondary);
   color: var(--color-text);
 }
@@ -741,8 +743,8 @@ html[data-theme="dark"] .site-nav__link[aria-current="page"],
 html[data-theme="dark"] .site-nav__link.is-active,
 html[data-theme="dark"] .site-nav__link[aria-current="page"]:hover,
 html[data-theme="dark"] .site-nav__link.is-active:hover,
-html[data-theme="dark"] .workspace-nav__links a[aria-current="page"],
-html[data-theme="dark"] .workspace-nav__links a[aria-current="page"]:hover {
+html[data-theme="dark"] .branched-menu__item[aria-current="page"],
+html[data-theme="dark"] .branched-menu__item[aria-current="page"]:hover {
   background: var(--color-brand-soft);
   color: var(--color-brand);
 }
@@ -771,10 +773,6 @@ html[data-theme="dark"] .workspace-page--with-nav .governance-table td {
 
 html[data-theme="dark"] .workspace-page--with-nav .governance-table-wrap,
 html[data-theme="dark"] .workspace-page--with-nav .registration-table-wrap {
-  border-color: var(--color-border);
-}
-
-html[data-theme="dark"] .workspace-page--with-nav .workspace-nav__context {
   border-color: var(--color-border);
 }
 

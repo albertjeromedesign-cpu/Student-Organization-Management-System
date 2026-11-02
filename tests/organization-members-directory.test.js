@@ -71,7 +71,7 @@ test('organization member directory renders search, statuses, permitted actions,
   assert.match(html, /status-badge--inactive">inactive/);
   assert.match(html, /\/members\/13\/role/);
   assert.match(html, /\/members\/13\/status/);
-  assert.match(html, /No permitted action/);
+  assert.doesNotMatch(html, /No permitted action/);
   assert.match(html, /href="\?page=1&amp;keyword=Alex"/);
   assert.match(html, /href="\?page=3&amp;keyword=Alex"/);
   assert.match(html, /aria-current="page"/);

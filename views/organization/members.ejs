@@ -1,5 +1,4 @@
 <div class="workspace-page workspace-page--with-nav">
-  <%- include('partials/nav') %>
   <header class="workspace-page__heading">
     <div>
       <p class="eyebrow"><%= organization.name %></p>
@@ -7,7 +6,7 @@
       <p>Organization membership and positions. Global system roles are managed separately.</p>
     </div>
   </header>
-  <section class="bento-card workspace-panel organization-members" aria-labelledby="organization-members-title">
+  <section class="bento-card workspace-panel organization-members" aria-label="Member results">
     <form class="workspace-filter organization-members__search" action="/organizations/<%= organization.id %>/members" method="GET">
       <div class="organization-members__search-field">
         <label for="member-search">Search members</label>
@@ -17,7 +16,6 @@
     </form>
     <div class="organization-members__section-heading">
       <div>
-        <h2 id="organization-members-title">Organization members</h2>
         <p class="caption"><%= members.length %> shown on this page</p>
       </div>
       <span class="pill organization-members__count"><%= totalCount %> matching <%= totalCount === 1 ? 'member' : 'members' %></span>
@@ -58,8 +56,6 @@
                           <button class="button button--secondary" type="submit">Deactivate</button>
                         </form>
                       </div>
-                    <% } else { %>
-                      <span class="caption">No permitted action</span>
                     <% } %>
                   </td>
                 <% } %>

@@ -1,0 +1,196 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const path = require('node:path');
+const ejs = require('ejs');
+const { pool } = require('../config/database');
+const { loadWorkspaceContext } = require('../controllers/organization-workspace.controller');
+const { getOrganizationWorkspaceContext } = require('../services/organization-workspace-context.service');
+
+const root = path.join(__dirname, '..');
+
+test('workspace calendar uses visible published events scoped to the current organization and date', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('DATE_FORMAT(e.start_at')) {
+      return [[{ calendar_date: '2026-03-16', event_count: '2' }]];
+    }
+    if (sql.includes('SELECT e.id, e.title, e.start_at, e.location')) {
+      return [[{
+        id: 21,
+        title: 'Organization assembly',
+        start_at: new Date('2026-03-16T09:00:00Z'),
+        location: 'Main hall',
+      }]];
+    }
+    return [[]];
+  });
+
+  const context = await getOrganizationWorkspaceContext({
+    organizationId: 7,
+    permissions: ['organization.event_view'],
+    month: '2026-03',
+    selectedDate: '2026-03-16',
+  });
+
+  const eventQueries = queries.filter(({ sql }) => sql.includes('FROM events e'));
+  assert.equal(eventQueries.length, 2);
+  assert.ok(eventQueries.every(({ sql }) => sql.includes('approved_document.archived_at IS NULL')));
+  assert.ok(eventQueries.every(({ params }) => params[0] === 7));
+  assert.equal(context.eventDates[0].calendar_date, '2026-03-16');
+  assert.equal(context.selectedDateEvents[0].id, 21);
+  assert.deepEqual(eventQueries[1].params, [7, '2026-03-16 00:00:00', '2026-03-17 00:00:00']);
+  assert.equal(context.canViewEvents, true);
+});
+
+test('workspace calendar context does not query events without event-view permission', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    return [[]];
+  });
+
+  const context = await getOrganizationWorkspaceContext({
+    organizationId: 9,
+    permissions: [],
+    month: '2026-12',
+    selectedDate: '2026-12-01',
+  });
+
+  assert.deepEqual(queries, []);
+  assert.equal(context.canViewEvents, false);
+  assert.deepEqual(context.eventDates, []);
+  assert.deepEqual(context.selectedDateEvents, []);
+});
+
+test('calendar context stays focused on date selection and selected-day events', async () => {
+  const html = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'partials', 'context-panel.ejs'),
+    {
+      context: {
+        organization: { id: 7, name: 'College Council', organization_code: 'CSC' },
+        canViewEvents: true,
+        calendarHref: '/organizations/7/calendar',
+        previousMonthHref: '/organizations/7/workspace?workspaceMonth=2026-02',
+        nextMonthHref: '/organizations/7/workspace?workspaceMonth=2026-04',
+        monthLabel: 'March 2026',
+        calendarCells: [{
+          date: '2026-03-16',
+          day: 16,
+          eventCount: 1,
+          isToday: false,
+          isSelected: true,
+          href: '/organizations/7/workspace?workspaceDate=2026-03-16',
+        }],
+        selectedDate: '2026-03-16',
+        selectedDateEvents: [{
+          id: 21,
+          title: 'Organization assembly',
+          start_at: new Date('2026-03-16T09:00:00Z'),
+          location: 'Main hall',
+        }],
+      },
+    }
+  );
+
+  assert.match(html, /Calendar/);
+  assert.match(html, /Workspace context/);
+  assert.match(html, /March 2026/);
+  assert.match(html, /Organization assembly/);
+  assert.match(html, /Main hall/);
+  assert.doesNotMatch(html, /Organization overview|Pending tasks|Recent activity|Upcoming events/);
+  assert.doesNotMatch(html, /<img/);
+});
+
+test('workspace context keeps an organization overview visible without event permission', async () => {
+  const html = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'partials', 'context-panel.ejs'),
+    {
+      context: {
+        organization: { name: 'College Council' },
+        membership: { membership_role: 'member' },
+        canViewEvents: false,
+      },
+    }
+  );
+
+  assert.match(html, /<aside class="workspace-context"/);
+  assert.match(html, /Organization overview/);
+  assert.match(html, /College Council/);
+  assert.match(html, /member/);
+  assert.doesNotMatch(html, /Calendar/);
+});
+
+test('calendar context preserves the current page query while changing month and selected date', async (t) => {
+  t.mock.method(pool, 'execute', async () => [[]]);
+  const req = {
+    method: 'GET',
+    path: '/workspace',
+    originalUrl: '/organizations/7/workspace?tab=overview',
+    query: { workspaceMonth: '2026-03', workspaceDate: '2026-03-16' },
+    currentOrganization: { id: 7, name: 'College Council' },
+    currentMembership: { membership_role: 'member' },
+    currentUser: { id: 55, permissions: ['organization.event_view'] },
+  };
+  const res = { locals: {} };
+  let nextCalled = false;
+
+  await loadWorkspaceContext(req, res, () => {
+    nextCalled = true;
+  });
+
+  const context = res.locals.organizationWorkspaceContext;
+  const selectedCell = context.calendarCells.find((cell) => cell && cell.date === '2026-03-16');
+  assert.equal(nextCalled, true);
+  assert.equal(context.selectedDate, '2026-03-16');
+  assert.equal(selectedCell.isSelected, true);
+  assert.match(context.previousMonthHref, /tab=overview/);
+  assert.match(context.previousMonthHref, /workspaceMonth=2026-02/);
+  assert.match(context.nextMonthHref, /workspaceMonth=2026-04/);
+  assert.match(selectedCell.href, /workspaceDate=2026-03-16/);
+});
+
+test('workspace context loads on modules and skips event queries for users without event access', async (t) => {
+  let queryCount = 0;
+  t.mock.method(pool, 'execute', async () => {
+    queryCount += 1;
+    return [[]];
+  });
+  const moduleRes = { locals: {} };
+  await loadWorkspaceContext({
+    method: 'GET',
+    path: '/organizations/7/documents',
+    originalUrl: '/organizations/7/documents',
+    query: {},
+    currentOrganization: { id: 7, name: 'College Council' },
+    currentMembership: { membership_role: 'member' },
+    currentUser: { id: 55, permissions: ['organization.event_view'] },
+  }, moduleRes, () => {});
+
+  assert.equal(queryCount, 2);
+  assert.equal(moduleRes.locals.organizationWorkspaceContext.canViewEvents, true);
+  assert.equal(moduleRes.locals.organizationWorkspaceContext.organization.name, 'College Council');
+
+  const res = { locals: {} };
+  await loadWorkspaceContext({
+    method: 'GET',
+    path: '/organizations/7/events',
+    originalUrl: '/organizations/7/events',
+    query: {},
+    currentOrganization: { id: 7, name: 'College Council' },
+    currentMembership: { membership_role: 'member' },
+    currentUser: { id: 55, permissions: [] },
+  }, res, () => {});
+
+  const outsideWorkspaceRes = { locals: {} };
+  await loadWorkspaceContext({
+    method: 'GET',
+    path: '/student/dashboard',
+    currentUser: { permissions: ['organization.event_view'] },
+  }, outsideWorkspaceRes, () => {});
+
+  assert.equal(queryCount, 2);
+  assert.equal(res.locals.organizationWorkspaceContext.canViewEvents, false);
+  assert.deepEqual(res.locals.organizationWorkspaceContext.calendarCells, []);
+  assert.equal(outsideWorkspaceRes.locals.organizationWorkspaceContext, undefined);
+});

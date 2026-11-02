@@ -1,0 +1,65 @@
+<% const contextData = context || {}; %>
+<% const organization = contextData.organization || {}; %>
+<% const membership = contextData.membership || {}; %>
+<aside class="workspace-context" aria-label="Organization workspace context">
+  <details class="workspace-context__drawer" open>
+    <summary class="workspace-context__toggle">Workspace context</summary>
+    <div class="workspace-context__panel">
+      <% if (contextData.canViewEvents) { %>
+        <section class="workspace-context__calendar-panel" aria-labelledby="workspace-context-calendar-title">
+          <header class="workspace-context__heading">
+            <h2 id="workspace-context-calendar-title">Calendar</h2>
+            <a href="<%= contextData.calendarHref %>">View full calendar</a>
+          </header>
+          <div class="workspace-context__month">
+            <a href="<%= contextData.previousMonthHref %>" aria-label="Previous month">&larr;</a>
+            <h3><%= contextData.monthLabel %></h3>
+            <a href="<%= contextData.nextMonthHref %>" aria-label="Next month">&rarr;</a>
+          </div>
+          <div class="workspace-context__calendar" role="group" aria-label="<%= contextData.monthLabel %>">
+            <% ['S', 'M', 'T', 'W', 'T', 'F', 'S'].forEach(function(day) { %>
+              <span class="workspace-context__weekday" aria-hidden="true"><%= day %></span>
+            <% }); %>
+            <% contextData.calendarCells.forEach(function(cell) { %>
+              <% if (cell) { %>
+                <a
+                  class="workspace-context__day<%= cell.isToday ? ' workspace-context__day--today' : '' %><%= cell.isSelected ? ' workspace-context__day--selected' : '' %><%= cell.eventCount ? ' workspace-context__day--has-events' : '' %>"
+                  href="<%= cell.href %>"
+                  aria-label="<%= cell.date %>, <%= cell.eventCount %> published events<%= cell.isSelected ? ', selected' : '' %>"
+                  aria-current="<%= cell.isToday ? 'date' : 'false' %>">
+                  <span><%= cell.day %></span>
+                  <% if (cell.eventCount) { %><i aria-hidden="true"></i><% } %>
+                </a>
+              <% } else { %>
+                <span class="workspace-context__day workspace-context__day--empty" aria-hidden="true"></span>
+              <% } %>
+            <% }); %>
+          </div>
+          <div class="workspace-context__selected-date">
+            <h3><%= new Date(`${contextData.selectedDate}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }) %></h3>
+            <% if (contextData.selectedDateEvents.length) { %>
+              <ul>
+                <% contextData.selectedDateEvents.forEach(function(event) { %>
+                  <li>
+                    <a href="/organizations/<%= organization.id %>/events/<%= event.id %>"><%= event.title %></a>
+                    <span><%= event.start_at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) %><%= event.location ? ` · ${event.location}` : '' %></span>
+                  </li>
+                <% }); %>
+              </ul>
+            <% } else { %>
+              <p>No published events on this date.</p>
+            <% } %>
+          </div>
+        </section>
+      <% } else { %>
+        <section class="workspace-context__overview" aria-labelledby="workspace-context-overview-title">
+          <h2 id="workspace-context-overview-title">Organization overview</h2>
+          <% if (organization.name) { %><p><%= organization.name %></p><% } %>
+          <% if (membership.position_title || membership.membership_role) { %>
+            <span><%= membership.position_title || membership.membership_role %></span>
+          <% } %>
+        </section>
+      <% } %>
+    </div>
+  </details>
+</aside>

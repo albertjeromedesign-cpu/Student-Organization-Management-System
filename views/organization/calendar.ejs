@@ -1,8 +1,7 @@
 <div class="workspace-page workspace-page--with-nav">
   <% const calendarDraftsWithoutDate = locals.undatedDrafts || []; %>
-  <%- include('partials/nav') %>
   <header class="workspace-page__heading">
-    <div><p class="eyebrow"><%= organization.name %></p><h1>Organization Calendar</h1><p>View scheduled and published events for this organization.</p></div>
+    <div><p class="eyebrow"><%= organization.name %></p><h1>Organization Calendar</h1><p>Browse scheduled activities and publication status.</p></div>
     <div class="workspace-actions">
       <a class="button button--secondary" href="/organizations/<%= organization.id %>/events">Manage events</a>
       <% if (canCreateEvent) { %><button class="button button--primary" type="button" data-open-event-modal>Create Event</button><% } %>
@@ -14,7 +13,6 @@
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <header class="event-create-dialog__header">
           <div>
-            <p class="eyebrow"><%= organization.name %></p>
             <h2 id="event-create-title">Create Event</h2>
             <p>Attach a required Approved Document from this organization's Organization Documents.</p>
           </div>
@@ -63,7 +61,7 @@
                 <a class="governance-calendar__item" href="/organizations/<%= organization.id %>/events/<%= item.id %>">
                   <img class="event-poster event-poster--calendar" src="<%= item.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= item.poster_path ? `Poster for ${item.title}` : 'Event poster placeholder' %>">
                   <%= item.title || 'Untitled draft' %>
-                  <span><%= item.start_at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) %> Â <%= item.status === 'draft' ? 'Draft' : item.status.replace('_', ' ') %></span>
+                  <span><%= item.start_at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) %> ï¿½ <%= item.status === 'draft' ? 'Draft' : item.status.replace('_', ' ') %></span>
                 </a>
                 <% if (locals.canManageRegistrations && item.status !== 'draft') { %>
                   <div class="workspace-actions calendar-event-actions">

@@ -1,10 +1,9 @@
 <div class="workspace-page workspace-page--with-nav">
-  <%- include('partials/nav') %>
   <header class="workspace-page__heading">
     <div>
       <p class="eyebrow"><%= organization.name %></p>
       <h1>Event registrations</h1>
-      <p><%= event.title || 'Untitled event' %> Â <%= event.location || 'Venue not set' %></p>
+      <p><%= event.title || 'Untitled event' %> ï¿½ <%= event.location || 'Venue not set' %></p>
     </div>
     <a class="button button--secondary" href="/organizations/<%= organization.id %>/events/<%= event.id %>">Event details</a>
   </header>
