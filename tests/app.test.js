@@ -19,7 +19,7 @@ test('Application public endpoints (Degraded Mode & Public Routes)', async (t) =
     assert.match(res.text, /<header class="site-header site-header--landing">/);
     assert.match(res.text, /<section class="hero-section"/);
     assert.match(res.text, /href="\/css\/hero-showcase\.css"/);
-    assert.match(res.text, /src="\/js\/hero-showcase\.js"/);
+    assert.match(res.text, /src="\/js\/hero-gradient-ascii\.js"/);
     assert.match(res.headers['content-security-policy'], /img-src[^;]*https:\/\/picsum\.photos[^;]*https:\/\/fastly\.picsum\.photos/);
     assert.match(res.text, /href="\/student\/organizations">Explore the directory/);
     assert.match(res.text, /Upcoming events/);

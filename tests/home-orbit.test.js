@@ -53,9 +53,8 @@ test('landing page previews active organizations with the Supreme Student Counci
   assert.match(hero, /For Students/);
   assert.match(hero, /href="\/login">Organization Workspace<\/a>/);
   assert.match(hero, /For Student Leaders/);
-  assert.match(hero, /data-hero-showcase-wall="desktop"/);
-  assert.match(hero, /data-hero-showcase-wall="mobile"/);
-  assert.equal((hero.match(/class="hero-showcase"/g) || []).length, 1);
+  assert.match(hero, /class="hero-dashboard-preview__image"[\s\S]*?src="\/images\/hero-showcase\/desktop\/organization-directory\.png"[\s\S]*?alt="CSPC ORBIT student organizations page"/);
+  assert.doesNotMatch(hero, /hero-showcase__|data-hero-showcase/);
   assert.doesNotMatch(hero, /hero-orbital/);
 });
 
@@ -110,10 +109,10 @@ test('hero background accepts a replaceable decorative image source', async () =
   assert.match(showcaseCss, /\.hero-background::before\s*\{[^}]*z-index:\s*2;[^}]*background-image:/);
   const gradientAsciiScript = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'hero-gradient-ascii.js'), 'utf8');
   const publicController = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'public.controller.js'), 'utf8');
-  assert.match(publicController, /extraScripts:\s*\['\/js\/hero-showcase\.js',\s*'\/js\/hero-gradient-ascii\.js'\]/);
+  assert.match(publicController, /extraScripts:\s*\['\/js\/hero-gradient-ascii\.js'\]/);
   assert.match(gradientAsciiScript, /getContext\(["']webgl2["'],\s*\{[^}]*alpha:\s*true/);
-  assert.match(gradientAsciiScript, /DEFAULT_COLORS = \["#1e3fd8",\s*"#f6f8ff",\s*"#a5d8ff",\s*"#38bdf8"\]/);
-  assert.match(gradientAsciiScript, /LIGHT_THEME_COLORS = \["#4f8ff7",\s*"#e8f0ff",\s*"#b4d0ff",\s*"#7cb4fb"\]/);
+  assert.match(gradientAsciiScript, /DEFAULT_COLORS = \["#24466F",\s*"#315F91",\s*"#407DB5",\s*"#609BD0"\]/);
+  assert.match(gradientAsciiScript, /LIGHT_THEME_COLORS = \["#6087b1",\s*"#97b8d6",\s*"#bad4ec",\s*"#d9eafa"\]/);
   assert.match(gradientAsciiScript, /vec3 ink = mix\(visible, vec3\(0\.06, 0\.28, 0\.82\), 0\.78\)/);
   assert.match(gradientAsciiScript, /colors:\s*DEFAULT_COLORS/);
   assert.match(gradientAsciiScript, /SETTINGS\.colors = lightMode \? LIGHT_THEME_COLORS : DEFAULT_COLORS/);
@@ -135,16 +134,18 @@ test('hero background accepts a replaceable decorative image source', async () =
   assert.match(gradientAsciiScript, /webglcontextlost/);
   assert.doesNotMatch(publicController, /hero-dither\.js/);
   assert.match(showcaseCss, /\.hero-background\s*\{[^}]*inset:\s*0;[^}]*pointer-events:\s*none;/);
-  assert.match(showcaseCss, /--hero-background-bottom-offset:\s*calc\([\s\S]*?var\(--hero-showcase-viewport-height\)[\s\S]*?var\(--hero-showcase-chrome-height\)[\s\S]*?var\(--hero-section-bottom-space\)/);
+  assert.match(showcaseCss, /--hero-background-bottom-offset:\s*calc\([\s\S]*?var\(--hero-dashboard-height\)[\s\S]*?var\(--hero-section-bottom-space\)/);
   assert.match(showcaseCss, /\.hero-background\s*\{[\s\S]*?-webkit-mask-image:\s*linear-gradient\([\s\S]*?#fff 0%[\s\S]*?rgb\(255 255 255 \/ 78%\)[\s\S]*?rgb\(255 255 255 \/ 28%\)[\s\S]*?transparent[\s\S]*?var\(--hero-background-fade-overlap\)/);
   assert.match(showcaseCss, /\.hero-background\s*\{[\s\S]*?mask-mode:\s*alpha;[^}]*mask-repeat:\s*no-repeat;[^}]*-webkit-mask-repeat:\s*no-repeat;/);
   assert.doesNotMatch(showcaseCss, /\.hero-section::after\s*\{/);
   assert.match(showcaseCss, /\.hero-section > \.container\s*\{[^}]*z-index:\s*2;/);
-  assert.match(showcaseCss, /\.hero-showcase\s*\{[^}]*z-index:\s*1;/);
+  assert.match(showcaseCss, /\.hero-dashboard-preview\s*\{[^}]*width:\s*min\(100%,\s*1280px\);[^}]*margin:[^;]*auto 0;[^}]*border-radius:\s*12px;/);
+  assert.match(showcaseCss, /\.hero-dashboard-preview__image\s*\{[^}]*width:\s*100%;[^}]*height:\s*auto;/);
+  assert.doesNotMatch(showcaseCss, /hero-showcase__/);
   assert.match(showcaseCss, /--hero-background-fade-start:\s*330px;[^}]*--hero-background-fade-height:\s*420px;/);
   assert.match(showcaseCss, /--hero-background-fade-overlap:\s*90px;/);
   assert.match(showcaseCss, /@media \(max-width: 1024px\)\s*\{\s*\.hero-section\s*\{[^}]*--hero-background-fade-start:\s*300px;[^}]*--hero-background-fade-height:\s*390px;/);
-  assert.match(showcaseCss, /@media \(max-width: 700px\)\s*\{\s*\.hero-section\s*\{[^}]*--hero-showcase-viewport-height:\s*clamp\(330px, 96vw, 430px\);[^}]*--hero-background-fade-start:\s*280px;[^}]*--hero-background-fade-height:\s*360px;/);
+  assert.match(showcaseCss, /@media \(max-width: 700px\)\s*\{\s*\.hero-section\s*\{[^}]*--hero-background-fade-start:\s*280px;[^}]*--hero-background-fade-height:\s*360px;/);
   assert.match(showcaseCss, /@media \(max-width: 420px\)\s*\{\s*\.hero-section\s*\{[^}]*--hero-background-fade-start:\s*250px;[^}]*--hero-background-fade-height:\s*330px;/);
 });
 
@@ -195,23 +196,21 @@ test('hero trust stack shows avatars and the total active organization count', a
   assert.match(showcaseCss, /\.badge-pill\s*\{[^}]*border:\s*1px solid var\(--color-border-strong\);[^}]*background:\s*var\(--color-surface-secondary\);[^}]*color:\s*var\(--color-text\);/);
 });
 
-test('hero showcase uses replaceable desktop and mobile interface screenshots', () => {
+test('hero preview uses the existing CSPC ORBIT organization directory screenshot', () => {
   const fs = require('node:fs');
-  const root = path.join(__dirname, '..', 'public', 'images', 'hero-showcase');
-  const assets = [
+  const screenshot = path.join(
+    __dirname,
+    '..',
+    'public',
+    'images',
+    'hero-showcase',
+    'desktop',
     'organization-directory.png',
-    'campus-events.png',
-    'organization-profile.png',
-    'officer-directory.png',
-    'organization-documents.png',
-  ];
-
-  for (const platform of ['desktop', 'mobile']) {
-    for (const asset of assets) {
-      const file = fs.readFileSync(path.join(root, platform, asset));
-      assert.equal(file.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${platform}/${asset} is a PNG`);
-    }
-  }
+  );
+  const file = fs.readFileSync(screenshot);
+  assert.equal(file.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(file.readUInt32BE(16), 1440);
+  assert.equal(file.readUInt32BE(20), 980);
 });
 
 test('landing page keeps unavailable and empty organization states', async () => {

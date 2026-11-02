@@ -9,8 +9,9 @@ const ATLAS_CELL_W = 60;
 const ATLAS_CELL_H = 100;
 const ATLAS_COLUMNS = 16;
 const FONT_SCALE = 0.78;
-const DEFAULT_COLORS = ["#1e3fd8", "#f6f8ff", "#a5d8ff", "#38bdf8"];
-const LIGHT_THEME_COLORS = ["#4f8ff7", "#e8f0ff", "#b4d0ff", "#7cb4fb"];
+// const DEFAULT_COLORS = ["#1e3fd8", "#f6f8ff", "#a5d8ff", "#38bdf8"];
+const DEFAULT_COLORS = ["#24466F", "#315F91", "#407DB5", "#609BD0"];
+const LIGHT_THEME_COLORS = ["#6087b1", "#97b8d6", "#bad4ec", "#d9eafa"];
 const DEFAULT_CHARACTERS = " =+xX0S8#@";
 const DEFAULT_FONT =
   '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
@@ -998,9 +999,10 @@ const buildAtlas = (gl, characters, fontFamily) => {
       resizeObserver = new ResizeObserver(resize);
       resizeObserver.observe(container);
     }
-    var themeObserver = typeof MutationObserver === "function"
-      ? new MutationObserver(syncTheme)
-      : null;
+    var themeObserver =
+      typeof MutationObserver === "function"
+        ? new MutationObserver(syncTheme)
+        : null;
     if (themeObserver) {
       themeObserver.observe(document.documentElement, {
         attributes: true,

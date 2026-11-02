@@ -46,7 +46,7 @@ async function home(req, res, next) {
       publicDocuments: documents,
       homeContentUnavailable: !database.connected,
       extraStyles: ['/css/hero-showcase.css'],
-      extraScripts: ['/js/hero-showcase.js', '/js/hero-gradient-ascii.js'],
+      extraScripts: ['/js/hero-gradient-ascii.js'],
     });
   } catch (error) {
     next(error);
