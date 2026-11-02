@@ -1249,16 +1249,16 @@ main > [class^="page-student-"] > * {
 /* Hero showcase styling is isolated in hero-showcase.css. */
 
 .page-home > .section {
-  margin-top: clamp(64px, 8vw, 104px);
+  margin-top: calc(var(--section-space) * 2);
 }
 
 .landing-section-heading {
   display: flex;
   align-items: end;
   justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 24px;
-  padding-bottom: 18px;
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+  padding-bottom: var(--gap);
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -1376,7 +1376,7 @@ main > [class^="page-student-"] > * {
 .landing-event-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+  gap: var(--gap);
 }
 
 .landing-event-card {
@@ -1414,7 +1414,7 @@ main > [class^="page-student-"] > * {
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
-  padding: 20px;
+  padding: var(--card-padding);
 }
 
 .landing-event-card__meta {
@@ -1461,9 +1461,9 @@ main > [class^="page-student-"] > * {
 .landing-community {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(240px, 0.8fr);
-  align-items: center;
-  gap: clamp(24px, 5vw, 64px);
-  padding: clamp(28px, 5vw, 56px);
+  align-items: start;
+  gap: var(--card-padding-large);
+  padding: var(--card-padding-large);
   border: 1px solid var(--color-brand-border);
   border-radius: var(--radius-card);
   background: var(--color-brand-soft);
@@ -1472,7 +1472,7 @@ main > [class^="page-student-"] > * {
 .landing-community > div {
   display: grid;
   justify-items: start;
-  gap: 14px;
+  gap: var(--gap);
 }
 
 .landing-community > div > p:last-child,
@@ -1513,8 +1513,8 @@ main > [class^="page-student-"] > * {
 .page-home > .landing-about {
   display: grid;
   justify-items: start;
-  gap: 14px;
-  max-width: 900px;
+  gap: var(--gap);
+  max-width: 100%;
   padding-top: 28px;
   border-top: 1px solid var(--color-border);
 }

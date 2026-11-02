@@ -281,3 +281,16 @@ test('landing page non-hero sections use shared scrolled navbar width and center
   assert.match(layoutCss, /\.page-home\s*>\s*\.section\s*\{[^}]*margin-inline:\s*auto;/);
   assert.doesNotMatch(layoutCss, /\.landing-hero\s*\{[^}]*width:\s*min\(var\(--landing-header-width\)/);
 });
+
+test('landing sections use shared spacing and align on mobile', () => {
+  const fs = require('node:fs');
+  const pagesCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'pages.css'), 'utf8');
+  const responsiveCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'responsive.css'), 'utf8');
+
+  assert.match(pagesCss, /\.page-home\s*>\s*\.section\s*\{\s*margin-top:\s*calc\(var\(--section-space\)\s*\*\s*2\);/);
+  assert.match(pagesCss, /\.landing-section-heading\s*\{[^}]*gap:\s*var\(--gap\);[^}]*margin-bottom:\s*var\(--gap\);/);
+  assert.match(pagesCss, /\.landing-event-grid\s*\{[^}]*gap:\s*var\(--gap\);/);
+  assert.match(pagesCss, /\.landing-community\s*\{[^}]*align-items:\s*start;[^}]*gap:\s*var\(--card-padding-large\);[^}]*padding:\s*var\(--card-padding-large\);/);
+  assert.match(pagesCss, /\.page-home\s*>\s*\.landing-about\s*\{[^}]*max-width:\s*100%;/);
+  assert.match(responsiveCss, /@media \(max-width: 640px\)\s*\{[\s\S]*?\.landing-event-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+});
