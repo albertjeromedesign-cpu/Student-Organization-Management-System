@@ -252,14 +252,31 @@ async function getDashboard(organizationId, membershipRole, userId, permissions 
   };
 }
 
-async function getMembers(organizationId, { page = 1, keyword = '' } = {}) {
+async function getMembers(organizationId, {
+  page = 1,
+  keyword = '',
+  membershipRole = '',
+  membershipStatus = '',
+} = {}) {
   const paging = pagination(page);
   const term = typeof keyword === 'string' ? keyword.trim().slice(0, 100) : '';
   const conditions = ['om.organization_id = ?'];
   const params = [organizationId];
+  const allowedRoles = ['member', 'officer', 'president', 'vice_president', 'secretary', 'treasurer', 'adviser'];
+  const allowedStatuses = ['active', 'pending', 'inactive'];
+  const roleFilter = allowedRoles.includes(membershipRole) ? membershipRole : '';
+  const statusFilter = allowedStatuses.includes(membershipStatus) ? membershipStatus : '';
   if (term) {
     conditions.push('(u.first_name LIKE ? OR u.last_name LIKE ? OR u.middle_name LIKE ?)');
     params.push(`%${term}%`, `%${term}%`, `%${term}%`);
+  }
+  if (roleFilter) {
+    conditions.push('om.membership_role = ?');
+    params.push(roleFilter);
+  }
+  if (statusFilter) {
+    conditions.push('om.membership_status = ?');
+    params.push(statusFilter);
   }
   const where = conditions.join(' AND ');
   const [countRows] = await pool.execute(
@@ -281,7 +298,14 @@ async function getMembers(organizationId, { page = 1, keyword = '' } = {}) {
     [...params, paging.limit, paging.offset]
   );
   const totalCount = Number(countRows[0].total);
-  return { members: rows, totalCount, page: paging.page, totalPages: Math.ceil(totalCount / paging.limit) || 1, keyword: term };
+  return {
+    members: rows,
+    totalCount,
+    page: paging.page,
+    totalPages: Math.ceil(totalCount / paging.limit) || 1,
+    keyword: term,
+    filters: { membershipRole: roleFilter, membershipStatus: statusFilter },
+  };
 }
 
 async function getPublicOrganizationMembers(organizationId) {

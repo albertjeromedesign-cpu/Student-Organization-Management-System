@@ -597,6 +597,7 @@ async function listUsers(req, res, next) {
 
     res.renderPage('admin/users', {
       pageTitle: 'User Management',
+      extraStyles: ['/css/organization.css'],
       extraScripts: ['/js/admin-user-delete.js'],
       users: rows,
       roleOptions: roleRows,

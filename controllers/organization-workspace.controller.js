@@ -335,6 +335,7 @@ async function showMeetingMinutes(req, res, next) {
     return res.renderPage('organization/minutes', {
       ...baseLocals(req),
       minutes,
+      extraScripts: ['/js/organization-minutes-search.js'],
       pageTitle: `Meeting Minutes | ${req.currentOrganization.name}`,
     });
   } catch (error) {
@@ -950,7 +951,7 @@ async function renderUploadError(req, res, next, status, message) {
       ...baseLocals(req),
       documents,
       maxFileBytes: config.documents.maxFileBytes,
-      extraScripts: ['/js/organization-document-upload.js'],
+      extraScripts: ['/js/organization-document-upload.js', '/js/organization-document-search.js'],
       flash: { type: 'error', message },
       pageTitle: `Documents | ${req.currentOrganization.name}`,
     });

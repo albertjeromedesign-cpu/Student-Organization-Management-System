@@ -533,7 +533,10 @@ test('organization workspace modules omit the global footer while other pages re
     extraScripts: [],
     activeNav: null,
     currentPath,
-    breadcrumbs: [],
+    breadcrumbs: [
+      { label: 'Organizations', href: '/organizations' },
+      { label: 'Test page', href: null },
+    ],
     flash: null,
     body: '<div>Page content</div>',
     organization: { id: 9, name: 'Test Organization' },
@@ -562,11 +565,13 @@ test('organization workspace modules omit the global footer while other pages re
     assert.match(html, /<nav class="workspace-nav"/, currentPath);
     assert.match(html, /class="workspace-main-scroll"/, currentPath);
     assert.match(html, /<aside class="workspace-context"/, currentPath);
+    assert.doesNotMatch(html, /class="breadcrumbs"|aria-label="Breadcrumb"/, currentPath);
   }
 
   for (const currentPath of otherPaths) {
     const html = await renderLayout(currentPath);
     assert.match(html, /class="site-footer"/, currentPath);
+    assert.match(html, /class="breadcrumbs"/, currentPath);
     assert.doesNotMatch(html, /class="container[^"]*container--workspace/, currentPath);
     // landing page (/) keeps its full container; every other page gets container--app
     if (currentPath === '/') {
@@ -585,28 +590,34 @@ test('organization workspace modules omit the global footer while other pages re
   assert.doesNotMatch(unauthorizedWorkspace, /container--organization-workspace/);
 });
 
-test('organization workspace sidebar fills the available viewport with inset spacing', () => {
+test('organization workspace fixes both sidebars while the center uses natural page scrolling', () => {
   const organizationCss = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
   const layoutCss = fs.readFileSync(path.join(root, 'public', 'css', 'layout.css'), 'utf8');
   const responsiveCss = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
   const mainLayout = fs.readFileSync(path.join(root, 'views', 'layouts', 'main.ejs'), 'utf8');
 
-  assert.match(organizationCss, /\.container--organization-workspace\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*var\(--header-height\) 0 0;[^}]*overflow:\s*hidden;/);
-  assert.match(organizationCss, /\.workspace-shell\s*\{[^}]*grid-template-columns:\s*var\(--sidebar-width\) minmax\(0, 1fr\) var\(--workspace-context-width\);[^}]*height:\s*100%;/);
-  assert.match(organizationCss, /\.workspace-main-scroll\s*\{[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;/);
-  assert.match(organizationCss, /\.workspace-shell > \.workspace-nav,[\s\S]*?\.workspace-shell > \.workspace-context\s*\{[^}]*position:\s*relative;[^}]*height:\s*100%;/);
+  assert.match(organizationCss, /\.container--organization-workspace\s*\{[^}]*position:\s*relative;[^}]*overflow:\s*visible;/);
+  assert.match(organizationCss, /\.workspace-shell\s*\{[^}]*grid-template-columns:\s*var\(--sidebar-width\) minmax\(0, 1fr\) var\(--workspace-context-width\);[^}]*min-height:\s*calc\(100vh/);
+  const workspaceMainScroll = organizationCss.match(/\.workspace-main-scroll\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(workspaceMainScroll, /height:\s*auto;/);
+  assert.match(workspaceMainScroll, /overflow:\s*visible;/);
+  assert.doesNotMatch(workspaceMainScroll, /overflow-y:\s*auto|overflow:\s*auto/);
+  assert.match(organizationCss, /\.workspace-shell > \.workspace-nav,[\s\S]*?\.workspace-shell > \.workspace-context\s*\{[^}]*position:\s*fixed;[^}]*top:\s*calc\(var\(--header-height\) \+ var\(--workspace-block-space\)\);[^}]*height:\s*calc\(100dvh/);
+  assert.match(organizationCss, /\.workspace-shell > \.workspace-nav\s*\{[^}]*left:\s*max\([\s\S]*?width:\s*var\(--sidebar-width\);/);
+  assert.match(organizationCss, /\.workspace-shell > \.workspace-context\s*\{[^}]*right:\s*max\([\s\S]*?width:\s*var\(--workspace-context-width\);/);
+  assert.match(organizationCss, /@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.workspace-shell > \.workspace-nav\s*\{[^}]*position:\s*relative;[\s\S]*?\.workspace-shell > \.workspace-context\s*\{[^}]*position:\s*relative;/);
+  assert.match(organizationCss, /\.container--organization-workspace\s*\{[^}]*padding:\s*clamp\(14px,\s*1\.5vw,\s*24px\)\s+clamp\(16px,\s*1\.8vw,\s*28px\);[^}]*--workspace-column-gap:\s*clamp\(24px,\s*5vw,\s*80px\);/);
   assert.match(layoutCss, /\.container--workspace\s*\{[^}]*width:\s*min\(100% - \(var\(--gutter\) \* 2\),\s*var\(--container-width\)\);/);
   assert.match(mainLayout, /hasOrganizationWorkspaceShell \? ' container--organization-workspace' : ''/);
   assert.match(mainLayout, /include\('\.\.\/organization\/partials\/nav'\)/);
   assert.match(mainLayout, /class="workspace-main-scroll"/);
   assert.match(mainLayout, /include\('\.\.\/organization\/partials\/context-panel'/);
   assert.match(layoutCss, /\.container--app\s*\{[^}]*--container-width:\s*var\(--landing-header-width\)/);
-  assert.match(organizationCss, /@media \(max-width:\s*1100px\)\s*\{[\s\S]*?grid-template-columns:\s*minmax\(170px, min\(220px, 24vw\)\) minmax\(0, 1fr\);/);
+  assert.match(organizationCss, /@media \(max-width:\s*1100px\)\s*\{[\s\S]*?--workspace-column-gap:\s*clamp\(14px,\s*2vw,\s*22px\);[\s\S]*?grid-template-columns:\s*var\(--sidebar-width\) minmax\(0, 1fr\) var\(--workspace-context-width\);/);
   assert.doesNotMatch(organizationCss, /\.workspace-page--with-nav > \.workspace-nav\s*\{[^}]*width:\s*248px;/);
-  assert.match(organizationCss, /@media \(max-width:\s*1100px\)\s*\{[\s\S]*?\.workspace-shell\s*\{[^}]*grid-template-rows:\s*minmax\(0, 1fr\) auto;/);
   assert.match(organizationCss, /@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.workspace-shell\s*\{[^}]*grid-template-rows:\s*auto auto minmax\(0, 1fr\);/);
   assert.match(organizationCss, /@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.workspace-nav__scroll\s*\{[^}]*overflow-y:\s*auto;/);
-  assert.match(organizationCss, /@media \(max-width:\s*1100px\)\s*\{[\s\S]*?\.workspace-context__toggle\s*\{[^}]*display:\s*flex;/);
+  assert.match(organizationCss, /@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.workspace-context__toggle\s*\{[^}]*display:\s*flex;/);
   assert.doesNotMatch(responsiveCss, /\.workspace-page--with-nav > :not\(\.workspace-nav\)/);
 });
 
@@ -945,7 +956,9 @@ test('sidebar layout styles are scoped to organization pages that include the si
   }
   assert.match(mainLayout, /include\('\.\.\/organization\/partials\/nav'\)/);
   assert.match(css, /\.workspace-shell\s*\{[^}]*grid-template-columns:\s*var\(--sidebar-width\) minmax\(0, 1fr\) var\(--workspace-context-width\);/);
-  assert.match(css, /\.workspace-main-scroll\s*\{[^}]*overflow-y:\s*auto;/);
+  const workspaceMainScroll = css.match(/\.workspace-main-scroll\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(workspaceMainScroll, /overflow:\s*visible;/);
+  assert.doesNotMatch(workspaceMainScroll, /overflow-y:\s*auto|overflow:\s*auto/);
   assert.match(css, /\.workspace-page\s*\{[\s\S]*?display:\s*flex;[\s\S]*?padding:\s*var\(--section-space\)\s+0;/);
   assert.match(componentCss, /\.site-nav__organization-avatar\s*\{[^}]*width:\s*26px;[^}]*height:\s*26px;[^}]*border-radius:\s*50%;[^}]*overflow:\s*hidden;/);
   assert.match(componentCss, /\.site-nav__organization-logo\s*\{[^}]*object-fit:\s*cover;/);

@@ -3,37 +3,23 @@
     <div><p class="eyebrow">Student engagement</p><h1>Campus activities</h1><p>Discover published CSPC activities and register for the events that interest you.</p></div>
   </header>
 
-  <form class="workspace-filter" method="GET" action="/student/activities">
-    <label>Search<input type="search" name="keyword" maxlength="100" value="<%= filters.keyword %>" placeholder="Activity, topic, or location"></label>
-    <label>Organization
-      <select name="orgId"><option value="">All organizations</option>
-        <% organizations.forEach(function(organization) { %><option value="<%= organization.id %>" <%= String(filters.orgId) === String(organization.id) ? 'selected' : '' %>><%= organization.name %></option><% }) %>
-      </select>
-    </label>
-    <label>Category
-      <select name="category"><option value="">All categories</option>
-        <% categories.forEach(function(category) { %><option value="<%= category %>" <%= filters.category === category ? 'selected' : '' %>><%= category %></option><% }) %>
-      </select>
-    </label>
-    <label>Availability
-      <select name="availability">
-        <option value="">Any time</option>
-        <option value="upcoming" <%= filters.availability === 'upcoming' ? 'selected' : '' %>>Upcoming</option>
-        <option value="open" <%= filters.availability === 'open' ? 'selected' : '' %>>Registration open</option>
-        <option value="past" <%= filters.availability === 'past' ? 'selected' : '' %>>Past</option>
-      </select>
-    </label>
-    <label>Sort
-      <select name="sort">
-        <option value="soonest" <%= filters.sort === 'soonest' ? 'selected' : '' %>>Soonest</option>
-        <option value="latest" <%= filters.sort === 'latest' ? 'selected' : '' %>>Recently published</option>
-        <option value="title" <%= filters.sort === 'title' ? 'selected' : '' %>>Title</option>
-      </select>
-    </label>
-    <button class="button button--primary" type="submit">Find activities</button>
+  <form class="workspace-filter system-search-form" method="GET" action="/student/activities" data-live-search-form data-live-search-target="#activity-search-results">
+    <%- include('../partials/live-search-controls', {
+      searchId: 'activity-search',
+      searchName: 'keyword',
+      searchLabel: 'Search activities',
+      searchPlaceholder: 'Activity, topic, or location',
+      searchValue: filters.keyword,
+      searchFilters: [
+        { id: 'activity-organization-filter', name: 'orgId', label: 'Organization', value: filters.orgId, options: [{ value: '', label: 'All organizations' }, ...organizations.map(function(organization) { return { value: organization.id, label: organization.name }; })] },
+        { id: 'activity-category-filter', name: 'category', label: 'Category', value: filters.category, options: [{ value: '', label: 'All categories' }, ...categories.map(function(category) { return { value: category, label: category }; })] },
+        { id: 'activity-availability-filter', name: 'availability', label: 'Availability', value: filters.availability, options: [{ value: '', label: 'Any time' }, { value: 'upcoming', label: 'Upcoming' }, { value: 'open', label: 'Registration open' }, { value: 'past', label: 'Past' }] },
+        { id: 'activity-sort-filter', name: 'sort', label: 'Sort by', value: filters.sort || 'soonest', resetValue: 'soonest', options: [{ value: 'soonest', label: 'Soonest' }, { value: 'latest', label: 'Recently published' }, { value: 'title', label: 'Title' }] },
+      ],
+    }) %>
   </form>
 
-  <section aria-live="polite">
+  <section id="activity-search-results" data-live-search-results aria-live="polite">
     <p class="caption"><%= Number(totalCount).toLocaleString() %> published activit<%= totalCount === 1 ? 'y' : 'ies' %></p>
     <% if (events.length) { %>
       <div class="workspace-grid">
@@ -42,16 +28,16 @@
             <img class="event-poster" src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>">
             <div class="workspace-panel__heading"><span class="pill"><%= event.category || 'General' %></span><span class="pill pill--<%= event.availability.badgeType %>"><%= event.availability.badge %></span></div>
             <div><h2><a class="text-link" href="/student/activities/<%= event.id %>"><%= event.title %></a></h2><p class="workspace-copy"><%= event.summary || 'Details and registration information are available on the activity page.' %></p></div>
-            <p class="caption"><%= event.organization_name %> Â <%= event.location %><br><time datetime="<%= new Date(event.start_at).toISOString() %>"><%= new Date(event.start_at).toLocaleString() %></time></p>
+            <p class="caption"><%= event.organization_name %> ï¿½ <%= event.location %><br><time datetime="<%= new Date(event.start_at).toISOString() %>"><%= new Date(event.start_at).toLocaleString() %></time></p>
             <a class="button button--secondary" href="/student/activities/<%= event.id %>">View details</a>
           </article>
         <% }) %>
       </div>
       <% if (totalPages > 1) { %>
         <nav class="workspace-actions" aria-label="Activity pages">
-          <% if (page > 1) { %><a class="button button--secondary" href="/student/activities?<%= new URLSearchParams({ ...filters, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %>
+          <% if (page > 1) { %><a class="button button--secondary" data-live-search-page href="/student/activities?<%= new URLSearchParams({ ...filters, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %>
           <span class="caption">Page <%= page %> of <%= totalPages %></span>
-          <% if (page < totalPages) { %><a class="button button--secondary" href="/student/activities?<%= new URLSearchParams({ ...filters, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %>
+          <% if (page < totalPages) { %><a class="button button--secondary" data-live-search-page href="/student/activities?<%= new URLSearchParams({ ...filters, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %>
         </nav>
       <% } %>
     <% } else if (Number(totalCount) === 0 && !filters.keyword && !filters.orgId && !filters.category && !filters.availability) { %>

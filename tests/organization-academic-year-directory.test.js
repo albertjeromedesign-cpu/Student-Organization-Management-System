@@ -957,10 +957,12 @@ test('member directory search filters only the selected organization-year cards 
   const emptyMessages = [{ hidden: true }, { hidden: true }];
   const sections = [
     {
+      dataset: { directoryRole: 'officer' },
       querySelectorAll() { return cards.slice(0, 2); },
       querySelector() { return emptyMessages[0]; },
     },
     {
+      dataset: { directoryRole: 'member' },
       querySelectorAll() { return cards.slice(2); },
       querySelector() { return emptyMessages[1]; },
     },
@@ -989,7 +991,15 @@ test('member directory search filters only the selected organization-year cards 
     path.join(__dirname, '..', 'public', 'js', 'organization-members-directory.js'),
     'utf8'
   );
-  vm.runInNewContext(script, { document, Array });
+  vm.runInNewContext(script, {
+    document,
+    Array,
+    clearTimeout() {},
+    setTimeout(callback, delay) {
+      assert.equal(delay, 300);
+      callback();
+    },
+  });
 
   search.value = 'vice president';
   search.onInput();

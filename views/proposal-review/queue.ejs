@@ -7,19 +7,20 @@
     </div>
   </header>
 
-  <form class="bento-card governance-filters" method="GET" action="/proposal-review">
-    <label>Review stage
-      <select name="stage">
-        <option value="">All assigned stages</option>
-        <% [['council_head', 'College Council Head'], ['council_adviser', 'College Council Adviser'], ['ssc', 'SSC'], ['saso', 'SASO'], ['ssc_policy', 'SSC policy authority']].forEach(function(stage) { %>
-          <option value="<%= stage[0] %>" <%= filters.stage === stage[0] ? 'selected' : '' %>><%= stage[1] %></option>
-        <% }); %>
-      </select>
-    </label>
-    <label>Search title or organization<input type="search" name="q" maxlength="100" value="<%= filters.q %>"></label>
-    <div class="workspace-actions"><button class="button button--primary" type="submit">Apply filters</button><a class="button button--secondary" href="/proposal-review">Clear</a></div>
+  <form class="bento-card governance-filters system-search-form" method="GET" action="/proposal-review" data-live-search-form data-live-search-target="#proposal-review-results">
+    <%- include('../partials/live-search-controls', {
+      searchId: 'proposal-review-search',
+      searchName: 'q',
+      searchLabel: 'Search assigned proposals',
+      searchPlaceholder: 'Proposal title or organization',
+      searchValue: filters.q,
+      searchFilters: [
+        { id: 'proposal-review-stage-filter', name: 'stage', label: 'Review stage', value: filters.stage, options: [{ value: '', label: 'All assigned stages' }, ...[['council_head', 'College Council Head'], ['council_adviser', 'College Council Adviser'], ['ssc', 'SSC'], ['saso', 'SASO'], ['ssc_policy', 'SSC policy authority']].map(function(stage) { return { value: stage[0], label: stage[1] }; })] },
+      ],
+    }) %>
   </form>
 
+  <div id="proposal-review-results" data-live-search-results>
   <% if (proposals.length) { %>
     <section class="bento-card governance-table-card" aria-label="Assigned proposal reviews">
       <div class="governance-table-wrap">
@@ -43,4 +44,5 @@
   <% } else { %>
     <section class="bento-card workspace-empty"><h2><%= filters.q || filters.stage ? 'No matching proposals' : 'No proposals assigned' %></h2><p><%= filters.q || filters.stage ? 'No assigned proposals match the selected filters.' : 'There are no proposals waiting for your approval at this time.' %></p></section>
   <% } %>
+  </div>
 </div>

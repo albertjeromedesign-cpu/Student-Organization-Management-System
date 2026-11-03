@@ -626,7 +626,7 @@ test("student organization page renders all three public categories and document
   assert.doesNotMatch(stylesheet, /\.organization-document-folder__trigger/);
 });
 
-test("organization document workspace supports cross-category search and category styling", async () => {
+test("organization document workspace renders real category folders, recent files, and searchable rows", async () => {
   const file = path.join(root, "views", "organization", "documents.ejs");
   const documents = [
     {
@@ -639,6 +639,7 @@ test("organization document workspace supports cross-category search and categor
       file_size: 1024,
       visibility: "organization",
       uploader_name: "Finance Officer",
+      created_at: "2026-10-19T08:00:00Z",
       updated_at: "2026-10-20T09:00:00Z",
     },
     {
@@ -689,26 +690,39 @@ test("organization document workspace supports cross-category search and categor
   });
 
   assert.match(html, /data-document-search-input/);
+  assert.match(html, /<h1>Documents<\/h1>/);
+  assert.match(html, /data-live-search-input/);
+  assert.match(html, /data-system-search-controls/);
+  assert.doesNotMatch(html, /organization-document-search__submit[^>]*type="submit"/);
+  assert.match(html, /organization-document-section__title" id="organization-document-folders-title">Folders/);
+  assert.match(html, /organization-document-section__title" id="organization-document-recent-title">Recent/);
+  assert.match(html, /organization-document-section__title" id="organization-document-files-title" data-document-files-title>All Files/);
+  const folderGrid = html.match(/class="organization-document-folders">([\s\S]*?)<\/div>/)?.[1] || "";
+  assert.equal((folderGrid.match(/class="organization-document-folder(?: is-selected)?"/g) || []).length, 4);
+  assert.match(folderGrid, /class="organization-document-folder is-selected" type="button" data-document-category-filter="all" aria-pressed="true">[\s\S]*?<span class="organization-document-folder__name">All Files<\/span>[\s\S]*?<span class="organization-document-folder__meta">3 files · 3 KB<\/span>/);
   assert.match(
     html,
-    /data-document-category-filter="all" aria-pressed="true">All Files/,
+    /data-document-category-filter="treasurer_files" aria-pressed="false">[\s\S]*?Treasurer Files/,
   );
   assert.match(
     html,
-    /data-document-category-filter="treasurer_files" aria-pressed="false">Treasurer Files/,
+    /data-document-category-filter="secretary_files" aria-pressed="false">[\s\S]*?Secretary Files/,
   );
   assert.match(
     html,
-    /data-document-category-filter="secretary_files" aria-pressed="false">Secretary Files/,
+    /data-document-category-filter="legislative_files" aria-pressed="false">[\s\S]*?Legislative Files/,
   );
-  assert.match(
-    html,
-    /data-document-category-filter="legislative_files" aria-pressed="false">Legislative Files/,
-  );
-  assert.match(
-    html,
-    /Search across Treasurer Files, Secretary Files, and Legislative Files/,
-  );
+  assert.match(html, /class="system-search-filter__trigger"/);
+  assert.match(html, /<span>Filter<\/span>/);
+  assert.match(html, /id="organization-document-category-filter"[\s\S]*?<option value="all" selected>All folders<\/option>/);
+  assert.match(html, /<option value="treasurer_files">Treasurer Files<\/option>/);
+  assert.match(html, /<option value="secretary_files">Secretary Files<\/option>/);
+  assert.match(html, /<option value="legislative_files">Legislative Files<\/option>/);
+  assert.match(html, /data-document-type-filter/);
+  assert.match(html, /<option value="spreadsheet">Spreadsheets<\/option>/);
+  assert.match(html, /data-document-date-filter/);
+  assert.match(html, /<option value="90">Last 90 days<\/option>/);
+  assert.match(html, /data-document-filter-reset[^>]*>Reset all<\/button>/);
   assert.match(html, /data-document-search-text="budget\.xlsx Annual budget"/);
   assert.match(
     html,
@@ -721,38 +735,42 @@ test("organization document workspace supports cross-category search and categor
   assert.match(html, /data-document-category="treasurer_files"/);
   assert.match(html, /data-document-category="secretary_files"/);
   assert.match(html, /data-document-category="legislative_files"/);
-  assert.match(html, /document-category-card__icon/);
-  assert.match(html, /Updated Oct 20, 2026/);
-  assert.match(html, /document-category-badge--treasurer_files/);
-  assert.match(html, /document-category-badge--secretary_files/);
-  assert.match(html, /document-category-badge--legislative_files/);
-  assert.match(html, /\/organizations\/7\/documents\/1">Open/);
+  assert.match(html, /organization-document-folder__icon/);
+  assert.match(html, /organization-document-recent__item/);
+  assert.match(html, /Oct 19, 2026 · 1 KB/);
+  assert.match(html, /<td data-label="Updated">Oct 20, 2026<\/td>/);
+  assert.match(html, /<th scope="col">Uploaded By<\/th>/);
+  assert.match(html, /href="\/organizations\/7\/documents\/1"/);
   assert.match(html, /\/organizations\/7\/documents\/2\/download">Download/);
   assert.match(html, /data-document-search-empty hidden/);
+  assert.ok(html.indexOf("id=\"organization-document-search\"") < html.indexOf("organization-document-folders"));
+  assert.ok(html.indexOf("organization-document-folders") < html.indexOf("organization-document-recent"));
+  assert.ok(html.indexOf("organization-document-recent") < html.indexOf("organization-document-files-title"));
 
   const stylesheet = await fs.readFile(
     path.join(root, "public", "css", "organization.css"),
     "utf8",
   );
-  const cardStyles =
-    stylesheet.match(/\.document-category-card\s*\{([^}]+)\}/)?.[1] || "";
-  assert.doesNotMatch(cardStyles, /border-(?:inline-start|left|top|bottom):/);
-  assert.match(cardStyles, /background: #fff/);
-  assert.match(stylesheet, /--document-category-icon-bg: #edf7f0/);
-  assert.match(stylesheet, /--document-category-icon-bg: #edf4fd/);
-  assert.match(stylesheet, /--document-category-icon-bg: #f2edfa/);
+  assert.match(stylesheet, /\.organization-document-folder\s*\{[^}]*height:\s*112px;[^}]*background:\s*var\(--color-surface-secondary\);/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-table-wrap\s*\{[^}]*max-width:\s*100%;[^}]*border-radius:\s*9px;/);
+  assert.match(stylesheet, /\.organization-document-table\s*\{[^}]*min-width:\s*760px !important;[^}]*table-layout:\s*fixed;/);
+  assert.match(stylesheet, /\.organization-document-toolbar__controls > input\s*\{[^}]*min-height:\s*36px;/);
 });
 
-test("organization document search and filter chips combine across all categories", async () => {
+test("organization document search combines category, file type, and upload date filters", async () => {
   const script = await fs.readFile(
     path.join(root, "public", "js", "organization-document-search.js"),
     "utf8",
   );
+  const recentDate = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  const olderDate = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
   const documents = [
     {
       dataset: {
         documentSearchText: "budget.xlsx annual budget",
         documentCategory: "treasurer_files",
+        documentMimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        documentUploadedAt: recentDate,
       },
       hidden: false,
     },
@@ -760,6 +778,8 @@ test("organization document search and filter chips combine across all categorie
       dataset: {
         documentSearchText: "minutes.pdf council meeting minutes",
         documentCategory: "secretary_files",
+        documentMimeType: "application/pdf",
+        documentUploadedAt: olderDate,
       },
       hidden: false,
     },
@@ -767,29 +787,57 @@ test("organization document search and filter chips combine across all categorie
       dataset: {
         documentSearchText: "resolution.docx internal affairs resolution",
         documentCategory: "legislative_files",
+        documentMimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        documentUploadedAt: recentDate,
       },
       hidden: false,
     },
   ];
   const listeners = {};
+  const formListeners = {};
+  const searchTimers = [];
+  const searchForm = {
+    addEventListener(event, callback) {
+      formListeners[event] = callback;
+    },
+  };
   const search = {
     value: "",
     addEventListener: (event, callback) => {
       listeners[event] = callback;
     },
   };
-  const categoryFilters = [
-    "all",
-    "treasurer_files",
-    "secretary_files",
-    "legislative_files",
-  ].map((category) => ({
+  const makeSelect = (value) => ({
+    value,
+    listeners: {},
+    addEventListener(event, callback) {
+      this.listeners[event] = callback;
+    },
+    change() {
+      this.listeners.change();
+    },
+    dispatchEvent() {
+      this.listeners.change();
+      return true;
+    },
+  });
+  const categoryFilter = makeSelect("all");
+  const typeFilter = makeSelect("all");
+  const dateFilter = makeSelect("all");
+  const folderLabels = {
+    all: "All Files",
+    treasurer_files: "Treasurer Files",
+    secretary_files: "Secretary Files",
+    legislative_files: "Legislative Files",
+  };
+  const folders = Object.keys(folderLabels).map((category) => ({
     dataset: { documentCategoryFilter: category },
     pressed: category === "all",
-    classes: new Set(category === "all" ? ["is-selected"] : []),
     listeners: {},
-    getAttribute(name) {
-      return name === "aria-pressed" ? String(this.pressed) : null;
+    querySelector(selector) {
+      return selector === ".organization-document-folder__name"
+        ? { textContent: folderLabels[category] }
+        : null;
     },
     setAttribute(name, value) {
       if (name === "aria-pressed") this.pressed = value === "true";
@@ -799,72 +847,80 @@ test("organization document search and filter chips combine across all categorie
     },
     classList: {
       toggle(name, force) {
-        if (force)
-          categoryFilters
-            .find((filter) => filter === this.filter)
-            ?.classes.add(name);
-        else
-          categoryFilters
-            .find((filter) => filter === this.filter)
-            ?.classes.delete(name);
+        this.owner.isSelected = name === "is-selected" && force;
       },
     },
   }));
-  categoryFilters.forEach((filter) => {
-    filter.classList.filter = filter;
-    filter.click = () => filter.listeners.click();
+  folders.forEach((folder) => {
+    folder.classList.owner = folder;
+    folder.click = () => folder.listeners.click();
   });
+  const resetFilters = { addEventListener: (_event, callback) => { resetFilters.click = callback; } };
   const results = { textContent: "" };
   const emptyState = { hidden: true, textContent: "" };
+  const filesTitle = { textContent: "All Files" };
+  const filesRegion = {
+    attributes: {},
+    setAttribute(name, value) {
+      this.attributes[name] = value;
+    },
+  };
   const context = {
+    Event: class Event {
+      constructor(type) { this.type = type; }
+    },
+    clearTimeout() {},
+    setTimeout(callback, delay) {
+      searchTimers.push({ callback, delay });
+      return searchTimers.length;
+    },
     document: {
       addEventListener: (_event, callback) => callback(),
       querySelector: (selector) =>
         ({
           "[data-document-search-input]": search,
+          "[data-document-search-form]": searchForm,
+          "[data-document-category-filter]": categoryFilter,
+          "[data-local-search-filter=\"type\"]": typeFilter,
+          "[data-local-search-filter=\"date\"]": dateFilter,
+          "[data-document-filter-reset]": resetFilters,
           "[data-document-search-results]": results,
           "[data-document-search-empty]": emptyState,
+          "[data-document-files-title]": filesTitle,
+          "[data-document-files-region]": filesRegion,
         })[selector] || null,
       querySelectorAll: (selector) =>
-        selector === "[data-document-category-filter]"
-          ? categoryFilters
+        selector === ".organization-document-folder[data-document-category-filter]"
+          ? folders
           : documents,
     },
   };
   vm.runInNewContext(script, context);
-  const selectCategory = (category) =>
-    categoryFilters
-      .find((filter) => filter.dataset.documentCategoryFilter === category)
-      .click();
+  assert.deepEqual(documents.map((item) => item.hidden), [false, false, false]);
+  assert.equal(results.textContent, "3 documents");
+  assert.equal(filesTitle.textContent, "All Files");
+  assert.equal(filesRegion.attributes["aria-label"], "All Files");
 
-  search.value = "MINUTES";
-  listeners.input();
+  search.value = "budget";
+  categoryFilter.value = "treasurer_files";
+  categoryFilter.change();
+  typeFilter.value = "spreadsheet";
+  typeFilter.change();
+  dateFilter.value = "7";
+  dateFilter.change();
+  assert.equal(filesTitle.textContent, "Treasurer Files");
+  assert.equal(filesRegion.attributes["aria-label"], "Treasurer Files");
   assert.deepEqual(
     documents.map((item) => item.hidden),
-    [true, false, true],
+    [false, true, true],
   );
   assert.equal(results.textContent, "1 matching document");
   assert.equal(emptyState.hidden, true);
 
-  selectCategory("treasurer_files");
-  assert.deepEqual(
-    documents.map((item) => item.hidden),
-    [true, true, true],
-  );
-  assert.equal(
-    emptyState.textContent,
-    "No documents match the selected category and search.",
-  );
-
-  search.value = "budget";
+  search.value = "meeting";
   listeners.input();
-  assert.deepEqual(
-    documents.map((item) => item.hidden),
-    [false, true, true],
-  );
-  assert.equal(results.textContent, "1 matching document");
-
-  selectCategory("secretary_files");
+  assert.equal(searchTimers.at(-1).delay, 300);
+  searchTimers.at(-1).callback();
   assert.deepEqual(
     documents.map((item) => item.hidden),
     [true, true, true],
@@ -872,64 +928,42 @@ test("organization document search and filter chips combine across all categorie
   assert.equal(results.textContent, "0 matching documents");
   assert.equal(
     emptyState.textContent,
-    "No documents match the selected category and search.",
+    "No documents match the selected search and filters.",
   );
-
-  search.value = "";
-  listeners.input();
+  typeFilter.value = "all";
+  typeFilter.change();
+  dateFilter.value = "all";
+  dateFilter.change();
+  folders.find((folder) => folder.dataset.documentCategoryFilter === "secretary_files").click();
   assert.deepEqual(
     documents.map((item) => item.hidden),
     [true, false, true],
   );
+  assert.equal(categoryFilter.value, "secretary_files");
+  assert.equal(filesTitle.textContent, "Secretary Files");
+  assert.equal(filesRegion.attributes["aria-label"], "Secretary Files");
   assert.equal(results.textContent, "1 matching document");
-
-  selectCategory("legislative_files");
   assert.deepEqual(
-    documents.map((item) => item.hidden),
-    [true, true, false],
+    folders.filter((folder) => folder.pressed).map((folder) => folder.dataset.documentCategoryFilter),
+    ["secretary_files"],
   );
-  assert.equal(results.textContent, "1 matching document");
 
-  selectCategory("all");
+  resetFilters.click();
   assert.deepEqual(
     documents.map((item) => item.hidden),
     [false, false, false],
   );
+  assert.equal(categoryFilter.value, "all");
+  assert.equal(typeFilter.value, "all");
+  assert.equal(dateFilter.value, "all");
+  assert.equal(search.value, "");
   assert.equal(results.textContent, "3 documents");
-
-  search.value = "budget";
-  listeners.input();
+  assert.equal(filesTitle.textContent, "All Files");
+  assert.equal(filesRegion.attributes["aria-label"], "All Files");
   assert.deepEqual(
-    documents.map((item) => item.hidden),
-    [false, true, true],
+    folders.filter((folder) => folder.pressed).map((folder) => folder.dataset.documentCategoryFilter),
+    ["all"],
   );
-  assert.equal(results.textContent, "1 matching document");
-
-  search.value = "internal affairs";
-  listeners.input();
-  assert.deepEqual(
-    documents.map((item) => item.hidden),
-    [true, true, false],
-  );
-  assert.equal(results.textContent, "1 matching document");
-
-  search.value = "not found";
-  listeners.input();
-  assert.deepEqual(
-    documents.map((item) => item.hidden),
-    [true, true, true],
-  );
-  assert.equal(results.textContent, "0 matching documents");
-  assert.equal(emptyState.textContent, "No documents match your search.");
-  assert.equal(emptyState.hidden, false);
-
-  search.value = "";
-  listeners.input();
-  assert.deepEqual(
-    documents.map((item) => item.hidden),
-    [false, false, false],
-  );
-  assert.equal(results.textContent, "3 documents");
 });
 
 test("organization document access is officer-scoped and upload controls show only the assigned category", async () => {

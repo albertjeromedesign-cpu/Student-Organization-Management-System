@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const vm = require('node:vm');
 const test = require('node:test');
 const express = require('express');
 const request = require('supertest');
@@ -794,6 +795,11 @@ test('workspace navigation and minutes render from the existing organization con
   assert.match(meetings, /Uploaded by|Minutes Uploader/);
   assert.match(meetings, /Open document/);
   assert.match(meetings, /Download document/);
+  assert.match(meetings, /data-meeting-minutes-search/);
+  assert.match(meetings, /placeholder="Search meeting minutes"/);
+  assert.match(meetings, /data-meeting-search-text="Council meeting official-minutes\.pdf 2026-06-15 June 15, 2026 Minutes Uploader/);
+  assert.match(meetings, /data-meeting-minutes-empty hidden>No meeting minutes match your search\./);
+  assert.match(meetings, /data-searchable-meeting-minute/);
   assert.doesNotMatch(meetings, /\/edit|\/correct|Add correction/);
   const readOnlyMeetings = await ejs.renderFile(
     path.join(root, 'views', 'organization', 'minutes.ejs'),
@@ -812,4 +818,73 @@ test('workspace navigation and minutes render from the existing organization con
   assert.match(uploadForm, /name="minutesDocument" type="file"/);
   assert.match(uploadForm, /accept="\.pdf,\.docx/);
   assert.doesNotMatch(uploadForm, /textarea|participants|correctionReason|name="content"/i);
+});
+
+test('meeting minutes live search debounces and restores records when cleared', async () => {
+  const searchScript = await fs.readFile(
+    path.join(root, 'public', 'js', 'organization-minutes-search.js'),
+    'utf8',
+  );
+  const minutes = [
+    { dataset: { meetingSearchText: 'council meeting official-minutes.pdf 2026-06-15 june 15, 2026 minutes uploader' }, hidden: false },
+    { dataset: { meetingSearchText: 'budget committee budget-record.docx 2026-05-02 may 2, 2026 finance officer' }, hidden: false },
+  ];
+  const listeners = {};
+  const search = {
+    value: '',
+    addEventListener(event, callback) {
+      listeners[event] = callback;
+    },
+  };
+  const results = { textContent: '' };
+  const emptyState = { hidden: true };
+  let timerId = 0;
+  const timers = new Map();
+  const context = {
+    document: {
+      addEventListener: (_event, callback) => callback(),
+      querySelector: (selector) => ({
+        '[data-meeting-minutes-search]': search,
+        '[data-meeting-minutes-search-results]': results,
+        '[data-meeting-minutes-empty]': emptyState,
+      })[selector] || null,
+      querySelectorAll: (selector) =>
+        selector === '[data-searchable-meeting-minute]' ? minutes : [],
+    },
+    clearTimeout: (id) => timers.delete(id),
+    setTimeout: (callback, delay) => {
+      const id = ++timerId;
+      timers.set(id, { callback, delay });
+      return id;
+    },
+  };
+  vm.runInNewContext(searchScript, context);
+
+  search.value = 'council';
+  listeners.input();
+  assert.deepEqual(minutes.map((minute) => minute.hidden), [false, false]);
+  assert.equal(timers.get(timerId).delay, 300);
+  timers.get(timerId).callback();
+  assert.deepEqual(minutes.map((minute) => minute.hidden), [false, true]);
+  assert.equal(results.textContent, '1 matching meeting');
+  assert.equal(emptyState.hidden, true);
+
+  search.value = '2026-05-02';
+  listeners.input();
+  timers.get(timerId).callback();
+  assert.deepEqual(minutes.map((minute) => minute.hidden), [true, false]);
+
+  search.value = 'no matching minutes';
+  listeners.input();
+  timers.get(timerId).callback();
+  assert.deepEqual(minutes.map((minute) => minute.hidden), [true, true]);
+  assert.equal(results.textContent, '0 matching meetings');
+  assert.equal(emptyState.hidden, false);
+
+  search.value = '';
+  listeners.input();
+  timers.get(timerId).callback();
+  assert.deepEqual(minutes.map((minute) => minute.hidden), [false, false]);
+  assert.equal(results.textContent, '2 meetings');
+  assert.equal(emptyState.hidden, true);
 });

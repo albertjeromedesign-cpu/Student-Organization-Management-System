@@ -1,63 +1,140 @@
-<div class="workspace-page workspace-page--with-nav">
-  <header class="workspace-page__heading"><div><p class="eyebrow"><%= organization.name %></p><h1>Organization documents</h1><p>Public category files are available to students; other organization files retain their existing visibility.</p></div></header>
+<% const formatDocumentSize = function(bytes) { const size = Number(bytes) || 0; if (size >= 1048576) return `${(size / 1048576).toFixed(1)} MB`; if (size >= 1024) return `${(size / 1024).toFixed(0)} KB`; return `${size} B`; }; %>
+<% const formatDocumentDate = function(document) { return new Date(document.updated_at || document.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); }; %>
+<% const formatDocumentUploadDate = function(document) { return new Date(document.created_at || document.updated_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); }; %>
+<% const formatDocumentTimestamp = function(document) { const date = new Date(document.created_at || document.updated_at); return Number.isNaN(date.getTime()) ? '' : date.toISOString(); }; %>
+<% const documentSearchFilters = [
+  { id: 'organization-document-category-filter', name: 'category', label: 'Folder / Category', value: 'all', resetValue: 'all', dataAttribute: 'data-document-category-filter', local: 'category', options: [{ value: 'all', label: 'All folders' }, ...documentCategories.map(function(category) { return { value: category.value, label: category.label }; })] },
+  { id: 'organization-document-type-filter', name: 'type', label: 'File Type', value: 'all', resetValue: 'all', dataAttribute: 'data-document-type-filter', local: 'type', options: [{ value: 'all', label: 'All file types' }, { value: 'pdf', label: 'PDF' }, { value: 'image', label: 'Images' }, { value: 'word', label: 'Word documents' }, { value: 'spreadsheet', label: 'Spreadsheets' }, { value: 'other', label: 'Other' }] },
+  { id: 'organization-document-date-filter', name: 'date', label: 'Upload Date', value: 'all', resetValue: 'all', dataAttribute: 'data-document-date-filter', local: 'date', options: [{ value: 'all', label: 'Any time' }, { value: '7', label: 'Last 7 days' }, { value: '30', label: 'Last 30 days' }, { value: '90', label: 'Last 90 days' }] },
+]; %>
+<div class="workspace-page workspace-page--with-nav organization-documents">
+  <header class="workspace-page__heading">
+    <h1>Documents</h1>
+    <% if (canUploadDocuments) { %>
+      <details class="organization-document-upload" id="organization-document-upload">
+        <summary class="button button--primary">New</summary>
+        <form class="workspace-form organization-document-upload__form" action="/organizations/<%= organization.id %>/documents" method="POST" enctype="multipart/form-data">
+          <h2>Upload a document</h2>
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <div class="workspace-form__grid">
+            <div class="workspace-field"><label for="document-file">File (PDF, PNG, JPEG, DOC, DOCX, XLS, or XLSX; max <%= Math.ceil(maxFileBytes / 1048576) %> MB)</label><input id="document-file" type="file" name="document" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,application/pdf,image/png,image/jpeg,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></div>
+            <div class="workspace-field"><label for="document-category">Category</label><select id="document-category" name="category" required><option value="">Select a category</option><% documentUploadCategories.forEach(function(category) { %><option value="<%= category.value %>" data-authorized-positions="<%= JSON.stringify(category.authorizedPositions) %>"><%= category.label %></option><% }) %></select></div>
+            <div class="workspace-field"><label for="document-authorized-positions">Authorized position(s) for this category</label><select id="document-authorized-positions" multiple size="2" disabled aria-describedby="document-position-hint"><option>Select a category to view its authorized positions</option></select><span class="caption" id="document-position-hint">This list is informational. Upload permission is checked against your recorded organization position.</span></div>
+            <div class="workspace-field workspace-field--wide"><label for="document-description">Description (optional)</label><textarea id="document-description" name="description" maxlength="1000" rows="2"></textarea></div>
+          </div>
+          <button class="button button--primary" type="submit">Upload file</button>
+        </form>
+      </details>
+    <% } %>
+  </header>
+
   <% if (locals.flash && locals.flash.message) { %><div class="flash flash--<%= locals.flash.type || 'info' %>" role="status"><%= locals.flash.message %></div><% } %>
-  <section class="organization-document-search bento-card" aria-label="Search and filter organization documents" data-organization-document-search>
-    <label for="organization-document-search">Search documents</label>
-    <input id="organization-document-search" type="search" data-document-search-input
-      placeholder="Search by filename or document description"
-      aria-describedby="organization-document-search-help organization-document-search-results">
-    <div class="organization-document-filters" role="group" aria-label="Filter documents by category">
-      <button class="organization-document-filter is-selected" type="button" data-document-category-filter="all" aria-pressed="true">All Files</button>
-      <% documentCategories.forEach(function(category) { %>
-        <button class="organization-document-filter" type="button" data-document-category-filter="<%= category.value %>" aria-pressed="false"><%= category.label %></button>
-      <% }) %>
+
+  <div class="organization-document-toolbar" role="search">
+    <%- include('../partials/live-search-controls', {
+      searchId: 'organization-document-search',
+      searchName: 'documentSearch',
+      searchLabel: 'Search documents',
+      searchPlaceholder: 'Search files',
+      searchDataAttribute: 'data-document-search-input',
+      searchDescribedBy: 'organization-document-search-results',
+      resetDataAttribute: 'data-document-filter-reset',
+      searchFilters: documentSearchFilters,
+    }) %>
+    <div class="organization-document-toolbar__meta">
+      <span id="organization-document-search-results" class="caption" role="status" aria-live="polite" data-document-search-results><%= documents.length %> <%= documents.length === 1 ? 'file' : 'files' %></span>
     </div>
-    <div class="organization-document-search__footer">
-      <small id="organization-document-search-help" class="caption">Search across Treasurer Files, Secretary Files, and Legislative Files.</small>
-      <span id="organization-document-search-results" class="caption" role="status" aria-live="polite" data-document-search-results><%= documents.length %> <%= documents.length === 1 ? 'document' : 'documents' %></span>
+  </div>
+
+  <section class="organization-document-section" aria-labelledby="organization-document-folders-title">
+    <h2 class="organization-document-section__title" id="organization-document-folders-title">Folders</h2>
+    <div class="organization-document-folders">
+      <button class="organization-document-folder is-selected" type="button" data-document-category-filter="all" aria-pressed="true">
+        <span class="organization-document-folder__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" focusable="false"><path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" /></svg>
+        </span>
+        <span class="organization-document-folder__name">All Files</span>
+        <span class="organization-document-folder__meta"><%= documents.length %> <%= documents.length === 1 ? 'file' : 'files' %> · <%= formatDocumentSize(documents.reduce(function(total, document) { return total + Number(document.file_size || 0); }, 0)) %></span>
+      </button>
+      <% documentCategories.forEach(function(category) { %>
+        <% const folderDocuments = documents.filter(function(document) { return document.category === category.value; }); %>
+        <button class="organization-document-folder" type="button" data-document-category-filter="<%= category.value %>" aria-pressed="false">
+          <span class="organization-document-folder__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false"><path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" /></svg>
+          </span>
+          <span class="organization-document-folder__name"><%= category.label %></span>
+          <span class="organization-document-folder__meta"><%= folderDocuments.length %> <%= folderDocuments.length === 1 ? 'file' : 'files' %> · <%= formatDocumentSize(folderDocuments.reduce(function(total, document) { return total + Number(document.file_size || 0); }, 0)) %></span>
+        </button>
+      <% }); %>
     </div>
   </section>
-  <% if (canUploadDocuments) { %>
-    <form class="bento-card workspace-form" action="/organizations/<%= organization.id %>/documents" method="POST" enctype="multipart/form-data">
-      <h2>Upload a document</h2><input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <div class="workspace-form__grid">
-        <div class="workspace-field"><label for="document-file">File (PDF, PNG, JPEG, DOC, DOCX, XLS, or XLSX; max <%= Math.ceil(maxFileBytes / 1048576) %> MB)</label><input id="document-file" type="file" name="document" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,application/pdf,image/png,image/jpeg,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></div>
-        <div class="workspace-field"><label for="document-category">Category</label><select id="document-category" name="category" required><option value="">Select a category</option><% documentUploadCategories.forEach(function(category) { %><option value="<%= category.value %>" data-authorized-positions="<%= JSON.stringify(category.authorizedPositions) %>"><%= category.label %></option><% }) %></select></div>
-        <div class="workspace-field"><label for="document-authorized-positions">Authorized position(s) for this category</label><select id="document-authorized-positions" multiple size="2" disabled aria-describedby="document-position-hint"><option>Select a category to view its authorized positions</option></select><span class="caption" id="document-position-hint">This list is informational. Upload permission is checked against your recorded organization position.</span></div>
-        <div class="workspace-field workspace-field--wide"><label for="document-description">Description (optional)</label><textarea id="document-description" name="description" maxlength="1000" rows="2"></textarea></div>
+
+  <section class="organization-document-section" aria-labelledby="organization-document-recent-title">
+    <h2 class="organization-document-section__title" id="organization-document-recent-title">Recent</h2>
+    <% if (documents.length) { %>
+      <div class="organization-document-recent">
+        <% documents.slice(0, 3).forEach(function(document) { %>
+          <a class="organization-document-recent__item" href="/organizations/<%= organization.id %>/documents/<%= document.id %>">
+            <span class="organization-document-recent__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" focusable="false"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 14h8m-8 4h8" /></svg>
+            </span>
+            <span class="organization-document-recent__details">
+              <strong><%= document.original_filename %></strong>
+              <span><%= formatDocumentUploadDate(document) %> · <%= formatDocumentSize(document.file_size) %></span>
+            </span>
+          </a>
+        <% }); %>
       </div>
-      <button class="button button--primary" type="submit">Upload file</button>
-    </form>
-  <% } %>
-  <section class="workspace-grid workspace-grid--single" data-document-search-list>
-    <% documents.forEach(function(document) { %>
-      <% const documentCategory = documentCategories.find(function(category) { return category.value === document.category; }); %>
-      <% const categoryClass = documentCategory ? documentCategory.value : 'uncategorized'; %>
-      <article class="bento-card workspace-panel document-category-card document-category-card--<%= categoryClass %>"
-        id="document-<%= document.id %>" data-searchable-document
-        data-document-category="<%= categoryClass %>"
-        data-document-search-text="<%= [document.original_filename, document.description || ''].join(' ') %>">
-        <div class="document-category-card__main list-action-row">
-          <div class="document-category-card__file list-action-row__content">
-            <span class="document-category-card__icon" aria-hidden="true"></span>
-            <div class="document-category-card__details">
-              <h2><%= document.original_filename %></h2>
-              <div class="document-category-card__metadata">
-                <span><%= document.mime_type %></span>
-                <span><%= (document.file_size / 1024).toFixed(0) %> KB</span>
-                <span>Updated <%= new Date(document.updated_at || document.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) %></span>
-                <span>Uploaded by <%= document.uploader_name || 'Former account' %></span>
-              </div>
-            </div>
-          </div>
-          <div class="document-category-card__side list-action-row__actions">
-            <span class="pill document-category-badge document-category-badge--<%= categoryClass %>"><%= documentCategory ? documentCategory.label : document.visibility %></span>
-            <div class="workspace-actions"><a class="button button--secondary" href="/organizations/<%= organization.id %>/documents/<%= document.id %>">Open</a><a class="button button--secondary" href="/organizations/<%= organization.id %>/documents/<%= document.id %>/download">Download</a><% if (canManageDocuments) { %><form action="/organizations/<%= organization.id %>/documents/<%= document.id %>/archive" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary" type="submit">Archive</button></form><% } %></div>
-          </div>
-        </div>
-        <% if (document.description) { %><p class="document-category-card__description"><%= document.description %></p><% } %>
-      </article>
-    <% }) %>
-    <p class="bento-card workspace-empty organization-document-search__empty" data-document-search-empty <%= documents.length ? 'hidden' : '' %>><%= documents.length ? 'No documents match the selected category and search.' : 'No documents are available to your organization role.' %></p>
+    <% } %>
+  </section>
+
+  <section class="organization-document-section organization-document-section--files" aria-labelledby="organization-document-files-title" data-document-search-list>
+    <h2 class="organization-document-section__title" id="organization-document-files-title" data-document-files-title>All Files</h2>
+    <% if (documents.length) { %>
+      <div class="workspace-table-wrap organization-document-table-wrap" role="region" aria-label="All Files" data-document-files-region tabindex="0">
+        <table class="workspace-table organization-document-table">
+          <colgroup>
+            <col class="organization-document-table__column--name">
+            <col class="organization-document-table__column--category">
+            <col class="organization-document-table__column--uploader">
+            <col class="organization-document-table__column--updated">
+            <col class="organization-document-table__column--size">
+            <col class="organization-document-table__column--actions">
+          </colgroup>
+          <thead>
+            <tr><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Uploaded By</th><th scope="col">Updated</th><th scope="col">Size</th><th scope="col">Actions</th></tr>
+          </thead>
+          <tbody>
+            <% documents.forEach(function(document) { %>
+              <% const documentCategory = documentCategories.find(function(category) { return category.value === document.category; }); %>
+              <% const categoryClass = documentCategory ? documentCategory.value : 'uncategorized'; %>
+              <tr id="document-<%= document.id %>" data-searchable-document data-document-category="<%= categoryClass %>" data-document-mime-type="<%= document.mime_type %>" data-document-uploaded-at="<%= formatDocumentTimestamp(document) %>" data-document-search-text="<%= [document.original_filename, document.description || ''].join(' ') %>">
+                <td data-label="Name">
+                  <a class="organization-document-table__name" href="/organizations/<%= organization.id %>/documents/<%= document.id %>">
+                    <span class="organization-document-table__icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" focusable="false"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 14h8m-8 4h8" /></svg>
+                    </span>
+                    <span><strong><%= document.original_filename %></strong><% if (document.description) { %><small><%= document.description %></small><% } %></span>
+                  </a>
+                </td>
+                <td data-label="Category"><%= documentCategory ? documentCategory.label : document.visibility %></td>
+                <td data-label="Uploaded By"><%= document.uploader_name || 'Former account' %></td>
+                <td data-label="Updated"><%= formatDocumentDate(document) %></td>
+                <td data-label="Size"><%= formatDocumentSize(document.file_size) %></td>
+                <td data-label="Actions">
+                  <div class="organization-document-table__actions">
+                    <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/documents/<%= document.id %>/download">Download</a>
+                    <% if (canManageDocuments) { %><form action="/organizations/<%= organization.id %>/documents/<%= document.id %>/archive" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary button--small" type="submit">Archive</button></form><% } %>
+                  </div>
+                </td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+      <p class="workspace-empty organization-document-search__empty" data-document-search-empty hidden>No documents match the selected category and search.</p>
+    <% } else { %>
+      <p class="workspace-empty organization-document-empty" data-document-search-empty>No documents are available to your organization role.</p>
+    <% } %>
   </section>
 </div>

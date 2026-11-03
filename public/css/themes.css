@@ -378,30 +378,43 @@ html[data-theme="dark"] .workspace-list li.workspace-task-summary.workspace-task
   background: var(--color-surface-secondary) !important;
 }
 
-html[data-theme="dark"] .organization-document-search,
-html[data-theme="dark"] .organization-document-search label,
-html[data-theme="dark"] .document-category-card__file h2,
-html[data-theme="dark"] .document-category-card__description,
 html[data-theme="dark"] .organization-document-contents__heading h3,
 html[data-theme="dark"] .organization-document-list__details strong {
   color: var(--color-text);
 }
 
-html[data-theme="dark"] .organization-document-search input,
-html[data-theme="dark"] .organization-document-filter,
-html[data-theme="dark"] .document-category-card,
+html[data-theme="dark"] .organization-document-folder,
 html[data-theme="dark"] .organization-document-list__item {
   border-color: var(--color-border);
   background: var(--color-surface-secondary);
   color: var(--color-text);
 }
 
-html[data-theme="dark"] .organization-document-filter:hover,
-html[data-theme="dark"] .organization-document-filter.is-selected,
-html[data-theme="dark"] .organization-document-filter[aria-pressed="true"] {
+html[data-theme="dark"] .organization-document-folder:hover,
+html[data-theme="dark"] .organization-document-folder:focus-visible,
+html[data-theme="dark"] .organization-document-folder.is-selected,
+html[data-theme="dark"] .organization-document-folder[aria-pressed="true"] {
   border-color: var(--color-brand-border);
   background: var(--color-brand-soft);
   color: var(--color-brand);
+}
+
+html[data-theme="dark"] .organization-document-folder__meta,
+html[data-theme="dark"] .organization-document-recent__details > span,
+html[data-theme="dark"] .organization-document-table__name small {
+  color: var(--color-text-muted);
+}
+
+html[data-theme="dark"] .organization-document-recent__item {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+html[data-theme="dark"] .organization-document-recent__icon,
+html[data-theme="dark"] .organization-document-table__icon {
+  background: var(--color-surface-secondary);
+  color: var(--color-text-muted);
 }
 
 html[data-theme="dark"] .organization-document-back,
@@ -410,44 +423,6 @@ html[data-theme="dark"] .event-create-dialog__header h2,
 html[data-theme="dark"] .organization-task-dialog__header h2,
 html[data-theme="dark"] .workspace-page--with-nav .event-create-dialog__header h2 {
   color: var(--color-brand);
-}
-
-html[data-theme="dark"] .document-category-card__metadata {
-  color: var(--color-text-muted);
-}
-
-html[data-theme="dark"] .document-category-badge--treasurer_files {
-  border-color: #4d7563;
-  background: #263c35;
-  color: #b8e7ca;
-}
-
-html[data-theme="dark"] .document-category-card {
-  --document-category-icon-bg: #363142;
-}
-
-html[data-theme="dark"] .document-category-card--treasurer_files {
-  --document-category-icon-bg: #345247;
-}
-
-html[data-theme="dark"] .document-category-card--secretary_files {
-  --document-category-icon-bg: #363142;
-}
-
-html[data-theme="dark"] .document-category-card--legislative_files {
-  --document-category-icon-bg: #4c4066;
-}
-
-html[data-theme="dark"] .document-category-badge--secretary_files {
-  border-color: #5c5270;
-  background: #302a3a;
-  color: #d4c2f2;
-}
-
-html[data-theme="dark"] .document-category-badge--legislative_files {
-  border-color: #6d5d8b;
-  background: #3a304d;
-  color: #e0d1ff;
 }
 
 html[data-theme="dark"] .workspace-page--with-nav .workspace-list li.workspace-task-summary,

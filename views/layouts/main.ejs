@@ -20,7 +20,7 @@
         <%- include('../organization/partials/nav') %>
         <div class="workspace-main-scroll" role="region" aria-label="Workspace content" tabindex="0">
     <% } %>
-    <% if (breadcrumbs && breadcrumbs.length > 1) { %>
+    <% if (!isOrganizationWorkspace && breadcrumbs && breadcrumbs.length > 1) { %>
       <nav class="breadcrumbs" aria-label="Breadcrumb">
         <ol>
           <% breadcrumbs.forEach(function(crumb, index) { %>
@@ -54,6 +54,7 @@
   <script src="/js/theme.js" defer></script>
   <script src="/js/magic-bento.js" defer></script>
   <script src="/js/confirmation-dialog.js" defer></script>
+  <script src="/js/live-search.js" defer></script>
   <% if (hasOrganizationWorkspaceShell) { %>
   <script src="/js/branched-workspace-nav.js" defer></script>
   <% } %>

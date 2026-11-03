@@ -54,6 +54,7 @@ async function listActiveOrganizations() {
  */
 async function getOrganizationsDirectory({
   keyword = '',
+  organizationType = '',
   page = 1,
   limit = 9,
   currentUserId = null,
@@ -64,11 +65,20 @@ async function getOrganizationsDirectory({
 
   const conditions = ["o.organization_status = 'active'"];
   const params = [];
+  const [typeRows] = await pool.execute(
+    "SELECT DISTINCT organization_type FROM organizations WHERE organization_status = 'active' AND organization_type IS NOT NULL ORDER BY organization_type ASC"
+  );
+  const organizationTypes = typeRows.map((row) => row.organization_type);
+  const typeFilter = organizationTypes.includes(organizationType) ? organizationType : '';
 
   if (keyword && typeof keyword === 'string' && keyword.trim()) {
     conditions.push('(o.name LIKE ? OR o.organization_code LIKE ? OR o.description LIKE ?)');
     const searchTerm = `%${keyword.trim()}%`;
     params.push(searchTerm, searchTerm, searchTerm);
+  }
+  if (typeFilter) {
+    conditions.push('o.organization_type = ?');
+    params.push(typeFilter);
   }
 
   const whereClause = conditions.join(' AND ');
@@ -129,6 +139,8 @@ async function getOrganizationsDirectory({
     totalCount,
     page: safePage,
     totalPages: Math.ceil(directoryCount / safeLimit) || 1,
+    organizationTypes,
+    filters: { organizationType: typeFilter },
   };
 }
 

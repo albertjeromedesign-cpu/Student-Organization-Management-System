@@ -1,48 +1,31 @@
 <div class="workspace-page governance-page">
   <header class="workspace-page__heading">
     <div>
-      <p class="eyebrow">Supreme Student Council Â Central governance</p>
+      <p class="eyebrow">Supreme Student Council ï¿½ Central governance</p>
       <h1>Proposal review queue</h1>
       <p>Review only the organizations assigned to your governance scope. Approval does not publish or create an event.</p>
     </div>
     <a class="button button--secondary" href="/ssc/calendar">Activities calendar</a>
   </header>
 
-  <form class="bento-card governance-filters" method="GET" action="/ssc/governance">
-    <label>Status
-      <select name="status">
-        <option value="open" <%= filters.status === 'open' ? 'selected' : '' %>>Open reviews</option>
-        <option value="all" <%= filters.status === 'all' ? 'selected' : '' %>>All statuses</option>
-        <% ['submitted', 'under_review', 'revision_requested', 'approved', 'rejected'].forEach(function(status) { %>
-          <option value="<%= status %>" <%= filters.status === status ? 'selected' : '' %>><%= status.replace('_', ' ') %></option>
-        <% }) %>
-      </select>
-    </label>
-    <label>Organization
-      <select name="organizationId">
-        <option value="">All assigned organizations</option>
-        <% organizations.forEach(function(organization) { %>
-          <option value="<%= organization.organization_id %>" <%= String(filters.organizationId) === String(organization.organization_id) ? 'selected' : '' %>><%= organization.name %></option>
-        <% }) %>
-      </select>
-    </label>
-    <label>Academic period
-      <select name="academicPeriodId">
-        <option value="">All periods</option>
-        <% periods.forEach(function(period) { %>
-          <option value="<%= period.id %>" <%= String(filters.academicPeriodId) === String(period.id) ? 'selected' : '' %>><%= period.name %></option>
-        <% }) %>
-      </select>
-    </label>
-    <label>Activity date from<input type="date" name="from" value="<%= filters.from %>"></label>
-    <label>Activity date through<input type="date" name="to" value="<%= filters.to %>"></label>
-    <label class="governance-filters__search">Search title or organization<input type="search" name="q" maxlength="100" value="<%= filters.q %>"></label>
-    <div class="workspace-actions">
-      <button class="button button--primary" type="submit">Apply filters</button>
-      <a class="button button--secondary" href="/ssc/governance">Clear</a>
-    </div>
+  <form class="bento-card governance-filters system-search-form" method="GET" action="/ssc/governance" data-live-search-form data-live-search-target="#governance-results">
+    <%- include('../partials/live-search-controls', {
+      searchId: 'governance-search',
+      searchName: 'q',
+      searchLabel: 'Search proposals',
+      searchPlaceholder: 'Proposal title or organization',
+      searchValue: filters.q,
+      searchFilters: [
+        { id: 'governance-status-filter', name: 'status', label: 'Status', value: filters.status, resetValue: 'open', options: [{ value: 'open', label: 'Open reviews' }, { value: 'all', label: 'All statuses' }, ...['submitted', 'under_review', 'revision_requested', 'approved', 'rejected'].map(function(status) { return { value: status, label: status.replace('_', ' ') }; })] },
+        { id: 'governance-organization-filter', name: 'organizationId', label: 'Organization', value: filters.organizationId, options: [{ value: '', label: 'All assigned organizations' }, ...organizations.map(function(organization) { return { value: organization.organization_id, label: organization.name }; })] },
+        { id: 'governance-period-filter', name: 'academicPeriodId', label: 'Academic period', value: filters.academicPeriodId, options: [{ value: '', label: 'All periods' }, ...periods.map(function(period) { return { value: period.id, label: period.name }; })] },
+        { id: 'governance-from-filter', name: 'from', label: 'Activity date from', type: 'date', value: filters.from },
+        { id: 'governance-to-filter', name: 'to', label: 'Activity date through', type: 'date', value: filters.to },
+      ],
+    }) %>
   </form>
 
+  <div id="governance-results" data-live-search-results>
   <section class="bento-card governance-table-card" aria-labelledby="queue-heading">
     <div class="workspace-panel__heading">
       <div><h2 id="queue-heading">Submissions</h2><span class="caption"><%= totalCount %> matching proposal<%= totalCount === 1 ? '' : 's' %></span></div>
@@ -70,12 +53,13 @@
       </div>
       <% if (totalPages > 1) { %>
         <nav class="governance-pagination" aria-label="Proposal queue pages">
-          <% if (page > 1) { %><a class="button button--secondary" href="/ssc/governance?<%= new URLSearchParams({ ...filters, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %>
-          <% if (page < totalPages) { %><a class="button button--secondary" href="/ssc/governance?<%= new URLSearchParams({ ...filters, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %>
+          <% if (page > 1) { %><a class="button button--secondary" data-live-search-page href="/ssc/governance?<%= new URLSearchParams({ ...filters, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %>
+          <% if (page < totalPages) { %><a class="button button--secondary" data-live-search-page href="/ssc/governance?<%= new URLSearchParams({ ...filters, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %>
         </nav>
       <% } %>
     <% } else { %>
       <p class="workspace-empty">There are no proposals matching these filters in your assigned scope.</p>
     <% } %>
   </section>
+  </div>
 </div>

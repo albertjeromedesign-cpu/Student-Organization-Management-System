@@ -26,13 +26,20 @@
     </a>
   </nav>
   <%- include('partials/task-status-nav', { taskUrlBase: `/organizations/${organization.id}/tasks`, filters }) %>
-  <form class="workspace-filter" action="/organizations/<%= organization.id %>/tasks" method="GET">
-    <label for="task-search">Search</label><input id="task-search" type="search" name="search" maxlength="100" placeholder="Task title or description" value="<%= filters.search || '' %>">
-    <label for="task-status-filter">Status</label><select id="task-status-filter" name="status"><option value="">All</option><% ['todo','in_progress','pending_verification','needs_more_work','verified_complete','completed','cancelled'].forEach(function(value) { %><option value="<%= value %>"<% if (filters.status === value) { %> selected<% } %>><%= taskStatusLabels[value] %></option><% }) %></select>
-    <label for="task-assignee-filter">Assignee</label><select id="task-assignee-filter" name="assignee"><option value="">Anyone</option><% members.forEach(function(member) { %><option value="<%= member.user_id %>"<% if (String(filters.assignee) === String(member.user_id)) { %> selected<% } %>><%= member.first_name %> <%= member.last_name %></option><% }) %></select>
-    <label for="task-priority-filter">Priority</label><select id="task-priority-filter" name="priority"><option value="">All</option><% ['low','normal','high','urgent'].forEach(function(value) { %><option value="<%= value %>"<% if (filters.priority === value) { %> selected<% } %>><%= value === 'normal' ? 'Medium' : value %></option><% }) %></select>
-    <label for="task-deadline-filter">Deadline</label><select id="task-deadline-filter" name="overdue"><option value="">Any deadline</option><option value="1"<% if (filters.overdue) { %> selected<% } %>>Overdue</option></select>
-    <div class="workspace-filter__actions"><button class="button button--secondary" type="submit">Apply filters</button><% if (filters.status || filters.assignee || filters.priority || filters.search || filters.overdue) { %><a class="text-link" href="/organizations/<%= organization.id %>/tasks">Clear filters</a><% } %></div>
+  <form class="workspace-filter system-search-form" action="/organizations/<%= organization.id %>/tasks" method="GET" data-live-search-form data-live-search-target="#organization-task-results">
+    <%- include('../partials/live-search-controls', {
+      searchId: 'task-search',
+      searchName: 'search',
+      searchLabel: 'Search tasks',
+      searchPlaceholder: 'Task title or description',
+      searchValue: filters.search,
+      searchFilters: [
+        { id: 'task-status-filter', name: 'status', label: 'Status', value: filters.status, options: [{ value: '', label: 'All statuses' }, ...Object.entries(taskStatusLabels).map(function(entry) { return { value: entry[0], label: entry[1] }; })] },
+        { id: 'task-assignee-filter', name: 'assignee', label: 'Assignee', value: filters.assignee, options: [{ value: '', label: 'Anyone' }, ...members.map(function(member) { return { value: member.user_id, label: `${member.first_name} ${member.last_name}` }; })] },
+        { id: 'task-priority-filter', name: 'priority', label: 'Priority', value: filters.priority, options: [{ value: '', label: 'All priorities' }, ...['low','normal','high','urgent'].map(function(value) { return { value: value, label: value === 'normal' ? 'Medium' : value }; })] },
+        { id: 'task-deadline-filter', name: 'overdue', label: 'Deadline', value: filters.overdue, options: [{ value: '', label: 'Any deadline' }, { value: '1', label: 'Overdue' }] },
+      ],
+    }) %>
   </form>
   <% if (canManageTasks) { %>
     <dialog class="organization-task-dialog" data-task-create-dialog data-task-create-errors="<%= Object.keys(taskErrors).length ? 'true' : 'false' %>" aria-labelledby="task-create-title">
@@ -61,6 +68,7 @@
       </form>
     </dialog>
   <% } %>
+  <div id="organization-task-results" data-live-search-results>
   <% if (tasks.length) { %>
     <section class="workspace-grid workspace-grid--single">
       <% tasks.forEach(function(task) { %>
@@ -123,6 +131,7 @@
         </article>
       <% }) %>
     </section>
-    <% if (totalPages > 1) { %><nav class="workspace-pagination" aria-label="Task pages"><% if (page > 1) { %><a href="?page=<%= page - 1 %>&status=<%= filters.status %>&assignee=<%= filters.assignee %>&priority=<%= filters.priority %>&search=<%= encodeURIComponent(filters.search || '') %>&overdue=<%= filters.overdue || '' %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %><span>Page <%= page %> of <%= totalPages %></span><% if (page < totalPages) { %><a href="?page=<%= page + 1 %>&status=<%= filters.status %>&assignee=<%= filters.assignee %>&priority=<%= filters.priority %>&search=<%= encodeURIComponent(filters.search || '') %>&overdue=<%= filters.overdue || '' %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %></nav><% } %>
+    <% if (totalPages > 1) { %><nav class="workspace-pagination" aria-label="Task pages"><% if (page > 1) { %><a data-live-search-page href="?page=<%= page - 1 %>&status=<%= filters.status %>&assignee=<%= filters.assignee %>&priority=<%= filters.priority %>&search=<%= encodeURIComponent(filters.search || '') %>&overdue=<%= filters.overdue || '' %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %><span>Page <%= page %> of <%= totalPages %></span><% if (page < totalPages) { %><a data-live-search-page href="?page=<%= page + 1 %>&status=<%= filters.status %>&assignee=<%= filters.assignee %>&priority=<%= filters.priority %>&search=<%= encodeURIComponent(filters.search || '') %>&overdue=<%= filters.overdue || '' %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %></nav><% } %>
   <% } else { %><section class="bento-card workspace-empty"><p><% if (filters.status || filters.assignee || filters.priority || filters.search || filters.overdue) { %>No tasks match these filters.<% } else { %>There are no organization tasks yet.<% } %></p><% if (filters.status || filters.assignee || filters.priority || filters.search || filters.overdue) { %><a class="text-link" href="/organizations/<%= organization.id %>/tasks">Clear filters</a><% } %></section><% } %>
+  </div>
 </div>

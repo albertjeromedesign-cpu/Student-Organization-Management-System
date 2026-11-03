@@ -84,6 +84,36 @@ test('member directory preserves exact stored titles and uses name tie-breakers'
   assert.match(memberQuery, /om\.user_id, om\.id/);
 });
 
+test('member directory combines validated role and status filters with its search query', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    queries.push({ sql, params });
+    if (sql.includes('COUNT(*) AS total')) return [[{ total: 1 }]];
+    return [[{
+      membership_id: 8,
+      user_id: 18,
+      membership_role: 'officer',
+      position_title: 'Treasurer',
+      membership_status: 'active',
+      first_name: 'Sam',
+      last_name: 'Student',
+      position_priority: 5,
+    }]];
+  });
+
+  const result = await getMembers(7, {
+    keyword: 'Sam',
+    membershipRole: 'officer',
+    membershipStatus: 'active',
+  });
+  const expectedParams = [7, '%Sam%', '%Sam%', '%Sam%', 'officer', 'active'];
+  assert.equal(result.totalCount, 1);
+  assert.deepEqual(result.filters, { membershipRole: 'officer', membershipStatus: 'active' });
+  assert.deepEqual(queries[0].params, expectedParams);
+  assert.match(queries[0].sql, /om\.membership_role = \? AND om\.membership_status = \?/);
+  assert.deepEqual(queries[1].params, [...expectedParams, 20, 0]);
+});
+
 test('public members directory filters inactive records and sorts positions before members', async (t) => {
   let memberQuery;
   t.mock.method(pool, 'execute', async (sql, params) => {

@@ -22,6 +22,7 @@ function directoryLocals({ members, keyword = '', page = 1, totalPages = 1, tota
     csrfToken: 'test-token',
     members,
     keyword,
+    filters: { membershipRole: '', membershipStatus: '' },
     page,
     totalPages,
     totalCount,
@@ -72,8 +73,8 @@ test('organization member directory renders search, statuses, permitted actions,
   assert.match(html, /\/members\/13\/role/);
   assert.match(html, /\/members\/13\/status/);
   assert.doesNotMatch(html, /No permitted action/);
-  assert.match(html, /href="\?page=1&amp;keyword=Alex"/);
-  assert.match(html, /href="\?page=3&amp;keyword=Alex"/);
+  assert.match(html, /href="\?page=1&amp;keyword=Alex&amp;membershipRole=&amp;membershipStatus="/);
+  assert.match(html, /href="\?page=3&amp;keyword=Alex&amp;membershipRole=&amp;membershipStatus="/);
   assert.match(html, /aria-current="page"/);
 });
 
@@ -86,8 +87,8 @@ test('organization member directory shows a clear empty search state without man
     }
   );
 
-  assert.match(html, /No members matched your search\./);
-  assert.match(html, /href="\/organizations\/7\/members">Clear search/);
+  assert.match(html, /No members matched your search or filters\./);
+  assert.match(html, /href="\/organizations\/7\/members">Clear search and filters/);
   assert.doesNotMatch(html, /\/members\/\d+\/role|\/members\/\d+\/status/);
   assert.doesNotMatch(html, /<table class="workspace-table organization-members__table">/);
 });

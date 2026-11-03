@@ -8,44 +8,22 @@
   </header>
 
   <section class="panel admin-filter-panel">
-    <form method="GET" action="/admin/users" class="admin-filters">
-      <label class="field">
-        <span>Search</span>
-        <input type="search" name="search" value="<%= filters.search %>" placeholder="Name, email, or student ID" />
-      </label>
-
-      <label class="field">
-        <span>Role</span>
-        <select name="role">
-          <option value="">All roles</option>
-          <% if (Array.isArray(roleOptions)) { %>
-            <% roleOptions.forEach(function(role) { %>
-              <option value="<%= role.name %>" <%= filters.role === role.name ? 'selected' : '' %>><%= role.name %></option>
-            <% }); %>
-          <% } %>
-        </select>
-      </label>
-
-      <label class="field">
-        <span>Status</span>
-        <select name="status">
-          <option value="">All statuses</option>
-          <% if (Array.isArray(accountStatuses)) { %>
-            <% accountStatuses.forEach(function(status) { %>
-              <option value="<%= status %>" <%= filters.status === status ? 'selected' : '' %>><%= status %></option>
-            <% }); %>
-          <% } %>
-        </select>
-      </label>
-
-      <div class="form-actions form-actions--inline">
-        <button type="submit" class="button button--primary button--small">Apply filters</button>
-        <a class="button button--secondary button--small" href="/admin/users">Reset</a>
-      </div>
+    <form method="GET" action="/admin/users" class="admin-filters" data-live-search-form data-live-search-target="#admin-users-results">
+      <%- include('../partials/live-search-controls', {
+        searchId: 'admin-user-search',
+        searchName: 'search',
+        searchLabel: 'Search users',
+        searchPlaceholder: 'Name, email, or student ID',
+        searchValue: filters.search,
+        searchFilters: [
+          { id: 'admin-user-role-filter', name: 'role', label: 'Role', value: filters.role, options: [{ value: '', label: 'All roles' }, ...(Array.isArray(roleOptions) ? roleOptions : []).map(function(role) { return { value: role.name, label: role.name }; })] },
+          { id: 'admin-user-status-filter', name: 'status', label: 'Account status', value: filters.status, options: [{ value: '', label: 'All statuses' }, ...(Array.isArray(accountStatuses) ? accountStatuses : []).map(function(status) { return { value: status, label: status }; })] },
+        ],
+      }) %>
     </form>
   </section>
 
-  <section class="panel">
+  <section class="panel" id="admin-users-results" data-live-search-results>
     <div class="table-scroll" role="region" aria-label="User accounts" tabindex="0">
       <table class="data-table">
         <thead>

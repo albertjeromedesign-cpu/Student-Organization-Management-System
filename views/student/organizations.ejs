@@ -1,12 +1,19 @@
-<% const sscOrganization = locals.sscOrganization || null; %>
+<% const sscOrganization = locals.sscOrganization || null; const organizationFilters = locals.filters || { organizationType: '' }; const availableOrganizationTypes = locals.organizationTypes || []; %>
 <div class="workspace-page organization-directory">
   <header class="workspace-page__heading"><div><p class="eyebrow">Campus community</p><h1>Student organizations</h1><p>Explore active recognized organizations and find a community that matches your interests.</p></div></header>
-  <form class="workspace-filter" method="GET" action="/student/organizations">
-    <label>Search organizations<input type="search" name="keyword" value="<%= keyword %>" maxlength="100" placeholder="Name, code, or description"></label>
-    <button class="button button--primary" type="submit">Search</button>
-    <% if (keyword) { %><a class="button button--secondary" href="/student/organizations">Clear</a><% } %>
+  <form class="workspace-filter system-search-form" method="GET" action="/student/organizations" data-live-search-form data-live-search-target="#organization-directory-results">
+    <%- include('../partials/live-search-controls', {
+      searchId: 'organization-directory-search',
+      searchName: 'keyword',
+      searchLabel: 'Search organizations',
+      searchPlaceholder: 'Name, code, or description',
+      searchValue: keyword,
+      searchFilters: [
+        { id: 'organization-type-filter', name: 'organizationType', label: 'Organization type', value: organizationFilters.organizationType, options: [{ value: '', label: 'All types' }, ...availableOrganizationTypes.map(function(type) { return { value: type, label: type }; })] },
+      ],
+    }) %>
   </form>
-  <section aria-live="polite">
+  <section id="organization-directory-results" data-live-search-results aria-live="polite">
     <p class="caption"><%= Number(totalCount).toLocaleString() %> active organization<%= totalCount === 1 ? '' : 's' %></p>
     <% if (sscOrganization || organizations.length) { %>
       <% if (sscOrganization) { %>
@@ -22,9 +29,9 @@
         </div>
       <% } %>
       <% if (totalPages > 1) { %><nav class="workspace-actions" aria-label="Organization pages">
-        <% if (page > 1) { %><a class="button button--secondary" href="/student/organizations?<%= new URLSearchParams({ keyword, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %>
+        <% if (page > 1) { %><a class="button button--secondary" data-live-search-page href="/student/organizations?<%= new URLSearchParams({ keyword, organizationType: organizationFilters.organizationType, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %>
         <span class="caption">Page <%= page %> of <%= totalPages %></span>
-        <% if (page < totalPages) { %><a class="button button--secondary" href="/student/organizations?<%= new URLSearchParams({ keyword, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %>
+        <% if (page < totalPages) { %><a class="button button--secondary" data-live-search-page href="/student/organizations?<%= new URLSearchParams({ keyword, organizationType: organizationFilters.organizationType, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %>
       </nav><% } %>
     <% } else { %><section class="bento-card workspace-empty"><h2>No organizations found</h2><p>Try another search, or check back later.</p></section><% } %>
   </section>

@@ -1,3 +1,9 @@
+<% const minuteYears = Array.from(new Set(minutes.map(function(item) { return item.meeting_date instanceof Date ? item.meeting_date.toISOString().slice(0, 4) : String(item.meeting_date).slice(0, 4); }))).sort().reverse(); %>
+<% const minuteUploaders = Array.from(new Set(minutes.map(function(item) { return item.creator_name || 'Former account'; }))).sort(); %>
+<% const minuteSearchFilters = [
+  { id: 'meeting-minutes-year-filter', name: 'year', label: 'Meeting year', value: 'all', resetValue: 'all', local: 'year', options: [{ value: 'all', label: 'All years' }, ...minuteYears.map(function(year) { return { value: year, label: year }; })] },
+  { id: 'meeting-minutes-uploader-filter', name: 'uploader', label: 'Uploaded by', value: 'all', resetValue: 'all', local: 'uploader', options: [{ value: 'all', label: 'Anyone' }, ...minuteUploaders.map(function(uploader) { return { value: uploader, label: uploader }; })] },
+]; %>
 <div class="workspace-page workspace-page--with-nav">
   <header class="workspace-page__heading">
     <div><p class="eyebrow"><%= organization.name %></p><h1>Meetings</h1><p>Official meeting minutes uploaded for this organization.</p></div>
@@ -7,14 +13,30 @@
 
   <% if (minutes.length) { %>
     <section class="bento-card workspace-panel">
+      <div class="organization-document-toolbar organization-minutes-search">
+        <%- include('../partials/live-search-controls', {
+          searchId: 'organization-minutes-search',
+          searchName: 'minutesSearch',
+          searchLabel: 'Search meeting minutes',
+          searchPlaceholder: 'Search meeting minutes',
+          searchDataAttribute: 'data-meeting-minutes-search',
+          searchDescribedBy: 'organization-minutes-search-results',
+          searchFilters: minuteSearchFilters,
+        }) %>
+        <div class="organization-document-toolbar__meta">
+          <span id="organization-minutes-search-results" class="caption" role="status" aria-live="polite" data-meeting-minutes-search-results><%= minutes.length %> <%= minutes.length === 1 ? 'meeting' : 'meetings' %></span>
+        </div>
+      </div>
       <div class="workspace-table-wrap">
         <table class="workspace-table">
           <thead><tr><th scope="col">Meeting</th><th scope="col">Meeting date</th><th scope="col">Document</th><th scope="col">Uploaded by</th><th scope="col">Actions</th></tr></thead>
           <tbody>
             <% minutes.forEach(function(item) { %>
-              <tr>
+              <% const meetingDate = item.meeting_date instanceof Date ? item.meeting_date.toISOString().slice(0, 10) : String(item.meeting_date).slice(0, 10); %>
+              <% const meetingDateLabel = new Date(`${meetingDate}T00:00:00`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }); %>
+              <tr data-searchable-meeting-minute data-meeting-date-year="<%= meetingDate.slice(0, 4) %>" data-meeting-uploader="<%= item.creator_name || 'Former account' %>" data-meeting-search-text="<%= [item.title, item.original_filename || 'Legacy text record', meetingDate, meetingDateLabel, item.creator_name || 'Former account', item.created_at || '', item.updated_at || ''].join(' ') %>">
                 <td><strong><%= item.title %></strong></td>
-                <td><%= item.meeting_date instanceof Date ? item.meeting_date.toISOString().slice(0, 10) : String(item.meeting_date).slice(0, 10) %></td>
+                <td><%= meetingDate %></td>
                 <td><%= item.original_filename || 'Legacy text record' %></td>
                 <td><%= item.creator_name || 'Former account' %></td>
                 <td>
@@ -31,6 +53,7 @@
           </tbody>
         </table>
       </div>
+      <p class="workspace-empty organization-minutes-search__empty" data-meeting-minutes-empty hidden>No meeting minutes match your search.</p>
     </section>
   <% } else { %>
     <section class="bento-card workspace-empty">
