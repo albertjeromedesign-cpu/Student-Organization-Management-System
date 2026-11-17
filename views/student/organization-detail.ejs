@@ -11,7 +11,22 @@
   <%- include('../organization/partials/branding-header', { organization, canManageBranding: typeof canManageBranding !== 'undefined' && canManageBranding, brandingAction: typeof brandingAction !== 'undefined' ? brandingAction : '', brandingReturnTo: typeof brandingReturnTo !== 'undefined' ? brandingReturnTo : `/student/organizations/${organization.id}` }) %>
   <header class="workspace-page__heading">
     <div><p class="eyebrow"><%= organization.organization_code %></p><h1><%= organization.name %></h1><p><%= organization.description || 'This recognized organization has not added a description yet.' %></p></div>
-    <a class="button button--secondary" href="/student/organizations">Organization directory</a>
+    <div class="workspace-actions">
+      <a class="button button--secondary" href="/student/organizations">Organization directory</a>
+      <% if (!locals.currentUser) { %>
+        <a class="button button--primary" href="/login?returnTo=<%= encodeURIComponent(`/student/organizations/${organization.id}`) %>">Follow</a>
+      <% } else if (typeof isFollowingOrganization !== 'undefined' && isFollowingOrganization) { %>
+        <form class="organization-follow-form" action="/student/organizations/<%= organization.id %>/unfollow" method="POST">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button class="button button--secondary organization-follow-button" type="submit" aria-pressed="true" aria-label="Unfollow <%= organization.name %>" title="Click to unfollow this organization"><%- include('../partials/nav-icon', { name: 'bell' }) %>Following</button>
+        </form>
+      <% } else { %>
+        <form class="organization-follow-form" action="/student/organizations/<%= organization.id %>/follow" method="POST">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button class="button button--primary" type="submit" aria-pressed="false">Follow</button>
+        </form>
+      <% } %>
+    </div>
   </header>
   <section class="workspace-grid">
     <article class="bento-card workspace-panel">

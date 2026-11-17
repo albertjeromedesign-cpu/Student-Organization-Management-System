@@ -1720,6 +1720,13 @@
   letter-spacing: -0.035em;
 }
 
+.organization-follow-form {
+  margin: 0;
+}
+
+.organization-follow-button {
+  gap: 8px;
+}
 
 
 .workspace-panel {

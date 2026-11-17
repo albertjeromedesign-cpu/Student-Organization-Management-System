@@ -21,6 +21,8 @@ router.get('/organizations', organizationsController.listOrganizations);
 router.get('/organizations/:id/members/:academicYearId', organizationsController.showOrganizationMembers);
 router.get('/organizations/:id/members', organizationsController.showOrganizationMembers);
 router.get('/organizations/:id', organizationsController.showOrganizationDetail);
+router.post('/organizations/:id/follow', requireAuth, organizationsController.processFollowOrganization);
+router.post('/organizations/:id/unfollow', requireAuth, organizationsController.processUnfollowOrganization);
 router.get('/organizations/:id/documents/:documentId/download', organizationsController.downloadPublicDocument);
 router.get('/organizations/:id/documents/:documentId', organizationsController.openPublicDocument);
 

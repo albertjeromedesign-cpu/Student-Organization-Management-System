@@ -65,6 +65,7 @@ function createConnection({
     mime_type: 'application/pdf',
   }],
   notificationRecipients = [{ id: 41 }],
+  followerRows = [],
 } = {}) {
   const statements = [];
   const connection = {
@@ -119,6 +120,7 @@ function createConnection({
         }))];
       }
       if (sql.includes('SELECT DISTINCT u.id')) return [notificationRecipients];
+      if (sql.includes('FROM organization_follows f')) return [followerRows];
       if (sql.includes('INSERT INTO event_review_history')) return [{ insertId: 900 }];
       return [{ affectedRows: 1, insertId: 901 }];
     },
@@ -210,6 +212,7 @@ test('saving an event draft does not require a supporting document or publish th
   assert.ok(insert.sql.includes('NULL, NULL'));
   assert.ok(!statements.some(({ sql }) => sql.includes('INSERT INTO event_approved_proposal_documents')));
   assert.ok(!statements.some(({ sql }) => sql.includes('publication_approved_at = CURRENT_TIMESTAMP')));
+  assert.ok(!statements.some(({ sql }) => sql.includes('FROM organization_follows f')));
   assert.ok(statements.some(({ sql, params }) =>
     sql.includes('INSERT INTO event_review_history') && params.includes('draft_saved')
   ));
@@ -461,6 +464,7 @@ test('event creation requires an existing document from the current organization
 test('event creation publishes with an approved organization document and has no proposal linkage', async (t) => {
   const { connection, statements } = createConnection({
     permissionRows: [],
+    followerRows: [{ user_id: 71, organization_name: 'Council' }],
   });
   mockConnection(t, connection);
 
@@ -476,10 +480,39 @@ test('event creation publishes with an approved organization document and has no
   assert.ok(statements.some(({ sql }) => sql.includes('INSERT INTO event_approved_proposal_documents')));
   assert.ok(statements.some(({ sql }) => sql.includes('INSERT INTO event_review_history')));
   assert.ok(statements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')));
+  const followerNotification = statements.find(({ sql, params }) =>
+    sql.includes('INSERT INTO notifications') && params.includes('organization_event_published')
+  );
+  assert.ok(followerNotification);
+  assert.equal(followerNotification.params[0], 71);
+  assert.equal(followerNotification.params[4], 'event');
+  assert.equal(followerNotification.params[5], '901');
+  assert.equal(followerNotification.params[6], '/student/activities/901');
+  assert.equal(followerNotification.params[7], 'organization-follow:event:7:901:71');
+});
+
+test('editing an already published event does not notify its followers again', async (t) => {
+  const { connection, statements } = createConnection({
+    permissionRows: [],
+    draftRows: [{ id: 21, status: 'published', poster_path: null }],
+    followerRows: [{ user_id: 71, organization_name: 'Council' }],
+  });
+  mockConnection(t, connection);
+
+  await saveOrganizationEvent({
+    organizationId: 7,
+    eventId: 21,
+    actorId: 33,
+    values: validEventValues,
+    approvedEventDocumentId: '52',
+  });
+
+  assert.ok(!statements.some(({ sql }) => sql.includes('FROM organization_follows f')));
 });
 
 test('event submission requires an approved event document and does not read proposal records', async (t) => {
   const { connection, statements } = createConnection({
+    followerRows: [{ user_id: 71, organization_name: 'Council' }],
     eventRows: [{
       id: 21,
       title: 'Student Forum',
@@ -502,6 +535,9 @@ test('event submission requires an approved event document and does not read pro
   assert.ok(statements.some(({ sql }) => sql.includes("UPDATE events SET status = 'published'")));
   assert.ok(statements.some(({ sql }) => sql.includes('FROM event_approved_proposal_documents')));
   assert.ok(!statements.some(({ sql }) => sql.includes('event_proposals')));
+  assert.ok(statements.some(({ sql, params }) =>
+    sql.includes('INSERT INTO notifications') && params.includes('organization_event_published')
+  ));
 });
 
 test('an existing same-organization repository document can be linked to an event', async (t) => {
@@ -1087,6 +1123,7 @@ test('direct event publication requests enforce the recorded organization positi
         return [[{ id: 52, stored_filename: 'proposal.pdf', original_filename: 'proposal.pdf', mime_type: 'application/pdf' }]];
       }
       if (sql.includes('SELECT DISTINCT u.id')) return [[]];
+      if (sql.includes('FROM organization_follows f')) return [[]];
       if (sql.includes('INSERT INTO event_review_history')) return [{ insertId: 900 }];
       return [{ affectedRows: 1, insertId: 901 }];
     },
@@ -1293,7 +1330,9 @@ test('publication review disables approval and explains when its supporting docu
 });
 
 test('authorized System Administrators can approve and return publication requests with history without proposal approval', async (t) => {
-  const approved = createConnection();
+  const approved = createConnection({
+    followerRows: [{ user_id: 71, organization_name: 'Council' }],
+  });
   mockConnection(t, approved.connection);
   assert.deepEqual(
     await transitionEventPublication({
@@ -1313,7 +1352,13 @@ test('authorized System Administrators can approve and return publication reques
   assert.ok(approved.statements.some(({ sql, params }) =>
     sql.includes('INSERT INTO notifications') && params.includes('event_publication_approved')
   ));
+  assert.ok(approved.statements.some(({ sql, params }) =>
+    sql.includes('INSERT INTO notifications') && params.includes('organization_event_published')
+  ));
 
+  const followerQueryCount = approved.statements.filter(({ sql }) =>
+    sql.includes('FROM organization_follows f')
+  ).length;
   const returned = approved;
   await assert.rejects(
     transitionEventPublication({
@@ -1341,6 +1386,9 @@ test('authorized System Administrators can approve and return publication reques
   assert.ok(returned.statements.some(({ sql, params }) =>
     sql.includes('INSERT INTO notifications') && params.includes('event_publication_returned')
   ));
+  assert.equal(returned.statements.filter(({ sql }) =>
+    sql.includes('FROM organization_follows f')
+  ).length, followerQueryCount);
 });
 
 test('an administrator can return a pending event even when its document is missing', async (t) => {

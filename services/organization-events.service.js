@@ -5,6 +5,7 @@ const { pool } = require('../config/database');
 const { DOCUMENT_TYPES, isValidDocumentContent, resolveStoredDocumentPath } = require('../utils/document-files');
 const { logAuditEvent } = require('./audit.service');
 const { createNotification } = require('./notification.service');
+const { notifyOrganizationFollowers } = require('./organization-follow.service');
 const { toSqlDateTime } = require('../utils/organization-validation');
 const { canEditEvent, getEventTransition } = require('../utils/event-workflow');
 const { shiftCalendarMonth } = require('../utils/calendar');
@@ -368,6 +369,16 @@ async function saveOrganizationEvent({
       previousStatus, newStatus: 'published',
       comment: `Approved Event Document #${currentDocumentId} attached.`,
     });
+    if (!eventId || previousStatus !== 'published') {
+      await notifyOrganizationFollowers({
+        organizationId,
+        contentType: 'event',
+        contentId: savedEventId,
+        contentTitle: values.title,
+        destinationPath: `/student/activities/${savedEventId}`,
+        connection,
+      });
+    }
     await connection.commit();
     return { eventId: savedEventId, previousPosterPath };
   } catch (error) {
@@ -808,6 +819,14 @@ async function submitOrganizationEvent({ organizationId, eventId, actorId, ipAdd
       details: { organizationId, documentId: documents[0].id, previousStatus: event.status },
       ipAddress, connection,
     });
+    await notifyOrganizationFollowers({
+      organizationId,
+      contentType: 'event',
+      contentId: eventId,
+      contentTitle: event.title,
+      destinationPath: `/student/activities/${eventId}`,
+      connection,
+    });
     await connection.commit();
     return { eventId, status: newStatus };
   } catch (error) {
@@ -897,6 +916,16 @@ async function transitionEventPublication({ eventId, actorId, action, comment, i
     });
     event.historyId = historyResult.insertId;
     await notifyOrganizationReviewResult(connection, event, eventId, action === 'approve' ? 'approved' : 'returned', normalizedComment);
+    if (action === 'approve') {
+      await notifyOrganizationFollowers({
+        organizationId: event.organization_id,
+        contentType: 'event',
+        contentId: eventId,
+        contentTitle: event.title,
+        destinationPath: `/student/activities/${eventId}`,
+        connection,
+      });
+    }
     await logAuditEvent({
       actorUserId: actorId,
       action: `admin.event_publication.${action === 'approve' ? 'approved' : 'returned'}`,

@@ -147,6 +147,16 @@ CREATE TABLE IF NOT EXISTS `organization_members` (
   CONSTRAINT `fk_org_members_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `organization_follows` (
+  `organization_id` INT NOT NULL,
+  `user_id` BIGINT NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`organization_id`, `user_id`),
+  INDEX `idx_organization_follows_user` (`user_id`, `organization_id`),
+  CONSTRAINT `fk_organization_follows_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_organization_follows_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Organization member directories are explicitly maintained per academic year.
 CREATE TABLE IF NOT EXISTS `organization_academic_years` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,

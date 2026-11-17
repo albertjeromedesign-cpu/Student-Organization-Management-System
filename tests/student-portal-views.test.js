@@ -118,6 +118,7 @@ test('student portal views render their populated and empty states', async () =>
       assert.match(html, /event-poster-placeholder\.svg/);
     }
     if (view === 'organization-detail') {
+      assert.match(html, /href="\/login\?returnTo=%2Fstudent%2Forganizations%2F4">Follow<\/a>/);
       assert.match(html, /Sign in to apply/);
       assert.doesNotMatch(html, /action="\/student\/organizations\/4\/apply"/);
       assert.match(html, /<h2 id="member-directory-heading">Officers<\/h2>/);
@@ -132,6 +133,17 @@ test('student portal views render their populated and empty states', async () =>
       });
       assert.match(authenticatedHtml, /Join Organization/);
       assert.match(authenticatedHtml, /action="\/student\/organizations\/4\/apply"/);
+      assert.match(authenticatedHtml, /action="\/student\/organizations\/4\/follow"/);
+      const followingHtml = await ejs.renderFile(file, {
+        ...locals,
+        currentUser: { roles: ['student'] },
+        isFollowingOrganization: true,
+      });
+      assert.match(followingHtml, /action="\/student\/organizations\/4\/unfollow"/);
+      const followingButton = followingHtml.match(/<button class="button button--secondary organization-follow-button"[\s\S]*?<\/button>/)[0];
+      assert.match(followingButton, /aria-pressed="true"/);
+      assert.match(followingButton, /<svg class="nav-icon"[\s\S]*?<\/svg>\s*Following/);
+      assert.match(followingHtml, /action="\/student\/organizations\/4\/apply"/);
     }
     if (view === 'organization-members') {
       assert.match(html, /2025-2026/);

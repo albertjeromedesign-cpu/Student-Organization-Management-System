@@ -999,6 +999,8 @@ test('guest account actions require login and preserve a same-site page destinat
     '/student/activities/1/cancel-registration',
     '/student/organizations/1/apply',
     '/student/organizations/1/withdraw-application',
+    '/student/organizations/1/follow',
+    '/student/organizations/1/unfollow',
     '/student/profile',
   ]) {
     const protectedAction = await request(app).post(destination);

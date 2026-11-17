@@ -13,6 +13,12 @@ const {
 const directoryService = require('../services/organization-academic-year.service');
 const { isPublicRelationsOfficer } = require('../services/organization-branding.service');
 const { sendDocumentFile } = require('../utils/document-files');
+const {
+  OrganizationFollowError,
+  isOrganizationFollowedByUser,
+  followOrganization,
+  unfollowOrganization,
+} = require('../services/organization-follow.service');
 
 function idOr404(value, label) {
   const id = Number(value);
@@ -66,6 +72,9 @@ async function showOrganizationDetail(req, res, next) {
       });
     }
     const documents = await listPublicOrganizationDocuments(organization.id);
+    const isFollowingOrganization = req.currentUser
+      ? await isOrganizationFollowedByUser(organization.id, req.currentUser.id)
+      : false;
 
     res.renderPage('student/organization-detail', {
       pageTitle: `${organization.name}`,
@@ -75,6 +84,7 @@ async function showOrganizationDetail(req, res, next) {
       extraScripts: ['/js/organization-document-search.js'],
       organization,
       directoryUrl: `/student/organizations/${organization.id}/members`,
+      isFollowingOrganization,
       documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),
       documents,
       canManageBranding: organization.user_membership_status === 'active' &&
@@ -84,6 +94,39 @@ async function showOrganizationDetail(req, res, next) {
     });
   } catch (error) {
     next(error);
+  }
+}
+
+function handleOrganizationFollowError(error, res, next) {
+  if (
+    (error instanceof WorkspaceError || error instanceof OrganizationFollowError)
+    && error.status === 404
+  ) {
+    return res.status(404).renderPage('pages/404', {
+      pageTitle: 'Organization Not Found',
+      pageDescription: 'The requested student organization does not exist or is currently inactive.',
+    });
+  }
+  return next(error);
+}
+
+async function processFollowOrganization(req, res, next) {
+  try {
+    const organizationId = idOr404(req.params.id, 'Organization');
+    await followOrganization(organizationId, req.currentUser.id);
+    return res.redirect(`/student/organizations/${organizationId}`);
+  } catch (error) {
+    return handleOrganizationFollowError(error, res, next);
+  }
+}
+
+async function processUnfollowOrganization(req, res, next) {
+  try {
+    const organizationId = idOr404(req.params.id, 'Organization');
+    await unfollowOrganization(organizationId, req.currentUser.id);
+    return res.redirect(`/student/organizations/${organizationId}`);
+  } catch (error) {
+    return handleOrganizationFollowError(error, res, next);
   }
 }
 
@@ -169,6 +212,8 @@ async function downloadPublicDocument(req, res, next) {
 module.exports = {
   listOrganizations,
   showOrganizationDetail,
+  processFollowOrganization,
+  processUnfollowOrganization,
   showOrganizationMembers,
   openPublicDocument,
   downloadPublicDocument,
