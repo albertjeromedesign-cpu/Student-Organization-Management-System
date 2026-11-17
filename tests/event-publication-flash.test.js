@@ -51,7 +51,6 @@ for (const { view, locals } of pageFixtures) {
         extraScripts: [],
         activeNav: 'admin-event-publications',
         currentPath: '/admin/event-publications',
-        breadcrumbs: [],
         flash: { type, message: flashMessage },
         body,
       });

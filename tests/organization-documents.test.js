@@ -526,10 +526,9 @@ test("legacy truncated document references resolve without changing original fil
   );
 });
 
-test("student organization page renders all three public categories and document actions", async () => {
+test("student organization page uses workspace document browsing patterns for public files", async () => {
   const file = path.join(root, "views", "student", "organization-detail.ejs");
-  const category = DOCUMENT_CATEGORIES[0];
-  const html = await ejs.renderFile(file, {
+  const renderOptions = {
     pageTitle: "Organization",
     csrfToken: "test-csrf",
     documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({
@@ -539,13 +538,32 @@ test("student organization page renders all three public categories and document
     documents: [
       {
         id: 31,
-        category: category.value,
+        category: "treasurer_files",
         original_filename: "budget.pdf",
         mime_type: "application/pdf",
         file_size: 1024,
         uploader_name: "Finance Officer",
         created_at: new Date("2026-10-20T08:00:00Z"),
+        updated_at: new Date("2026-10-21T08:00:00Z"),
         description: "Approved financial file",
+      },
+      {
+        id: 32,
+        category: "legislative_files",
+        original_filename: "resolution.docx",
+        mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        file_size: 2048,
+        uploader_name: "Internal Affairs Officer",
+        created_at: new Date("2026-10-19T08:00:00Z"),
+      },
+      {
+        id: 33,
+        category: "secretary_files",
+        original_filename: "minutes.pdf",
+        mime_type: "application/pdf",
+        file_size: 512,
+        uploader_name: "Secretary",
+        created_at: new Date("2026-10-18T08:00:00Z"),
       },
     ],
     organization: {
@@ -560,70 +578,64 @@ test("student organization page renders all three public categories and document
       organization_type: "supreme_student_council",
       upcomingEvents: [],
     },
-  });
+  };
+  const html = await ejs.renderFile(file, renderOptions);
 
   assert.match(html, /Treasurer Files/);
   assert.match(html, /Legislative Files/);
   assert.match(html, /Secretary Files/);
-  assert.match(html, /data-document-folder-root/);
-  assert.match(html, /data-document-categories="[^"]*treasurer_files[^"]*"/);
-  assert.match(html, /1 document/);
-  assert.match(html, /data-folder-contents="treasurer_files"[^>]*hidden/);
+  assert.match(html, /PUBLIC STUDENT ACCESS/);
+  assert.match(html, /<h2 id="public-documents-heading">Organization Documents<\/h2>/);
+  assert.match(html, /Browse and download official organization files without joining the organization\./);
+  assert.match(html, /data-document-category-filter="all"/);
+  assert.match(html, /data-document-category-filter="treasurer_files"/);
+  assert.match(html, /data-document-category-filter="legislative_files"/);
+  assert.match(html, /data-document-category-filter="secretary_files"/);
+  assert.match(html, /Treasurer Files<\/span>[\s\S]*?1 file · 1 KB/);
+  assert.match(html, /Legislative Files<\/span>[\s\S]*?1 file · 2 KB/);
+  assert.match(html, /Secretary Files<\/span>[\s\S]*?1 file · 512 B/);
+  assert.match(html, /data-document-search-input/);
+  assert.match(html, /data-document-type-filter/);
+  assert.match(html, /data-document-date-filter/);
+  assert.match(html, /<th scope="col">Name<\/th>[\s\S]*?<th scope="col">Category<\/th>[\s\S]*?<th scope="col">Uploaded By<\/th>[\s\S]*?<th scope="col">Updated<\/th>[\s\S]*?<th scope="col">Size<\/th>[\s\S]*?<th scope="col">Actions<\/th>/);
   assert.match(html, /budget\.pdf/);
   assert.match(html, /Approved financial file/);
-  assert.match(html, /\/student\/organizations\/7\/documents\/31">View/);
+  assert.match(html, /href="\/student\/organizations\/7\/documents\/31"[\s\S]*?budget\.pdf/);
   assert.match(
     html,
     /\/student\/organizations\/7\/documents\/31\/download">Download/,
   );
+  assert.match(html, /data-label="Uploaded By">Finance Officer<\/td>/);
+  assert.match(html, /data-label="Updated">Oct 21, 2026<\/td>/);
+  assert.match(html, /data-label="Size">1 KB<\/td>/);
+  assert.match(html, /href="\/student\/organizations\/7\/documents\/31" target="_blank" rel="noopener">View<\/a>/);
+  assert.match(html, /data-document-search-empty[^>]*data-empty-message="No public organization documents are available yet\."/);
+  assert.doesNotMatch(html, /data-document-folder-root|folder-float|organization-document-list/);
   assert.doesNotMatch(html, /Upload file|Archive/);
 
-  const folderScript = await fs.readFile(
-    path.join(root, "public", "js", "student-organization-documents.js"),
-    "utf8",
-  );
-  assert.match(folderScript, /organization-document-category-selected/);
-  assert.match(folderScript, /data-back-to-folders/);
-  const folderEntry = await fs.readFile(
-    path.join(root, "client", "public-organization-documents.js"),
-    "utf8",
-  );
-  assert.match(folderEntry, /trigger:\s*'hover'/);
-  assert.match(folderEntry, /label:\s*'Organization Documents'/);
-  assert.match(folderEntry, /mountFolderFloat/);
-  assert.match(folderEntry, /organization-document-category-selected/);
-  assert.match(folderEntry, /ResizeObserver/);
-  assert.doesNotMatch(folderEntry, /from ['"]react|createRoot|<FolderFloat/);
-  const folderComponent = await fs.readFile(
-    path.join(root, "components", "FolderFloat.js"),
-    "utf8",
-  );
-  assert.match(folderComponent, /Engine\.update/);
   const controller = await fs.readFile(
     path.join(root, "controllers", "organizations.controller.js"),
     "utf8",
   );
-  assert.match(controller, /'\/js\/public-organization-documents\.css'/);
-  assert.match(controller, /'\/js\/public-organization-documents\.js'/);
+  assert.match(controller, /extraScripts: \['\/js\/organization-document-search\.js'\]/);
+  assert.doesNotMatch(controller, /student-organization-documents|public-organization-documents\.js/);
   const stylesheet = await fs.readFile(
     path.join(root, "public", "css", "organization.css"),
     "utf8",
   );
   assert.match(
     stylesheet,
-    /\.organization-document-folder-float-root\s*\{[^}]*width:\s*100%;[^}]*min-height:\s*360px;/,
+    /\.organization-documents-public \.workspace-page__heading h2\s*\{[^}]*font-size:\s*var\(--text-h1\);/,
   );
-  assert.match(
-    stylesheet,
-    /\.organization-document-folders\[hidden\]\s*\{[^}]*display:\s*none;/,
-  );
-  const floatStylesheet = await fs.readFile(
-    path.join(root, "components", "FolderFloat.css"),
-    "utf8",
-  );
-  assert.match(floatStylesheet, /\.folder-float__trigger/);
-  assert.match(floatStylesheet, /\.folder-float__item/);
-  assert.doesNotMatch(stylesheet, /\.organization-document-folder__trigger/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-folders\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-table-wrap\s*\{[^}]*overflow:\s*auto;/);
+
+  const emptyHtml = await ejs.renderFile(file, {
+    ...renderOptions,
+    documents: [],
+  });
+  assert.match(emptyHtml, /No public organization documents are available yet\./);
+  assert.match(emptyHtml, /data-document-category-filter="treasurer_files"/);
 });
 
 test("organization document workspace renders real category folders, recent files, and searchable rows", async () => {
@@ -1360,6 +1372,7 @@ test("public document queries include only active-organization public categories
 
   assert.equal(documents[0].category, "treasurer_files");
   assert.deepEqual(listQuery.params, [7]);
+  assert.match(listQuery.sql, /d\.updated_at/);
   assert.match(listQuery.sql, /o\.organization_status = 'active'/);
   assert.match(listQuery.sql, /d\.archived_at IS NULL/);
   assert.match(listQuery.sql, /d\.visibility = 'organization'/);

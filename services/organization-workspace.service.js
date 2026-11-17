@@ -1429,7 +1429,7 @@ async function listDocuments(organizationId, membershipRole) {
 async function listPublicOrganizationDocuments(organizationId) {
   const [rows] = await pool.execute(
     `SELECT d.id, d.category, d.original_filename, d.mime_type, d.file_size,
-            d.description, d.created_at,
+            d.description, d.created_at, d.updated_at,
             CONCAT(u.first_name, ' ', u.last_name) AS uploader_name
      FROM organization_documents d
      INNER JOIN organizations o ON o.id = d.organization_id

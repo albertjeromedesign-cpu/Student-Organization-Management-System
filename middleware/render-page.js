@@ -1,6 +1,6 @@
 const DEFAULT_DESCRIPTION =
   'CSPC ORBIT is a Student Organization Management System for Camarines Sur Polytechnic Colleges, designed to help student organizations coordinate responsibilities, organize information, and follow structured workflows.';
-const { resolveActiveNav, resolveBreadcrumbs } = require('../utils/navigation');
+const { resolveActiveNav } = require('../utils/navigation');
 
 /**
  * Adds res.renderPage(view, options, onError).
@@ -29,10 +29,6 @@ function renderPage(req, res, next) {
       ...options,
       activeNav: resolveActiveNav(req.originalUrl || requestPath) || options.activeNav || res.locals.activeNav || null,
       currentPath: requestPath,
-      breadcrumbs: options.breadcrumbs || resolveBreadcrumbs(
-        requestPath,
-        options.currentUser || res.locals.currentUser
-      ),
     };
 
     res.render(view, locals, (viewError, body) => {

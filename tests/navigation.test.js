@@ -12,7 +12,7 @@ const studentRouter = require('../routes/student.routes');
 const notificationRouter = require('../routes/notifications.routes');
 const organizationsController = require('../controllers/organizations.controller');
 const renderPage = require('../middleware/render-page');
-const { resolveActiveNav, resolveBreadcrumbs } = require('../utils/navigation');
+const { resolveActiveNav } = require('../utils/navigation');
 const auditService = require('../services/audit.service');
 
 const root = path.join(__dirname, '..');
@@ -68,62 +68,6 @@ test('navigation active states follow routes for all portal roles', () => {
   }
   assert.equal(resolveActiveNav('/organizations/7/settings'), null);
   assert.equal(resolveActiveNav('/unknown'), null);
-
-  assert.deepEqual(
-    resolveBreadcrumbs('/organizations/9/proposals/7', {
-      memberships: [{ organization_id: 9, organization_name: 'College Student Council' }],
-    }),
-    [
-      { label: 'College Student Council', href: '/organizations/9/workspace' },
-      { label: 'Activity record', href: null },
-      { label: 'Activity record #7', href: null },
-    ]
-  );
-  assert.deepEqual(resolveBreadcrumbs('/'), []);
-  assert.deepEqual(resolveBreadcrumbs('/ssc/dashboard'), [{ label: 'Dashboard', href: null }]);
-  assert.deepEqual(
-    resolveBreadcrumbs('/student/organizations/4/members/12'),
-    [
-      { label: 'Student portal', href: '/student/dashboard' },
-      { label: 'Organization #4', href: '/student/organizations/4' },
-      { label: 'Members', href: null },
-    ]
-  );
-  assert.deepEqual(
-    resolveBreadcrumbs('/organizations/9/my-tasks', {
-      memberships: [{ organization_id: 9, organization_name: 'College Student Council' }],
-    }),
-    [
-      { label: 'College Student Council', href: '/organizations/9/workspace' },
-      { label: 'My Tasks', href: null },
-    ]
-  );
-  assert.deepEqual(
-    resolveBreadcrumbs('/organizations/9/tasks', {
-      memberships: [{ organization_id: 9, organization_name: 'College Student Council' }],
-    }),
-    [
-      { label: 'College Student Council', href: '/organizations/9/workspace' },
-      { label: 'Tasks', href: null },
-    ]
-  );
-  assert.deepEqual(
-    resolveBreadcrumbs('/organizations/9/tasks/4', {
-      memberships: [{ organization_id: 9, organization_name: 'College Student Council' }],
-    }),
-    [
-      { label: 'College Student Council', href: '/organizations/9/workspace' },
-      { label: 'Tasks', href: '/organizations/9/tasks' },
-      { label: 'Task #4', href: null },
-    ]
-  );
-  assert.deepEqual(
-    resolveBreadcrumbs('/some-section/4/tasks'),
-    [
-      { label: 'Some Section', href: '/some-section' },
-      { label: 'Tasks', href: null },
-    ]
-  );
 });
 
 test('shared system type branding stays compact and on one line responsively', async () => {
@@ -135,31 +79,6 @@ test('shared system type branding stays compact and on one line responsively', a
   assert.match(componentCss, /\.brand__subtitle\s*\{[^}]*font-size:\s*9px;[^}]*line-height:\s*1\.1;[^}]*white-space:\s*nowrap;/);
   assert.match(responsiveCss, /\.brand__text\s*\{\s*max-width:\s*none;/);
   assert.doesNotMatch(responsiveCss, /\.brand__subtitle\s*\{\s*display:\s*none;/);
-});
-
-test('shared breadcrumbs omit unknown numeric placeholders and retain valid navigation labels', () => {
-  const user = {
-    memberships: [{ organization_id: 9, organization_name: 'College Student Council' }],
-  };
-  const paths = [
-    ['/student/dashboard', 'Dashboard'],
-    ['/organizations/9/workspace', 'College Student Council'],
-    ['/organizations/9/documents', 'Documents'],
-    ['/organizations/9/calendar', 'Calendar'],
-    ['/organizations/9/tasks', 'Tasks'],
-  ];
-
-  for (const [pathname, lastLabel] of paths) {
-    const breadcrumbs = resolveBreadcrumbs(pathname, user);
-    assert.equal(breadcrumbs[breadcrumbs.length - 1].label, lastLabel, pathname);
-    assert.ok(breadcrumbs.every((crumb) => !/^Record #\d+$/.test(crumb.label)), pathname);
-  }
-
-  const unknownNumericSegment = resolveBreadcrumbs('/some-section/4/tasks');
-  assert.deepEqual(unknownNumericSegment, [
-    { label: 'Some Section', href: '/some-section' },
-    { label: 'Tasks', href: null },
-  ]);
 });
 
 test('organization planning management routes are removed while retained record details remain available', async () => {
@@ -571,7 +490,7 @@ test('organization workspace modules omit the global footer while other pages re
   for (const currentPath of otherPaths) {
     const html = await renderLayout(currentPath);
     assert.match(html, /class="site-footer"/, currentPath);
-    assert.match(html, /class="breadcrumbs"/, currentPath);
+    assert.doesNotMatch(html, /class="breadcrumbs"|aria-label="Breadcrumb"/, currentPath);
     assert.doesNotMatch(html, /class="container[^"]*container--workspace/, currentPath);
     // landing page (/) keeps its full container; every other page gets container--app
     if (currentPath === '/') {

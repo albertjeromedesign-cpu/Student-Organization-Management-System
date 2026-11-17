@@ -8,6 +8,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const emptyState = document.querySelector('[data-document-search-empty]');
   const filesTitle = document.querySelector('[data-document-files-title]');
   const filesRegion = document.querySelector('[data-document-files-region]');
+  const noDocumentsMessage = emptyState?.dataset?.emptyMessage || 'No documents are available to your organization role.';
   const folderCards = Array.from(document.querySelectorAll('.organization-document-folder[data-document-category-filter]'));
   const documents = Array.from(document.querySelectorAll('[data-searchable-document]'));
   if (!search || !categoryFilter || !typeFilter || !dateFilter || !resetFilters || !results || !emptyState) return;
@@ -65,7 +66,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const hasFilters = selectedCategory !== 'all' || selectedType !== 'all' || selectedDateRange > 0;
     emptyState.hidden = visibleCount > 0;
     if (visibleCount === 0 && documents.length === 0 && !query && !hasFilters) {
-      emptyState.textContent = 'No documents are available to your organization role.';
+      emptyState.textContent = noDocumentsMessage;
     } else if (query || hasFilters) {
       emptyState.textContent = 'No documents match the selected search and filters.';
     }
