@@ -1,4 +1,5 @@
 const { pool } = require('../config/database');
+const { normalizePageSize } = require('../utils/pagination');
 
 const REGISTRATION_STATUSES = ['registered', 'waitlisted', 'cancelled'];
 const PAGE_SIZE = 25;
@@ -98,6 +99,7 @@ async function getEventRegistrationPage(organizationId, eventId, query = {}) {
   const filters = normalizedFilters(query);
   const parsedPage = Number(query.page);
   const page = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  const pageSize = normalizePageSize(query.pageSize, PAGE_SIZE);
   const event = await findEvent(safeOrganizationId, safeEventId);
   const summary = await getRegistrationSummary(safeEventId);
   const condition = registrationConditions(safeEventId, filters);
@@ -109,11 +111,11 @@ async function getEventRegistrationPage(organizationId, eventId, query = {}) {
     condition.params
   );
   const totalRows = Number(countRows[0].count);
-  const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
   const currentPage = Math.min(page, totalPages);
   const rows = await queryRegistrations(safeEventId, filters, {
-    limit: PAGE_SIZE,
-    offset: (currentPage - 1) * PAGE_SIZE,
+    limit: pageSize,
+    offset: (currentPage - 1) * pageSize,
   });
 
   return {
@@ -122,7 +124,7 @@ async function getEventRegistrationPage(organizationId, eventId, query = {}) {
     search: filters.search,
     status: filters.status,
     page: currentPage,
-    pageSize: PAGE_SIZE,
+    pageSize,
     totalRows,
     totalPages,
     summary: {

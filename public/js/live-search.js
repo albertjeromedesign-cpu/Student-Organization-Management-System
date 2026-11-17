@@ -64,6 +64,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const url = pageUrl
       ? new URL(pageUrl, window.location.href)
       : new URL(form.action || window.location.href, window.location.href);
+    if (pageUrl) {
+      const adaptivePageSize = form.querySelector('[data-adaptive-page-size-input]')?.value;
+      if (adaptivePageSize) url.searchParams.set('pageSize', adaptivePageSize);
+    }
     if (!pageUrl) {
       url.search = '';
       new FormData(form).forEach((value, key) => {

@@ -7,27 +7,16 @@
   { id: 'public-organization-document-type-filter', name: 'type', label: 'File Type', value: 'all', resetValue: 'all', dataAttribute: 'data-document-type-filter', local: 'type', options: [{ value: 'all', label: 'All file types' }, { value: 'pdf', label: 'PDF' }, { value: 'image', label: 'Images' }, { value: 'word', label: 'Word documents' }, { value: 'spreadsheet', label: 'Spreadsheets' }, { value: 'other', label: 'Other' }] },
   { id: 'public-organization-document-date-filter', name: 'date', label: 'Upload Date', value: 'all', resetValue: 'all', dataAttribute: 'data-document-date-filter', local: 'date', options: [{ value: 'all', label: 'Any time' }, { value: '7', label: 'Last 7 days' }, { value: '30', label: 'Last 30 days' }, { value: '90', label: 'Last 90 days' }] },
 ]; %>
-<div class="workspace-page">
-  <%- include('../organization/partials/branding-header', { organization, canManageBranding: typeof canManageBranding !== 'undefined' && canManageBranding, brandingAction: typeof brandingAction !== 'undefined' ? brandingAction : '', brandingReturnTo: typeof brandingReturnTo !== 'undefined' ? brandingReturnTo : `/student/organizations/${organization.id}` }) %>
-  <header class="workspace-page__heading">
-    <div><p class="eyebrow"><%= organization.organization_code %></p><h1><%= organization.name %></h1><p><%= organization.description || 'This recognized organization has not added a description yet.' %></p></div>
-    <div class="workspace-actions">
-      <a class="button button--secondary" href="/student/organizations">Organization directory</a>
-      <% if (!locals.currentUser) { %>
-        <a class="button button--primary" href="/login?returnTo=<%= encodeURIComponent(`/student/organizations/${organization.id}`) %>">Follow</a>
-      <% } else if (typeof isFollowingOrganization !== 'undefined' && isFollowingOrganization) { %>
-        <form class="organization-follow-form" action="/student/organizations/<%= organization.id %>/unfollow" method="POST">
-          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-          <button class="button button--secondary organization-follow-button" type="submit" aria-pressed="true" aria-label="Unfollow <%= organization.name %>" title="Click to unfollow this organization"><%- include('../partials/nav-icon', { name: 'bell' }) %>Following</button>
-        </form>
-      <% } else { %>
-        <form class="organization-follow-form" action="/student/organizations/<%= organization.id %>/follow" method="POST">
-          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-          <button class="button button--primary" type="submit" aria-pressed="false">Follow</button>
-        </form>
-      <% } %>
-    </div>
-  </header>
+<div class="workspace-page organization-profile-page">
+  <%- include('../organization/partials/branding-header', {
+    organization,
+    canManageBranding: typeof canManageBranding !== 'undefined' && canManageBranding,
+    brandingAction: typeof brandingAction !== 'undefined' ? brandingAction : '',
+    brandingReturnTo: typeof brandingReturnTo !== 'undefined' ? brandingReturnTo : `/student/organizations/${organization.id}`,
+    showProfileHeading: true,
+    directoryUrl: '/student/organizations',
+    isFollowingOrganization: typeof isFollowingOrganization !== 'undefined' && isFollowingOrganization,
+  }) %>
   <section class="workspace-grid">
     <article class="bento-card workspace-panel">
       <h2>About the organization</h2>

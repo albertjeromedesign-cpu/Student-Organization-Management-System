@@ -3,7 +3,33 @@
     <img src="<%= organization.cover_path || '/images/organization-cover-placeholder.svg' %>" alt="">
   </div>
   <div class="organization-branding__identity">
-    <img class="organization-branding__logo" src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.logo_path ? `${organization.name} logo` : 'Default organization logo' %>">
+    <% if (typeof showProfileHeading !== 'undefined' && showProfileHeading) { %>
+      <div class="organization-profile-summary">
+        <img class="organization-branding__logo" src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.logo_path ? `${organization.name} logo` : 'Default organization logo' %>">
+        <div class="organization-profile-heading__copy">
+          <h1><%= organization.name %></h1>
+          <p><%= organization.description || 'This recognized organization has not added a description yet.' %></p>
+        </div>
+      </div>
+      <div class="workspace-actions organization-profile-heading__actions">
+        <a class="button button--secondary" href="<%= directoryUrl %>">Organization directory</a>
+        <% if (!locals.currentUser) { %>
+          <a class="button button--primary" href="/login?returnTo=<%= encodeURIComponent(`/student/organizations/${organization.id}`) %>">Follow</a>
+        <% } else if (isFollowingOrganization) { %>
+          <form class="organization-follow-form" action="/student/organizations/<%= organization.id %>/unfollow" method="POST">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button class="button button--secondary organization-follow-button" type="submit" aria-pressed="true" aria-label="Unfollow <%= organization.name %>" title="Click to unfollow this organization"><%- include('../../partials/nav-icon', { name: 'bell' }) %>Following</button>
+          </form>
+        <% } else { %>
+          <form class="organization-follow-form" action="/student/organizations/<%= organization.id %>/follow" method="POST">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button class="button button--primary" type="submit" aria-pressed="false">Follow</button>
+          </form>
+        <% } %>
+      </div>
+    <% } else { %>
+      <img class="organization-branding__logo" src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.logo_path ? `${organization.name} logo` : 'Default organization logo' %>">
+    <% } %>
     <% if (canManageBranding && brandingAction) { %>
       <div class="organization-branding__controls">
         <form class="organization-branding__form" action="<%= brandingAction %>/logo" method="POST" enctype="multipart/form-data" data-branding-crop="logo">

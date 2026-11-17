@@ -59,7 +59,7 @@
     </div>
 
     <% if (registrations.length) { %>
-      <div class="registration-table-wrap">
+      <div class="registration-table-wrap" data-adaptive-pagination="server" data-page-size="<%= pageSize || 25 %>">
         <table class="registration-table">
           <thead>
             <tr>

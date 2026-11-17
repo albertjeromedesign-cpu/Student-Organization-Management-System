@@ -3,8 +3,28 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const ejs = require('ejs');
+const { pool } = require('../config/database');
+const { getMembers } = require('../services/organization-workspace.service');
 
 const root = path.join(__dirname, '..');
+
+test('organization member page size follows the adaptive request', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('SELECT COUNT(*) AS total')) return [[{ total: 45 }]];
+    if (sql.includes('SELECT om.id AS membership_id')) return [[]];
+    return [[]];
+  });
+
+  const result = await getMembers(7, { page: '2', pageSize: '12' });
+  const memberQuery = queries.find(({ sql }) => sql.includes('SELECT om.id AS membership_id'));
+
+  assert.equal(result.page, 2);
+  assert.equal(result.pageSize, 12);
+  assert.equal(result.totalPages, 4);
+  assert.deepEqual(memberQuery.params.slice(-2), [12, 12]);
+});
 
 function directoryLocals({ members, keyword = '', page = 1, totalPages = 1, totalCount = members.length }) {
   return {
@@ -24,6 +44,7 @@ function directoryLocals({ members, keyword = '', page = 1, totalPages = 1, tota
     keyword,
     filters: { membershipRole: '', membershipStatus: '' },
     page,
+    pageSize: 20,
     totalPages,
     totalCount,
   };
@@ -68,6 +89,7 @@ test('organization member directory renders search, statuses, permitted actions,
   assert.match(html, /action="\/organizations\/7\/members" method="GET"/);
   assert.match(html, /id="member-search" type="search" name="keyword" value="Alex"/);
   assert.match(html, /27 matching members/);
+  assert.match(html, /data-adaptive-pagination="server" data-page-size="20"/);
   assert.match(html, /status-badge--active">active/);
   assert.match(html, /status-badge--inactive">inactive/);
   assert.match(html, /\/members\/13\/role/);

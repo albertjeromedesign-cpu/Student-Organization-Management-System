@@ -169,6 +169,86 @@ test('student portal views render their populated and empty states', async () =>
   }
 });
 
+test('all public organization profiles use the shared dynamic identity layout', async () => {
+  const file = path.join(root, 'views', 'student', 'organization-detail.ejs');
+  const documentCategories = [
+    { value: 'treasurer_files', label: 'Treasurer Files' },
+    { value: 'legislative_files', label: 'Legislative Files' },
+    { value: 'secretary_files', label: 'Secretary Files' },
+  ];
+
+  for (const organization of [
+    {
+      id: 2,
+      organization_code: 'CAS-CSC',
+      name: 'Arts and Sciences Council',
+      description: 'Supporting Arts and Sciences students.',
+      logo_path: '/uploads/organizations/arts-logo.png',
+      cover_path: '/uploads/organizations/arts-cover.png',
+    },
+    {
+      id: 8,
+      organization_code: 'CIS-CDSO',
+      name: 'College of Interdisciplinary Studies and Community Development Student Organization',
+      description: 'Supporting interdisciplinary studies and community development.',
+      logo_path: '/uploads/organizations/computing-logo.png',
+      cover_path: '/uploads/organizations/computing-cover.png',
+    },
+  ]) {
+    const html = await ejs.renderFile(file, {
+      pageTitle: organization.name,
+      activeNav: 'organizations',
+      csrfToken: 'test-token',
+      currentUser: null,
+      organization: {
+        ...organization,
+        membership_applications_open: 1,
+        active_members_count: 5,
+        upcomingEvents: [],
+        user_membership_status: null,
+        user_has_pending_app: false,
+        organization_type: 'student_organization',
+      },
+      directoryUrl: `/student/organizations/${organization.id}/members`,
+      documentCategories,
+      documents: [],
+      canManageBranding: false,
+      brandingAction: '',
+      brandingReturnTo: `/student/organizations/${organization.id}`,
+      isFollowingOrganization: false,
+    });
+
+    assert.match(html, /class="workspace-page organization-profile-page"/);
+    assert.match(html, new RegExp(`<h1>${organization.name}<\\/h1>`));
+    assert.match(html, new RegExp(`<p>${organization.description}<\\/p>`));
+    assert.match(html, new RegExp(`src="${organization.cover_path}"`));
+    assert.match(html, new RegExp(`src="${organization.logo_path}"`));
+    assert.doesNotMatch(html, new RegExp(`<p class="eyebrow">${organization.organization_code}<\\/p>`));
+    assert.match(html, /class="organization-profile-summary"/);
+    assert.match(html, /class="workspace-grid"/);
+    assert.match(html, /About the organization/);
+    assert.match(html, /Upcoming activities/);
+  }
+
+  const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
+  assert.match(styles, /\.organization-profile-page \.organization-branding__cover\s*\{[^}]*width:\s*100%;[^}]*height:\s*clamp\(150px,\s*24vw,\s*280px\);/);
+  assert.match(styles, /\.organization-profile-page \.organization-branding__cover img\s*\{[^}]*object-position:\s*center;/);
+  assert.match(styles, /\.organization-branding__cover\s*\{\s*height:\s*clamp\(150px,\s*24vw,\s*280px\);/);
+  assert.match(styles, /\.organization-profile-page \.organization-branding__identity\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto;[^}]*align-items:\s*center;/);
+  assert.match(styles, /\.organization-profile-summary\s*\{[^}]*display:\s*flex;[^}]*min-width:\s*0;[^}]*align-items:\s*center;/);
+  assert.match(styles, /\.organization-profile-page \.organization-branding__logo\s*\{[^}]*position:\s*static;[^}]*margin-top:\s*0;/);
+  assert.match(styles, /\.organization-profile-heading__copy\s*\{[^}]*min-width:\s*0;/);
+  assert.match(styles, /\.organization-profile-heading__copy h1\s*\{[^}]*font-size:\s*clamp\(2\.125rem,\s*1\.8rem \+ 2vw,\s*3\.125rem\);[^}]*font-weight:\s*750;[^}]*overflow-wrap:\s*anywhere;/);
+  assert.match(styles, /\.organization-profile-heading__copy p\s*\{[^}]*font-size:\s*var\(--text-body\);/);
+  assert.match(styles, /\.organization-profile-heading__actions\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*flex-wrap:\s*nowrap;[^}]*gap:\s*10px;/);
+  assert.match(styles, /\.organization-profile-heading__actions \.button\s*\{[^}]*min-height:\s*42px;[^}]*white-space:\s*nowrap;/);
+  assert.match(styles, /\.organization-profile-page \.workspace-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
+  assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.organization-profile-page \.workspace-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+  assert.match(styles, /@media \(max-width: 1000px\) and \(min-width: 761px\) \{[\s\S]*?\.organization-profile-summary\s*\{[^}]*gap:\s*16px;/);
+  assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.organization-profile-page \.organization-branding__identity\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+  assert.match(styles, /@media \(max-width: 380px\) \{[\s\S]*?\.organization-profile-heading__actions \.button\s*\{[^}]*padding-inline:\s*8px;/);
+});
+
 test('list action rows reserve a right-side column and remain responsive', async () => {
   const date = new Date('2026-11-10T09:00:00.000Z');
   const notifications = await ejs.renderFile(

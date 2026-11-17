@@ -231,6 +231,25 @@ test('branding display includes defaults and controls only when enabled', async 
   assert.match(brandedHtml, /src="\/uploads\/organizations\/123e4567-e89b-42d3-a456-426614174001\.webp"/);
 });
 
+test('branding crop keeps standard dimensions while profile cover uses compact responsive cropping', async () => {
+  const root = path.join(__dirname, '..');
+  const [script, styles] = await Promise.all([
+    fs.readFile(path.join(root, 'public', 'js', 'organization-branding.js'), 'utf8'),
+    fs.readFile(path.join(root, 'public', 'css', 'organization.css'), 'utf8'),
+  ]);
+  const coverOutput = script.match(/cover:\s*\{\s*width:\s*(\d+),\s*height:\s*(\d+)\s*\}/);
+  assert.ok(coverOutput);
+  assert.deepEqual([Number(coverOutput[1]), Number(coverOutput[2])], [851, 315]);
+  assert.match(script, /logo:\s*\{\s*width:\s*512,\s*height:\s*512\s*\}/);
+  assert.match(styles, /\.branding-crop-dialog__stage--logo\s*\{[^}]*aspect-ratio:\s*1;/);
+  assert.match(styles, /\.branding-crop-dialog__preview--logo\s*\{[^}]*aspect-ratio:\s*1;/);
+  assert.match(styles, /\.branding-crop-dialog__stage--cover\s*\{[^}]*aspect-ratio:\s*851\s*\/\s*315;/);
+  assert.match(styles, /\.branding-crop-dialog__preview--cover\s*\{[^}]*aspect-ratio:\s*851\s*\/\s*315;/);
+  assert.match(styles, /\.organization-profile-page \.organization-branding__cover\s*\{[^}]*width:\s*100%;[^}]*height:\s*clamp\(150px,\s*24vw,\s*280px\);/);
+  assert.match(styles, /\.organization-branding__cover img\s*\{[^}]*object-fit:\s*cover;[^}]*object-position:\s*center;/);
+  assert.match(styles, /\.organization-branding__logo\s*\{[^}]*object-fit:\s*cover;/);
+});
+
 test('public organization profile displays branding controls only for the recorded PRO membership', async (t) => {
   const express = require('express');
   const request = require('supertest');

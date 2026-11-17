@@ -4,7 +4,7 @@
   var maxFileBytes = 5 * 1024 * 1024;
   var outputSizes = {
     logo: { width: 512, height: 512 },
-    cover: { width: 1600, height: 480 },
+    cover: { width: 851, height: 315 },
   };
 
   function initializeForm(form) {

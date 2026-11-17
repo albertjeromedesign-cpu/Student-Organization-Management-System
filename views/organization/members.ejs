@@ -29,7 +29,7 @@
       <span class="pill organization-members__count"><%= totalCount %> matching <%= totalCount === 1 ? 'member' : 'members' %></span>
     </div>
     <% if (members.length) { %>
-      <div class="workspace-table-wrap organization-members__table-wrap">
+      <div class="workspace-table-wrap organization-members__table-wrap" data-adaptive-pagination="server" data-page-size="<%= pageSize || 20 %>">
         <table class="workspace-table organization-members__table">
           <thead>
             <tr>

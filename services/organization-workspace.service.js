@@ -2,6 +2,7 @@ const fs = require('fs/promises');
 const path = require('path');
 const { randomUUID } = require('crypto');
 const { pool } = require('../config/database');
+const { normalizePageSize } = require('../utils/pagination');
 const { loadConfig } = require('../config/env');
 const { logAuditEvent } = require('./audit.service');
 const { createNotification } = require('./notification.service');
@@ -254,11 +255,13 @@ async function getDashboard(organizationId, membershipRole, userId, permissions 
 
 async function getMembers(organizationId, {
   page = 1,
+  pageSize = 20,
   keyword = '',
   membershipRole = '',
   membershipStatus = '',
 } = {}) {
-  const paging = pagination(page);
+  const safePageSize = normalizePageSize(pageSize, 20);
+  const paging = pagination(page, safePageSize);
   const term = typeof keyword === 'string' ? keyword.trim().slice(0, 100) : '';
   const conditions = ['om.organization_id = ?'];
   const params = [organizationId];
@@ -302,6 +305,7 @@ async function getMembers(organizationId, {
     members: rows,
     totalCount,
     page: paging.page,
+    pageSize: paging.limit,
     totalPages: Math.ceil(totalCount / paging.limit) || 1,
     keyword: term,
     filters: { membershipRole: roleFilter, membershipStatus: statusFilter },

@@ -773,7 +773,9 @@
 }
 
 .organization-year-admin__position-drag-overlay--active {
-  box-shadow: 0 14px 28px rgb(20 32 52 / 22%), 0 4px 10px rgb(20 32 52 / 12%);
+  box-shadow:
+    0 14px 28px rgb(20 32 52 / 22%),
+    0 4px 10px rgb(20 32 52 / 12%);
   transform: translateY(-4px) scale(1.015);
   transition:
     top 0ms linear,
@@ -885,12 +887,15 @@
 }
 
 .organization-year-admin__template-table .organization-year-admin__row-actions,
-.organization-year-admin__academic-years-table .organization-year-admin__year-actions {
+.organization-year-admin__academic-years-table
+  .organization-year-admin__year-actions {
   align-items: center;
 }
 
-.organization-year-admin__template-table .organization-year-admin__position-editor,
-.organization-year-admin__template-table .organization-year-admin__position-form {
+.organization-year-admin__template-table
+  .organization-year-admin__position-editor,
+.organization-year-admin__template-table
+  .organization-year-admin__position-form {
   align-items: center;
 }
 
@@ -961,37 +966,57 @@
   vertical-align: middle;
 }
 
-.page-admin-organization-year .organization-year-admin__positions-table .organization-year-admin__position-editor,
-.page-admin-organization-year .organization-year-admin__positions-table .organization-year-admin__position-form,
-.page-admin-organization-year .organization-year-admin__positions-table .organization-year-admin__member-heading,
-.page-admin-organization-year .organization-year-admin__positions-table .organization-year-admin__row-actions {
+.page-admin-organization-year
+  .organization-year-admin__positions-table
+  .organization-year-admin__position-editor,
+.page-admin-organization-year
+  .organization-year-admin__positions-table
+  .organization-year-admin__position-form,
+.page-admin-organization-year
+  .organization-year-admin__positions-table
+  .organization-year-admin__member-heading,
+.page-admin-organization-year
+  .organization-year-admin__positions-table
+  .organization-year-admin__row-actions {
   align-items: center;
 }
 
-.page-admin-organization-year .organization-year-admin__positions-table .organization-year-admin__assignment-form {
+.page-admin-organization-year
+  .organization-year-admin__positions-table
+  .organization-year-admin__assignment-form {
   display: flex;
   align-items: center;
   gap: 10px;
   margin-top: 8px;
 }
 
-.page-admin-organization-year .organization-year-admin__positions-table .organization-year-admin__member-picker {
+.page-admin-organization-year
+  .organization-year-admin__positions-table
+  .organization-year-admin__member-picker {
   flex: 1 1 180px;
 }
 
-.page-admin-organization-year .organization-year-admin__positions-table .organization-year-admin__unassign-form {
+.page-admin-organization-year
+  .organization-year-admin__positions-table
+  .organization-year-admin__unassign-form {
   margin: 8px 0 0;
 }
 
-.page-admin-organization-year .organization-year-admin__positions-table .organization-year-admin__delete-button {
+.page-admin-organization-year
+  .organization-year-admin__positions-table
+  .organization-year-admin__delete-button {
   margin-top: 0;
 }
 
-.page-admin-organization-years .organization-year-admin__template-table .data-table {
+.page-admin-organization-years
+  .organization-year-admin__template-table
+  .data-table {
   min-width: 560px;
 }
 
-.page-admin-organization-years .organization-year-admin__academic-years-table .data-table {
+.page-admin-organization-years
+  .organization-year-admin__academic-years-table
+  .data-table {
   min-width: 860px;
 }
 
@@ -1058,7 +1083,6 @@
   .organization-year-admin__position-editor {
     align-items: center;
   }
-
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1130,15 +1154,21 @@
   gap: 12px 20px;
 }
 
-.organization-directory__featured .organization-card--featured > .workspace-panel__heading {
+.organization-directory__featured
+  .organization-card--featured
+  > .workspace-panel__heading {
   grid-column: 1 / -1;
 }
 
-.organization-directory__featured .organization-card--featured > .organization-card__logo {
+.organization-directory__featured
+  .organization-card--featured
+  > .organization-card__logo {
   grid-column: 1;
 }
 
-.organization-directory__featured .organization-card--featured > div:not(.workspace-panel__heading) {
+.organization-directory__featured
+  .organization-card--featured
+  > div:not(.workspace-panel__heading) {
   grid-column: 2;
   min-width: 0;
 }
@@ -1364,7 +1394,7 @@
 }
 
 .branding-crop-dialog__stage--cover {
-  aspect-ratio: 10 / 3;
+  aspect-ratio: 851 / 315;
 }
 
 .branding-crop-dialog__stage.is-dragging {
@@ -1432,7 +1462,7 @@
 }
 
 .branding-crop-dialog__preview--cover {
-  aspect-ratio: 10 / 3;
+  aspect-ratio: 851 / 315;
   border-radius: 12px;
 }
 
@@ -1728,7 +1758,6 @@
   gap: 8px;
 }
 
-
 .workspace-panel {
   display: flex;
   flex-direction: column;
@@ -1846,7 +1875,10 @@
   color: var(--color-text-muted);
   font-size: var(--text-small);
   text-decoration: none;
-  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms ease;
 }
 
 .organization-task-overview__card:hover,
@@ -1998,12 +2030,16 @@
   list-style: none;
 }
 
-.organization-task-more-actions__menu .organization-task-edit > summary::-webkit-details-marker {
+.organization-task-more-actions__menu
+  .organization-task-edit
+  > summary::-webkit-details-marker {
   display: none;
 }
 
 .organization-task-more-actions__menu .organization-task-edit > summary:hover,
-.organization-task-more-actions__menu .organization-task-edit > summary:focus-visible {
+.organization-task-more-actions__menu
+  .organization-task-edit
+  > summary:focus-visible {
   background: var(--color-surface-secondary);
   color: var(--color-brand);
 }
@@ -2378,6 +2414,36 @@
   overflow-x: auto;
 }
 
+.adaptive-table-pagination {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+.adaptive-table-pagination__status {
+  text-align: center;
+}
+
+.adaptive-table-pagination .button {
+  flex: 0 0 auto;
+}
+
+.adaptive-table-pagination .button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 480px) {
+  .adaptive-table-pagination {
+    gap: 8px;
+  }
+}
+
 .workspace-table {
   width: 100%;
   border-collapse: collapse;
@@ -2738,7 +2804,9 @@
     font-size: var(--text-small);
   }
 
-  .organization-members__table tbody td:not(.organization-members__member-cell)::before {
+  .organization-members__table
+    tbody
+    td:not(.organization-members__member-cell)::before {
     color: var(--color-text-muted);
     content: attr(data-label);
     font-size: var(--text-caption);
@@ -2759,7 +2827,9 @@
     border-top: 1px solid var(--color-border);
   }
 
-  .organization-members__table tbody .organization-members__actions-cell::before {
+  .organization-members__table
+    tbody
+    .organization-members__actions-cell::before {
     display: block;
     grid-column: 1 / -1;
   }
@@ -3524,9 +3594,7 @@
   letter-spacing: -0.02em;
 }
 
-.workspace-page--with-nav 
-
-.workspace-page--with-nav .workspace-hero {
+.workspace-page--with-nav .workspace-page--with-nav .workspace-hero {
   align-items: center;
   gap: clamp(20px, 4vw, 40px);
 }
@@ -3643,7 +3711,9 @@
   border-radius: 8px;
   background: var(--color-surface-secondary);
   color: var(--color-text);
-  transition: border-color var(--transition), background-color var(--transition);
+  transition:
+    border-color var(--transition),
+    background-color var(--transition);
 }
 
 .workspace-page--with-nav .governance-calendar__item:hover {
@@ -3676,7 +3746,9 @@
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text-muted);
-  transition: background-color var(--transition), border-color var(--transition);
+  transition:
+    background-color var(--transition),
+    border-color var(--transition);
 }
 
 .workspace-page--with-nav .event-create-dialog__close:hover,
@@ -3694,7 +3766,8 @@
   box-shadow: 0 1px 2px rgba(23, 74, 139, 0.12);
 }
 
-.workspace-page--with-nav .button--primary:active:not(:disabled):not([aria-disabled="true"]) {
+.workspace-page--with-nav
+  .button--primary:active:not(:disabled):not([aria-disabled="true"]) {
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
 }
 
@@ -4078,11 +4151,15 @@
 
 .workspace-shell {
   display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--workspace-context-width);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(
+      --workspace-context-width
+    );
   align-items: stretch;
   gap: var(--workspace-column-gap);
   width: min(100%, var(--container-width));
-  min-height: calc(100vh - var(--header-height) - 2 * var(--workspace-block-space));
+  min-height: calc(
+    100vh - var(--header-height) - 2 * var(--workspace-block-space)
+  );
   min-width: 0;
   margin-inline: auto;
 }
@@ -4097,7 +4174,9 @@
   z-index: 40;
   top: calc(var(--header-height) + var(--workspace-block-space));
   width: auto;
-  height: calc(100dvh - var(--header-height) - 2 * var(--workspace-block-space));
+  height: calc(
+    100dvh - var(--header-height) - 2 * var(--workspace-block-space)
+  );
   min-width: 0;
   min-height: 0;
   margin: 0;
@@ -4117,7 +4196,9 @@
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
-  min-height: calc(100vh - var(--header-height) - 2 * var(--workspace-block-space));
+  min-height: calc(
+    100vh - var(--header-height) - 2 * var(--workspace-block-space)
+  );
   height: auto;
   overflow: visible;
 }
@@ -4157,7 +4238,9 @@
   }
 
   .workspace-shell {
-    grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--workspace-context-width);
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(
+        --workspace-context-width
+      );
   }
 }
 
@@ -4244,7 +4327,7 @@
   }
 
   .workspace-context__toggle::after {
-    content: '+';
+    content: "+";
     color: var(--color-text-muted);
     font-size: 1.15rem;
   }
@@ -4254,7 +4337,7 @@
   }
 
   .workspace-context__drawer[open] > .workspace-context__toggle::after {
-    content: '−';
+    content: "−";
   }
 
   .workspace-context__panel {
@@ -4497,7 +4580,9 @@
   border-radius: 8px;
   background: var(--color-surface);
   color: var(--color-text-muted);
-  transition: border-color var(--transition), box-shadow var(--transition);
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
 }
 
 .system-search-input:focus-within {
@@ -4783,7 +4868,8 @@
 }
 
 .organization-document-filter-menu__trigger:hover,
-.organization-document-filter-menu[open] .organization-document-filter-menu__trigger {
+.organization-document-filter-menu[open]
+  .organization-document-filter-menu__trigger {
   border-color: var(--color-brand-border);
   background: var(--color-brand-soft);
   color: var(--color-brand);
@@ -4874,7 +4960,9 @@
   color: var(--color-text);
   cursor: pointer;
   text-align: left;
-  transition: background-color var(--transition), border-color var(--transition);
+  transition:
+    background-color var(--transition),
+    border-color var(--transition);
 }
 
 .organization-document-folder:hover,
@@ -4939,7 +5027,9 @@
   border: 1px solid var(--color-border);
   border-radius: 9px;
   background: var(--color-surface);
-  transition: border-color var(--transition), background-color var(--transition);
+  transition:
+    border-color var(--transition),
+    background-color var(--transition);
 }
 
 .organization-document-recent__item:hover {
@@ -5147,5 +5237,142 @@
 
   .organization-document-recent {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.organization-profile-page .organization-branding__cover {
+  width: 100%;
+  height: clamp(150px, 24vw, 330px);
+}
+
+.organization-profile-page .organization-branding__cover img {
+  object-position: center;
+}
+
+.organization-profile-page .organization-branding__identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+  padding: 20px 24px;
+}
+
+.organization-profile-page .organization-branding__logo {
+  position: static;
+  margin-top: 0;
+}
+
+.organization-profile-summary {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 20px;
+}
+
+.organization-profile-heading__copy {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.organization-profile-heading__copy h1 {
+  margin: 0 0 8px;
+  font-size: clamp(2.125rem, 1.8rem + 2vw, 3.125rem);
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+
+.organization-profile-heading__copy p {
+  max-width: 68ch;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-body);
+  line-height: 1.6;
+}
+
+.organization-profile-heading__actions {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 10px;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.organization-profile-heading__actions > .button,
+.organization-profile-heading__actions > .organization-follow-form {
+  flex: 0 0 auto;
+}
+
+.organization-profile-heading__actions .button {
+  min-height: 42px;
+  white-space: nowrap;
+}
+
+.organization-profile-page .organization-branding__controls {
+  grid-column: 1 / -1;
+}
+
+.organization-profile-page .workspace-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+@media (max-width: 1000px) and (min-width: 761px) {
+  .organization-profile-page .organization-branding__identity {
+    gap: 16px;
+    padding-inline: 20px;
+  }
+
+  .organization-profile-page .organization-branding__logo {
+    width: 104px;
+    height: 104px;
+  }
+
+  .organization-profile-summary {
+    gap: 16px;
+  }
+
+  .organization-profile-heading__actions {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 760px) {
+  .organization-profile-page .organization-branding__identity {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .organization-profile-summary {
+    gap: 12px;
+  }
+
+  .organization-profile-page .workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .organization-profile-page .organization-branding__logo {
+    width: 96px;
+    height: 96px;
+  }
+
+  .organization-profile-heading__actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 380px) {
+  .organization-profile-heading__actions {
+    gap: 6px;
+  }
+
+  .organization-profile-heading__actions .button {
+    padding-inline: 8px;
   }
 }

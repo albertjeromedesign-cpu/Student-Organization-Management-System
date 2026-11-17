@@ -51,6 +51,7 @@ test('shared live search debounces combined filters and intercepts pagination', 
       return [];
     },
     querySelector(selector) {
+      if (selector === '[data-adaptive-page-size-input]') return { value: '12' };
       if (selector === '[data-live-search-status]') return { textContent: '' };
       return null;
     },
@@ -142,5 +143,6 @@ test('shared live search debounces combined filters and intercepts pagination', 
   assert.equal(clickEvent.prevented, true);
   assert.equal(requests.length, 2);
   assert.equal(requests[1].searchParams.get('page'), '2');
+  assert.equal(requests[1].searchParams.get('pageSize'), '12');
   assert.equal(historyUpdates.at(-1).type, 'push');
 });

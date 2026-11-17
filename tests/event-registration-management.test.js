@@ -42,6 +42,7 @@ test('registration management scopes event and attendee queries to the organizat
   });
 
   assert.equal(data.page, 2);
+  assert.equal(data.pageSize, 25);
   assert.equal(data.totalRows, 30);
   assert.equal(data.summary.registeredCount, 34);
   assert.equal(data.summary.availableSlots, 16);
@@ -52,6 +53,27 @@ test('registration management scopes event and attendee queries to the organizat
   assert.deepEqual(attendeeQuery.params, [19, 'registered', '%Lee!_%', '%Lee!_%', 25, 25]);
   assert.match(attendeeQuery.sql, /department\.name AS department_name/);
   assert.doesNotMatch(attendeeQuery.sql, /u\.email/);
+});
+
+test('registration page size follows the adaptive request while remaining bounded', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('FROM events e')) return [[{ id: 19, organization_id: 7, title: 'Forum', capacity: null }]];
+    if (sql.includes('COUNT(IF(status =')) return [[{ registered_count: 0, waitlisted_count: 0, total_count: 0 }]];
+    if (sql.includes('SELECT COUNT(*) AS count')) return [[{ count: 250 }]];
+    if (sql.includes('SELECT u.student_id')) return [[]];
+    return [[]];
+  });
+
+  const data = await getEventRegistrationPage(7, 19, { page: '2', pageSize: '40' });
+  const attendeeQuery = queries.find(({ sql }) => sql.includes('SELECT u.student_id'));
+  assert.equal(data.pageSize, 40);
+  assert.equal(data.totalPages, 7);
+  assert.deepEqual(attendeeQuery.params, [19, 40, 40]);
+
+  const boundedData = await getEventRegistrationPage(7, 19, { pageSize: '9999' });
+  assert.equal(boundedData.pageSize, 200);
 });
 
 test('registration management rejects unsupported status filters', async (t) => {
@@ -164,6 +186,33 @@ test('registration page renders a clear empty state and supported details', asyn
   assert.match(html, /Available slots/);
   assert.match(html, /No students have registered yet/);
   assert.match(html, /Export CSV/);
+});
+
+test('registration table exposes its server-adaptive page size', async () => {
+  const viewPath = path.join(__dirname, '..', 'views', 'organization', 'event-registrations.ejs');
+  const html = await ejs.renderFile(viewPath, {
+    organization: { id: 9, name: 'Student Council' },
+    event: { id: 22, title: 'Arts Night', location: 'Main Hall', capacity: null },
+    summary: { registeredCount: 1, waitlistedCount: 0, totalCount: 1, availableSlots: null },
+    registrations: [{
+      student_id: 'S-100',
+      first_name: 'Alex',
+      middle_name: null,
+      last_name: 'Student',
+      department_name: 'Engineering',
+      registered_at: new Date('2026-10-24T10:00:00Z'),
+      status: 'registered',
+    }],
+    search: '',
+    status: '',
+    totalRows: 1,
+    page: 1,
+    pageSize: 12,
+    totalPages: 1,
+  });
+
+  assert.match(html, /data-adaptive-pagination="server" data-page-size="12"/);
+  assert.match(html, /Alex Student/);
 });
 
 test('event list only exposes registration management for users with event-view permission', async () => {
