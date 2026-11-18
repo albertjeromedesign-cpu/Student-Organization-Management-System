@@ -318,7 +318,7 @@
 
   .admin-page-header {
     align-items: flex-start;
-    padding: 20px;
+    padding: 0;
   }
 
   .form-row {
@@ -455,8 +455,82 @@
   .confirmation-dialog__actions {
     flex-direction: column-reverse;
   }
-
   .confirmation-dialog__actions .button {
     width: 100%;
+  }
+}
+
+@media (max-width: 900px) {
+  .page-admin-dashboard .detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  main > [class^="page-admin-"] {
+    gap: 24px;
+    padding-block: 24px;
+  }
+
+  .admin-page-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .admin-page-header .form-actions,
+  .admin-page-header .workspace-actions {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .page-admin-organization-create .inline-form-grid,
+  .page-admin-organization-detail .inline-form-grid,
+  .page-admin-user-detail .inline-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-admin-organization-detail .membership-card {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .page-admin-organization-detail .membership-card__controls {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 560px) {
+  .page-admin-dashboard .detail-grid,
+  .page-admin-organization-detail .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-admin-organization-detail .detail-grid > div:last-child {
+    grid-column: auto;
+  }
+
+  .page-admin-organization-detail .section-heading-row,
+  .page-admin-organization-years .section-heading-row,
+  .page-admin-organization-year .section-heading-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .page-admin-organization-detail .membership-card__controls,
+  .page-admin-organization-detail .membership-card__controls form {
+    width: 100%;
+  }
+
+  .page-admin-organization-detail .membership-card__controls select {
+    flex: 1 1 120px;
+    max-width: none;
+  }
+
+  .page-admin-user-detail .admin-user-detail__status-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-admin-user-detail .admin-user-detail__status-form .form-label {
+    grid-column: auto;
   }
 }

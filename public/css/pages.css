@@ -1234,6 +1234,8 @@ main > [class^="page-student-"] > * {
 .admin-user-detail-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--gap);
 }
 
 .admin-user-detail-grid > .bento-card--danger {
@@ -1244,6 +1246,501 @@ main > [class^="page-student-"] > * {
   .admin-user-detail-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Admin pages use the same content rhythm and controls as the student portal. */
+main > [class^="page-admin-"] {
+  display: grid;
+  align-content: start;
+  gap: var(--section-space);
+  width: 100%;
+  min-width: 0;
+  padding-block: var(--section-space);
+}
+
+.page-admin-dashboard,
+.page-admin-organizations,
+.page-admin-organization-detail,
+.page-admin-organization-create,
+.page-admin-users,
+.page-admin-user-detail,
+.page-admin-event-publications,
+.page-admin-event-publication-detail,
+.page-admin-proposal-workflows,
+.page-admin-proposal-reviewers,
+.page-admin-organization-years,
+.page-admin-organization-year {
+  min-width: 0;
+}
+
+.admin-page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--gap);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  box-shadow: none;
+}
+
+.admin-page-header > div:first-child {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.admin-page-header .page-title {
+  color: var(--color-text);
+  font-size: var(--text-h1);
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+}
+
+.admin-page-header p:not(.eyebrow) {
+  max-width: 72ch;
+  color: var(--color-text-muted);
+  line-height: 1.55;
+}
+
+.admin-page-header .form-actions,
+.admin-page-header .workspace-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: auto;
+  margin: 0;
+}
+
+.page-admin-organization-detail > .organization-branding,
+.page-admin-organization-detail > .organization-branding-header {
+  min-width: 0;
+}
+
+.page-admin-organization-detail .section-heading-row,
+.page-admin-organization-years .section-heading-row,
+.page-admin-organization-year .section-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+}
+
+.page-admin-organization-detail .section-heading-row > *,
+.page-admin-organization-years .section-heading-row > *,
+.page-admin-organization-year .section-heading-row > * {
+  min-width: 0;
+}
+
+.page-admin-dashboard .section-heading-row {
+  margin-bottom: var(--gap);
+}
+
+.page-admin-dashboard .detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.page-admin-dashboard .detail-grid > div {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-inner);
+  background: var(--color-surface-secondary);
+}
+
+.page-admin-dashboard .detail-grid dt,
+.page-admin-organization-detail .detail-grid dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+.page-admin-dashboard .detail-grid dd {
+  color: var(--color-text);
+  font-size: clamp(1.55rem, 2.4vw, 2rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+.page-admin-dashboard .form-actions--admin-overview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: var(--gap);
+}
+
+.page-admin-organization-detail .detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+  margin: 0;
+}
+
+.page-admin-organization-detail .detail-grid > div {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.page-admin-organization-detail .detail-grid dd {
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.page-admin-organization-detail .detail-grid > div:last-child {
+  grid-column: 1 / -1;
+}
+
+.page-admin-users .admin-filter-panel {
+  padding: 18px;
+}
+
+.page-admin-users .admin-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+
+.page-admin-users .table-scroll,
+.page-admin-organizations .table-scroll,
+.page-admin-organization-detail .table-scroll,
+.page-admin-event-publications .governance-table-wrap,
+.page-admin-proposal-reviewers .governance-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.page-admin-users .data-table,
+.page-admin-organizations .data-table {
+  min-width: 760px;
+}
+
+.page-admin-users .data-table {
+  min-width: 940px;
+}
+
+.page-admin-users .data-table th,
+.page-admin-users .data-table td,
+.page-admin-organizations .data-table th,
+.page-admin-organizations .data-table td {
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.page-admin-users .data-table tbody tr:hover,
+.page-admin-organizations .data-table tbody tr:hover {
+  background: var(--color-table-row-hover);
+}
+
+.page-admin-users .empty-cell,
+.page-admin-organizations .empty-cell {
+  padding: 28px 16px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.page-admin-organization-detail .member-list {
+  display: grid;
+  gap: 10px;
+}
+
+.page-admin-organization-detail .membership-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-inner);
+  background: var(--color-surface-secondary);
+}
+
+.page-admin-organization-detail .membership-card > div:first-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.page-admin-organization-detail .membership-card strong,
+.page-admin-organization-detail .membership-card .muted-text {
+  overflow-wrap: anywhere;
+}
+
+.page-admin-organization-detail .membership-card__controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.page-admin-organization-detail .membership-card__controls form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.page-admin-organization-detail .membership-card__controls select {
+  min-height: 36px;
+  max-width: 180px;
+  padding: 6px 9px;
+}
+
+.page-admin-organization-detail .membership-card__controls .button {
+  min-height: 36px;
+}
+
+.page-admin-organization-create .stacked-form,
+.page-admin-organization-detail .stacked-form,
+.page-admin-proposal-workflows .stacked-form,
+.page-admin-proposal-reviewers .stacked-form {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.page-admin-proposal-workflows .panel > .stacked-form,
+.page-admin-proposal-reviewers .panel > .stacked-form {
+  padding: var(--card-padding);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-inner);
+  background: var(--color-surface-secondary);
+}
+
+.page-admin-proposal-workflows .panel > hr,
+.page-admin-proposal-reviewers .panel > hr {
+  height: 1px;
+  margin: var(--gap) 0;
+  border: 0;
+  background: var(--color-border);
+}
+
+.page-admin-organization-create .inline-form-grid,
+.page-admin-organization-detail .inline-form-grid,
+.page-admin-user-detail .inline-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 14px;
+}
+
+.page-admin-organization-detail .inline-form-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.page-admin-organization-create .field,
+.page-admin-organization-detail .field,
+.page-admin-organization-years .field,
+.page-admin-organization-year .field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.page-admin-organization-create .field > span,
+.page-admin-organization-detail .field > span,
+.page-admin-organization-years .field > span,
+.page-admin-organization-year .field > span {
+  color: var(--color-text);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.page-admin-organization-create .field input,
+.page-admin-organization-create .field select,
+.page-admin-organization-create .field textarea,
+.page-admin-organization-detail .field input,
+.page-admin-organization-detail .field select,
+.page-admin-organization-detail .field textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 9px 11px;
+}
+
+.page-admin-organization-create .field textarea,
+.page-admin-organization-detail .field textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+
+.page-admin-organization-create .form-actions,
+.page-admin-organization-detail .form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.page-admin-user-detail__identity {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.page-admin-user-detail .bento-card {
+  display: grid;
+  align-content: start;
+  gap: var(--gap);
+}
+
+.page-admin-user-detail .stack,
+.page-admin-user-detail .stack--tight {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.page-admin-user-detail .admin-user-detail__status-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.page-admin-user-detail .admin-user-detail__status-form .form-label {
+  grid-column: 1 / -1;
+}
+
+.page-admin-user-detail .form-control {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+}
+
+.page-admin-user-detail .admin-permission-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-inner);
+  background: var(--color-surface-secondary);
+}
+
+.page-admin-user-detail .admin-permission-list > legend {
+  padding-inline: 6px;
+  color: var(--color-text);
+  font-size: var(--text-small);
+  font-weight: 650;
+}
+
+.page-admin-user-detail .admin-permission-list__item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.page-admin-user-detail .admin-permission-list__item input {
+  margin: 4px 0 0;
+  accent-color: var(--color-brand);
+}
+
+.page-admin-user-detail .admin-permission-list__item > span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.page-admin-user-detail .admin-permission-list__item strong,
+.page-admin-user-detail .admin-permission-list__item small {
+  overflow-wrap: anywhere;
+}
+
+.page-admin-user-detail .admin-permission-list__item small {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  line-height: 1.45;
+}
+
+.page-admin-event-publication-detail .workspace-grid {
+  align-items: start;
+  gap: var(--gap);
+}
+
+.page-admin-event-publication-detail .workspace-panel > .card-title {
+  margin-bottom: var(--gap);
+}
+
+.page-admin-event-publication-detail .workspace-form {
+  display: grid;
+  gap: 12px;
+  margin-top: var(--gap);
+}
+
+.page-admin-event-publication-detail .workspace-form__grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.page-admin-event-publications .governance-table,
+.page-admin-proposal-reviewers .governance-table {
+  min-width: 760px;
+}
+
+.page-admin-event-publications .governance-table th,
+.page-admin-event-publications .governance-table td,
+.page-admin-proposal-reviewers .governance-table th,
+.page-admin-proposal-reviewers .governance-table td {
+  vertical-align: middle;
+}
+
+.page-admin-event-publications .governance-table tbody tr:hover,
+.page-admin-proposal-reviewers .governance-table tbody tr:hover {
+  background: var(--color-table-row-hover);
+}
+
+.page-admin-event-publication-detail .workspace-history {
+  display: grid;
+  gap: 10px;
+}
+
+.page-admin-event-publication-detail .workspace-history li {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-inner);
+  background: var(--color-surface-secondary);
+}
+
+.page-admin-event-publication-detail .workspace-history li > span,
+.page-admin-event-publication-detail .workspace-history li > p {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
 }
 
 /* Hero showcase styling is isolated in hero-showcase.css. */
