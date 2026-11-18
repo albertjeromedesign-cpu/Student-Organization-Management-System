@@ -46,14 +46,15 @@
               <% officers.forEach(function(member) { %>
                 <% const name = [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(' '); %>
                 <% const initials = [member.first_name, member.last_name].filter(Boolean).map(function(part) { return part.charAt(0); }).join('').toUpperCase(); %>
+                <% const googlePhotoUrl = typeof member.google_profile_photo_url === 'string' ? member.google_profile_photo_url.trim() : ''; %>
+                <% const profileImagePath = typeof member.profile_image_path === 'string' ? member.profile_image_path.trim() : ''; %>
+                <% const avatarUrl = googlePhotoUrl || profileImagePath; %>
                 <li class="member-directory__item member-directory__item--officer" data-directory-card data-directory-role="officer" data-search-text="<%= `${name} ${member.position_title}`.toLowerCase() %>">
-                  <% if (member.google_profile_photo_url && member.user_id) { %>
-                    <img class="member-directory__photo" data-profile-photo-image src="<%= member.google_profile_photo_url %>" alt="Profile photo of <%= name %>" loading="lazy">
+                  <% if (avatarUrl) { %>
+                    <img class="member-directory__photo" data-profile-photo-image src="<%= avatarUrl %>" alt="Profile photo of <%= name %>" loading="lazy">
                     <span class="member-directory__avatar" data-profile-photo-fallback hidden aria-hidden="true"><%= initials || 'U' %></span>
-                  <% } else if (!member.google_subject && member.profile_image_path) { %>
-                    <img class="member-directory__photo" src="<%= member.profile_image_path %>" alt="Profile photo of <%= name %>" loading="lazy">
                   <% } else { %>
-                    <span class="member-directory__avatar" aria-hidden="true"><%= initials %></span>
+                    <span class="member-directory__avatar" aria-hidden="true"><%= initials || 'U' %></span>
                   <% } %>
                   <div class="member-directory__details">
                     <strong class="member-directory__name"><%= name %></strong>

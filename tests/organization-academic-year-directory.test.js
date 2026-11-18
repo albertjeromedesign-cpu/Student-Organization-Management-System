@@ -930,7 +930,8 @@ test('public directory renders year tabs and aligned officer/member cards with i
   assert.match(html, /Members/);
   assert.match(html, /2 officers/);
   assert.match(html, /1 member/);
-  assert.match(html, /src="\/uploads\/organizations\/avery\.png" alt="Profile photo of Avery Officer"/);
+  assert.match(html, /<img class="member-directory__photo" data-profile-photo-image src="\/uploads\/organizations\/avery\.png" alt="Profile photo of Avery Officer"/);
+  assert.match(html, /data-profile-photo-fallback hidden aria-hidden="true">AO<\/span>/);
   assert.match(html, /member-directory__avatar" aria-hidden="true">JJ/);
   assert.match(html, /member-directory__details">[\s\S]*?member-directory__position">President/);
   assert.match(html, /member-directory__details">[\s\S]*?member-directory__position">Member/);
@@ -942,6 +943,7 @@ test('public directory renders year tabs and aligned officer/member cards with i
 test('public member directory styles align cards and adapt across viewport widths', async () => {
   const css = await fs.readFile(path.join(__dirname, '..', 'public', 'css', 'organization.css'), 'utf8');
   assert.match(css, /\.organization-year-directory \.member-directory__item,[\s\S]*?align-items: center/);
+  assert.match(css, /\.organization-year-directory \.member-directory__avatar\[hidden\],[\s\S]*?display: none/);
   assert.match(css, /\.organization-year-directory \.member-directory__list,[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
   assert.match(css, /@media \(max-width: 1024px\)[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
   assert.match(css, /@media \(max-width: 600px\)[\s\S]*?grid-template-columns: minmax\(0, 1fr\)/);

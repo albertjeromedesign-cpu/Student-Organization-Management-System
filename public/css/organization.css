@@ -477,6 +477,11 @@
   font-weight: 700;
 }
 
+.organization-year-directory .member-directory__avatar[hidden],
+.member-directory .member-directory__avatar[hidden] {
+  display: none;
+}
+
 .organization-year-directory .member-directory__photo,
 .member-directory .member-directory__photo {
   object-fit: cover;
