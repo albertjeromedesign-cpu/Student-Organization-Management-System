@@ -81,7 +81,7 @@
           <article class="membership-card">
             <div>
               <strong><%= member.full_name %></strong>
-              <div class="muted-text"><%= member.email %> Â <%= member.position_title || member.membership_role %></div>
+              <div class="muted-text"><%= member.email %> Â· <%= member.position_title || member.membership_role %></div>
             </div>
             <div class="membership-card__controls">
               <form method="POST" action="/admin/organizations/<%= organization.id %>/members/<%= member.membership_id %>">

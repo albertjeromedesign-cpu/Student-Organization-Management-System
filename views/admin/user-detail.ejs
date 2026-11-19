@@ -3,7 +3,7 @@
     <div>
       <p class="eyebrow">User Management</p>
       <h1 class="page-title"><%= user.fullName %></h1>
-      <p class="admin-user-detail__identity"><%= user.username ? `@${user.username} Â ` : '' %><%= user.email %> Â ID <%= user.id %></p>
+      <p class="admin-user-detail__identity"><%= user.username ? `@${user.username} Â· ` : '' %><%= user.email %> Â· ID <%= user.id %></p>
     </div>
     <a class="button button--secondary" href="/admin/users">Back to User Management</a>
   </header>
@@ -93,7 +93,7 @@
                 <input type="checkbox" name="permissions" value="<%= permission %>" <%= userPermissions.includes(permission) ? 'checked' : '' %>>
                 <span>
                   <strong><%= permissionDetails[permission].label %></strong>
-                  <small><%= permission %> Â <%= permissionDetails[permission].description %></small>
+                  <small><%= permission %> Â· <%= permissionDetails[permission].description %></small>
                 </span>
               </label>
             <% }) %>

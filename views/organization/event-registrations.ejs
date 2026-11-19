@@ -3,7 +3,7 @@
     <div>
       <p class="eyebrow"><%= organization.name %></p>
       <h1>Event registrations</h1>
-      <p><%= event.title || 'Untitled event' %> � <%= event.location || 'Venue not set' %></p>
+      <p><%= event.title || 'Untitled event' %> • <%= event.location || 'Venue not set' %></p>
     </div>
     <a class="button button--secondary" href="/organizations/<%= organization.id %>/events/<%= event.id %>">Event details</a>
   </header>

@@ -88,13 +88,6 @@ async function getOrganizationsDirectory({
     params
   );
   const totalCount = countRows[0].total;
-  const [directoryCountRows] = await pool.execute(
-    `SELECT COUNT(*) AS total
-     FROM organizations o
-     WHERE ${whereClause} AND o.organization_code <> 'SSC'`,
-    params
-  );
-  const directoryCount = directoryCountRows[0].total;
 
   let userSelect = 'NULL AS user_membership_role, NULL AS user_membership_status, NULL AS user_has_pending_app, NULL AS user_college_department_id';
   const queryParams = [...params];
@@ -121,24 +114,17 @@ async function getOrganizationsDirectory({
   const directoryParams = [...queryParams, safeLimit, offset];
   const [rows] = await pool.execute(
     `${selectSql}
-     WHERE ${whereClause} AND o.organization_code <> 'SSC'
+     WHERE ${whereClause}
      ORDER BY o.name ASC
      LIMIT ? OFFSET ?`,
     directoryParams
   );
-  const [sscRows] = await pool.execute(
-    `${selectSql}
-     WHERE ${whereClause} AND o.organization_code = 'SSC'
-     LIMIT 1`,
-    queryParams
-  );
 
   return {
     organizations: rows,
-    sscOrganization: sscRows[0] || null,
     totalCount,
     page: safePage,
-    totalPages: Math.ceil(directoryCount / safeLimit) || 1,
+    totalPages: Math.ceil(totalCount / safeLimit) || 1,
     organizationTypes,
     filters: { organizationType: typeFilter },
   };

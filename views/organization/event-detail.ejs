@@ -78,7 +78,7 @@
       <% } %>
     </article>
     <article class="bento-card workspace-panel"><p class="eyebrow">Event history</p><h2>Review and status changes</h2>
-      <% if (history.length) { %><ol class="workspace-history"><% history.forEach(function(entry) { %><li><strong><%= entry.action.replaceAll('_', ' ') %></strong><span><%= entry.actor_name || 'Former account' %> � <%= entry.created_at.toLocaleString() %></span><% if (entry.comment) { %><p><%= entry.comment %></p><% } %><% if (entry.previous_status || entry.new_status) { %><span class="caption"><%= entry.previous_status || 'Created' %> → <%= entry.new_status %></span><% } %></li><% }) %></ol><% } else { %><p class="workspace-empty">No review actions have been recorded.</p><% } %>
+      <% if (history.length) { %><ol class="workspace-history"><% history.forEach(function(entry) { %><li><strong><%= entry.action.replaceAll('_', ' ') %></strong><span><%= entry.actor_name || 'Former account' %> • <%= entry.created_at.toLocaleString() %></span><% if (entry.comment) { %><p><%= entry.comment %></p><% } %><% if (entry.previous_status || entry.new_status) { %><span class="caption"><%= entry.previous_status || 'Created' %> → <%= entry.new_status %></span><% } %></li><% }) %></ol><% } else { %><p class="workspace-empty">No review actions have been recorded.</p><% } %>
     </article>
   </section>
   <% if (canEditEvent) { %><%- include('partials/event-edit-modal') %><% } %>

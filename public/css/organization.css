@@ -1034,49 +1034,8 @@
   }
 }
 
-.organization-card--featured {
-  border-color: var(--color-brand-border);
-  background: var(--color-brand-soft);
-  box-shadow: var(--shadow-card);
-}
-
 .organization-directory .workspace-page__heading {
   justify-content: flex-start;
-}
-
-.organization-directory__featured {
-  margin-bottom: var(--gap);
-}
-
-.organization-directory__featured .organization-card--featured {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px 20px;
-}
-
-.organization-directory__featured
-  .organization-card--featured
-  > .workspace-panel__heading {
-  grid-column: 1 / -1;
-}
-
-.organization-directory__featured
-  .organization-card--featured
-  > .organization-card__logo {
-  grid-column: 1;
-}
-
-.organization-directory__featured
-  .organization-card--featured
-  > div:not(.workspace-panel__heading) {
-  grid-column: 2;
-  min-width: 0;
-}
-
-.organization-directory__featured .organization-card--featured > .button {
-  grid-column: 3;
-  justify-self: end;
 }
 
 .organization-directory__grid {
@@ -3607,15 +3566,6 @@
 }
 
 @media (max-width: 760px) {
-  .organization-directory__featured .organization-card--featured {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .organization-directory__featured .organization-card--featured > .button {
-    grid-column: 2;
-    justify-self: start;
-  }
-
   .organization-directory__grid {
     grid-template-columns: minmax(0, 1fr);
   }

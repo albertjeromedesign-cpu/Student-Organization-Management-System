@@ -18,19 +18,8 @@
       : '/student/organizations';
   const homeOrganizations = (Array.isArray(locals.organizations) ? locals.organizations : [])
     .slice()
-    .sort(function(a, b) {
-      const rank = function(item) {
-        if (item.organization_code === 'SSC') return 0;
-        if (item.organization_type === 'college_council') return 1;
-        return 2;
-      };
-      return rank(a) - rank(b) || a.name.localeCompare(b.name);
-    });
+    .sort(function(a, b) { return a.name.localeCompare(b.name); });
   const homeActivities = Array.isArray(locals.upcomingActivities) ? locals.upcomingActivities : [];
-  const spotlightOrganization = locals.heroOrganization ||
-    homeOrganizations.find(function(item) { return item.organization_code === 'SSC'; }) ||
-    homeOrganizations[0] ||
-    null;
   const heroBackgroundImage = locals.heroBackgroundImage || '/images/CSPC-ARIAL-VIEW.jpg';
 %>
 <div class="page-home">
@@ -64,7 +53,7 @@
           </div>
         </div>
         <div class="org-trust-stack">
-          <div class="avatar-group" aria-label="Featured student organizations">
+          <div class="avatar-group" aria-label="Student organizations">
             <% homeOrganizations.slice(0, 3).forEach(function(organization) { %>
               <img
                 class="avatar-img"
@@ -172,9 +161,7 @@
     <nav class="landing-community__links" aria-label="Explore CSPC ORBIT">
       <a href="/student/organizations">Organization profiles <span aria-hidden="true">→</span></a>
       <a href="/student/activities">Published events <span aria-hidden="true">→</span></a>
-      <% if (spotlightOrganization) { %>
-        <a href="/student/organizations/<%= spotlightOrganization.id %>/members">Public officers <span aria-hidden="true">→</span></a>
-      <% } %>
+      <a href="/student/organizations">Explore organization officers <span aria-hidden="true">→</span></a>
     </nav>
   </section>
 

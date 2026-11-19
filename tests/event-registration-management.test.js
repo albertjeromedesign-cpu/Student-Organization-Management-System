@@ -287,7 +287,7 @@ test('Organization Workspace calendar cards and rows expose scoped registration 
   };
 
   const monthHtml = await ejs.renderFile(viewPath, locals);
-  assert.match(monthHtml, /href="\/organizations\/9\/events\/22\/registrations">Manage Registrations/);
+  assert.match(monthHtml, /href="\/organizations\/9\/events\/22\/registrations">Manage registrations/);
 
   const tableHtml = await ejs.renderFile(viewPath, {
     ...locals,
@@ -414,13 +414,16 @@ test('the mounted Organization Workspace renders the calendar action and serves 
   assert.equal(allEventsPage.status, 200);
   assert.match(allEventsPage.text, /<h1>All Events<\/h1>/);
   assert.match(allEventsPage.text, /Arts Night/);
+  assert.match(allEventsPage.text, /href="\/organizations\/9\/events\/22\/registrations">Manage Registrations/);
 
   const registrationsChooser = await client.get('/organizations/9/events?section=registrations');
   assert.equal(registrationsChooser.status, 200);
+  assert.match(registrationsChooser.text, /<h1>All Events<\/h1>/);
   assert.match(
     registrationsChooser.text,
-    /href="\/organizations\/9\/events\?section=registrations" aria-current="page"[\s\S]*?<span>Manage Registrations<\/span>/
+    /href="\/organizations\/9\/events\/22\/registrations">Manage Registrations/
   );
+  assert.doesNotMatch(registrationsChooser.text, /href="\/organizations\/9\/events\?section=registrations"/);
 
   const draftsChooser = await client.get('/organizations/9/events?section=drafts');
   assert.equal(draftsChooser.status, 200);

@@ -147,40 +147,53 @@
 .site-header--landing .site-nav {
   position: absolute;
   inset: 50% 0 auto;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
   align-items: center;
+  justify-content: flex-end;
   width: 100%;
   transform: translateY(-50%);
   pointer-events: none;
 }
 
-.site-header--landing .site-nav__primary {
+.site-header--landing .site-nav--landing-guest {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr);
+}
+
+.site-header--landing .site-nav__primary--guest {
   grid-column: 2;
-  grid-row: 1;
   justify-self: center;
   pointer-events: auto;
 }
 
-.site-header--landing .site-nav__primary .site-nav__list {
-  justify-content: center;
-  flex-wrap: nowrap;
-  gap: 4px;
-}
-
-.site-header--landing .site-nav__actions {
+.site-header--landing .site-nav__actions--guest {
   grid-column: 3;
-  grid-row: 1;
   justify-self: end;
   pointer-events: auto;
 }
 
-.site-header--landing .site-nav__actions .site-nav__list {
-  flex-wrap: nowrap;
-  gap: 4px;
+.site-header--landing .site-nav__list--guest-primary {
+  justify-content: center;
 }
 
-.site-header--landing .site-nav__actions .site-nav__account-start {
+.site-header--landing .site-nav__list--landing {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+.site-header--landing .site-nav__list--landing > li {
+  flex: 0 0 auto;
+}
+
+.site-header--landing .site-nav__list--landing .site-nav__link {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.site-header--landing .site-nav__account-start {
   margin-inline-start: 0;
 }
 

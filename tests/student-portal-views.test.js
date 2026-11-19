@@ -478,18 +478,15 @@ test('student dashboard renders live metrics, cards, and navigation destinations
   assert.doesNotMatch(populated, /\p{Extended_Pictographic}/u);
 });
 
-test('organization directory features SSC above a balanced council grid', async () => {
+test('organization directory lists every organization in the same paginated grid', async () => {
   const file = path.join(root, 'views', 'student', 'organizations.ejs');
   const html = await ejs.renderFile(file, {
     keyword: '',
-    totalCount: 3,
+    totalCount: 7,
     page: 1,
     totalPages: 1,
-    sscOrganization: {
-      id: 1, organization_code: 'SSC', name: 'Supreme Student Council',
-      description: 'Main governing council.', active_members_count: 12,
-    },
     organizations: [
+      { id: 1, organization_code: 'SSC', name: 'Supreme Student Council', description: 'Organization council.', active_members_count: 12 },
       { id: 2, organization_code: 'CAS-CSC', name: 'Arts and Sciences Council', description: 'College council.', active_members_count: 5 },
       { id: 3, organization_code: 'CCS-SC', name: 'Computer Studies Council', description: 'College council.', active_members_count: 7 },
       { id: 4, organization_code: 'CEA-CSC', name: 'Engineering Council', description: 'College council.', active_members_count: 4 },
@@ -499,18 +496,12 @@ test('organization directory features SSC above a balanced council grid', async 
     ],
   });
 
-  const sscIndex = html.indexOf('Supreme Student Council');
-  const featuredIndex = html.indexOf('organization-directory__featured');
   const regularGridIndex = html.indexOf('organization-directory__grid');
-  assert.ok(sscIndex >= 0);
-  assert.ok(featuredIndex < sscIndex);
-  assert.ok(sscIndex < regularGridIndex);
   assert.match(html, /class="workspace-page organization-directory"/);
   assert.equal((html.match(/Supreme Student Council/g) || []).length, 1);
-  assert.match(html, /<div class="organization-directory__featured">/);
   assert.match(html, /<div class="workspace-grid organization-directory__grid">/);
   assert.match(html, /aria-live="polite"/);
-  assert.match(html, /organization-card--featured/);
+  assert.doesNotMatch(html, /organization-card--featured/);
   assert.match(html, /Arts and Sciences Council/);
   assert.match(html, /Computer Studies Council/);
   assert.match(html, /Engineering Council/);
@@ -518,7 +509,7 @@ test('organization directory features SSC above a balanced council grid', async 
   assert.match(html, /Education Council/);
   assert.match(html, /Hospitality Council/);
   assert.match(html, /href="\/student\/organizations\/1"/);
-  assert.ok(html.indexOf('organization-card--featured') < html.indexOf('Arts and Sciences Council'));
+  assert.ok(html.indexOf('Supreme Student Council') > regularGridIndex);
   const organizationCodes = [
     'SSC',
     'CAS-CSC',
@@ -541,12 +532,31 @@ test('organization directory features SSC above a balanced council grid', async 
   }
   assert.equal((html.match(/class="bento-card workspace-panel organization-card/g) || []).length, 7);
   assert.match(organizationStyles, /\.organization-directory \.workspace-page__heading\s*\{\s*justify-content:\s*flex-start;/);
-  assert.match(organizationStyles, /\.organization-directory__featured \.organization-card--featured\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*auto minmax\(0,\s*1fr\) auto;/);
   assert.match(organizationStyles, /\.organization-directory__grid\s*\{\s*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
   assert.match(organizationStyles, /@media\s*\(max-width:\s*1000px\)\s*\{[^}]*\.organization-directory__grid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
   assert.match(organizationStyles, /\.organization-directory__grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
   assert.match(organizationStyles, /background:\s*var\(--color-brand-soft\);/);
   assert.doesNotMatch(organizationStyles, /--org-glow-color|\.organization-card::before|\.organization-card:hover::before/);
+});
+
+test('public homepage presents organizations without a singled-out organization', async () => {
+  const file = path.join(root, 'views', 'pages', 'home.ejs');
+  const html = await ejs.renderFile(file, {
+    currentUser: null,
+    organizations: [
+      { id: 1, organization_code: 'SSC', name: 'Supreme Student Council', logo_path: '/ssc.png' },
+      { id: 2, organization_code: 'CAS-CSC', name: 'Arts Council', logo_path: '/arts.png' },
+      { id: 3, organization_code: 'CEA-CSC', name: 'Engineering Council', logo_path: '/engineering.png' },
+    ],
+    upcomingActivities: [],
+    homeContentUnavailable: false,
+  });
+
+  assert.ok(html.indexOf('alt="Arts Council logo"') < html.indexOf('alt="Supreme Student Council logo"'));
+  assert.ok(html.indexOf('alt="Engineering Council logo"') < html.indexOf('alt="Supreme Student Council logo"'));
+  assert.match(html, /aria-label="Student organizations"/);
+  assert.match(html, /href="\/student\/organizations">Explore organization officers/);
+  assert.doesNotMatch(html, /\/student\/organizations\/\d+\/members/);
 });
 
 test('SSC users no longer receive overview navigation links', async () => {

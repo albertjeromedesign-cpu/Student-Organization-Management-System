@@ -12,7 +12,7 @@
 %>
 <div class="workspace-page governance-page">
   <header class="workspace-page__heading">
-    <div><p class="eyebrow"><%= proposal.organization_name %> � SSC review</p><h1><%= proposal.title %></h1><p><%= proposal.summary %></p></div>
+    <div><p class="eyebrow"><%= proposal.organization_name %> · SSC review</p><h1><%= proposal.title %></h1><p><%= proposal.summary %></p></div>
     <span class="pill"><%= proposal.status.replace('_', ' ') %></span>
   </header>
   <section class="workspace-grid">
@@ -30,7 +30,7 @@
         <dt>Expected participants</dt><dd><%= proposal.expected_participants === null ? 'Not specified' : proposal.expected_participants %></dd>
         <dt>Objectives</dt><dd><%= proposal.objectives || 'Not provided' %></dd>
         <dt>Academic period</dt><dd><%= proposal.academic_period_name || 'No configured period contains the proposed dates' %></dd>
-        <dt>Submitted by</dt><dd><%= proposal.creator_name || 'Former account' %> � <%= proposal.submitted_at ? proposal.submitted_at.toLocaleString() : 'Not submitted' %></dd>
+        <dt>Submitted by</dt><dd><%= proposal.creator_name || 'Former account' %> · <%= proposal.submitted_at ? proposal.submitted_at.toLocaleString() : 'Not submitted' %></dd>
       </dl>
     </article>
 
@@ -40,7 +40,7 @@
       <% if (conflicts.length) { %>
         <ul class="workspace-history">
           <% conflicts.forEach(function(conflict) { %>
-            <li><strong><%= conflict.title %></strong><span><%= conflict.organization_name %> � <%= conflict.conflict_type === 'published_event' ? 'Published activity' : 'Other in-scope proposal' %></span><span><%= conflict.starts_at.toLocaleString() %> – <%= conflict.ends_at.toLocaleString() %></span></li>
+            <li><strong><%= conflict.title %></strong><span><%= conflict.organization_name %> · <%= conflict.conflict_type === 'published_event' ? 'Published activity' : 'Other in-scope proposal' %></span><span><%= conflict.starts_at.toLocaleString() %> – <%= conflict.ends_at.toLocaleString() %></span></li>
           <% }) %>
         </ul>
       <% } else { %><p class="workspace-empty">No overlapping published activity or in-scope proposal was found.</p><% } %>
@@ -115,6 +115,6 @@
 
   <section class="bento-card workspace-panel">
     <p class="eyebrow">Audit trail</p><h2>Proposal history</h2>
-    <% if (history.length) { %><ol class="workspace-history"><% history.forEach(function(entry) { %><li><strong><%= entry.action.replaceAll('_', ' ') %></strong><span><%= entry.actor_name || 'Former account' %> � <%= entry.created_at.toLocaleString() %></span><% if (entry.comment) { %><p><%= entry.comment %></p><% } %><% if (entry.previous_status || entry.new_status) { %><span class="caption"><%= entry.previous_status || 'Initial' %> → <%= entry.new_status %></span><% } %></li><% }) %></ol><% } else { %><p class="workspace-empty">No review history is available.</p><% } %>
+    <% if (history.length) { %><ol class="workspace-history"><% history.forEach(function(entry) { %><li><strong><%= entry.action.replaceAll('_', ' ') %></strong><span><%= entry.actor_name || 'Former account' %> · <%= entry.created_at.toLocaleString() %></span><% if (entry.comment) { %><p><%= entry.comment %></p><% } %><% if (entry.previous_status || entry.new_status) { %><span class="caption"><%= entry.previous_status || 'Initial' %> → <%= entry.new_status %></span><% } %></li><% }) %></ol><% } else { %><p class="workspace-empty">No review history is available.</p><% } %>
   </section>
 </div>

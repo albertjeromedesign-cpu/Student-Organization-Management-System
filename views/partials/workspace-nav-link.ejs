@@ -1,0 +1,19 @@
+<li class="site-nav__account-item">
+  <a class="site-nav__link site-nav__organization-link"
+     href="/organizations/<%= activeWorkspace.organization_id %>/workspace"
+     aria-label="Open <%= activeWorkspace.organization_name %> workspace dashboard"
+     title="<%= activeWorkspace.organization_name %>">
+    <span class="site-nav__organization-avatar" aria-hidden="true">
+      <% if (activeWorkspace.logo_path) { %>
+        <img class="site-nav__organization-logo"
+             data-organization-avatar
+             src="<%= activeWorkspace.logo_path %>"
+             alt="">
+      <% } %>
+      <span class="site-nav__organization-avatar-fallback"<% if (activeWorkspace.logo_path) { %> hidden<% } %>>
+        <%= activeWorkspaceInitials || 'OR' %>
+      </span>
+    </span>
+    Workspaces
+  </a>
+</li>

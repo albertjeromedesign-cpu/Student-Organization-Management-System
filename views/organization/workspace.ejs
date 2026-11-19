@@ -4,7 +4,7 @@
   <%- include('partials/branding-header', { organization, canManageBranding, brandingAction: canManageBranding ? `/organizations/${organization.id}/branding` : '', brandingReturnTo: `/organizations/${organization.id}/workspace` }) %>
   <header class="bento-card workspace-hero" data-magic-bento-card>
     <div>
-      <p class="eyebrow">Recognized organization workspace � <%= organization.organization_code %></p>
+      <p class="eyebrow">Recognized organization workspace • <%= organization.organization_code %></p>
       <h1><%= organization.name %></h1>
       <p class="workspace-copy"><%= organization.description || 'Manage your organization from one place.' %></p>
     </div>
@@ -41,7 +41,7 @@
               <% const priorityLabel = { critical: 'Critical', urgent: 'Urgent', high: 'High', normal: 'Medium', medium: 'Medium', low: 'Low' }[priorityKey] || task.priority; %>
               <% const overdue = task.due_at && new Date(task.due_at).getTime() < Date.now(); %>
               <li class="workspace-task-summary<%= overdue ? ' workspace-task-summary--overdue' : '' %>">
-                <div class="workspace-task-summary__content"><strong><%= task.title %></strong><span><span class="organization-task-priority organization-task-priority--<%= ['critical', 'urgent'].includes(priorityKey) ? 'critical' : ['high', 'normal', 'medium', 'low'].includes(priorityKey) ? priorityKey : 'normal' %>"><span class="organization-task-priority__icon" aria-hidden="true"></span><%= priorityLabel %></span><% if (overdue) { %><span class="organization-task-overdue"><span aria-hidden="true">!</span> Overdue</span><% } %><span><%= task.due_at ? `Due ${task.due_at.toLocaleString()}` : 'No due date' %></span> � Assigned by <%= task.assigned_by_name || 'Unknown' %></span></div>
+                <div class="workspace-task-summary__content"><strong><%= task.title %></strong><span><span class="organization-task-priority organization-task-priority--<%= ['critical', 'urgent'].includes(priorityKey) ? 'critical' : ['high', 'normal', 'medium', 'low'].includes(priorityKey) ? priorityKey : 'normal' %>"><span class="organization-task-priority__icon" aria-hidden="true"></span><%= priorityLabel %></span><% if (overdue) { %><span class="organization-task-overdue"><span aria-hidden="true">!</span> Overdue</span><% } %><span><%= task.due_at ? `Due ${task.due_at.toLocaleString()}` : 'No due date' %></span> • Assigned by <%= task.assigned_by_name || 'Unknown' %></span></div>
                 <span class="organization-task-status organization-task-status--<%= taskStatusClasses[task.status] || 'neutral' %>"><%= taskStatusLabels[task.status] || task.status %></span>
               </li>
             <% }) %>
@@ -54,7 +54,7 @@
       <% if (upcomingActivities.length) { %>
         <ul class="workspace-list">
           <% upcomingActivities.forEach(function(activity) { %>
-            <li><img class="event-poster event-poster--compact" src="<%= activity.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= activity.poster_path ? `Poster for ${activity.title}` : 'Event poster placeholder' %>"><div><strong><%= activity.title %></strong><span><%= activity.start_at.toLocaleString() %> � <%= activity.proposed_location || activity.location %></span></div><span class="pill"><%= activity.status %></span></li>
+            <li><img class="event-poster event-poster--compact" src="<%= activity.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= activity.poster_path ? `Poster for ${activity.title}` : 'Event poster placeholder' %>"><div><strong><%= activity.title %></strong><span><%= activity.start_at.toLocaleString() %> • <%= activity.proposed_location || activity.location %></span></div><span class="pill"><%= activity.status %></span></li>
           <% }) %>
         </ul>
       <% } else { %><p class="workspace-empty">No upcoming published activities yet. Events appear after publication with an active Approved Document attached.</p><% } %>
@@ -70,7 +70,7 @@
             <% const completed = ['verified_complete', 'completed'].includes(task.status); %>
             <% const overdue = !completed && task.status !== 'cancelled' && task.due_at && new Date(task.due_at).getTime() < Date.now(); %>
             <li class="workspace-task-summary<%= completed ? ' workspace-task-summary--completed' : '' %><%= overdue ? ' workspace-task-summary--overdue' : '' %>">
-              <div class="workspace-task-summary__content"><strong><%= task.title %></strong><span><span class="organization-task-priority organization-task-priority--<%= ['critical', 'urgent'].includes(priorityKey) ? 'critical' : ['high', 'normal', 'medium', 'low'].includes(priorityKey) ? priorityKey : 'normal' %>"><span class="organization-task-priority__icon" aria-hidden="true"></span><%= priorityLabel %></span><% if (overdue) { %><span class="organization-task-overdue"><span aria-hidden="true">!</span> Overdue</span><% } %><span><%= task.assignee_name || 'Unassigned' %><% if (task.due_at) { %> � Due <%= task.due_at.toLocaleString() %><% } %> � Assigned by <%= task.assigned_by_name || 'Unknown' %></span></span></div>
+              <div class="workspace-task-summary__content"><strong><%= task.title %></strong><span><span class="organization-task-priority organization-task-priority--<%= ['critical', 'urgent'].includes(priorityKey) ? 'critical' : ['high', 'normal', 'medium', 'low'].includes(priorityKey) ? priorityKey : 'normal' %>"><span class="organization-task-priority__icon" aria-hidden="true"></span><%= priorityLabel %></span><% if (overdue) { %><span class="organization-task-overdue"><span aria-hidden="true">!</span> Overdue</span><% } %><span><%= task.assignee_name || 'Unassigned' %><% if (task.due_at) { %> • Due <%= task.due_at.toLocaleString() %><% } %> • Assigned by <%= task.assigned_by_name || 'Unknown' %></span></span></div>
               <span class="organization-task-status organization-task-status--<%= taskStatusClasses[task.status] || 'neutral' %>"><%= taskStatusLabels[task.status] || task.status %></span>
             </li>
           <% }) %>

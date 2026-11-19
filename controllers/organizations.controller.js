@@ -45,7 +45,6 @@ async function listOrganizations(req, res, next) {
       activeNav: 'organizations',
       extraStyles: ['/css/organization.css'],
       organizations: data.organizations,
-      sscOrganization: data.sscOrganization,
       totalCount: data.totalCount,
       page: data.page,
       totalPages: data.totalPages,

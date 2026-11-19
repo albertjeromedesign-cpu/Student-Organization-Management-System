@@ -1,7 +1,7 @@
 <div class="workspace-page workspace-page--with-nav">
   <header class="workspace-page__heading">
     <div>
-      <p class="eyebrow"><%= organization.name %> � <%= minutes.meeting_date instanceof Date ? minutes.meeting_date.toISOString().slice(0, 10) : String(minutes.meeting_date).slice(0, 10) %></p>
+      <p class="eyebrow"><%= organization.name %> • <%= minutes.meeting_date instanceof Date ? minutes.meeting_date.toISOString().slice(0, 10) : String(minutes.meeting_date).slice(0, 10) %></p>
       <h1><%= minutes.title %></h1>
     </div>
     <div class="workspace-actions">
@@ -14,7 +14,7 @@
   </header>
 
   <article class="bento-card workspace-panel">
-    <div class="workspace-panel__heading"><div><p class="eyebrow">Official record</p><h2>Meeting details</h2><span class="caption">Uploaded by <%= minutes.creator_name || 'Former account' %> � <%= minutes.created_at.toLocaleString() %></span></div></div>
+    <div class="workspace-panel__heading"><div><p class="eyebrow">Official record</p><h2>Meeting details</h2><span class="caption">Uploaded by <%= minutes.creator_name || 'Former account' %> • <%= minutes.created_at.toLocaleString() %></span></div></div>
     <% if (minutes.document_path) { %>
       <p><strong>Document:</strong> <%= minutes.original_filename %></p>
       <p><strong>File size:</strong> <%= (Number(minutes.file_size) / 1048576).toFixed(2) %> MB</p>

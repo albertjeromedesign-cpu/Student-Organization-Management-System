@@ -101,13 +101,13 @@
     </div>
   </fieldset>
   <div class="workspace-field workspace-field--wide event-poster-field">
-    <label for="<%= eventFieldId('poster-input') %>">Event poster <span class="caption">Optional Â landscape 16:9</span></label>
+    <label for="<%= eventFieldId('poster-input') %>">Event poster <span class="caption">Optional Â· landscape 16:9</span></label>
     <img class="event-poster event-poster--preview" id="<%= eventFieldId('poster-preview') %>"
       src="<%= event && event.poster_path ? event.poster_path : '/images/event-poster-placeholder.svg' %>"
       data-current-src="<%= event && event.poster_path ? event.poster_path : '/images/event-poster-placeholder.svg' %>"
       alt="<%= event && event.poster_path ? `Current poster for ${event.title}` : 'Event poster placeholder' %>">
     <input id="<%= eventFieldId('poster-input') %>" name="poster" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" aria-describedby="<%= eventFieldId('poster-help') %> <%= eventFieldId('poster-error') %>">
-    <small id="<%= eventFieldId('poster-help') %>" class="caption">JPG, PNG, or WebP Â Max <%= Math.floor(maxPosterBytes / (1024 * 1024)) %> MB.</small>
+    <small id="<%= eventFieldId('poster-help') %>" class="caption">JPG, PNG, or WebP Â· Max <%= Math.floor(maxPosterBytes / (1024 * 1024)) %> MB.</small>
     <span id="<%= eventFieldId('poster-error') %>" class="form-error" role="alert"><%= errors.poster || '' %></span>
   </div>
   <div class="workspace-field workspace-field--wide">
@@ -130,7 +130,7 @@
         <% availableEventDocuments.forEach(function(document) { %>
           <li>
             <strong><%= document.original_filename %></strong>
-            <span><%= document.mime_type %> Â Uploaded <%= new Date(document.created_at).toLocaleDateString() %></span>
+            <span><%= document.mime_type %> Â· Uploaded <%= new Date(document.created_at).toLocaleDateString() %></span>
           </li>
         <% }) %>
       </ul>

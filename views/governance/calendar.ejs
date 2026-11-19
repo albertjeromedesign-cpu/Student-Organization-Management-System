@@ -1,6 +1,6 @@
 <div class="workspace-page governance-page">
   <header class="workspace-page__heading">
-    <div><p class="eyebrow">Supreme Student Council Â Central governance</p><h1>Activities calendar</h1><p>Approved proposals awaiting the separate publication workflow and already published activities in your assigned scope.</p></div>
+    <div><p class="eyebrow">Supreme Student Council Â· Central governance</p><h1>Activities calendar</h1><p>Approved proposals awaiting the separate publication workflow and already published activities in your assigned scope.</p></div>
     <a class="button button--secondary" href="/ssc/governance">Proposal review queue</a>
   </header>
   <form class="bento-card governance-calendar-filters" method="GET" action="/ssc/calendar">
@@ -30,7 +30,7 @@
           <% if (cell) { %>
             <section class="governance-calendar__day" aria-label="<%= cell.date %>, <%= cell.items.length %> activities">
               <strong><%= cell.day %></strong>
-              <% cell.items.forEach(function(item) { %><a class="governance-calendar__item" href="<%= item.item_type === 'approved_proposal' ? '/ssc/governance/proposals/' + item.id : '/student/activities/' + item.id %>"><img class="event-poster event-poster--calendar" src="<%= item.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= item.poster_path ? `Poster for ${item.title}` : 'Event poster placeholder' %>"><%= item.title %><span><%= item.organization_name %> Â <%= item.status.replace('_', ' ') %></span></a><% }) %>
+              <% cell.items.forEach(function(item) { %><a class="governance-calendar__item" href="<%= item.item_type === 'approved_proposal' ? '/ssc/governance/proposals/' + item.id : '/student/activities/' + item.id %>"><img class="event-poster event-poster--calendar" src="<%= item.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= item.poster_path ? `Poster for ${item.title}` : 'Event poster placeholder' %>"><%= item.title %><span><%= item.organization_name %> Â· <%= item.status.replace('_', ' ') %></span></a><% }) %>
             </section>
           <% } else { %><div class="governance-calendar__day governance-calendar__day--empty" aria-hidden="true"></div><% } %>
         <% }) %>
@@ -39,7 +39,7 @@
       <div class="governance-table-wrap">
         <table class="governance-table">
           <thead><tr><th scope="col">Poster</th><th scope="col">Activity</th><th scope="col">Organization</th><th scope="col">Start</th><th scope="col">End</th><th scope="col">Status</th></tr></thead>
-          <tbody><% items.forEach(function(item) { %><tr><td><img class="event-poster event-poster--calendar" src="<%= item.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= item.poster_path ? `Poster for ${item.title}` : 'Event poster placeholder' %>"></td><td><a class="text-link" href="<%= item.item_type === 'approved_proposal' ? '/ssc/governance/proposals/' + item.id : '/student/activities/' + item.id %>"><%= item.title %></a></td><td><%= item.organization_name %></td><td><%= item.starts_at.toLocaleString() %></td><td><%= item.ends_at.toLocaleString() %></td><td><span class="pill"><%= item.item_type === 'approved_proposal' ? 'approved Â awaiting publication' : 'published' %></span></td></tr><% }) %></tbody>
+          <tbody><% items.forEach(function(item) { %><tr><td><img class="event-poster event-poster--calendar" src="<%= item.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= item.poster_path ? `Poster for ${item.title}` : 'Event poster placeholder' %>"></td><td><a class="text-link" href="<%= item.item_type === 'approved_proposal' ? '/ssc/governance/proposals/' + item.id : '/student/activities/' + item.id %>"><%= item.title %></a></td><td><%= item.organization_name %></td><td><%= item.starts_at.toLocaleString() %></td><td><%= item.ends_at.toLocaleString() %></td><td><span class="pill"><%= item.item_type === 'approved_proposal' ? 'approved Â· awaiting publication' : 'published' %></span></td></tr><% }) %></tbody>
         </table>
       </div>
     <% } else { %><p class="workspace-empty">No approved or published activities are scheduled in this month and scope.</p><% } %>

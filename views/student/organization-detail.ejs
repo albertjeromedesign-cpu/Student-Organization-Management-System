@@ -57,7 +57,7 @@
     <section class="bento-card workspace-panel" data-magic-bento-card>
       <h2>Upcoming activities</h2>
       <% if (organization.upcomingEvents.length) { %>
-        <ul class="workspace-list"><% organization.upcomingEvents.forEach(function(event) { %><li><img class="event-poster event-poster--compact" src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>"><div><strong><a class="text-link" href="/student/activities/<%= event.id %>"><%= event.title %></a></strong><span><%= event.category || 'General' %> Â <%= event.location %> Â <%= new Date(event.start_at).toLocaleString() %></span></div></li><% }) %></ul>
+        <ul class="workspace-list"><% organization.upcomingEvents.forEach(function(event) { %><li><img class="event-poster event-poster--compact" src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>"><div><strong><a class="text-link" href="/student/activities/<%= event.id %>"><%= event.title %></a></strong><span><%= event.category || 'General' %> Â· <%= event.location %> Â· <%= new Date(event.start_at).toLocaleString() %></span></div></li><% }) %></ul>
       <% } else { %><p class="workspace-empty">No events available yet.</p><% } %>
     </section>
   </section>

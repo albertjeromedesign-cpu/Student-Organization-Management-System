@@ -639,7 +639,7 @@ async function showUser(req, res, next) {
     const [permissionRows] = await pool.execute('SELECT permission_key FROM user_permissions WHERE user_id = ? ORDER BY permission_key', [userId]);
 
     res.renderPage('admin/user-detail', {
-      pageTitle: `${user.email} � User Detail`,
+      pageTitle: `${user.email} | User Detail`,
       extraScripts: ['/js/admin-user-delete.js'],
       user,
       accountStatuses: VALID_ACCOUNT_STATUSES,
@@ -1457,7 +1457,7 @@ async function showOrganization(req, res, next) {
     );
 
     res.renderPage('admin/organization-detail', {
-      pageTitle: `${organization.name} � Details`,
+      pageTitle: `${organization.name} | Details`,
       organization,
       members,
       membershipRoles: VALID_MEMBERSHIP_ROLES,

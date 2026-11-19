@@ -4,9 +4,9 @@
     <section class="workspace-grid workspace-grid--single">
       <% participationRecords.forEach(function(record) { %>
         <article class="bento-card workspace-panel">
-          <div class="workspace-panel__heading"><div><h2><a class="text-link" href="/student/activities/<%= record.event_id %>"><%= record.event_title %></a></h2><span class="caption"><%= record.organization_name %> Â <%= record.organization_code %></span></div><span class="pill"><%= record.attendance_status.replace('_', ' ') %></span></div>
-          <p><%= record.category || 'General' %> Â <%= record.location %></p>
-          <p class="caption"><time datetime="<%= new Date(record.start_at).toISOString() %>"><%= new Date(record.start_at).toLocaleString() %></time><% if (record.checked_in_at) { %> Â Checked in <%= new Date(record.checked_in_at).toLocaleString() %><% } %></p>
+          <div class="workspace-panel__heading"><div><h2><a class="text-link" href="/student/activities/<%= record.event_id %>"><%= record.event_title %></a></h2><span class="caption"><%= record.organization_name %> Â· <%= record.organization_code %></span></div><span class="pill"><%= record.attendance_status.replace('_', ' ') %></span></div>
+          <p><%= record.category || 'General' %> Â· <%= record.location %></p>
+          <p class="caption"><time datetime="<%= new Date(record.start_at).toISOString() %>"><%= new Date(record.start_at).toLocaleString() %></time><% if (record.checked_in_at) { %> Â· Checked in <%= new Date(record.checked_in_at).toLocaleString() %><% } %></p>
         </article>
       <% }) %>
     </section>

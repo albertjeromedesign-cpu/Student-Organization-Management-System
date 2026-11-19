@@ -1,14 +1,12 @@
 const { checkConnection } = require('../config/database');
 const { getFeaturedUpcomingActivities } = require('../services/activity.service');
 const { listActiveOrganizations } = require('../services/organization.service');
-const { listPublicOrganizationDocuments } = require('../services/organization-workspace.service');
 
 async function home(req, res, next) {
   try {
     const database = await checkConnection();
     let organizations = [];
     let upcomingActivities = [];
-    let documents = [];
 
     if (database.connected) {
       [organizations, upcomingActivities] = await Promise.all([
@@ -17,29 +15,12 @@ async function home(req, res, next) {
       ]);
     }
 
-    const heroOrganization = organizations.find(function (organization) {
-      return organization.organization_code === 'CEA-CSC' && organization.cover_path;
-    }) || organizations.find(function (organization) {
-      return organization.cover_path;
-    }) || null;
-    const documentsOrganization = heroOrganization ||
-      organizations.find(function (organization) { return organization.organization_code === 'SSC'; }) ||
-      organizations[0] ||
-      null;
-
-    if (database.connected && documentsOrganization) {
-      documents = await listPublicOrganizationDocuments(documentsOrganization.id);
-    }
-
     res.renderPage('pages/home', {
       pageTitle: 'CSPC ORBIT',
       pageDescription: 'Discover student organizations, meet their officers, explore campus events, and access official organizational documents through CSPC ORBIT.',
       activeNav: 'home',
       organizations,
       upcomingActivities,
-      heroOrganization,
-      documentsOrganization,
-      publicDocuments: documents,
       homeContentUnavailable: !database.connected,
       extraStyles: ['/css/hero-showcase.css'],
       extraScripts: ['/js/hero-gradient-ascii.js'],

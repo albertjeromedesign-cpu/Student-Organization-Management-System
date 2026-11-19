@@ -21,7 +21,6 @@
             <a class="workspace-nav__item" href="/organizations/<%= organization.id %>/calendar"<% if (activeNav === 'workspace-calendar') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'calendar' }) %><span>Calendar</span></a>
             <% if (locals.canCreateEvent) { %><a class="workspace-nav__item" href="/organizations/<%= organization.id %>/events/new"<% if (activeNav === 'workspace-event-create') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'calendar' }) %><span>Create Event</span></a><% } %>
             <a class="workspace-nav__item" href="/organizations/<%= organization.id %>/events?section=drafts"<% if (activeNav === 'workspace-event-drafts') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'file' }) %><span>Drafts</span><% if (organizationDraftCount > 0) { %><span class="workspace-nav__badge" aria-label="<%= organizationDraftCount %> saved drafts"><%= organizationDraftCount %></span><% } %></a>
-            <a class="workspace-nav__item" href="/organizations/<%= organization.id %>/events?section=registrations"<% if (activeNav === 'workspace-event-registrations') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'users' }) %><span>Manage Registrations</span></a>
           </div>
         <% } %>
 

@@ -1,6 +1,36 @@
 <% const currentPath = locals.currentPath || ''; %>
-<% const isSystemAdmin = Boolean(locals.currentUser && (locals.currentUser.roles || []).includes('system_admin')); %>
+<% const navigationUser = locals.currentUser || null; %>
+<% const navigationRoles = navigationUser ? navigationUser.roles || [] : []; %>
+<% const navigationPermissions = navigationUser ? navigationUser.permissions || [] : []; %>
+<% const isSystemAdmin = navigationRoles.includes('system_admin'); %>
 <% const isHomepage = currentPath === '/'; %>
+<% const navigationWorkspaces = navigationUser && navigationUser.accountStatus === 'active'
+  ? (navigationUser.memberships || []).filter(function(item) {
+    return item.membership_status === 'active' &&
+      item.organization_status === 'active' &&
+      ['member', 'officer', 'president', 'adviser', 'vice_president', 'secretary', 'treasurer'].includes(item.membership_role);
+  })
+  : []; %>
+<% const activeWorkspaceMatch = currentPath.match(/^\/organizations\/(\d+)(?:\/|$)/); %>
+<% const pathWorkspaceId = activeWorkspaceMatch ? Number(activeWorkspaceMatch[1]) : null; %>
+<% const sessionWorkspaceId = Number(locals.workspaceReturnId); %>
+<% const preferredWorkspaceId = Number.isSafeInteger(pathWorkspaceId) && pathWorkspaceId > 0
+  ? pathWorkspaceId
+  : Number.isSafeInteger(sessionWorkspaceId) && sessionWorkspaceId > 0
+    ? sessionWorkspaceId
+    : null; %>
+<% const activeWorkspace = (preferredWorkspaceId
+  ? navigationWorkspaces.find(function(item) { return Number(item.organization_id) === preferredWorkspaceId; })
+  : null) || navigationWorkspaces[0] || null; %>
+<% const activeWorkspaceInitials = activeWorkspace
+  ? String(activeWorkspace.organization_name || '').trim().split(/\s+/).filter(Boolean).slice(0, 3).map(function(word) { return word.charAt(0); }).join('').toUpperCase()
+  : ''; %>
+<% const accountInitials = navigationUser
+  ? [navigationUser.firstName, navigationUser.lastName].filter(Boolean).map(function(part) { return String(part).charAt(0); }).join('').toUpperCase() || 'U'
+  : 'U'; %>
+<% const hasNavigationPermission = function(permission) { return navigationPermissions.includes(permission); }; %>
+<% const canViewUserAdministration = hasNavigationPermission('system.user_manage') || hasNavigationPermission('system.permission_manage'); %>
+<% const canManageOrganizations = hasNavigationPermission('system.organization_manage'); %>
 <header class="site-header<% if (isHomepage) { %> site-header--landing<% } %>">
   <div class="container">
     <div class="site-header__bar">
@@ -13,66 +43,53 @@
         <span class="nav-toggle__bar" aria-hidden="true"></span>
       </button>
 
-      <nav id="site-nav" class="site-nav" aria-label="Primary">
+      <nav id="site-nav" class="site-nav<% if (isHomepage && !locals.currentUser) { %> site-nav--landing-guest<% } %>" aria-label="Primary">
         <% if (isHomepage) { %>
           <% if (!locals.currentUser) { %>
-            <div class="site-nav__primary">
-              <ul class="site-nav__list">
+            <div class="site-nav__primary site-nav__primary--guest">
+              <ul class="site-nav__list site-nav__list--landing site-nav__list--guest-primary">
                 <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations"><%- include('nav-icon', { name: 'organization' }) %>Organizations</a></li>
                 <li><a class="site-nav__link" href="/student/activities" data-nav="activities"><%- include('nav-icon', { name: 'calendar' }) %>Events &amp; Activities</a></li>
                 <li><a class="site-nav__link" href="/#about" data-nav="about"><%- include('nav-icon', { name: 'info' }) %>About</a></li>
               </ul>
             </div>
-            <div class="site-nav__actions">
-              <ul class="site-nav__list">
+            <div class="site-nav__actions site-nav__actions--guest">
+              <ul class="site-nav__list site-nav__list--landing site-nav__list--guest-actions">
                 <li class="site-nav__account-start"><a class="site-nav__link" href="/login" data-nav="signin"<% if (activeNav === 'signin') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'login' }) %>Sign in</a></li>
                 <li class="site-nav__account-item"><a class="site-nav__link site-nav__link--cta" href="/register" data-nav="register"<% if (activeNav === 'register') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'user-plus' }) %>Get started</a></li>
                 <%- include('theme-selector') %>
               </ul>
             </div>
           <% } else { %>
-            <% const navigationUser = locals.currentUser; %>
-            <% const navigationRoles = navigationUser.roles || []; %>
-            <% const navigationWorkspaces = navigationUser.accountStatus === 'active'
-              ? (navigationUser.memberships || []).filter(function(item) {
-                return item.membership_status === 'active' &&
-                  item.organization_status === 'active' &&
-                  ['member', 'officer', 'president', 'adviser', 'vice_president', 'secretary', 'treasurer'].includes(item.membership_role);
-              })
-              : []; %>
-            <% const accountInitials = [navigationUser.firstName, navigationUser.lastName].filter(Boolean).map(function(part) { return String(part).charAt(0); }).join('').toUpperCase() || 'U'; %>
-            <div class="site-nav__primary">
-              <ul class="site-nav__list">
-                <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations"><%- include('nav-icon', { name: 'organization' }) %>Organizations</a></li>
-                <li><a class="site-nav__link" href="/student/activities" data-nav="activities"><%- include('nav-icon', { name: 'calendar' }) %>Events &amp; Activities</a></li>
-                <% if (isSystemAdmin) { %>
-                  <li><a class="site-nav__link" href="/admin" data-nav="admin-dashboard"><%- include('nav-icon', { name: 'dashboard' }) %>Dashboard</a></li>
-                <% } else if (navigationRoles.includes('student') || navigationWorkspaces.length) { %>
-                  <li><a class="site-nav__link" href="/student/dashboard" data-nav="dashboard"><%- include('nav-icon', { name: 'gauge' }) %>Dashboard</a></li>
-                  <li class="site-nav__group">
-                    <details class="site-nav__group-details">
-                      <summary class="site-nav__link site-nav__workspace-trigger">My activity<%- include('nav-icon', { name: 'chevron-down' }) %></summary>
-                      <div class="site-nav__workspace-menu site-nav__group-menu" aria-label="My activity">
-                        <a class="site-nav__link" href="/student/participation" data-nav="participation"><%- include('nav-icon', { name: 'check-circle' }) %>My Participation</a>
-                        <a class="site-nav__link" href="/student/membership-applications" data-nav="membership-applications"><%- include('nav-icon', { name: 'clipboard' }) %>Membership Applications</a>
-                      </div>
-                    </details>
-                  </li>
-                <% } %>
-              </ul>
-            </div>
-            <div class="site-nav__actions">
-              <ul class="site-nav__list">
-                <%- include('notification-link', { activeNav: activeNav }) %>
-                <%- include('profile-nav-link', {
-                  navigationUser: navigationUser,
-                  accountInitials: accountInitials,
-                  profileHref: isSystemAdmin ? '/account/profile' : '/student/profile',
-                  activeNav: activeNav
-                }) %>
-                <%- include('theme-selector') %>
-              </ul>
-            </div>
+            <ul class="site-nav__list site-nav__list--landing">
+              <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations"><%- include('nav-icon', { name: 'organization' }) %>Organizations</a></li>
+              <li><a class="site-nav__link" href="/student/activities" data-nav="activities"><%- include('nav-icon', { name: 'calendar' }) %>Events &amp; Activities</a></li>
+              <% if (isSystemAdmin) { %>
+                <li><a class="site-nav__link" href="/admin" data-nav="admin-dashboard"><%- include('nav-icon', { name: 'dashboard' }) %>Dashboard</a></li>
+              <% } else if (navigationRoles.includes('student') || navigationWorkspaces.length) { %>
+                <li><a class="site-nav__link" href="/student/dashboard" data-nav="dashboard"><%- include('nav-icon', { name: 'gauge' }) %>Dashboard</a></li>
+                <li class="site-nav__group">
+                  <details class="site-nav__group-details">
+                    <summary class="site-nav__link site-nav__workspace-trigger">My activity<%- include('nav-icon', { name: 'chevron-down' }) %></summary>
+                    <div class="site-nav__workspace-menu site-nav__group-menu" aria-label="My activity">
+                      <a class="site-nav__link" href="/student/participation" data-nav="participation"><%- include('nav-icon', { name: 'check-circle' }) %>My Participation</a>
+                      <a class="site-nav__link" href="/student/membership-applications" data-nav="membership-applications"><%- include('nav-icon', { name: 'clipboard' }) %>Membership Applications</a>
+                    </div>
+                  </details>
+                </li>
+              <% } %>
+              <%- include('notification-link', { activeNav: activeNav }) %>
+              <% if (!isSystemAdmin && activeWorkspace) { %>
+                <%- include('workspace-nav-link', { activeWorkspace, activeWorkspaceInitials }) %>
+              <% } %>
+              <%- include('profile-nav-link', {
+                navigationUser: navigationUser,
+                accountInitials: accountInitials,
+                profileHref: isSystemAdmin ? '/account/profile' : '/student/profile',
+                activeNav: activeNav
+              }) %>
+              <%- include('theme-selector') %>
+            </ul>
           <% } %>
         <% } else { %>
         <ul class="site-nav__list">
@@ -81,33 +98,6 @@
             <li><a class="site-nav__link" href="/student/activities" data-nav="activities"<% if (activeNav === 'activities') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'calendar' }) %>Events &amp; Activities</a></li>
           <% } %>
           <% if (locals.currentUser) { %>
-            <% const navigationUser = locals.currentUser; %>
-            <% const navigationRoles = navigationUser.roles || []; %>
-            <% const navigationPermissions = navigationUser.permissions || []; %>
-            <% const navigationWorkspaces = navigationUser.accountStatus === 'active'
-              ? (navigationUser.memberships || []).filter(function(item) {
-                return item.membership_status === 'active' &&
-                  item.organization_status === 'active' &&
-                  ['member', 'officer', 'president', 'adviser', 'vice_president', 'secretary', 'treasurer'].includes(item.membership_role);
-              })
-              : []; %>
-            <% const activeWorkspaceMatch = currentPath.match(/^\/organizations\/(\d+)(?:\/|$)/); %>
-            <% const studentPortalWorkspaceId = currentPath.startsWith('/student/') ? Number(locals.workspaceReturnId) : null; %>
-            <% const activeWorkspaceId = activeWorkspaceMatch
-              ? Number(activeWorkspaceMatch[1])
-              : Number.isSafeInteger(studentPortalWorkspaceId) && studentPortalWorkspaceId > 0
-                ? studentPortalWorkspaceId
-                : null; %>
-            <% const activeWorkspace = activeWorkspaceId
-              ? navigationWorkspaces.find(function(item) { return Number(item.organization_id) === activeWorkspaceId; })
-              : navigationWorkspaces.length === 1 ? navigationWorkspaces[0] : null; %>
-            <% const activeWorkspaceInitials = activeWorkspace
-              ? String(activeWorkspace.organization_name || '').trim().split(/\s+/).filter(Boolean).slice(0, 3).map(function(word) { return word.charAt(0); }).join('').toUpperCase()
-              : ''; %>
-            <% const hasNavigationPermission = function(permission) { return navigationPermissions.includes(permission); }; %>
-            <% const canViewUserAdministration = hasNavigationPermission('system.user_manage') || hasNavigationPermission('system.permission_manage'); %>
-            <% const canManageOrganizations = hasNavigationPermission('system.organization_manage'); %>
-            <% const accountInitials = [navigationUser.firstName, navigationUser.lastName].filter(Boolean).map(function(part) { return String(part).charAt(0); }).join('').toUpperCase() || 'U'; %>
             <% if (isSystemAdmin) { %>
               <%- include('profile-nav-link', { navigationUser: navigationUser, accountInitials: accountInitials, profileHref: '/account/profile', activeNav: activeNav }) %>
               <li><a class="site-nav__link" href="/admin" data-nav="admin-dashboard"<% if (activeNav === 'admin-dashboard') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'dashboard' }) %>Admin Dashboard</a></li>
@@ -151,25 +141,7 @@
             <% } else { %>
               <%- include('notification-link', { activeNav: activeNav }) %>
               <% if (activeWorkspace) { %>
-                <li class="site-nav__account-item">
-                  <a class="site-nav__link site-nav__organization-link"
-                     href="/organizations/<%= activeWorkspace.organization_id %>/workspace"
-                     aria-label="Open <%= activeWorkspace.organization_name %> workspace dashboard"
-                     title="<%= activeWorkspace.organization_name %>">
-                    <span class="site-nav__organization-avatar" aria-hidden="true">
-                    <% if (activeWorkspace.logo_path) { %>
-                      <img class="site-nav__organization-logo"
-                           data-organization-avatar
-                           src="<%= activeWorkspace.logo_path %>"
-                           alt="">
-                    <% } %>
-                      <span class="site-nav__organization-avatar-fallback"<% if (activeWorkspace.logo_path) { %> hidden<% } %>>
-                        <%= activeWorkspaceInitials || 'OR' %>
-                      </span>
-                    </span>
-                    Workspaces
-                  </a>
-                </li>
+                <%- include('workspace-nav-link', { activeWorkspace, activeWorkspaceInitials }) %>
               <% } %>
               <%- include('profile-nav-link', { navigationUser: navigationUser, accountInitials: accountInitials, profileHref: '/student/profile', activeNav: activeNav }) %>
             <% } %>

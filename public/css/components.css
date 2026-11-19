@@ -365,11 +365,31 @@
   min-width: 0;
 }
 
-.logo-mark {
+.brand__orbit-logo {
+  display: none;
   flex: none;
-  width: 28px;
-  height: 28px;
-  color: var(--color-text);
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+
+html[data-theme="light"] .brand__orbit-logo--light,
+html:not([data-theme]) .brand__orbit-logo--light {
+  display: block;
+}
+
+html[data-theme="dark"] .brand__orbit-logo--dark {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) .brand__orbit-logo--light {
+    display: none;
+  }
+
+  html:not([data-theme]) .brand__orbit-logo--dark {
+    display: block;
+  }
 }
 
 .brand__text {
@@ -1101,32 +1121,4 @@ textarea:focus-visible {
   font-size: var(--text-h3);
   font-weight: 600;
   margin-bottom: 8px;
-}
-/* SSC logo in brand */
-/* SSC logo in brand */
-.brand__ssc-logo {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  object-fit: contain;
-  border-radius: 16px;
-}
-/* SSC logo theme variants */
-.brand__ssc-logo {
-  display: none !important;
-}
-html[data-theme="light"] .brand__ssc-logo--light,
-html:not([data-theme]) .brand__ssc-logo--light {
-  display: block !important;
-}
-html[data-theme="dark"] .brand__ssc-logo--dark {
-  display: block !important;
-}
-@media (prefers-color-scheme: dark) {
-  html:not([data-theme]) .brand__ssc-logo--dark {
-    display: block !important;
-  }
-  html:not([data-theme]) .brand__ssc-logo--light {
-    display: none !important;
-  }
 }
