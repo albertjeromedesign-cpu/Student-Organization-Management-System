@@ -4,10 +4,6 @@ const { listActiveOrganizations } = require('../services/organization.service');
 const { listPublicOrganizationDocuments } = require('../services/organization-workspace.service');
 
 async function home(req, res, next) {
-  if (req.currentUser?.roles?.includes('system_admin')) {
-    return res.redirect('/admin');
-  }
-
   try {
     const database = await checkConnection();
     let organizations = [];

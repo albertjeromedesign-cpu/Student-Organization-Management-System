@@ -252,6 +252,22 @@ test('primary navigation exposes role-appropriate destinations and route state',
 
   assert.match(guestHtml, /<header class="site-header site-header--landing">/);
   assert.match(guestHtml, /class="site-nav__primary"[\s\S]*?data-nav="organizations"[\s\S]*?data-nav="activities"[\s\S]*?data-nav="about"[\s\S]*?class="site-nav__actions"[\s\S]*?data-nav="signin"[\s\S]*?data-nav="register"[\s\S]*?class="site-nav__theme-item"/);
+  const authenticatedHomeHtml = await ejs.renderFile(file, {
+    currentUser: {
+      accountStatus: 'active',
+      firstName: 'Student',
+      lastName: 'User',
+      roles: ['student'],
+      permissions: [],
+      memberships: [],
+    },
+    activeNav: 'home',
+    currentPath: '/',
+    csrfToken: 'test-token',
+  });
+  assert.match(authenticatedHomeHtml, /<header class="site-header site-header--landing">/);
+  assert.match(authenticatedHomeHtml, /class="site-nav__primary"[\s\S]*?data-nav="organizations"[\s\S]*?data-nav="activities"[\s\S]*?data-nav="dashboard"[\s\S]*?My activity[\s\S]*?class="site-nav__actions"[\s\S]*?data-nav="notifications"[\s\S]*?data-nav="profile"[\s\S]*?class="site-nav__theme-item"/);
+  assert.doesNotMatch(authenticatedHomeHtml, /data-nav="signin"|data-nav="register"|Sign Out|href="\/admin"/);
   assert.doesNotMatch(adminHtml, /site-header--landing/);
   assert.doesNotMatch(studentHtml, /site-header--landing/);
   const layoutCss = fs.readFileSync(path.join(root, 'public', 'css', 'layout.css'), 'utf8');
@@ -278,7 +294,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.doesNotMatch(mainScript, /window\.scrollY\s*\/\s*scrollRange|header\.style\.(?:width|left|borderRadius|backgroundColor)/);
   assert.match(adminHtml, /href="\/admin"[^>]*data-nav="admin-dashboard"/);
   assert.doesNotMatch(adminHtml, /Proposal Workflows|Proposal Reviewer Assignments/);
-  assert.match(adminHtml, /class="brand" href="\/admin"/);
+  assert.match(adminHtml, /class="brand" href="\/"[^>]*aria-label="CSPC ORBIT home"/);
   assert.doesNotMatch(adminHtml, /data-nav="organizations"|data-nav="activities"|data-nav="transparency"|data-nav="notifications"/);
   assert.match(adminHtml, /href="\/account\/profile"[^>]*data-nav="profile"/);
   assert.match(adminHtml, /action="\/logout" method="POST"/);

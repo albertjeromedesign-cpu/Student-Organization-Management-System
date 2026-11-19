@@ -1,9 +1,10 @@
 <% const currentPath = locals.currentPath || ''; %>
 <% const isSystemAdmin = Boolean(locals.currentUser && (locals.currentUser.roles || []).includes('system_admin')); %>
-<header class="site-header<% if (currentPath === '/' && !locals.currentUser) { %> site-header--landing<% } %>">
+<% const isHomepage = currentPath === '/'; %>
+<header class="site-header<% if (isHomepage) { %> site-header--landing<% } %>">
   <div class="container">
     <div class="site-header__bar">
-      <a class="brand" href="<%= isSystemAdmin ? '/admin' : '/' %>" aria-label="<%= isSystemAdmin ? 'CSPC ORBIT Admin Dashboard' : 'CSPC ORBIT home' %>">
+      <a class="brand" href="/" aria-label="CSPC ORBIT home">
         <%- include('logo-branded') %>
       </a>
 
@@ -13,21 +14,66 @@
       </button>
 
       <nav id="site-nav" class="site-nav" aria-label="Primary">
-        <% if (currentPath === '/' && !locals.currentUser) { %>
-          <div class="site-nav__primary">
-            <ul class="site-nav__list">
-              <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations"><%- include('nav-icon', { name: 'organization' }) %>Organizations</a></li>
-              <li><a class="site-nav__link" href="/student/activities" data-nav="activities"><%- include('nav-icon', { name: 'calendar' }) %>Events &amp; Activities</a></li>
-              <li><a class="site-nav__link" href="/#about" data-nav="about"><%- include('nav-icon', { name: 'info' }) %>About</a></li>
-            </ul>
-          </div>
-          <div class="site-nav__actions">
-            <ul class="site-nav__list">
-              <li class="site-nav__account-start"><a class="site-nav__link" href="/login" data-nav="signin"<% if (activeNav === 'signin') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'login' }) %>Sign in</a></li>
-              <li class="site-nav__account-item"><a class="site-nav__link site-nav__link--cta" href="/register" data-nav="register"<% if (activeNav === 'register') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'user-plus' }) %>Get started</a></li>
-              <%- include('theme-selector') %>
-            </ul>
-          </div>
+        <% if (isHomepage) { %>
+          <% if (!locals.currentUser) { %>
+            <div class="site-nav__primary">
+              <ul class="site-nav__list">
+                <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations"><%- include('nav-icon', { name: 'organization' }) %>Organizations</a></li>
+                <li><a class="site-nav__link" href="/student/activities" data-nav="activities"><%- include('nav-icon', { name: 'calendar' }) %>Events &amp; Activities</a></li>
+                <li><a class="site-nav__link" href="/#about" data-nav="about"><%- include('nav-icon', { name: 'info' }) %>About</a></li>
+              </ul>
+            </div>
+            <div class="site-nav__actions">
+              <ul class="site-nav__list">
+                <li class="site-nav__account-start"><a class="site-nav__link" href="/login" data-nav="signin"<% if (activeNav === 'signin') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'login' }) %>Sign in</a></li>
+                <li class="site-nav__account-item"><a class="site-nav__link site-nav__link--cta" href="/register" data-nav="register"<% if (activeNav === 'register') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'user-plus' }) %>Get started</a></li>
+                <%- include('theme-selector') %>
+              </ul>
+            </div>
+          <% } else { %>
+            <% const navigationUser = locals.currentUser; %>
+            <% const navigationRoles = navigationUser.roles || []; %>
+            <% const navigationWorkspaces = navigationUser.accountStatus === 'active'
+              ? (navigationUser.memberships || []).filter(function(item) {
+                return item.membership_status === 'active' &&
+                  item.organization_status === 'active' &&
+                  ['member', 'officer', 'president', 'adviser', 'vice_president', 'secretary', 'treasurer'].includes(item.membership_role);
+              })
+              : []; %>
+            <% const accountInitials = [navigationUser.firstName, navigationUser.lastName].filter(Boolean).map(function(part) { return String(part).charAt(0); }).join('').toUpperCase() || 'U'; %>
+            <div class="site-nav__primary">
+              <ul class="site-nav__list">
+                <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations"><%- include('nav-icon', { name: 'organization' }) %>Organizations</a></li>
+                <li><a class="site-nav__link" href="/student/activities" data-nav="activities"><%- include('nav-icon', { name: 'calendar' }) %>Events &amp; Activities</a></li>
+                <% if (isSystemAdmin) { %>
+                  <li><a class="site-nav__link" href="/admin" data-nav="admin-dashboard"><%- include('nav-icon', { name: 'dashboard' }) %>Dashboard</a></li>
+                <% } else if (navigationRoles.includes('student') || navigationWorkspaces.length) { %>
+                  <li><a class="site-nav__link" href="/student/dashboard" data-nav="dashboard"><%- include('nav-icon', { name: 'gauge' }) %>Dashboard</a></li>
+                  <li class="site-nav__group">
+                    <details class="site-nav__group-details">
+                      <summary class="site-nav__link site-nav__workspace-trigger">My activity<%- include('nav-icon', { name: 'chevron-down' }) %></summary>
+                      <div class="site-nav__workspace-menu site-nav__group-menu" aria-label="My activity">
+                        <a class="site-nav__link" href="/student/participation" data-nav="participation"><%- include('nav-icon', { name: 'check-circle' }) %>My Participation</a>
+                        <a class="site-nav__link" href="/student/membership-applications" data-nav="membership-applications"><%- include('nav-icon', { name: 'clipboard' }) %>Membership Applications</a>
+                      </div>
+                    </details>
+                  </li>
+                <% } %>
+              </ul>
+            </div>
+            <div class="site-nav__actions">
+              <ul class="site-nav__list">
+                <%- include('notification-link', { activeNav: activeNav }) %>
+                <%- include('profile-nav-link', {
+                  navigationUser: navigationUser,
+                  accountInitials: accountInitials,
+                  profileHref: isSystemAdmin ? '/account/profile' : '/student/profile',
+                  activeNav: activeNav
+                }) %>
+                <%- include('theme-selector') %>
+              </ul>
+            </div>
+          <% } %>
         <% } else { %>
         <ul class="site-nav__list">
           <% if (!isSystemAdmin) { %>

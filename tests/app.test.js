@@ -12,10 +12,10 @@ test('Application public endpoints (Degraded Mode & Public Routes)', async (t) =
     const res = await agent.get('/');
     assert.strictEqual(res.status, 200);
     assert.match(res.text, /CSPC ORBIT/);
-    assert.match(res.text, /Your campus\.[\s\S]*Your orgs\.[\s\S]*Connected forever\./);
-    assert.match(res.text, /Discover student organizations, meet their officers, explore campus events, and access official organizational documents/);
+    assert.match(res.text, /Connected campus\.[\s\S]*Empowered organizations\./);
+    assert.match(res.text, /Discover student organizations, connect with their officers, explore campus events, and access official organizational resources/);
     assert.match(res.text, /href="\/student\/organizations">Explore Organizations<\/a>/);
-    assert.match(res.text, /href="\/student\/activities">View Campus Events<\/a>/);
+    assert.match(res.text, /href="\/student\/activities">/);
     assert.match(res.text, /<header class="site-header site-header--landing">/);
     assert.match(res.text, /<section class="hero-section"/);
     assert.match(res.text, /href="\/css\/hero-showcase\.css"/);

@@ -13,14 +13,17 @@ test.after(async () => {
   await closePool();
 });
 
-test('system administrators are redirected from the public landing page to the admin dashboard', async () => {
+test('system administrators can view the unified public landing page', async () => {
   let destination;
+  let renderedView;
   await publicController.home({
     currentUser: { roles: ['system_admin'] },
   }, {
     redirect: (url) => { destination = url; },
+    renderPage: (view) => { renderedView = view; },
   }, (error) => { throw error; });
-  assert.equal(destination, '/admin');
+  assert.equal(destination, undefined);
+  assert.equal(renderedView, 'pages/home');
 });
 
 test('system administrators cannot access student discovery or notification routes', async (t) => {
