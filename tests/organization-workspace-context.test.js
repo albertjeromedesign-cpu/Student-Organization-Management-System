@@ -15,6 +15,9 @@ test('workspace calendar uses visible published events scoped to the current org
     if (sql.includes('DATE_FORMAT(e.start_at')) {
       return [[{ calendar_date: '2026-03-16', event_count: '2' }]];
     }
+    if (sql.includes('SELECT COUNT(*) AS draft_count')) {
+      return [[{ draft_count: '3' }]];
+    }
     if (sql.includes('SELECT e.id, e.title, e.start_at, e.location')) {
       return [[{
         id: 21,
@@ -40,6 +43,10 @@ test('workspace calendar uses visible published events scoped to the current org
   assert.equal(context.eventDates[0].calendar_date, '2026-03-16');
   assert.equal(context.selectedDateEvents[0].id, 21);
   assert.deepEqual(eventQueries[1].params, [7, '2026-03-16 00:00:00', '2026-03-17 00:00:00']);
+  const draftCountQuery = queries.find(({ sql }) => sql.includes('SELECT COUNT(*) AS draft_count'));
+  assert.ok(draftCountQuery.sql.includes("status = 'draft' AND deleted_at IS NULL"));
+  assert.deepEqual(draftCountQuery.params, [7]);
+  assert.equal(context.draftCount, 3);
   assert.equal(context.canViewEvents, true);
 });
 
@@ -61,6 +68,39 @@ test('workspace calendar context does not query events without event-view permis
   assert.equal(context.canViewEvents, false);
   assert.deepEqual(context.eventDates, []);
   assert.deepEqual(context.selectedDateEvents, []);
+  assert.equal(context.draftCount, 0);
+});
+
+test('Drafts navigation shows the current organization count and hides a zero count', async () => {
+  const nav = path.join(root, 'views', 'organization', 'partials', 'nav.ejs');
+  const shared = {
+    organization: { id: 7 },
+    membership: { membership_role: 'officer' },
+    locals: {
+      activeNav: null,
+      canViewEvents: true,
+      canCreateEvent: false,
+      canViewDocuments: false,
+      canViewMinutes: false,
+      canManageMinutes: false,
+      currentUser: { id: 42 },
+      canManageMembers: false,
+      canViewTasks: false,
+      canManageTasks: false,
+      organizationWorkspaceContext: { draftCount: 3 },
+    },
+  };
+  const countedHtml = await ejs.renderFile(nav, shared);
+  assert.match(countedHtml, /<span>Drafts<\/span><span class="workspace-nav__badge" aria-label="3 saved drafts">3<\/span>/);
+
+  const zeroHtml = await ejs.renderFile(nav, {
+    ...shared,
+    locals: {
+      ...shared.locals,
+      organizationWorkspaceContext: { draftCount: 0 },
+    },
+  });
+  assert.doesNotMatch(zeroHtml, /workspace-nav__badge/);
 });
 
 test('calendar context stays focused on date selection and selected-day events', async () => {
@@ -167,7 +207,7 @@ test('workspace context loads on modules and skips event queries for users witho
     currentUser: { id: 55, permissions: ['organization.event_view'] },
   }, moduleRes, () => {});
 
-  assert.equal(queryCount, 2);
+  assert.equal(queryCount, 3);
   assert.equal(moduleRes.locals.organizationWorkspaceContext.canViewEvents, true);
   assert.equal(moduleRes.locals.organizationWorkspaceContext.organization.name, 'College Council');
 
@@ -189,7 +229,7 @@ test('workspace context loads on modules and skips event queries for users witho
     currentUser: { permissions: ['organization.event_view'] },
   }, outsideWorkspaceRes, () => {});
 
-  assert.equal(queryCount, 2);
+  assert.equal(queryCount, 3);
   assert.equal(res.locals.organizationWorkspaceContext.canViewEvents, false);
   assert.deepEqual(res.locals.organizationWorkspaceContext.calendarCells, []);
   assert.equal(outsideWorkspaceRes.locals.organizationWorkspaceContext, undefined);

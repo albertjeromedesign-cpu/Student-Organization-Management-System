@@ -186,6 +186,7 @@ async function loadWorkspaceContext(req, res, next) {
       selectedDate,
       eventDates: [],
       selectedDateEvents: [],
+      draftCount: 0,
       canViewEvents: permissions.includes('organization.event_view'),
       calendarHref: `/organizations/${req.currentOrganization.id}/calendar`,
     };

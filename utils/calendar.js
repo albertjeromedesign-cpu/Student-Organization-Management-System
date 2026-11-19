@@ -9,6 +9,25 @@ function shiftCalendarMonth(month, offset) {
   return new Date(Date.UTC(year, monthNumber - 1 + offset, 1)).toISOString().slice(0, 7);
 }
 
+function normalizeCalendarDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : value;
+}
+
+function shiftCalendarDate(dateString, offset) {
+  const [year, month, day] = dateString.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + offset));
+  return date.toISOString().slice(0, 10);
+}
+
+function startOfCalendarWeek(dateString) {
+  const date = normalizeCalendarDate(dateString);
+  if (!date) return null;
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return shiftCalendarDate(date, -weekday);
+}
+
 function buildCalendarCells(month, items, dateField = 'calendar_date') {
   const [year, monthNumber] = month.split('-').map(Number);
   const firstDay = new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay();
@@ -29,4 +48,31 @@ function buildCalendarCells(month, items, dateField = 'calendar_date') {
   ];
 }
 
-module.exports = { normalizeCalendarMonth, shiftCalendarMonth, buildCalendarCells };
+function buildCalendarWeekCells(weekStart, items, dateField = 'calendar_date') {
+  const start = normalizeCalendarDate(weekStart);
+  if (!start) return [];
+  const byDate = new Map();
+  for (const item of items) {
+    const date = item[dateField];
+    if (!byDate.has(date)) byDate.set(date, []);
+    byDate.get(date).push(item);
+  }
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = shiftCalendarDate(start, index);
+    return {
+      day: Number(date.slice(-2)),
+      date,
+      items: byDate.get(date) || [],
+    };
+  });
+}
+
+module.exports = {
+  normalizeCalendarMonth,
+  shiftCalendarMonth,
+  normalizeCalendarDate,
+  shiftCalendarDate,
+  startOfCalendarWeek,
+  buildCalendarCells,
+  buildCalendarWeekCells,
+};

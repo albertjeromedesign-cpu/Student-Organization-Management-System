@@ -47,6 +47,7 @@ test('navigation active states follow routes for all portal roles', () => {
     ['/account', null],
     ['/organizations/7/workspace', 'workspace-workspace'],
     ['/organizations/7/calendar?month=2026-06', 'workspace-calendar'],
+    ['/organizations/7/events', 'workspace-events'],
     ['/organizations/7/events?section=drafts', 'workspace-event-drafts'],
     ['/organizations/7/events?section=registrations', 'workspace-event-registrations'],
     ['/organizations/7/events/new', 'workspace-event-create'],
@@ -450,6 +451,7 @@ test('organization workspace modules omit the global footer while other pages re
   const workspacePaths = [
     '/organizations/9/workspace',
     '/organizations/9/events',
+    '/organizations/9/calendar',
     '/organizations/9/documents/3/download',
     '/organizations/9/tasks',
     '/organizations/9/minutes/4',
@@ -496,10 +498,16 @@ test('organization workspace modules omit the global footer while other pages re
     const html = await renderLayout(currentPath);
     assert.doesNotMatch(html, /class="site-footer"/, currentPath);
     assert.match(html, /class="container[^"]*container--workspace/, currentPath);
-    assert.match(html, /class="workspace-shell"/, currentPath);
+    assert.match(html, /class="workspace-shell(?: workspace-shell--calendar)?"/, currentPath);
     assert.match(html, /<nav class="workspace-nav"/, currentPath);
     assert.match(html, /class="workspace-main-scroll"/, currentPath);
-    assert.match(html, /<aside class="workspace-context"/, currentPath);
+    if (currentPath.endsWith('/calendar')) {
+      assert.match(html, /class="workspace-shell workspace-shell--calendar"/, currentPath);
+      assert.doesNotMatch(html, /<aside class="workspace-context"/, currentPath);
+    } else {
+      assert.match(html, /<aside class="workspace-context"/, currentPath);
+      assert.doesNotMatch(html, /workspace-shell--calendar/, currentPath);
+    }
     assert.doesNotMatch(html, /class="breadcrumbs"|aria-label="Breadcrumb"/, currentPath);
   }
 
@@ -532,12 +540,12 @@ test('organization workspace fixes both sidebars while the center uses natural p
   const mainLayout = fs.readFileSync(path.join(root, 'views', 'layouts', 'main.ejs'), 'utf8');
 
   assert.match(organizationCss, /\.container--organization-workspace\s*\{[^}]*position:\s*relative;[^}]*overflow:\s*visible;/);
-  assert.match(organizationCss, /\.workspace-shell\s*\{[^}]*grid-template-columns:\s*var\(--sidebar-width\) minmax\(0, 1fr\) var\(--workspace-context-width\);[^}]*min-height:\s*calc\(100vh/);
+  assert.match(organizationCss, /\.workspace-shell\s*\{[^}]*grid-template-columns:\s*var\(--sidebar-width\) minmax\(0, 1fr\) var\(\s*--workspace-context-width\s*\);[^}]*min-height:\s*calc\(\s*100vh/);
   const workspaceMainScroll = organizationCss.match(/\.workspace-main-scroll\s*\{([^}]*)\}/)?.[1] || '';
   assert.match(workspaceMainScroll, /height:\s*auto;/);
   assert.match(workspaceMainScroll, /overflow:\s*visible;/);
   assert.doesNotMatch(workspaceMainScroll, /overflow-y:\s*auto|overflow:\s*auto/);
-  assert.match(organizationCss, /\.workspace-shell > \.workspace-nav,[\s\S]*?\.workspace-shell > \.workspace-context\s*\{[^}]*position:\s*fixed;[^}]*top:\s*calc\(var\(--header-height\) \+ var\(--workspace-block-space\)\);[^}]*height:\s*calc\(100dvh/);
+  assert.match(organizationCss, /\.workspace-shell > \.workspace-nav,[\s\S]*?\.workspace-shell > \.workspace-context\s*\{[^}]*position:\s*fixed;[^}]*top:\s*calc\(var\(--header-height\) \+ var\(--workspace-block-space\)\);[^}]*height:\s*calc\(\s*100dvh/);
   assert.match(organizationCss, /\.workspace-shell > \.workspace-nav\s*\{[^}]*left:\s*max\([\s\S]*?width:\s*var\(--sidebar-width\);/);
   assert.match(organizationCss, /\.workspace-shell > \.workspace-context\s*\{[^}]*right:\s*max\([\s\S]*?width:\s*var\(--workspace-context-width\);/);
   assert.match(organizationCss, /@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.workspace-shell > \.workspace-nav\s*\{[^}]*position:\s*relative;[\s\S]*?\.workspace-shell > \.workspace-context\s*\{[^}]*position:\s*relative;/);
@@ -547,8 +555,10 @@ test('organization workspace fixes both sidebars while the center uses natural p
   assert.match(mainLayout, /include\('\.\.\/organization\/partials\/nav'\)/);
   assert.match(mainLayout, /class="workspace-main-scroll"/);
   assert.match(mainLayout, /include\('\.\.\/organization\/partials\/context-panel'/);
+  assert.match(mainLayout, /if \(!isOrganizationCalendarPage\)/);
+  assert.match(mainLayout, /workspace-shell--calendar/);
   assert.match(layoutCss, /\.container--app\s*\{[^}]*--container-width:\s*var\(--landing-header-width\)/);
-  assert.match(organizationCss, /@media \(max-width:\s*1100px\)\s*\{[\s\S]*?--workspace-column-gap:\s*clamp\(14px,\s*2vw,\s*22px\);[\s\S]*?grid-template-columns:\s*var\(--sidebar-width\) minmax\(0, 1fr\) var\(--workspace-context-width\);/);
+  assert.match(organizationCss, /@media \(max-width:\s*1100px\)\s*\{[\s\S]*?--workspace-column-gap:\s*clamp\(14px,\s*2vw,\s*22px\);[\s\S]*?grid-template-columns:\s*var\(--sidebar-width\) minmax\(0, 1fr\) var\(\s*--workspace-context-width\s*\);/);
   assert.doesNotMatch(organizationCss, /\.workspace-page--with-nav > \.workspace-nav\s*\{[^}]*width:\s*248px;/);
   assert.match(organizationCss, /@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.workspace-shell\s*\{[^}]*grid-template-rows:\s*auto auto minmax\(0, 1fr\);/);
   assert.match(organizationCss, /@media \(max-width:\s*760px\)\s*\{[\s\S]*?\.workspace-nav__scroll\s*\{[^}]*overflow-y:\s*auto;/);
@@ -667,38 +677,42 @@ test('organization workspace navigation groups only working pages and highlights
   assert.match(presidentHtml, /aria-label="Organization workspace"/);
   assert.doesNotMatch(presidentHtml, /College Student Council|president · CSC/);
   assert.doesNotMatch(presidentHtml, /site-nav__organization-avatar|data-organization-avatar/);
-  assert.match(presidentHtml, /<summary class="workspace-nav__toggle">Workspace<\/summary>/);
+  assert.match(presidentHtml, /<p class="workspace-nav__section-title">Overview<\/p>/);
   assert.doesNotMatch(presidentHtml, /Page Navigator/);
   assert.match(presidentHtml, /Organization Management/);
   assert.match(presidentHtml, /Org\. Directory/);
   assert.doesNotMatch(presidentHtml, /Settings/);
   assert.match(presidentHtml, /Membership Applications/);
+  assert.match(presidentHtml, /href="\/organizations\/9\/events" aria-current="page"[\s\S]*?<span>All Events<\/span>/);
   assert.match(presidentHtml, /Calendar/);
-  assert.match(presidentHtml, /data-branched-toggle>Events &amp; Activities<\/button>/);
-  assert.match(presidentHtml, /href="\/organizations\/9\/calendar" aria-current="page"[\s\S]*?<span class="branched-menu__label">Calendar<\/span>/);
-  assert.match(presidentHtml, /href="\/organizations\/9\/events\/new"[\s\S]*?<span class="branched-menu__label">Create Event<\/span>/);
-  assert.match(presidentHtml, /href="\/organizations\/9\/events\?section=drafts#organization-drafts-title"[\s\S]*?<span class="branched-menu__label">Drafts<\/span>/);
-  assert.match(presidentHtml, /href="\/organizations\/9\/events\?section=registrations"[\s\S]*?<span class="branched-menu__label">Manage Registrations<\/span>/);
-  assert.match(presidentHtml, /class="branched-menu__section workspace-nav__events" data-branched-section data-open data-active/);
+  assert.doesNotMatch(presidentHtml, /href="\/organizations\/9\/calendar" aria-current="page"/);
+  assert.match(presidentHtml, /href="\/organizations\/9\/events\/new"[\s\S]*?<span>Create Event<\/span>/);
+  assert.match(presidentHtml, /href="\/organizations\/9\/events\?section=drafts"[\s\S]*?<span>Drafts<\/span>/);
+  assert.match(presidentHtml, /href="\/organizations\/9\/events\?section=registrations"[\s\S]*?<span>Manage Registrations<\/span>/);
+  assert.match(presidentHtml, /<p class="workspace-nav__section-title">Events &amp; Activities<\/p>/);
+  const eventNavigationOrder = ['All Events', 'Calendar', 'Create Event', 'Drafts', 'Manage Registrations']
+    .map((label) => presidentHtml.indexOf(`<span>${label}</span>`));
+  assert.ok(eventNavigationOrder.every((position) => position >= 0));
+  assert.deepEqual(eventNavigationOrder, [...eventNavigationOrder].sort((a, b) => a - b));
   assert.ok(
     presidentHtml.indexOf('Events &amp; Activities') < presidentHtml.indexOf('Resources')
   );
   assert.doesNotMatch(presidentHtml, /Forms|Planning|\/proposals/);
   assert.match(presidentHtml, /Task Management/);
   assert.match(presidentHtml, /Resources/);
-  assert.match(presidentHtml, /href="\/organizations\/9\/calendar"[\s\S]*?<span class="branched-menu__label">Calendar<\/span>/);
-  assert.match(presidentHtml, /href="\/organizations\/9\/workspace"[\s\S]*?<span class="branched-menu__label">Dashboard<\/span>/);
+  assert.match(presidentHtml, /href="\/organizations\/9\/calendar"[\s\S]*?<span>Calendar<\/span>/);
+  assert.match(presidentHtml, /href="\/organizations\/9\/workspace"[\s\S]*?<span>Dashboard<\/span>/);
   assert.doesNotMatch(presidentHtml, /Announcements|Reports|Audit History/);
 
   const eventsSubpages = [
+    ['workspace-events', '/organizations/9/events'],
     ['workspace-calendar', '/organizations/9/calendar'],
     ['workspace-event-create', '/organizations/9/events/new'],
-    ['workspace-event-drafts', '/organizations/9/events?section=drafts#organization-drafts-title'],
+    ['workspace-event-drafts', '/organizations/9/events?section=drafts'],
     ['workspace-event-registrations', '/organizations/9/events?section=registrations'],
   ];
   for (const [activeNav, href] of eventsSubpages) {
     const html = await ejs.renderFile(file, { ...base, activeNav });
-    assert.match(html, /class="branched-menu__section workspace-nav__events" data-branched-section data-open data-active/);
     assert.match(html, new RegExp(`href="${href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}" aria-current="page"`));
   }
 
@@ -730,7 +744,7 @@ test('organization workspace navigation groups only working pages and highlights
     canViewTasks: true,
     activeNav: 'workspace-my-tasks',
   });
-  assert.match(memberTasksHtml, /href="\/organizations\/9\/my-tasks" aria-current="page"[\s\S]*?<span class="branched-menu__label">My Tasks<\/span>/);
+  assert.match(memberTasksHtml, /href="\/organizations\/9\/my-tasks" aria-current="page"[\s\S]*?<span>My Tasks<\/span>/);
   assert.doesNotMatch(memberTasksHtml, /Task Management|Organization Management/);
   assert.equal((memberTasksHtml.match(/href="\/organizations\/9\/my-tasks"/g) || []).length, 1);
 
@@ -743,8 +757,8 @@ test('organization workspace navigation groups only working pages and highlights
     activeNav: 'workspace-tasks',
   });
   assert.doesNotMatch(officerTasksHtml, /Forms|Planning|\/proposals/);
-  assert.match(officerTasksHtml, /href="\/organizations\/9\/my-tasks"[\s\S]*?<span class="branched-menu__label">My Tasks<\/span>/);
-  assert.match(officerTasksHtml, /href="\/organizations\/9\/tasks" aria-current="page"[\s\S]*?<span class="branched-menu__label">Task Management<\/span>/);
+  assert.match(officerTasksHtml, /href="\/organizations\/9\/my-tasks"[\s\S]*?<span>My Tasks<\/span>/);
+  assert.match(officerTasksHtml, /href="\/organizations\/9\/tasks" aria-current="page"[\s\S]*?<span>Task Management<\/span>/);
 
   const memberHtml = await ejs.renderFile(file, {
     ...base,
@@ -886,11 +900,11 @@ test('sidebar layout styles are scoped to organization pages that include the si
   assert.ok(workspaceViews.length > 0);
   for (const file of workspaceViews) {
     const markup = fs.readFileSync(path.join(organizationViews, file), 'utf8');
-    assert.match(markup, /class="workspace-page workspace-page--with-nav"/, file);
+    assert.match(markup, /class="workspace-page workspace-page--with-nav(?: [^"]*)?"/, file);
     assert.doesNotMatch(markup, /include\('partials\/nav'\)/, file);
   }
   assert.match(mainLayout, /include\('\.\.\/organization\/partials\/nav'\)/);
-  assert.match(css, /\.workspace-shell\s*\{[^}]*grid-template-columns:\s*var\(--sidebar-width\) minmax\(0, 1fr\) var\(--workspace-context-width\);/);
+  assert.match(css, /\.workspace-shell\s*\{[^}]*grid-template-columns:\s*var\(--sidebar-width\) minmax\(0, 1fr\) var\(\s*--workspace-context-width\s*\);/);
   const workspaceMainScroll = css.match(/\.workspace-main-scroll\s*\{([^}]*)\}/)?.[1] || '';
   assert.match(workspaceMainScroll, /overflow:\s*visible;/);
   assert.doesNotMatch(workspaceMainScroll, /overflow-y:\s*auto|overflow:\s*auto/);
@@ -904,7 +918,6 @@ test('sidebar layout styles are scoped to organization pages that include the si
   assert.match(css, /\.workspace-nav__card\s*\{[\s\S]*?border:\s*1px solid var\(--color-border\);[\s\S]*?background:\s*var\(--color-surface\);[\s\S]*?box-shadow:\s*var\(--shadow-card\);/);
   const workspaceNavCard = css.match(/\.workspace-nav__card\s*\{([^}]*)\}/)?.[1] || '';
   const workspaceNavScroll = css.match(/\.workspace-nav__scroll\s*\{([^}]*)\}/)?.[1] || '';
-  const branchedMenu = css.match(/\.branched-menu\s*\{([^}]*)\}/)?.[1] || '';
   assert.match(css, /\.workspace-shell > \.workspace-nav\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*1;/);
   assert.match(workspaceNavCard, /min-height:\s*0;[^}]*height:\s*100%;/);
   assert.doesNotMatch(workspaceNavCard, /overflow-y:\s*auto;/);
@@ -912,19 +925,12 @@ test('sidebar layout styles are scoped to organization pages that include the si
   assert.match(workspaceNavScroll, /min-width:\s*0;/);
   assert.match(workspaceNavScroll, /max-width:\s*100%;/);
   assert.match(workspaceNavScroll, /max-height:\s*100%;/);
-  assert.match(css, /\.workspace-nav__drawer::details-content\s*\{[^}]*display:\s*flex;[^}]*min-height:\s*0;/);
-  assert.match(branchedMenu, /grid-template-columns:\s*minmax\(0,\s*1fr\);/);
-  assert.match(css, /\.branched-menu__item,\s*\.branched-menu__head\s*\{[^}]*max-width:\s*100%;[^}]*min-width:\s*0;/);
-  assert.match(css, /\.branched-menu__label\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere;/);
-  assert.doesNotMatch(css, /\.branched-menu__item:hover,\s*\.branched-menu__head:hover\s*\{[^}]*translateX/);
+  assert.match(css, /\.workspace-fixed-menu\s*\{[^}]*display:\s*grid;/);
+  assert.match(css, /\.workspace-nav__item\s*\{[^}]*max-width:\s*100%;[^}]*min-width:\s*0;/);
+  assert.doesNotMatch(css, /workspace-nav__drawer|workspace-nav__toggle|branched-menu__head|branched-menu__body/);
   assert.doesNotMatch(css, /workspace-nav-accent|workspace-nav__card::before|#fffdfd|rgba\(220,\s*89,\s*116/);
-  assert.match(css, /\.branched-menu__item\[aria-current="page"\]\s*\{[\s\S]*?background:\s*var\(--color-brand-soft\);[\s\S]*?color:\s*var\(--color-brand\);/);
-  assert.match(css, /\.branched-menu__body\s*\{[^}]*grid-template-rows:\s*0fr;[^}]*transition:/);
-  assert.match(mainLayout, /if \(hasOrganizationWorkspaceShell\)[\s\S]*?branched-workspace-nav\.js/);
-  const branchedNavScript = fs.readFileSync(path.join(root, 'public', 'js', 'branched-workspace-nav.js'), 'utf8');
-  assert.match(branchedNavScript, /aria-expanded/);
-  assert.match(branchedNavScript, /ResizeObserver/);
-  assert.match(branchedNavScript, /branched-menu__connector--active/);
+  assert.match(css, /\.workspace-nav__item\[aria-current="page"\]\s*\{[\s\S]*?background:\s*var\(--color-brand-soft\);[\s\S]*?color:\s*var\(--color-brand\);/);
+  assert.doesNotMatch(mainLayout, /branched-workspace-nav\.js/);
   assert.match(responsiveCss, /@media \(max-width:\s*900px\)\s*\{[\s\S]*?\.page-auth \.auth-card,[\s\S]*?\.page-auth \.auth-info-card\s*\{[\s\S]*?grid-column:\s*1\s*\/\s*-1;/);
   assert.match(studentOrganizationDetail, /class="workspace-page"/);
   assert.doesNotMatch(studentOrganizationDetail, /workspace-page--with-nav|include\(['"]\.\.\/organization\/partials\/nav/);
@@ -945,7 +951,7 @@ test('organization workspace navigation marks exactly the current page', async (
     }
   );
   assert.match(organizationNav, /class="workspace-nav__scroll"/);
-  assert.match(organizationNav, /href="\/organizations\/9\/calendar" aria-current="page"/);
+  assert.match(organizationNav, /href="\/organizations\/9\/events" aria-current="page"/);
   assert.equal((organizationNav.match(/aria-current="page"/g) || []).length, 1);
 });
 

@@ -8,6 +8,7 @@ const { logAuditEvent } = require('./audit.service');
 const { createNotification } = require('./notification.service');
 const { toSqlDateTime } = require('../utils/organization-validation');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
+const { shiftCalendarMonth } = require('../utils/calendar');
 const {
   DOCUMENT_TYPES,
   isValidDocumentContent,
@@ -620,6 +621,85 @@ async function getProposal(organizationId, proposalId) {
     [proposalId]
   );
   return { proposal: rows[0], history, participants };
+}
+
+async function getTaskCalendarEntries(organizationId, {
+  month,
+  status = '',
+  priority = '',
+  assignee = '',
+  membershipRole = '',
+  userId = null,
+} = {}) {
+  if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    throw new WorkspaceError('Choose a valid calendar month.');
+  }
+  if (status && !['todo', 'in_progress', 'pending_verification', 'verified_complete', 'needs_more_work', 'completed', 'cancelled'].includes(status)) {
+    throw new WorkspaceError('Choose a valid task status filter.');
+  }
+  if (priority && !['low', 'normal', 'high', 'urgent'].includes(priority)) {
+    throw new WorkspaceError('Choose a valid task priority filter.');
+  }
+  const assigneeId = assignee && integerId(assignee);
+  if (assignee && !assigneeId) throw new WorkspaceError('Choose a valid task assignee filter.');
+
+  const nextMonth = shiftCalendarMonth(month, 1);
+  const monthStart = `${month}-01 00:00:00`;
+  const nextMonthStart = `${nextMonth}-01 00:00:00`;
+  const conditions = [
+    't.organization_id = ?',
+    't.due_at IS NOT NULL',
+    't.due_at >= ?',
+    't.due_at < ?',
+  ];
+  const params = [organizationId, monthStart, nextMonthStart];
+
+  if (membershipRole === 'member') {
+    conditions.push('t.assigned_to = ?');
+    params.push(userId);
+  }
+  if (status === 'completed') {
+    conditions.push("t.status IN ('completed', 'verified_complete')");
+  } else if (status) {
+    conditions.push('t.status = ?');
+    params.push(status);
+  }
+  if (assigneeId) {
+    conditions.push('t.assigned_to = ?');
+    params.push(assigneeId);
+  }
+  if (priority) {
+    conditions.push('t.priority = ?');
+    params.push(priority);
+  }
+
+  const [rows] = await pool.execute(
+    `SELECT t.id, t.title, t.description, t.status, t.priority, t.due_at,
+            DATE_FORMAT(t.due_at, '%Y-%m-%d') AS calendar_date,
+            CASE WHEN t.status NOT IN ('completed', 'verified_complete', 'cancelled')
+                      AND t.due_at < CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS is_overdue,
+            t.assigned_to,
+            CONCAT(a.first_name, ' ', a.last_name) AS assignee_name,
+            am.position_title AS assignee_position_title,
+            am.membership_role AS assignee_membership_role,
+            CONCAT(ab.first_name, ' ', ab.last_name) AS assigned_by_name,
+            CONCAT(r.first_name, ' ', r.last_name) AS reviewer_name,
+            e.title AS related_event_title
+     FROM organization_tasks t
+     LEFT JOIN users a ON a.id = t.assigned_to
+     LEFT JOIN organization_members am ON am.organization_id = t.organization_id
+       AND am.user_id = t.assigned_to AND am.membership_status = 'active'
+     LEFT JOIN users ab ON ab.id = t.assigned_by
+     LEFT JOIN users r ON r.id = t.reviewer_id
+     LEFT JOIN events e ON e.id = t.event_id AND e.organization_id = t.organization_id
+     WHERE ${conditions.join(' AND ')}
+     ORDER BY t.due_at ASC, t.priority DESC, t.id ASC`,
+    params
+  );
+  return rows.map((task) => ({
+    ...task,
+    isOverdue: Boolean(task.is_overdue),
+  }));
 }
 
 async function getTaskPage(organizationId, {
@@ -1630,6 +1710,7 @@ module.exports = {
   reviewApplication,
   getProposal,
   getTaskPage,
+  getTaskCalendarEntries,
   saveTask,
   updateTask,
   deleteTask,

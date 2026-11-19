@@ -25,5 +25,5 @@ test('organization workspace views contain no Back to Workspace controls', () =>
 test('organization sidebar retains its dashboard navigation link', () => {
   const sidebar = fs.readFileSync(path.join(organizationViews, 'partials', 'nav.ejs'), 'utf8');
   assert.match(sidebar, /href="\/organizations\/<%= organization\.id %>\/workspace"/);
-  assert.match(sidebar, /<span class="branched-menu__label">Dashboard<\/span>/);
+  assert.match(sidebar, /<span>Dashboard<\/span>/);
 });

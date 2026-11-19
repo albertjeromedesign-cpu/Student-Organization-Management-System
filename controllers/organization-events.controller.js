@@ -5,7 +5,11 @@ const multer = require('multer');
 const { randomUUID } = require('crypto');
 const { loadConfig } = require('../config/env');
 const { multipartCsrfProtection } = require('../middleware/csrf');
-const { validateProposal } = require('../utils/organization-validation');
+const {
+  validateProposal,
+  EVENT_CATEGORIES,
+  normalizeEventCategory,
+} = require('../utils/organization-validation');
 const { canEditEvent } = require('../utils/event-workflow');
 const {
   MAX_EVENT_POSTER_BYTES,
@@ -15,8 +19,18 @@ const {
 } = require('../utils/event-poster');
 const { resolveActiveNav } = require('../utils/navigation');
 const { isPublicRelationsOfficer } = require('../services/organization-branding.service');
-const { buildCalendarCells, normalizeCalendarMonth, shiftCalendarMonth } = require('../utils/calendar');
+const {
+  buildCalendarCells,
+  buildCalendarWeekCells,
+  normalizeCalendarDate,
+  normalizeCalendarMonth,
+  shiftCalendarDate,
+  shiftCalendarMonth,
+  startOfCalendarWeek,
+} = require('../utils/calendar');
 const { isMinutesUploadPosition } = require('../services/organization-workspace-modules.service');
+const { getTaskCalendarEntries, getMembers } = require('../services/organization-workspace.service');
+const { listActiveOrganizations } = require('../services/organization.service');
 const {
   getEventRegistrationPage,
   getEventRegistrationsForExport,
@@ -25,6 +39,7 @@ const {
   EventManagementError,
   listOrganizationEvents,
   getOrganizationEvent,
+  getEventCollaborators,
   getEligibleEventDocuments,
   saveOrganizationEvent,
   saveOrganizationEventDraft,
@@ -122,7 +137,7 @@ function toLocalInput(value) {
 }
 
 function eventFormValues(event) {
-  if (!event) return { category: 'General', waitlistEnabled: '1' };
+  if (!event) return { category: '', waitlistEnabled: '1' };
   return {
     title: event.title,
     summary: event.summary,
@@ -150,6 +165,12 @@ function validationValues(input) {
 
 function validatedEvent(input) {
   const result = validateProposal(validationValues(input));
+  const selectedCategory = typeof input.category === 'string' ? input.category.trim() : '';
+  if (!selectedCategory) {
+    result.errors.category = 'Select an event category.';
+  } else if (!normalizeEventCategory(selectedCategory)) {
+    result.errors.category = 'Select a valid predefined event category.';
+  }
   if (!['0', '1'].includes(input.waitlistEnabled)) {
     result.errors.waitlistEnabled = 'Choose whether the event waitlist is enabled.';
     result.isValid = false;
@@ -189,12 +210,17 @@ function validatedDraftEvent(input) {
   for (const [errorField, valueField] of optionalWhenDraft) {
     if (!result.values[valueField]) delete result.errors[errorField];
   }
+  if (!draftInput.category) {
+    delete result.errors.category;
+  }
   result.isValid = Object.keys(result.errors).length === 0;
   return result;
 }
 
 async function renderEventForm(req, res, status, values, errors, event) {
   const eligibleEventDocuments = await getEligibleEventDocuments(req.currentOrganization.id);
+  const activeOrganizations = await listActiveOrganizations();
+  const collaborators = event ? (await getEventCollaborators(event.id)) : [];
   return res.status(status).renderPage('organization/event-form', {
     ...baseLocals(req),
     event,
@@ -202,7 +228,12 @@ async function renderEventForm(req, res, status, values, errors, event) {
     errors,
     maxPosterBytes: MAX_EVENT_POSTER_BYTES,
     eligibleEventDocuments,
-    extraScripts: ['/js/event-poster-preview.js', '/js/event-document-selector.js'],
+    eventCategories: EVENT_CATEGORIES,
+    eventCategories: EVENT_CATEGORIES,
+    eventCategories: EVENT_CATEGORIES,
+    activeOrganizations: (Array.isArray(activeOrganizations) ? activeOrganizations : []).filter((organization) => organization.id !== req.currentOrganization.id),
+    collaboratorOrganizationIds: collaborators.map((organization) => organization.id),
+    extraScripts: ['/js/event-poster-preview.js', '/js/event-document-selector.js', '/js/event-collaboration.js'],
     pageTitle: `${event ? 'Edit Event' : 'Create Event'} | ${req.currentOrganization.name}`,
   });
 }
@@ -250,11 +281,17 @@ function withEventUploads(handler) {
 
 async function showEvents(req, res, next) {
   try {
-    const listedEvents = await listOrganizationEvents(req.currentOrganization.id);
     const canEditEvents = isPublicRelationsOfficer(req.currentMembership.position_title);
-    const eligibleEventDocuments = canEditEvents
-      ? await getEligibleEventDocuments(req.currentOrganization.id)
-      : [];
+    const eventPage = req.query.section === 'drafts' ? 'drafts' : 'all';
+    const [listedEvents, eligibleEventDocuments, activeOrganizations] = await Promise.all([
+      listOrganizationEvents(
+        req.currentOrganization.id,
+        null,
+        eventPage === 'drafts' ? 'draft' : null
+      ),
+      canEditEvents ? getEligibleEventDocuments(req.currentOrganization.id) : [],
+      listActiveOrganizations(),
+    ]);
     const locals = baseLocals(req);
     const events = listedEvents.map((event) => ({
       ...event,
@@ -262,13 +299,14 @@ async function showEvents(req, res, next) {
     }));
     return res.renderPage('organization/events', {
       ...locals,
+      eventPage,
       drafts: events.filter((event) => event.status === 'draft'),
-      events: events.filter((event) => event.status !== 'draft'),
+      events,
       eligibleEventDocuments,
       maxPosterBytes: MAX_EVENT_POSTER_BYTES,
       extraScripts: [
         ...(canEditEvents
-          ? ['/js/calendar-event-modal.js', '/js/event-poster-preview.js', '/js/event-document-selector.js']
+          ? ['/js/calendar-event-modal.js', '/js/event-poster-preview.js', '/js/event-document-selector.js', '/js/event-collaboration.js']
           : []),
       ],
       pageTitle: `Events | ${req.currentOrganization.name}`,
@@ -361,43 +399,133 @@ async function exportRegistrations(req, res, next) {
 }
 
 async function showCalendar(req, res, next) {
-  const month = normalizeCalendarMonth(req.query.month);
-  if (!month) {
+  const requestedMonth = normalizeCalendarMonth(req.query.month);
+  if (!requestedMonth) {
     setFlash(req, 'error', 'Choose a valid calendar month.');
     return res.redirect(`/organizations/${req.currentOrganization.id}/calendar`);
   }
   try {
-    const events = (await listOrganizationEvents(req.currentOrganization.id, month))
+    const view = ['month', 'week', 'list'].includes(req.query.view) ? req.query.view : 'month';
+    const currentDate = new Date();
+    const todayDate = [
+      currentDate.getFullYear(),
+      String(currentDate.getMonth() + 1).padStart(2, '0'),
+      String(currentDate.getDate()).padStart(2, '0'),
+    ].join('-');
+    const weekAnchor = normalizeCalendarDate(req.query.week) || `${requestedMonth}-01`;
+    const weekStart = startOfCalendarWeek(view === 'week' ? weekAnchor : `${requestedMonth}-01`);
+    const weekEnd = shiftCalendarDate(weekStart, 7);
+    const weekLastDay = shiftCalendarDate(weekEnd, -1);
+    const month = view === 'week' ? weekStart.slice(0, 7) : requestedMonth;
+    const queryMonths = view === 'week'
+      ? [...new Set([weekStart.slice(0, 7), weekLastDay.slice(0, 7)])]
+      : [month];
+    const rawEvents = (await Promise.all(
+      queryMonths.map((queryMonth) => listOrganizationEvents(req.currentOrganization.id, queryMonth))
+    )).flat();
+    const events = [...new Map(rawEvents.map((event) => [String(event.id), event])).values()]
       .map((event) => ({ ...event, formValues: eventFormValues(event) }));
+    const displayType = ['all', 'events', 'tasks'].includes(req.query.type) ? req.query.type : 'all';
+    const taskStatus = typeof req.query.taskStatus === 'string' ? req.query.taskStatus : '';
+    const taskPriority = typeof req.query.taskPriority === 'string' ? req.query.taskPriority : '';
+    const taskAssignee = typeof req.query.taskAssignee === 'string' ? req.query.taskAssignee : '';
+    const canViewTasks = baseLocals(req).canViewTasks;
+    const membershipRole = req.currentMembership.membership_role;
+    const taskData = canViewTasks
+      ? (await Promise.all(queryMonths.map((queryMonth) => getTaskCalendarEntries(
+        req.currentOrganization.id,
+        {
+          month: queryMonth,
+          status: taskStatus,
+          priority: taskPriority,
+          assignee: taskAssignee,
+          membershipRole,
+          userId: req.currentUser.id,
+        }
+      )))).flat()
+      : [];
+    const taskMemberData = canViewTasks
+      ? await getMembers(req.currentOrganization.id, { membershipStatus: 'active', pageSize: 100 })
+      : { members: [] };
+    const taskAssignees = taskMemberData.members || [];
     const eligibleEventDocuments = isPublicRelationsOfficer(req.currentMembership.position_title)
       ? await getEligibleEventDocuments(req.currentOrganization.id)
       : [];
     const monthStart = `${month}-01`;
     const undatedDrafts = events.filter((event) => event.status === 'draft' && !event.calendar_date);
-    const calendarEvents = events.filter((event) => Boolean(event.calendar_date));
+    const eventDateRangeStart = view === 'week' ? weekStart : monthStart;
+    const eventDateRangeEnd = view === 'week' ? weekEnd : `${shiftCalendarMonth(month, 1)}-01`;
+    const calendarEvents = events.filter((event) => {
+      if (!normalizeCalendarDate(event.calendar_date)) return false;
+      const eventEndDate = normalizeCalendarDate(event.calendar_end_date)
+        || (event.end_at instanceof Date
+          ? [
+            event.end_at.getFullYear(),
+            String(event.end_at.getMonth() + 1).padStart(2, '0'),
+            String(event.end_at.getDate()).padStart(2, '0'),
+          ].join('-')
+          : event.calendar_date);
+      return event.calendar_date < eventDateRangeEnd && eventEndDate >= eventDateRangeStart;
+    });
     for (const event of calendarEvents) {
-      if (event.calendar_date < monthStart) event.calendar_date = monthStart;
+      if (event.calendar_date < eventDateRangeStart) event.calendar_date = eventDateRangeStart;
     }
+    const tasks = taskData
+      .filter((task) => /^\d{4}-\d{2}-\d{2}$/.test(task.calendar_date || ''))
+      .filter((task) => view !== 'week' || (task.calendar_date >= weekStart && task.calendar_date < weekEnd))
+      .map((task) => ({
+        ...task,
+        itemType: 'task',
+        isCompleted: ['completed', 'verified_complete'].includes(task.status),
+      }));
+    const calendarTasks = displayType === 'events' ? [] : tasks;
+    const filteredEvents = displayType === 'tasks' ? [] : calendarEvents;
+    const calendarItems = [
+      ...filteredEvents.map((event) => ({ ...event, itemType: 'event' })),
+      ...calendarTasks,
+    ];
+    const calendarCells = view === 'week'
+      ? buildCalendarWeekCells(weekStart, calendarItems)
+      : buildCalendarCells(month, calendarItems);
     const locals = baseLocals(req);
     return res.renderPage('organization/calendar', {
       ...locals,
       events,
       calendarEvents,
+      tasks,
+      calendarTasks,
+      displayType,
+      taskStatus,
+      taskPriority,
+      taskAssignee,
+      taskAssignees,
       drafts: events.filter((event) => event.status === 'draft'),
       undatedDrafts,
       eligibleEventDocuments,
       month,
-      view: req.query.view === 'list' ? 'list' : 'month',
-      cells: buildCalendarCells(month, calendarEvents),
-      previousMonth: shiftCalendarMonth(month, -1),
-      nextMonth: shiftCalendarMonth(month, 1),
+      view,
+      cells: calendarCells,
+      weekStart,
+      weekAnchor,
+      todayDate,
+      todayMonth: todayDate.slice(0, 7),
+      previousWeek: shiftCalendarDate(weekStart, -7),
+      nextWeek: shiftCalendarDate(weekStart, 7),
+      previousMonth: view === 'week'
+        ? shiftCalendarDate(weekStart, -7).slice(0, 7)
+        : shiftCalendarMonth(month, -1),
+      nextMonth: view === 'week'
+        ? shiftCalendarDate(weekStart, 7).slice(0, 7)
+        : shiftCalendarMonth(month, 1),
       createEventValues: eventFormValues(null),
       createEventErrors: {},
       maxPosterBytes: MAX_EVENT_POSTER_BYTES,
       extraScripts: [
-        '/js/calendar-event-modal.js',
         '/js/event-poster-preview.js',
         '/js/event-document-selector.js',
+        '/js/event-collaboration.js',
+        '/js/organization-calendar.js',
+        ...(canViewTasks ? ['/js/organization-task-details.js'] : []),
       ],
       pageTitle: `Calendar | ${req.currentOrganization.name}`,
     });
@@ -447,6 +575,7 @@ async function renderEventDetail(req, res, result, {
   const eligibleEventDocuments = canEditEvents
     ? await getEligibleEventDocuments(req.currentOrganization.id)
     : [];
+  const activeOrganizations = await listActiveOrganizations();
   const locals = baseLocals(req);
   return res.status(status).renderPage('organization/event-detail', {
     ...locals,
@@ -456,10 +585,12 @@ async function renderEventDetail(req, res, result, {
     eventEditErrors: errors,
     eventEditOpen: openEditModal,
     eligibleEventDocuments,
+    activeOrganizations: (Array.isArray(activeOrganizations) ? activeOrganizations : []).filter((organization) => organization.id !== req.currentOrganization.id),
+    collaboratorOrganizationIds: (Array.isArray(result.collaborators) ? result.collaborators : []).map((organization) => organization.id),
     maxPosterBytes: MAX_EVENT_POSTER_BYTES,
     extraScripts: [
       ...(canEditEvents
-        ? ['/js/calendar-event-modal.js', '/js/event-poster-preview.js', '/js/event-document-selector.js']
+        ? ['/js/calendar-event-modal.js', '/js/event-poster-preview.js', '/js/event-document-selector.js', '/js/event-collaboration.js']
         : []),
     ],
     pageTitle: `${result.event.title || 'Untitled draft'} | ${req.currentOrganization.name}`,
@@ -505,6 +636,11 @@ async function persistEvent(req, res, next, eventId = null) {
   const approvedEventDocumentId = typeof req.body?.approvedEventDocumentId === 'string'
     ? req.body.approvedEventDocumentId.trim()
     : '';
+  const collaboratorOrganizationIds = Array.isArray(req.body?.collaboratorOrganizationIds)
+    ? req.body.collaboratorOrganizationIds
+    : (typeof req.body?.collaboratorOrganizationIds === 'string'
+      ? [req.body.collaboratorOrganizationIds]
+      : []);
   if (!saveAsDraft && !eventId && !approvedEventDocumentId) {
     validation.errors.approvedEventDocument = "Select a document from this organization's repository.";
     validation.isValid = false;
@@ -542,6 +678,7 @@ async function persistEvent(req, res, next, eventId = null) {
       values: validation.values,
       posterPath: newPosterPath,
       approvedEventDocumentId,
+      collaboratorOrganizationIds,
       ipAddress: req.ip,
     });
     if (newPosterPath && result.previousPosterPath && result.previousPosterPath !== newPosterPath) {
@@ -598,7 +735,11 @@ async function processDeleteEvent(req, res, next) {
       }
     }
     setFlash(req, 'success', 'Draft event deleted.');
-    const destination = req.body?.returnTo === 'calendar' ? 'calendar' : 'events';
+    const destination = req.body?.returnTo === 'calendar'
+      ? 'calendar'
+      : req.body?.returnTo === 'drafts'
+        ? 'events?section=drafts'
+        : 'events';
     return res.redirect(`/organizations/${req.currentOrganization.id}/${destination}`);
   } catch (error) {
     return renderEventError(req, res, next, error);

@@ -14,6 +14,7 @@ async function getOrganizationWorkspaceContext({
       selectedDate,
       eventDates: [],
       selectedDateEvents: [],
+      draftCount: 0,
       canViewEvents,
       calendarHref: `/organizations/${organizationId}/calendar`,
     };
@@ -27,7 +28,7 @@ async function getOrganizationWorkspaceContext({
   nextDay.setUTCDate(nextDay.getUTCDate() + 1);
   const nextDayStart = `${nextDay.toISOString().slice(0, 10)} 00:00:00`;
 
-  const [eventDatesResult, selectedDateEventsResult] = await Promise.all([
+  const [eventDatesResult, selectedDateEventsResult, draftCountResult] = await Promise.all([
     pool.execute(
       `SELECT DATE_FORMAT(e.start_at, '%Y-%m-%d') AS calendar_date, COUNT(*) AS event_count
        FROM events e
@@ -46,6 +47,12 @@ async function getOrganizationWorkspaceContext({
        ORDER BY e.start_at ASC, e.id ASC`,
       [organizationId, dayStart, nextDayStart]
     ),
+    pool.execute(
+      `SELECT COUNT(*) AS draft_count
+       FROM events
+       WHERE organization_id = ? AND status = 'draft' AND deleted_at IS NULL`,
+      [organizationId]
+    ),
   ]);
 
   return {
@@ -53,6 +60,7 @@ async function getOrganizationWorkspaceContext({
     selectedDate,
     eventDates: eventDatesResult[0],
     selectedDateEvents: selectedDateEventsResult[0],
+    draftCount: Number(draftCountResult[0]?.[0]?.draft_count || 0),
     canViewEvents,
     calendarHref: `/organizations/${organizationId}/calendar`,
   };

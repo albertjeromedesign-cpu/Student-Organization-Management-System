@@ -281,7 +281,7 @@ test('Organization Workspace calendar cards and rows expose scoped registration 
     canDeleteEvent: false,
     canManageRegistrations: true,
     csrfToken: 'token',
-    createEventValues: { category: 'General', waitlistEnabled: '1' },
+    createEventValues: { category: '', waitlistEnabled: '1' },
     createEventErrors: {},
     maxPosterBytes: 5 * 1024 * 1024,
   };
@@ -342,6 +342,12 @@ test('the mounted Organization Workspace renders the calendar action and serves 
         status: 'published',
       }]];
     }
+    if (sql.includes('SELECT COUNT(*) AS draft_count')) {
+      return [[{ draft_count: 0 }]];
+    }
+    if (sql.includes('FROM organization_tasks t')) return [[]];
+    if (sql.includes('SELECT COUNT(*) AS total FROM organization_members')) return [[{ total: 0 }]];
+    if (sql.includes('SELECT om.id AS membership_id')) return [[]];
     if (sql.includes('FROM events e') && sql.includes('e.deleted_at IS NULL')) {
       return params[1] === 9
         ? [[{
@@ -404,6 +410,11 @@ test('the mounted Organization Workspace renders the calendar action and serves 
   assert.match(calendar.text, /Manage Registrations/);
   assert.match(calendar.text, /href="\/organizations\/9\/events\/22\/registrations"/);
 
+  const allEventsPage = await client.get('/organizations/9/events');
+  assert.equal(allEventsPage.status, 200);
+  assert.match(allEventsPage.text, /<h1>All Events<\/h1>/);
+  assert.match(allEventsPage.text, /Arts Night/);
+
   const registrationsChooser = await client.get('/organizations/9/events?section=registrations');
   assert.equal(registrationsChooser.status, 200);
   assert.match(
@@ -413,9 +424,12 @@ test('the mounted Organization Workspace renders the calendar action and serves 
 
   const draftsChooser = await client.get('/organizations/9/events?section=drafts');
   assert.equal(draftsChooser.status, 200);
+  assert.match(draftsChooser.text, /<h1>Drafts<\/h1>/);
+  assert.doesNotMatch(draftsChooser.text, /Arts Night/);
+  assert.ok(statements.some(({ sql }) => sql.includes("e.deleted_at IS NULL AND e.status = 'draft'")));
   assert.match(
     draftsChooser.text,
-    /href="\/organizations\/9\/events\?section=drafts#organization-drafts-title" aria-current="page"[\s\S]*?<span>Drafts<\/span>/
+    /href="\/organizations\/9\/events\?section=drafts" aria-current="page"[\s\S]*?<span>Drafts<\/span>/
   );
 
   const registrationPage = await client.get('/organizations/9/events/22/registrations');

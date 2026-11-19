@@ -7,6 +7,19 @@
   <section class="workspace-grid">
     <article class="bento-card workspace-panel">
       <img class="event-poster" src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>">
+      <% if (event.participatingOrganizations) { %>
+      <div class="published-event-organizers published-event-organizers--detail">
+        <div class="published-event-organizers__logos" aria-label="Participating organizations">
+          <% event.participatingOrganizations.forEach(function(organization) { %>
+            <img src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.name %> logo">
+          <% }) %>
+        </div>
+        <div class="published-event-organizers__names">
+          <% event.participatingOrganizations.forEach(function(organization, index) { %><span><%= organization.name %></span><% if (index < event.participatingOrganizations.length - 1) { %><b aria-hidden="true">·</b><% } %><% }) %>
+        </div>
+      </div>
+      <% if (event.collaborators.length) { %><p class="published-event-card__collaboration">In collaboration</p><% } %>
+      <% } %>
       <h2>Activity details</h2>
       <p><%= event.description || event.summary || 'No additional description has been provided.' %></p>
       <dl class="account-details-grid">

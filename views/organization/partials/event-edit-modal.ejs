@@ -19,7 +19,7 @@
       Currently attached: <strong data-event-document-name><%= editEvent ? editEvent.approved_proposal_document_name || '' : '' %></strong>
       <a class="text-link" data-event-document-link href="<%= editEvent && editEvent.approved_proposal_document_id ? `/organizations/${organization.id}/documents/${editEvent.approved_proposal_document_id}/download` : '' %>" target="_blank" rel="noopener">Open current document</a>
     </p>
-    <%- include('event-form-fields', { organization, event: null, values: locals.eventEditValues || { category: 'General', waitlistEnabled: '1' }, errors: locals.eventEditErrors || {}, maxPosterBytes: editMaxPosterBytes, eligibleEventDocuments: editDocuments, formIdPrefix: 'edit-event' }) %>
+    <%- include('event-form-fields', { organization, event: null, values: locals.eventEditValues || { category: '', waitlistEnabled: '1' }, errors: locals.eventEditErrors || {}, maxPosterBytes: editMaxPosterBytes, eligibleEventDocuments: editDocuments, formIdPrefix: 'edit-event' }) %>
     <div class="workspace-actions">
       <button class="button button--secondary" type="submit" name="eventAction" value="draft" data-save-event-draft <%= editEvent && editEvent.status !== 'draft' ? 'hidden' : '' %>>Save as Draft</button>
       <button class="button button--primary" type="submit" name="eventAction" value="publish" data-publish-event

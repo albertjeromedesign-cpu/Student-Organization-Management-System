@@ -6,6 +6,7 @@
   data-confirm-label="Delete Draft"
   data-confirm-variant="danger">
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <% if (returnTo === 'drafts') { %><input type="hidden" name="returnTo" value="drafts"><% } %>
   <% if (returnTo === 'calendar') { %><input type="hidden" name="returnTo" value="calendar"><% } %>
   <button class="button button--danger button--small" type="submit">Delete Draft</button>
 </form>

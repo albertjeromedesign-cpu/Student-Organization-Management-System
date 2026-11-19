@@ -10,13 +10,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  const createDialog = document.querySelector('[data-event-create-dialog]');
-  wireDialog(
-    createDialog,
-    [...document.querySelectorAll('[data-open-event-modal]')],
-    '[data-close-event-modal]'
-  );
-
   const editDialog = document.querySelector('[data-event-edit-dialog]');
   const editForm = editDialog?.querySelector('[data-event-edit-form]');
   const editOpenButtons = [...document.querySelectorAll('[data-open-event-edit-modal]')];

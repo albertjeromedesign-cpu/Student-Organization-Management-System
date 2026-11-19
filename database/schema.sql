@@ -361,6 +361,17 @@ CREATE TABLE IF NOT EXISTS `events` (
   CONSTRAINT `fk_events_proposal` FOREIGN KEY (`proposal_id`) REFERENCES `event_proposals` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `event_collaborators` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `event_id` BIGINT NOT NULL,
+  `organization_id` INT NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_event_collaborator` (`event_id`, `organization_id`),
+  INDEX `idx_event_collaborators_org` (`organization_id`, `event_id`),
+  CONSTRAINT `fk_event_collaborators_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_event_collaborators_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `event_review_history` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
   `event_id` BIGINT NOT NULL,

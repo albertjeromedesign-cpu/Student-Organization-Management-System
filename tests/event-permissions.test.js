@@ -82,6 +82,7 @@ test('event management controls render only for assigned actions', async () => {
     isPresident: false,
     csrfToken: 'csrf',
     events: [{ id: 4, title: 'Draft Event', location: 'Hall', start_at: date, status: 'draft', poster_path: null }],
+    drafts: [{ id: 4, title: 'Draft Event', location: 'Hall', start_at: date, status: 'draft', poster_path: null }],
     canCreateEvent: false,
     canEditEvent: false,
     canDeleteEvent: false,
@@ -94,6 +95,47 @@ test('event management controls render only for assigned actions', async () => {
   assert.doesNotMatch(html, />Delete draft</);
   assert.doesNotMatch(html, />Submit for review</);
   assert.doesNotMatch(html, />Cancel event</);
+});
+
+test('All Events includes every status while Drafts shows only saved drafts', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
+  const shared = {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer' },
+    csrfToken: 'csrf',
+    events: [
+      { id: 31, title: 'Genuine saved draft', status: 'draft', start_at: null },
+      {
+        id: 32,
+        title: 'Already published event',
+        status: 'published',
+        publication_approved_at: new Date('2026-11-18T08:00:00.000Z'),
+        start_at: null,
+      },
+    ],
+    canCreateEvent: false,
+    canEditEvent: false,
+    canDeleteEvent: false,
+    canSubmitEvent: false,
+    canCancelEvent: false,
+  };
+  const allEventsHtml = await ejs.renderFile(view, { ...shared, eventPage: 'all' });
+  assert.match(allEventsHtml, /<h1>All Events<\/h1>/);
+  assert.match(allEventsHtml, /Genuine saved draft/);
+  assert.match(allEventsHtml, /Already published event/);
+  assert.match(allEventsHtml, /<span class="pill">Draft<\/span>/);
+  assert.match(allEventsHtml, /Published/);
+
+  const draftsHtml = await ejs.renderFile(view, {
+    ...shared,
+    eventPage: 'drafts',
+    drafts: shared.events,
+  });
+  const draftSection = draftsHtml.match(/<section class="workspace-grid workspace-grid--single" aria-labelledby="organization-drafts-title">([\s\S]*?)<\/section>/)[1];
+  assert.match(draftsHtml, /<h1>Drafts<\/h1>/);
+  assert.match(draftSection, /Genuine saved draft/);
+  assert.doesNotMatch(draftSection, /Already published event/);
+  assert.doesNotMatch(draftsHtml, /Published/);
 });
 
 test('organization calendar remains available to authorized members without management controls', async () => {
@@ -110,7 +152,7 @@ test('organization calendar remains available to authorized members without mana
     canViewEvents: true,
     canCreateEvent: false,
     csrfToken: 'csrf',
-    createEventValues: { category: 'General', waitlistEnabled: '1' },
+    createEventValues: { category: '', waitlistEnabled: '1' },
     createEventErrors: {},
     maxPosterBytes: 5 * 1024 * 1024,
   });
@@ -140,7 +182,7 @@ test('organization calendar remains available to authorized members without mana
           summary: 'A student forum.',
           description: 'Saved details.',
           proposedLocation: 'Hall',
-          category: 'General',
+          category: 'Academic',
           proposedStartAt: '2026-11-10T09:00',
           proposedEndAt: '2026-11-10T10:00',
           registrationOpensAt: '',
@@ -162,8 +204,9 @@ test('organization calendar remains available to authorized members without mana
     createEventErrors: {},
     maxPosterBytes: 5 * 1024 * 1024,
   });
-  assert.match(proHtml, />Create Event</);
-  assert.match(proHtml, /data-event-create-dialog/);
+  assert.match(proHtml, /<span aria-hidden="true">\+<\/span> Create Event/);
+  assert.match(proHtml, /href="\/organizations\/3\/events\/new"[^>]*>.*Create Event<\/a>/);
+  assert.doesNotMatch(proHtml, /data-event-create-dialog|data-open-event-modal|event-create-dialog--create/);
   assert.match(proHtml, /data-event-edit-dialog/);
   assert.match(proHtml, /data-open-event-edit-modal/);
   assert.match(proHtml, /data-update-url="\/organizations\/3\/events\/21\/update"/);
@@ -182,8 +225,9 @@ test('undated drafts remain accessible from the organization workspace', async (
     organization: { id: 3, name: 'Test Organization' },
     membership: { membership_role: 'officer', position_title: 'Public Relations Officer' },
     csrfToken: 'csrf',
-    events: [],
+    events: [draft],
     drafts: [draft],
+    eventPage: 'drafts',
     canCreateEvent: true,
     canEditEvent: true,
     canDeleteEvent: false,
@@ -221,7 +265,17 @@ test('only the assigned Public Relations Officer sees event management controls'
     organization: { id: 3, name: 'Test Organization' },
     membership: { membership_role: 'officer' },
     csrfToken: 'csrf',
+    eventPage: 'all',
     events: [{
+      id: 4,
+      title: 'Draft Event',
+      location: 'Hall',
+      start_at: new Date('2026-11-03T08:00:00.000Z'),
+      status: 'draft',
+      poster_path: null,
+      approved_proposal_document_id: 52,
+    }],
+    drafts: [{
       id: 4,
       title: 'Draft Event',
       location: 'Hall',
@@ -258,7 +312,16 @@ test('authorized organization officers see draft deletion while members do not',
     organization: { id: 3, name: 'Test Organization' },
     membership: { membership_role: 'officer' },
     csrfToken: 'csrf',
+    eventPage: 'drafts',
     events: [{
+      id: 4,
+      title: 'Draft Event',
+      location: 'Hall',
+      start_at: new Date('2026-11-03T08:00:00.000Z'),
+      status: 'draft',
+      poster_path: null,
+    }],
+    drafts: [{
       id: 4,
       title: 'Draft Event',
       location: 'Hall',
@@ -274,6 +337,7 @@ test('authorized organization officers see draft deletion while members do not',
   const officerHtml = await ejs.renderFile(view, { ...locals, canDeleteEvent: true });
   assert.match(officerHtml, /Delete Draft/);
   assert.match(officerHtml, /data-event-title="Draft Event"/);
+  assert.match(officerHtml, /name="returnTo" value="drafts"/);
   assert.doesNotMatch(officerHtml, /onsubmit=/);
 
   const memberHtml = await ejs.renderFile(view, {
@@ -358,7 +422,7 @@ test('organization calendar renders saved draft events with a Draft label', asyn
   };
   const html = await ejs.renderFile(view, locals);
   assert.match(html, /Saved Draft/);
-  assert.match(html, /· Draft/);
+  assert.match(html, /<span>Draft<\/span>|Draft/);
   assert.match(html, /action="\/organizations\/3\/events\/22\/delete"/);
   assert.match(html, /name="returnTo" value="calendar"/);
   assert.doesNotMatch(html, /onsubmit=/);

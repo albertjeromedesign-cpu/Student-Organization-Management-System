@@ -9,7 +9,16 @@ const request = require('supertest');
 const ejs = require('ejs');
 const { pool } = require('../config/database');
 const { listOrganizationEvents } = require('../services/organization-events.service');
-const { normalizeCalendarMonth, shiftCalendarMonth, buildCalendarCells } = require('../utils/calendar');
+const { getTaskCalendarEntries } = require('../services/organization-workspace.service');
+const {
+  normalizeCalendarMonth,
+  shiftCalendarMonth,
+  normalizeCalendarDate,
+  shiftCalendarDate,
+  startOfCalendarWeek,
+  buildCalendarCells,
+  buildCalendarWeekCells,
+} = require('../utils/calendar');
 const {
   listMeetingMinutes,
   getMeetingMinutes,
@@ -115,6 +124,19 @@ test('meeting minutes permissions remain explicitly assignable', async () => {
     assert.ok(GLOBAL_PERMISSION_KEYS.includes(key));
     assert.ok(PERMISSION_DETAILS[key]);
   }
+});
+
+test('calendar week helpers preserve Sunday-first dates and place items on exact dates', () => {
+  assert.equal(normalizeCalendarDate('2026-11-19'), '2026-11-19');
+  assert.equal(normalizeCalendarDate('2026-02-30'), null);
+  assert.equal(startOfCalendarWeek('2026-11-19'), '2026-11-15');
+  assert.equal(shiftCalendarDate('2026-11-29', 7), '2026-12-06');
+  const cells = buildCalendarWeekCells('2026-11-15', [
+    { id: 8, calendar_date: '2026-11-19' },
+  ]);
+  assert.equal(cells.length, 7);
+  assert.equal(cells[4].date, '2026-11-19');
+  assert.deepEqual(cells[4].items.map((item) => item.id), [8]);
 });
 
 test('System Admin permission assignment page exposes minutes grants but no removed settings grant', async () => {
@@ -737,7 +759,7 @@ test('workspace navigation and minutes render from the existing organization con
     csrfToken: 'test-csrf',
   };
   const nav = await ejs.renderFile(path.join(root, 'views', 'organization', 'partials', 'nav.ejs'), common);
-  assert.match(nav, /<summary class="workspace-nav__toggle">Workspace<\/summary>/);
+  assert.match(nav, /<p class="workspace-nav__section-title">Overview<\/p>/);
   assert.doesNotMatch(nav, /PAGE NAVIGATOR|Council|officer/);
   assert.match(nav, /href="\/organizations\/7\/minutes" aria-current="page"/);
   assert.match(nav, /Dashboard[\s\S]*?Calendar[\s\S]*?Resources[\s\S]*?Minutes[\s\S]*?Org\. Directory/);
@@ -752,6 +774,12 @@ test('workspace navigation and minutes render from the existing organization con
     }],
     month: '2026-06',
     view: 'month',
+    displayType: 'all',
+    taskStatus: '',
+    taskPriority: '',
+    taskAssignee: '',
+    taskAssignees: [],
+    calendarTasks: [],
     previousMonth: '2026-05',
     nextMonth: '2026-07',
     canCreateEvent: false,
@@ -763,6 +791,83 @@ test('workspace navigation and minutes render from the existing organization con
   assert.match(calendar, /Organization Calendar/);
   assert.match(calendar, /Council assembly/);
   assert.doesNotMatch(calendar, /class="workspace-nav"/);
+  const taskCalendarLocals = {
+    ...common,
+    activeNav: 'workspace-calendar',
+    canViewTasks: true,
+    canManageRegistrations: true,
+    events: [{
+      id: 8, title: 'Council assembly', start_at: new Date('2026-06-15T10:00:00Z'),
+      calendar_date: '2026-06-15', location: 'Campus', status: 'published',
+    }],
+    calendarTasks: [{
+      id: 41, title: 'Prepare agenda', status: 'completed', priority: 'normal',
+      due_at: new Date('2026-06-15T12:00:00Z'), calendar_date: '2026-06-15',
+      assignee_name: 'Officer', isOverdue: false, isCompleted: true,
+    }],
+    displayType: 'all',
+    taskStatus: 'completed',
+    taskPriority: '',
+    taskAssignee: '',
+    taskAssignees: [],
+    month: '2026-06',
+    view: 'list',
+    previousMonth: '2026-05',
+    nextMonth: '2026-07',
+    canCreateEvent: false,
+    cells: buildCalendarCells('2026-06', []),
+  };
+  const taskCalendar = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'calendar.ejs'),
+    taskCalendarLocals
+  );
+  assert.match(taskCalendar, /name="type"/);
+  assert.match(taskCalendar, /name="taskStatus"/);
+  assert.match(taskCalendar, /name="taskPriority"/);
+  assert.match(taskCalendar, /name="taskAssignee"/);
+  assert.doesNotMatch(taskCalendar, /type="month"|Show calendar/);
+  assert.match(taskCalendar, /organization-calendar__view-switcher/);
+  assert.match(taskCalendar, />Today</);
+  assert.match(taskCalendar, /data-calendar-auto-submit/);
+  assert.match(taskCalendar, /Prepare agenda/);
+  assert.match(taskCalendar, /Council assembly/);
+  assert.match(taskCalendar, /data-calendar-task-details="41"/);
+  assert.match(taskCalendar, /Manage Registrations/);
+  assert.match(taskCalendar, /type=all&amp;taskStatus=completed/);
+  const taskMonthCalendar = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'calendar.ejs'),
+    {
+      ...taskCalendarLocals,
+      view: 'month',
+      cells: buildCalendarCells('2026-06', [
+        { id: 8, title: 'Council assembly', start_at: new Date('2026-06-15T10:00:00Z'), calendar_date: '2026-06-15', status: 'published', itemType: 'event' },
+        { ...taskCalendarLocals.calendarTasks[0], itemType: 'task' },
+      ]),
+    }
+  );
+  assert.match(taskMonthCalendar, /Council assembly/);
+  assert.match(taskMonthCalendar, /Prepare agenda/);
+  assert.match(taskMonthCalendar, /data-calendar-task-details="41"/);
+  const eventsOnlyCalendar = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'calendar.ejs'),
+    {
+      ...taskCalendarLocals,
+      displayType: 'events',
+      calendarTasks: [],
+    }
+  );
+  assert.match(eventsOnlyCalendar, /Council assembly/);
+  assert.doesNotMatch(eventsOnlyCalendar, /Prepare agenda/);
+  const tasksOnlyCalendar = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'calendar.ejs'),
+    {
+      ...taskCalendarLocals,
+      displayType: 'tasks',
+      events: [],
+    }
+  );
+  assert.match(tasksOnlyCalendar, /Prepare agenda/);
+  assert.doesNotMatch(tasksOnlyCalendar, /Council assembly/);
   const detail = await ejs.renderFile(path.join(root, 'views', 'organization', 'minutes-detail.ejs'), {
     ...common,
     minutes: {
@@ -818,6 +923,43 @@ test('workspace navigation and minutes render from the existing organization con
   assert.match(uploadForm, /name="minutesDocument" type="file"/);
   assert.match(uploadForm, /accept="\.pdf,\.docx/);
   assert.doesNotMatch(uploadForm, /textarea|participants|correctionReason|name="content"/i);
+});
+
+test('task calendar query scopes organization, due month, visibility, and task filters', async (t) => {
+  let call;
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    call = { sql, params };
+    return [[{
+      id: 41,
+      title: 'Prepare agenda',
+      status: 'completed',
+      priority: 'urgent',
+      due_at: new Date('2026-06-15T12:00:00Z'),
+      calendar_date: '2026-06-15',
+      is_overdue: 0,
+    }]];
+  });
+
+  const tasks = await getTaskCalendarEntries(7, {
+    month: '2026-06',
+    status: 'completed',
+    priority: 'urgent',
+    assignee: '54',
+  });
+  assert.match(call.sql, /t\.organization_id = \?/);
+  assert.match(call.sql, /t\.due_at IS NOT NULL/);
+  assert.match(call.sql, /t\.due_at >= \?/);
+  assert.match(call.sql, /t\.due_at < \?/);
+  assert.match(call.sql, /t\.assigned_to = \?/);
+  assert.match(call.sql, /t\.priority = \?/);
+  assert.match(call.sql, /DATE_FORMAT\(t\.due_at, '%Y-%m-%d'\) AS calendar_date/);
+  assert.deepEqual(call.params, [7, '2026-06-01 00:00:00', '2026-07-01 00:00:00', 54, 'urgent']);
+  assert.equal(tasks[0].calendar_date, '2026-06-15');
+  assert.equal(tasks[0].isOverdue, false);
+
+  await getTaskCalendarEntries(7, { month: '2026-06', membershipRole: 'member', userId: 54 });
+  assert.match(call.sql, /t\.assigned_to = \?/);
+  assert.deepEqual(call.params, [7, '2026-06-01 00:00:00', '2026-07-01 00:00:00', 54]);
 });
 
 test('meeting minutes live search debounces and restores records when cleared', async () => {

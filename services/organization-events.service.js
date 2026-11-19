@@ -98,6 +98,67 @@ function slugFor(title) {
   return `${base}-${randomUUID()}`;
 }
 
+function normalizeCollaboratorIds(values) {
+  const raw = values?.collaboratorOrganizationIds;
+  const input = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+  const ids = [];
+  const seen = new Set();
+  for (const value of input) {
+    const id = Number(value);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new EventManagementError('Select valid collaborating organizations.');
+    }
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+async function validateAndReplaceEventCollaborators(connection, eventId, primaryOrganizationId, collaboratorIds) {
+  const uniqueIds = normalizeCollaboratorIds({ collaboratorOrganizationIds: collaboratorIds });
+  if (uniqueIds.includes(primaryOrganizationId)) {
+    throw new EventManagementError('The primary organizing organization cannot also be a collaborator.');
+  }
+
+  if (uniqueIds.length) {
+    const placeholders = uniqueIds.map(() => '?').join(', ');
+    const [organizations] = await connection.execute(
+      `SELECT id FROM organizations
+       WHERE id IN (${placeholders}) AND organization_status = 'active'
+       FOR UPDATE`,
+      uniqueIds
+    );
+    if (organizations.length !== uniqueIds.length) {
+      throw new EventManagementError('One or more collaborating organizations are invalid or inactive.');
+    }
+  }
+
+  await connection.execute(
+    'DELETE FROM event_collaborators WHERE event_id = ?',
+    [eventId]
+  );
+  for (const collaboratorId of uniqueIds) {
+    await connection.execute(
+      'INSERT INTO event_collaborators (event_id, organization_id) VALUES (?, ?)',
+      [eventId, collaboratorId]
+    );
+  }
+}
+
+async function getEventCollaborators(eventId) {
+  const [rows] = await pool.execute(
+    `SELECT o.id, o.name, o.organization_code, o.logo_path
+     FROM event_collaborators ec
+     INNER JOIN organizations o ON o.id = ec.organization_id
+     WHERE ec.event_id = ? AND o.organization_status = 'active'
+     ORDER BY ec.created_at ASC, ec.id ASC`,
+    [eventId]
+  );
+  return Array.isArray(rows) ? rows : [];
+}
+
 function assertCompleteEventDetails(values) {
   const missing = [];
   for (const [field, label] of [
@@ -121,11 +182,15 @@ function assertCompleteEventDetails(values) {
   }
 }
 
-async function listOrganizationEvents(organizationId, month = null) {
+async function listOrganizationEvents(organizationId, month = null, statusFilter = null) {
+  if (statusFilter !== null && statusFilter !== 'draft') {
+    throw new EventManagementError('Choose a valid event status filter.');
+  }
   let monthFilter = '';
   let orderBy = 'e.updated_at DESC, e.id DESC';
   const params = [organizationId];
-  let limit = 100;
+  let limitClause = '';
+  const statusClause = statusFilter === 'draft' ? "AND e.status = 'draft'" : '';
   if (month !== null) {
     if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
       throw new EventManagementError('Choose a valid calendar month.');
@@ -139,7 +204,7 @@ async function listOrganizationEvents(organizationId, month = null) {
     )`;
     params.push(nextMonthStart, monthStart, nextMonthStart, monthStart);
     orderBy = 'e.start_at ASC, e.id ASC';
-    limit = 500;
+    limitClause = ' LIMIT 500';
   }
   const [rows] = await pool.execute(
     `SELECT e.id, e.organization_id, e.title, e.summary, e.description,
@@ -149,14 +214,15 @@ async function listOrganizationEvents(organizationId, month = null) {
             e.publication_approved_at, event_document.document_id AS approved_proposal_document_id,
             approved_document.original_filename AS approved_proposal_document_name,
             DATE_FORMAT(e.start_at, '%Y-%m-%d') AS calendar_date,
+            DATE_FORMAT(e.end_at, '%Y-%m-%d') AS calendar_end_date,
             ${EVENT_PUBLICATION_VISIBILITY_CONDITION} AS publication_document_available
      FROM events e
      LEFT JOIN event_approved_proposal_documents event_document ON event_document.event_id = e.id
        AND event_document.organization_id = e.organization_id
      LEFT JOIN organization_documents approved_document ON approved_document.id = event_document.document_id
        AND approved_document.organization_id = event_document.organization_id
-     WHERE e.organization_id = ? AND e.deleted_at IS NULL ${monthFilter}
-     ORDER BY ${orderBy} LIMIT ${limit}`,
+     WHERE e.organization_id = ? AND e.deleted_at IS NULL ${statusClause} ${monthFilter}
+     ORDER BY ${orderBy}${limitClause}`,
     params
   );
   return rows;
@@ -185,6 +251,7 @@ async function getOrganizationEvent(organizationId, eventId) {
     [safeEventId, organizationId]
   );
   if (!rows.length) return null;
+  const collaborators = await getEventCollaborators(safeEventId);
   const [history] = await pool.execute(
     `SELECT h.action, h.comment, h.previous_status, h.new_status, h.created_at,
             CONCAT(u.first_name, ' ', u.last_name) AS actor_name
@@ -193,7 +260,7 @@ async function getOrganizationEvent(organizationId, eventId) {
      ORDER BY h.created_at DESC LIMIT 50`,
     [safeEventId, organizationId]
   );
-  return { event: rows[0], history };
+  return { event: rows[0], collaborators, history };
 }
 
 async function getAvailableProposalDocuments(organizationId, membershipRole) {
@@ -226,6 +293,7 @@ async function saveOrganizationEvent({
   eventId = null,
   actorId,
   values,
+  collaboratorOrganizationIds = [],
   posterPath = null,
   approvedEventDocumentId = null,
   ipAddress,
@@ -305,6 +373,7 @@ async function saveOrganizationEvent({
         actorUserId: actorId, action: 'organization.event.edited', targetType: 'event',
         targetId: eventId, details: { organizationId, previousStatus: current.status, status: 'published' }, ipAddress, connection,
       });
+      await validateAndReplaceEventCollaborators(connection, eventId, organizationId, collaboratorOrganizationIds);
     } else {
       const [result] = await connection.execute(
         `INSERT INTO events
@@ -324,6 +393,7 @@ async function saveOrganizationEvent({
         actorUserId: actorId, action: 'organization.event.created', targetType: 'event',
         targetId: savedEventId, details: { organizationId, status: 'published' }, ipAddress, connection,
       });
+      await validateAndReplaceEventCollaborators(connection, savedEventId, organizationId, collaboratorOrganizationIds);
     }
 
     if (!currentDocumentId) {
@@ -398,6 +468,7 @@ async function saveOrganizationEventDraft({
   eventId = null,
   actorId,
   values,
+  collaboratorOrganizationIds = [],
   posterPath = null,
   approvedEventDocumentId = null,
   ipAddress,
@@ -451,6 +522,7 @@ async function saveOrganizationEventDraft({
           values.capacity, values.waitlistEnabled ? 1 : 0, posterPath, eventId, organizationId,
         ]
       );
+      await validateAndReplaceEventCollaborators(connection, eventId, organizationId, collaboratorOrganizationIds);
     } else {
       const [result] = await connection.execute(
         `INSERT INTO events
@@ -467,6 +539,7 @@ async function saveOrganizationEventDraft({
         ]
       );
       savedEventId = result.insertId;
+      await validateAndReplaceEventCollaborators(connection, savedEventId, organizationId, collaboratorOrganizationIds);
     }
 
     if (approvedEventDocumentId) {
@@ -1007,6 +1080,7 @@ module.exports = {
   EventManagementError,
   listOrganizationEvents,
   getOrganizationEvent,
+  getEventCollaborators,
   getAvailableProposalDocuments,
   getEligibleEventDocuments,
   saveOrganizationEvent,

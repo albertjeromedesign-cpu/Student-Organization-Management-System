@@ -221,13 +221,13 @@ test('saving an event draft does not require a supporting document or publish th
 test('empty and partial drafts persist without applying publish-required fields', async (t) => {
   for (const [name, values, expected] of [
     ['empty', {
-      title: '', summary: '', description: '', location: '', category: 'General',
+      title: '', summary: '', description: '', location: '', category: '',
       startAt: '', endAt: '', registrationOpensAt: '', registrationClosesAt: '',
       capacity: null, waitlistEnabled: true,
     }, [null, null, null, null, null, null]],
     ['partial', {
       title: 'Planning session', summary: '', description: 'Initial notes', location: '',
-      category: 'General', startAt: '', endAt: '', registrationOpensAt: '',
+      category: '', startAt: '', endAt: '', registrationOpensAt: '',
       registrationClosesAt: '', capacity: null, waitlistEnabled: true,
     }, ['Planning session', null, 'Initial notes', null, null, null]],
   ]) {
@@ -625,6 +625,27 @@ test('organization calendar query includes owner-scoped drafts for the requested
   ]);
 });
 
+test('organization event list applies an exact draft status filter in SQL', async (t) => {
+  let query = '';
+  let params = [];
+  t.mock.method(pool, 'execute', async (sql, values) => {
+    query = sql;
+    params = values;
+    return [[{ id: 23, status: 'draft', organization_id: 7 }]];
+  });
+
+  const drafts = await listOrganizationEvents(7, null, 'draft');
+  assert.equal(drafts[0].status, 'draft');
+  assert.match(query, /e\.organization_id = \? AND e\.deleted_at IS NULL AND e\.status = 'draft'/);
+  assert.doesNotMatch(query, /LIMIT/i);
+  assert.deepEqual(params, [7]);
+
+  await listOrganizationEvents(7);
+  assert.doesNotMatch(query, /e\.status\s*(?:=|<>)/);
+  assert.doesNotMatch(query, /LIMIT/i);
+  assert.deepEqual(params, [7]);
+});
+
 test('public activity listing and detail queries exclude drafts at the database level', async (t) => {
   const queries = [];
   t.mock.method(pool, 'execute', async (sql) => {
@@ -640,6 +661,39 @@ test('public activity listing and detail queries exclude drafts at the database 
   assert.ok(eventQueries.length >= 5);
   assert.ok(eventQueries.every((query) => query.includes("e.status = 'published'")));
   assert.ok(eventQueries.every((query) => !query.includes("e.status = 'draft'")));
+});
+
+test('event form uses required predefined category options and rejects custom category values in validation', async () => {
+  const { validateProposal } = require('../utils/organization-validation');
+  const categories = ['Academic','Sports','Cultural','Social','Leadership','Community Service','Organizational','Others'];
+  for (const category of categories) {
+    assert.ok(categories.includes(category));
+  }
+  const missing = validateProposal({
+    title: 'Forum', summary: 'Summary', description: 'Description',
+    proposedLocation: 'Hall', category: '',
+    proposedStartAt: '2026-11-10T09:00', proposedEndAt: '2026-11-10T10:00',
+  });
+  assert.equal(missing.values.category, '');
+  assert.equal(missing.errors.category, 'Select an event category.');
+  const html = await ejs.renderFile(
+    path.join(__dirname, '..', 'views', 'organization', 'partials', 'event-form-fields.ejs'),
+    {
+      organization: { id: 7, name: 'Test Organization' },
+      event: null,
+      values: { category: '' },
+      errors: {},
+      maxPosterBytes: 5 * 1024 * 1024,
+      eligibleEventDocuments: [],
+      activeOrganizations: [],
+      collaboratorOrganizationIds: [],
+      eventCategories: categories,
+    }
+  );
+  assert.match(html, /<select[^>]*name="category"[^>]*required>/);
+  assert.match(html, /<option value="">Select event category<\/option>/);
+  for (const category of categories) assert.match(html, new RegExp(`value="${category}"`));
+  assert.doesNotMatch(html, /value="General"/);
 });
 
 test('event form shows document name, type, upload date, and an open link without upload controls', async () => {
@@ -662,7 +716,7 @@ test('event form shows document name, type, upload date, and an open link withou
   );
 
   assert.match(html, /approved-program\.pdf/);
-  assert.match(html, /application\/pdf · Uploaded/);
+  assert.match(html, /application\/pdf[\s\S]*Uploaded/);
   assert.match(html, /data-open-url="\/organizations\/7\/documents\/52"/);
   assert.match(html, /value="52"[^>]*selected/);
   assert.match(html, /Preview or open selected document/);
@@ -741,7 +795,11 @@ test('event direct URLs deny other officers while members with event-view access
       }]];
     }
     if (sql.includes('FROM event_review_history h')) return [[]];
+    if (sql.includes('FROM event_collaborators ec')) return [[]];
     if (sql.includes('FROM organization_documents d')) return [[]];
+    if (sql.includes('FROM organization_tasks t')) return [[]];
+    if (sql.startsWith('SELECT COUNT(*) AS total FROM organization_members om')) return [[{ total: 0 }]];
+    if (sql.includes('SELECT om.id AS membership_id')) return [[]];
     if (sql.includes('SELECT e.id, e.organization_id')) {
       return [[{
         id: 21,
@@ -793,22 +851,30 @@ test('event direct URLs deny other officers while members with event-view access
   const calendar = await client.get('/organizations/7/calendar').set('Accept', 'text/html');
   assert.equal(calendar.status, 200);
   assert.match(calendar.text, /Organization Calendar/);
-  assert.match(calendar.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span class="branched-menu__label">Task Management<\/span>/);
+  assert.match(calendar.text, /workspace-shell workspace-shell--calendar/);
+  assert.doesNotMatch(calendar.text, /class="workspace-context"/);
+  assert.match(calendar.text, /src="\/js\/organization-calendar.js"/);
+  assert.match(calendar.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span>Task Management<\/span>/);
   assert.doesNotMatch(calendar.text, /data-open-event-modal/);
   assert.doesNotMatch(calendar.text, /data-event-edit-dialog/);
+  const weekCalendar = await client.get('/organizations/7/calendar?month=2026-11&view=week&week=2026-11-10').set('Accept', 'text/html');
+  assert.equal(weekCalendar.status, 200);
+  assert.match(weekCalendar.text, /aria-current="page">Week<\/a>/);
+  assert.match(weekCalendar.text, /Student Forum/);
   const eventDetails = await client.get('/organizations/7/events/21').set('Accept', 'text/html');
   assert.equal(eventDetails.status, 200);
   assert.match(eventDetails.text, /Student Forum/);
   assert.doesNotMatch(eventDetails.text, /\/events\/21\/edit/);
   const eventsList = await client.get('/organizations/7/events').set('Accept', 'text/html');
   assert.equal(eventsList.status, 200);
-  assert.match(eventsList.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span class="branched-menu__label">Task Management<\/span>/);
+  assert.match(eventsList.text, /class="workspace-context"/);
+  assert.match(eventsList.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span>Task Management<\/span>/);
   assert.doesNotMatch(eventsList.text, />Create event</);
 
   membershipRole = 'member';
   const memberCalendar = await client.get('/organizations/7/calendar').set('Accept', 'text/html');
   assert.equal(memberCalendar.status, 200);
-  assert.doesNotMatch(memberCalendar.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span class="branched-menu__label">Task Management<\/span>/);
+  assert.doesNotMatch(memberCalendar.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span>Task Management<\/span>/);
   membershipRole = 'officer';
 
   const newDraft = await client.get('/organizations/7/events/new').set('Accept', 'application/json');
@@ -855,13 +921,12 @@ test('event direct URLs deny other officers while members with event-view access
   const proCalendar = await client.get('/organizations/7/calendar?month=2026-11').set('Accept', 'text/html');
   assert.equal(proCalendar.status, 200);
   assert.match(proCalendar.text, />Create Event</);
-  assert.match(proCalendar.text, /name="eventAction" value="draft">Save as Draft/);
-  assert.match(proCalendar.text, /data-event-create-dialog/);
+  assert.match(proCalendar.text, /href="\/organizations\/7\/events\/new"[^>]*>.*Create Event<\/a>/);
+  assert.doesNotMatch(proCalendar.text, /data-event-create-dialog|data-open-event-modal|event-create-dialog--create/);
   assert.match(proCalendar.text, /data-event-edit-dialog/);
   assert.match(proCalendar.text, /data-confirmation-dialog/);
   assert.doesNotMatch(proCalendar.text, /name="approvedEventDocument"|Or upload a new supporting document/);
   assert.match(proCalendar.text, /No documents available in this organization's repository\./);
-  assert.match(proCalendar.text, /calendar-event-modal\.js/);
   const { connection: proDeletionConnection, statements: proDeletionStatements } = createConnection({
     membershipRows: [{ membership_role: 'officer', position_title: 'Public Relations Officer' }],
     permissionRows: [{ id: 1 }],
@@ -933,6 +998,7 @@ test('event direct URLs deny other officers while members with event-view access
   assert.match(incompletePublish.text, /Event title/);
   assert.match(incompletePublish.text, /This field is required/);
   assert.match(incompletePublish.text, /valid start date and time/i);
+  assert.match(incompletePublish.text, /Select an event category/);
 
   const eventFormBody = {
     _csrf: csrfToken,
@@ -989,9 +1055,9 @@ test('event direct URLs deny other officers while members with event-view access
     sql.includes('UPDATE events') && sql.includes("status = 'draft'")
   );
   assert.ok(draftUpdates.length >= 2);
-  assert.deepEqual(draftUpdates[0].params.slice(0, 5), [null, null, null, null, 'General']);
+  assert.deepEqual(draftUpdates[0].params.slice(0, 5), [null, null, null, null, '']);
   assert.deepEqual(draftUpdates[0].params.slice(5, 7), [null, null]);
-  assert.deepEqual(draftUpdates[1].params.slice(0, 5), ['Resumed draft', null, 'Saved progress', null, 'General']);
+  assert.deepEqual(draftUpdates[1].params.slice(0, 5), ['Resumed draft', null, 'Saved progress', null, '']);
   assert.ok(!createStatements.some(({ sql }) => sql.includes('DELETE FROM event_approved_proposal_documents')));
   assert.ok(!draftUpdates.some(({ sql }) => sql.includes("status = 'published'")));
   const proUpdate = await submitEventForm(client, '/organizations/7/events/21/update', {

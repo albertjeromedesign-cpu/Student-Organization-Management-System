@@ -7,10 +7,14 @@
     if (!dialog || !content) return;
 
     function openDetails(button) {
-      const card = button.closest('.organization-task-card');
+      const calendarTaskId = button.dataset.calendarTaskDetails;
+      const card = calendarTaskId
+        ? document.querySelector(`[data-calendar-task-card="${calendarTaskId}"]`)
+        : button.closest('.organization-task-card');
       if (!card) return;
 
       const copy = card.cloneNode(true);
+      copy.hidden = false;
       copy.querySelectorAll('[data-open-task-details]').forEach((element) => element.remove());
       const suffix = `-detail-${Date.now()}`;
       const idMap = new Map();

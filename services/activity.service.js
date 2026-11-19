@@ -1,6 +1,40 @@
 const { pool } = require('../config/database');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
 
+function attachEventCollaborators(events) {
+  if (!events.length) return events;
+  const uniqueEvents = [];
+  const eventById = new Map();
+  for (const event of events) {
+    let normalized = eventById.get(event.id);
+    if (!normalized) {
+      normalized = event;
+      eventById.set(event.id, normalized);
+      uniqueEvents.push(normalized);
+    }
+    normalized.primaryOrganization = {
+      id: event.organization_id,
+      name: event.organization_name,
+      organization_code: event.organization_code,
+      logo_path: event.organization_logo_path || null,
+    };
+    if (!Array.isArray(normalized.collaborators)) normalized.collaborators = [];
+    if (event.collaborator_id) {
+      const exists = normalized.collaborators.some((item) => item.id === event.collaborator_id);
+      if (!exists) {
+        normalized.collaborators.push({
+          id: event.collaborator_id,
+          name: event.collaborator_name,
+          organization_code: event.collaborator_code,
+          logo_path: event.collaborator_logo_path || null,
+        });
+      }
+    }
+    normalized.participatingOrganizations = [normalized.primaryOrganization, ...normalized.collaborators];
+  }
+  return uniqueEvents;
+}
+
 /**
  * Computes human-readable availability state and badge for an event.
  */
@@ -158,11 +192,18 @@ async function getPublishedActivities({
       e.id, e.organization_id, e.title, e.slug, e.summary, e.description,
       e.poster_path, e.location, e.category, e.start_at, e.end_at, e.registration_opens_at,
       e.registration_closes_at, e.capacity, e.waitlist_enabled, e.status, e.published_at,
-      o.name AS organization_name, o.organization_code,
+      o.name AS organization_name, o.organization_code, o.logo_path AS organization_logo_path,
+      collaborator.id AS collaborator_id,
+      collaborator.name AS collaborator_name,
+      collaborator.organization_code AS collaborator_code,
+      collaborator.logo_path AS collaborator_logo_path,
       (SELECT COUNT(*) FROM event_registrations er WHERE er.event_id = e.id AND er.status = 'registered') AS registered_count,
       ${userSelect}
     FROM events e
     INNER JOIN organizations o ON o.id = e.organization_id
+    LEFT JOIN event_collaborators ec ON ec.event_id = e.id
+    LEFT JOIN organizations collaborator ON collaborator.id = ec.organization_id
+      AND collaborator.organization_status = 'active'
     WHERE ${whereClause}
     ORDER BY ${orderBy}
     LIMIT ? OFFSET ?
@@ -172,7 +213,8 @@ async function getPublishedActivities({
   const [rows] = await pool.execute(dataSql, queryParams);
 
   // Compute availability badge for each event
-  const events = rows.map((event) => ({
+  const collaboratorRows = attachEventCollaborators(rows);
+  const events = collaboratorRows.map((event) => ({
     ...event,
     availability: computeEventAvailability(event),
   }));
@@ -238,12 +280,19 @@ async function getActivityById(eventId, { currentUserId = null } = {}) {
       e.id, e.organization_id, e.title, e.slug, e.summary, e.description,
       e.poster_path, e.location, e.category, e.start_at, e.end_at, e.registration_opens_at,
       e.registration_closes_at, e.capacity, e.waitlist_enabled, e.status, e.published_at,
-      o.name AS organization_name, o.organization_code, o.description AS organization_description,
+      o.name AS organization_name, o.organization_code, o.logo_path AS organization_logo_path, o.description AS organization_description,
+      collaborator.id AS collaborator_id,
+      collaborator.name AS collaborator_name,
+      collaborator.organization_code AS collaborator_code,
+      collaborator.logo_path AS collaborator_logo_path,
       (SELECT COUNT(*) FROM event_registrations er WHERE er.event_id = e.id AND er.status = 'registered') AS registered_count,
       (SELECT COUNT(*) FROM event_registrations er WHERE er.event_id = e.id AND er.status = 'waitlisted') AS waitlisted_count,
       ${userSelect}
     FROM events e
     INNER JOIN organizations o ON o.id = e.organization_id
+    LEFT JOIN event_collaborators ec ON ec.event_id = e.id
+    LEFT JOIN organizations collaborator ON collaborator.id = ec.organization_id
+      AND collaborator.organization_status = 'active'
     WHERE e.id = ? AND ${visibilityCondition} AND e.deleted_at IS NULL
     LIMIT 1
   `;
@@ -252,8 +301,9 @@ async function getActivityById(eventId, { currentUserId = null } = {}) {
   if (rows.length === 0) return null;
 
   const event = rows[0];
-  event.availability = computeEventAvailability(event);
-  return event;
+  const [collaborativeEvent] = attachEventCollaborators([event]);
+  collaborativeEvent.availability = computeEventAvailability(collaborativeEvent);
+  return collaborativeEvent;
 }
 
 /**
@@ -282,6 +332,7 @@ async function getUpcomingRegisteredActivities(userId, { limit = 5 } = {}) {
   `;
 
   const [rows] = await pool.execute(sql, [userId, safeLimit]);
+  await attachEventCollaborators(rows);
   return rows;
 }
 
@@ -317,11 +368,18 @@ async function getFeaturedUpcomingActivities({ limit = 3, currentUserId = null }
     SELECT
       e.id, e.title, e.slug, e.poster_path, e.summary, e.location, e.category, e.start_at, e.end_at,
       e.capacity, e.waitlist_enabled,
-      o.name AS organization_name, o.organization_code,
+      o.name AS organization_name, o.organization_code, o.logo_path AS organization_logo_path,
+      collaborator.id AS collaborator_id,
+      collaborator.name AS collaborator_name,
+      collaborator.organization_code AS collaborator_code,
+      collaborator.logo_path AS collaborator_logo_path,
       (SELECT COUNT(*) FROM event_registrations er WHERE er.event_id = e.id AND er.status = 'registered') AS registered_count,
       ${userSelect}
     FROM events e
     INNER JOIN organizations o ON o.id = e.organization_id
+    LEFT JOIN event_collaborators ec ON ec.event_id = e.id
+    LEFT JOIN organizations collaborator ON collaborator.id = ec.organization_id
+      AND collaborator.organization_status = 'active'
     WHERE e.status = 'published' AND e.deleted_at IS NULL
       AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
       AND e.end_at >= CURRENT_TIMESTAMP
@@ -331,7 +389,8 @@ async function getFeaturedUpcomingActivities({ limit = 3, currentUserId = null }
 
   params.push(safeLimit);
   const [rows] = await pool.execute(sql, params);
-  return rows.map((e) => ({
+  const collaborativeRows = attachEventCollaborators(rows);
+  return collaborativeRows.map((e) => ({
     ...e,
     availability: computeEventAvailability(e),
   }));

@@ -1,11 +1,13 @@
 <div class="workspace-page workspace-page--with-nav">
-  <% const organizationDrafts = locals.drafts || []; %>
+  <% const isDraftsPage = locals.eventPage === 'drafts'; %>
+  <% const organizationEvents = (locals.events || []).filter(function(event) { return !isDraftsPage || event.status === 'draft'; }); %>
+  <% const organizationDrafts = organizationEvents.filter(function(event) { return event.status === 'draft'; }); %>
   <% const canManageRegistrations = locals.canManageRegistrations || false; %>
   <header class="workspace-page__heading">
-    <div><p class="eyebrow"><%= organization.name %></p><h1>Events</h1><p>View and manage event records.</p></div>
+    <div><p class="eyebrow"><%= organization.name %></p><h1><%= isDraftsPage ? 'Drafts' : 'All Events' %></h1><p><%= isDraftsPage ? 'Continue editing or publish your saved event drafts.' : 'View and manage all event records for this organization.' %></p></div>
     <% if (canCreateEvent) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/events/new">Create event</a><% } %>
   </header>
-  <% if (organizationDrafts.length) { %>
+  <% if (isDraftsPage && organizationDrafts.length) { %>
     <section class="workspace-grid workspace-grid--single" aria-labelledby="organization-drafts-title">
       <h2 id="organization-drafts-title">Drafts</h2>
       <% organizationDrafts.forEach(function(event) { %>
@@ -22,15 +24,25 @@
           <div class="workspace-actions list-action-row__actions">
             <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>">Details</a>
             <% if (canEditEvent) { %><button class="button button--secondary button--small" type="button" data-open-event-edit-modal data-update-url="/organizations/<%= organization.id %>/events/<%= event.id %>/update" data-event-values="<%= JSON.stringify(event.formValues || {}) %>" data-event-status="<%= event.status %>" data-document-name="<%= event.approved_proposal_document_name || '' %>" data-document-url="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id || '' %>" data-poster-path="<%= event.poster_path || '' %>">Edit Event</button><% } %>
-            <% if (canDeleteEvent) { %><%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: null }) %><% } %>
+            <% if (canSubmitEvent && event.approved_proposal_document_id) { %>
+              <form action="/organizations/<%= organization.id %>/events/<%= event.id %>/submit" method="POST">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button class="button button--primary button--small" type="submit"
+                  data-confirm-context="Publish event"
+                  data-confirm-title="Publish this event?"
+                  data-confirm-message="Publish “<%= event.title || 'Untitled event' %>”? An active Approved Document from this organization's Organization Documents is required."
+                  data-confirm-label="Publish event">Publish event</button>
+              </form>
+            <% } %>
+            <% if (canDeleteEvent) { %><%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: 'drafts' }) %><% } %>
           </div>
         </article>
       <% }) %>
     </section>
   <% } %>
-  <% if (events.length) { %>
+  <% if (!isDraftsPage && organizationEvents.length) { %>
     <section class="workspace-grid workspace-grid--single">
-      <% events.forEach(function(event) { %>
+      <% organizationEvents.forEach(function(event) { %>
         <article class="bento-card workspace-panel list-action-row">
           <div class="list-action-row__content">
           <img class="event-poster" src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>">
@@ -76,8 +88,11 @@
         </article>
       <% }) %>
     </section>
-  <% } else if (!organizationDrafts.length) { %>
+  <% } else if (!isDraftsPage && !organizationEvents.length) { %>
     <section class="bento-card workspace-empty"><h2>No events available yet</h2><p>Create an event and attach its required Approved Document from this organization's Organization Documents to publish it.</p><% if (canCreateEvent) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/events/new">Create event</a><% } %></section>
+  <% } %>
+  <% if (isDraftsPage && !organizationDrafts.length) { %>
+    <section class="bento-card workspace-empty"><h2>No saved drafts</h2><p>Events saved as drafts will appear here.</p><% if (canCreateEvent) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/events/new">Create event</a><% } %></section>
   <% } %>
   <% if (canEditEvent) { %>
     <%- include('partials/event-edit-modal') %>

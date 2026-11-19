@@ -17,6 +17,23 @@ const PROPOSAL_WORKFLOW_CATEGORIES = new Set([
   'Budget Request',
 ]);
 const PROPOSAL_EVENT_SCOPES = new Set(['organization', 'college_wide', 'campus_wide', 'multi_organization']);
+const EVENT_CATEGORIES = Object.freeze([
+  'Academic',
+  'Sports',
+  'Cultural',
+  'Social',
+  'Leadership',
+  'Community Service',
+  'Organizational',
+  'Others',
+]);
+const EVENT_CATEGORY_SET = new Set(EVENT_CATEGORIES);
+
+function normalizeEventCategory(value) {
+  if (typeof value !== 'string') return '';
+  const category = value.trim();
+  return EVENT_CATEGORY_SET.has(category) ? category : '';
+}
 
 function isValidDateTime(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return false;
@@ -52,7 +69,7 @@ function validateProposal(input) {
     summary: typeof input.summary === 'string' ? input.summary.trim() : '',
     description: typeof input.description === 'string' ? input.description.trim() : '',
     proposedLocation: typeof input.proposedLocation === 'string' ? input.proposedLocation.trim() : '',
-    category: typeof input.category === 'string' ? input.category.trim() || 'General' : 'General',
+    category: typeof input.category === 'string' ? input.category.trim() : '',
     workflowCategory: typeof input.workflowCategory === 'string' ? input.workflowCategory.trim() || 'General' : 'General',
     eventScope: typeof input.eventScope === 'string' ? input.eventScope : 'organization',
     proposedStartAt: typeof input.proposedStartAt === 'string' ? input.proposedStartAt : '',
@@ -80,6 +97,11 @@ function validateProposal(input) {
   }
   if (values.eventScope !== 'multi_organization' && participantOrganizationIds.length) {
     values.eventScope = 'multi_organization';
+  }
+  if (!values.category) {
+    errors.category = 'Select an event category.';
+  } else if (!normalizeEventCategory(values.category)) {
+    errors.category = 'Select a valid predefined event category.';
   }
 
   for (const [field, max] of [['title', 255], ['summary', 500], ['description', 10000], ['proposedLocation', 255], ['category', 100], ['objectives', 10000], ['requirements', 10000], ['responsibleOfficers', 2000]]) {
@@ -175,6 +197,9 @@ module.exports = {
   TASK_PRIORITIES,
   PROPOSAL_WORKFLOW_CATEGORIES,
   PROPOSAL_EVENT_SCOPES,
+  EVENT_CATEGORIES,
+  EVENT_CATEGORY_SET,
+  normalizeEventCategory,
   isValidDateTime,
   validateProposal,
   validateTask,

@@ -2,14 +2,22 @@
   <% const eventFormIdPrefix = typeof formIdPrefix === 'string' ? formIdPrefix : 'event'; %>
   <% const eventFieldId = (field) => `${eventFormIdPrefix}-${field}`; %>
   <% const availableEventDocuments = eligibleEventDocuments || []; %>
+  <% const availableOrganizations = locals.activeOrganizations || []; %>
+  <% const selectedCollaboratorIds = (locals.collaboratorOrganizationIds || []).map(String); %>
+  <% const eventCategories = locals.eventCategories || ['Academic','Sports','Cultural','Social','Leadership','Community Service','Organizational','Others']; %>
   <div class="workspace-field workspace-field--wide">
     <label for="<%= eventFieldId('title') %>">Event title</label>
     <input id="<%= eventFieldId('title') %>" name="title" maxlength="255" value="<%= values.title || '' %>">
     <% if (errors.title) { %><span class="form-error"><%= errors.title %></span><% } %>
   </div>
   <div class="workspace-field">
-    <label for="<%= eventFieldId('category') %>">Category</label>
-    <input id="<%= eventFieldId('category') %>" name="category" maxlength="100" value="<%= values.category || 'General' %>">
+    <label for="<%= eventFieldId('category') %>">Event Category</label>
+    <select id="<%= eventFieldId('category') %>" name="category" required>
+      <option value="">Select event category</option>
+      <% eventCategories.forEach(function(category) { %>
+        <option value="<%= category %>" <%= String(values.category || '') === category ? 'selected' : '' %>><%= category %></option>
+      <% }) %>
+    </select>
     <% if (errors.category) { %><span class="form-error"><%= errors.category %></span><% } %>
   </div>
   <div class="workspace-field">
@@ -60,6 +68,38 @@
     </select>
     <% if (errors.waitlistEnabled) { %><span class="form-error"><%= errors.waitlistEnabled %></span><% } %>
   </div>
+  <fieldset class="workspace-field workspace-field--wide event-collaboration-field" data-event-collaboration>
+    <legend>Event Collaboration <span class="caption">Optional</span></legend>
+    <p class="caption">Select other organizations participating as co-hosts. Leave this section empty if your organization is organizing the event independently.</p>
+    <div class="event-collaboration-primary">
+      <span class="event-collaboration-primary__label">Organizing Organization</span>
+      <span class="event-collaboration-org">
+        <% if (organization.logo_path) { %><img src="<%= organization.logo_path %>" alt="" class="event-collaboration-org__logo"><% } %>
+        <strong><%= organization.name %></strong>
+        <span class="pill pill--small">Primary Organizer</span>
+      </span>
+    </div>
+    <label for="<%= eventFieldId('collaborator-search') %>">Collaborating Organizations</label>
+    <input id="<%= eventFieldId('collaborator-search') %>" type="search" placeholder="Search organizations" data-event-collaborator-search>
+    <div class="event-collaboration-options" data-event-collaborator-options>
+      <% availableOrganizations.forEach(function(collaborator) { %>
+        <label class="event-collaboration-option" data-event-collaboration-option data-organization-name="<%= collaborator.name.toLowerCase() %>">
+          <input type="checkbox" name="collaboratorOrganizationIds" value="<%= collaborator.id %>" <%= selectedCollaboratorIds.includes(String(collaborator.id)) ? 'checked' : '' %>>
+          <% if (collaborator.logo_path) { %><img src="<%= collaborator.logo_path %>" alt="" class="event-collaboration-org__logo"><% } %>
+          <span><%= collaborator.name %></span>
+        </label>
+      <% }) %>
+    </div>
+    <div class="event-collaboration-selected" data-event-collaboration-selected aria-label="Selected collaborating organizations">
+      <% availableOrganizations.filter(function(collaborator) { return selectedCollaboratorIds.includes(String(collaborator.id)); }).forEach(function(collaborator) { %>
+        <span class="event-collaboration-chip" data-event-collaboration-chip>
+          <% if (collaborator.logo_path) { %><img src="<%= collaborator.logo_path %>" alt="" class="event-collaboration-org__logo"><% } %>
+          <span><%= collaborator.name %></span>
+          <button type="button" data-remove-event-collaborator="<%= collaborator.id %>" aria-label="Remove <%= collaborator.name %>">Ã—</button>
+        </span>
+      <% }) %>
+    </div>
+  </fieldset>
   <div class="workspace-field workspace-field--wide event-poster-field">
     <label for="<%= eventFieldId('poster-input') %>">Event poster <span class="caption">Optional Â landscape 16:9</span></label>
     <img class="event-poster event-poster--preview" id="<%= eventFieldId('poster-preview') %>"

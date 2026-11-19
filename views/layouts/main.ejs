@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <% const isOrganizationWorkspace = /^\/organizations\/\d+\/(?:workspace|minutes|members|applications|proposals|calendar|events|my-tasks|tasks|documents)(?:\/|$)/.test(currentPath || ''); %>
+<% const isOrganizationCalendarPage = /^\/organizations\/\d+\/calendar\/?$/.test(currentPath || ''); %>
 <% const hasOrganizationWorkspaceShell = isOrganizationWorkspace && locals.organization && locals.membership; %>
 <% const organizationWorkspaceContext = locals.organizationWorkspaceContext || null; %>
 <%- include('../partials/head', {
@@ -16,7 +17,7 @@
 
   <main id="main-content" class="container<%= isOrganizationWorkspace ? ' container--workspace' + (hasOrganizationWorkspaceShell ? ' container--organization-workspace' : '') : isLandingPage ? ' container--landing' : ' container--app' %>">
     <% if (hasOrganizationWorkspaceShell) { %>
-      <div class="workspace-shell">
+      <div class="workspace-shell<%= isOrganizationCalendarPage ? ' workspace-shell--calendar' : '' %>">
         <%- include('../organization/partials/nav') %>
         <div class="workspace-main-scroll" role="region" aria-label="Workspace content" tabindex="0">
     <% } %>
@@ -24,7 +25,9 @@
     <%- body %>
     <% if (hasOrganizationWorkspaceShell) { %>
         </div>
-        <%- include('../organization/partials/context-panel', { context: organizationWorkspaceContext }) %>
+        <% if (!isOrganizationCalendarPage) { %>
+          <%- include('../organization/partials/context-panel', { context: organizationWorkspaceContext }) %>
+        <% } %>
       </div>
     <% } %>
   </main>
@@ -40,9 +43,6 @@
   <script src="/js/confirmation-dialog.js" defer></script>
   <script src="/js/live-search.js" defer></script>
   <script src="/js/adaptive-table-pagination.js" defer></script>
-  <% if (hasOrganizationWorkspaceShell) { %>
-  <script src="/js/branched-workspace-nav.js" defer></script>
-  <% } %>
   <% extraScripts.forEach(function (src) { %>
   <script src="<%= src %>" defer></script>
   <% }) %>

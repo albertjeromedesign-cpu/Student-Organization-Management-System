@@ -293,8 +293,8 @@ html[data-theme="dark"] .site-nav__link[aria-current="page"],
 html[data-theme="dark"] .site-nav__link.is-active,
 html[data-theme="dark"] .site-nav__link[aria-current="page"]:hover,
 html[data-theme="dark"] .site-nav__link.is-active:hover,
-html[data-theme="dark"] .branched-menu__item[aria-current="page"],
-html[data-theme="dark"] .branched-menu__item[aria-current="page"]:hover {
+html[data-theme="dark"] .workspace-nav__item[aria-current="page"],
+html[data-theme="dark"] .workspace-nav__item[aria-current="page"]:hover {
   background: var(--color-brand-soft);
   color: var(--color-brand);
 }
@@ -446,6 +446,26 @@ html[data-theme="dark"] .workspace-page--with-nav .governance-calendar__item {
   color: var(--color-text);
 }
 
+html[data-theme="dark"] .organization-calendar .governance-calendar__item--task {
+  border-color: var(--color-success);
+  background: var(--color-success-surface);
+}
+
+html[data-theme="dark"] .organization-calendar .governance-calendar__item--overdue {
+  border-color: var(--color-danger);
+  background: var(--color-danger-surface);
+}
+
+html[data-theme="dark"] .organization-calendar .organization-calendar__event-card {
+  border-color: var(--color-brand-border);
+  background: var(--color-brand-soft);
+}
+
+html[data-theme="dark"] .organization-calendar .organization-calendar__priority--normal {
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+
 html[data-theme="dark"] .workspace-page--with-nav .governance-calendar__item:hover,
 html[data-theme="dark"] .workspace-page--with-nav .event-create-dialog__close:hover,
 html[data-theme="dark"] .workspace-page--with-nav .organization-task-dialog__close:hover {
@@ -458,10 +478,8 @@ html[data-theme="dark"] .workspace-page--with-nav .metric-card > span {
   color: var(--color-text-muted);
 }
 
-html[data-theme="dark"] .workspace-nav .branched-menu__item:hover,
-html[data-theme="dark"] .workspace-nav .branched-menu__item:focus-visible,
-html[data-theme="dark"] .workspace-nav .branched-menu__head:hover,
-html[data-theme="dark"] .workspace-nav .branched-menu__head:focus-visible {
+html[data-theme="dark"] .workspace-nav .workspace-nav__item:hover,
+html[data-theme="dark"] .workspace-nav .workspace-nav__item:focus-visible {
   background: var(--color-surface-secondary);
   color: var(--color-text);
 }
@@ -717,8 +735,8 @@ html[data-theme="dark"] .site-nav__link[aria-current="page"],
 html[data-theme="dark"] .site-nav__link.is-active,
 html[data-theme="dark"] .site-nav__link[aria-current="page"]:hover,
 html[data-theme="dark"] .site-nav__link.is-active:hover,
-html[data-theme="dark"] .branched-menu__item[aria-current="page"],
-html[data-theme="dark"] .branched-menu__item[aria-current="page"]:hover {
+html[data-theme="dark"] .workspace-nav__item[aria-current="page"],
+html[data-theme="dark"] .workspace-nav__item[aria-current="page"]:hover {
   background: var(--color-brand-soft);
   color: var(--color-brand);
 }

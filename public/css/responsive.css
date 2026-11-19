@@ -1,3 +1,40 @@
+@media (max-width: 1024px) {
+  .published-event-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .published-event-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .published-event-card__body {
+    padding: 14px;
+  }
+
+  .published-event-organizers {
+    align-items: flex-start;
+  }
+
+  .published-event-organizers__names {
+    line-height: 1.5;
+  }
+
+  .published-event-card__category,
+  .published-event-card__status {
+    top: 8px;
+  }
+
+  .published-event-card__category {
+    left: 8px;
+  }
+
+  .published-event-card__status {
+    right: 8px;
+  }
+}
+
 /* Tablet and below */
 @media (max-width: 1024px) {
   .hero-section {
