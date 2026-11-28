@@ -448,6 +448,32 @@ test('requireOrganizationMembership middleware unit behavior', async (t) => {
 
     assert.equal(pageLocals.workspaceReturnId, 9);
   });
+
+  await t.test('marks public discovery views and application views correctly', () => {
+    const renderLocals = (view, path) => {
+      let pageLocals;
+      const req = { path, originalUrl: path, session: {} };
+      const res = {
+        locals: {},
+        render(_view, locals, callback) {
+          pageLocals = locals;
+          callback(null, '<main></main>');
+        },
+        send() {},
+      };
+      renderPage(req, res, () => {});
+      res.renderPage(view);
+      return pageLocals;
+    };
+
+    assert.equal(renderLocals('pages/home', '/').showPublicFooter, true);
+    assert.equal(renderLocals('student/organizations', '/student/organizations').showPublicFooter, true);
+    assert.equal(renderLocals('student/organization-detail', '/student/organizations/9').showPublicFooter, true);
+    assert.equal(renderLocals('student/activities', '/student/activities').showPublicFooter, true);
+    assert.equal(renderLocals('student/event-detail', '/student/activities/12').showPublicFooter, true);
+    assert.equal(renderLocals('student/dashboard', '/student/dashboard').showPublicFooter, false);
+    assert.equal(renderLocals('student/profile', '/student/profile').showPublicFooter, false);
+  });
 });
 
 test.after(async () => {

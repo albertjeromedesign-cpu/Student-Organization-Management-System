@@ -1,12 +1,13 @@
-"use client";
+'use client';
 
-import * as THREE from "three";
+import React, { useEffect, useRef } from 'react';
+import * as THREE from 'three';
 
-import "./Lanyard.css";
+import './Lanyard.css';
 
 const CARD_SIZES = {
   portrait: [1.6, 2.25],
-  landscape: [2.25, 1.6],
+  landscape: [2.25, 1.6]
 };
 const ANCHORS = { left: 0.27, center: 0.5, right: 0.73 };
 const THICKNESS = 0.018;
@@ -25,38 +26,10 @@ const CLAMP_BODY = 0.15;
 const FACE_WIDTH = 1024;
 
 const FINISHES = {
-  glossy: {
-    roughness: 0.42,
-    metalness: 0,
-    clearcoat: 1,
-    clearcoatRoughness: 0.06,
-    foil: 0,
-    anisotropy: 0,
-  },
-  matte: {
-    roughness: 0.85,
-    metalness: 0,
-    clearcoat: 0,
-    clearcoatRoughness: 0.6,
-    foil: 0,
-    anisotropy: 0,
-  },
-  holographic: {
-    roughness: 0.3,
-    metalness: 0,
-    clearcoat: 1,
-    clearcoatRoughness: 0.04,
-    foil: 1,
-    anisotropy: 0,
-  },
-  metallic: {
-    roughness: 0.36,
-    metalness: 0.75,
-    clearcoat: 0.5,
-    clearcoatRoughness: 0.18,
-    foil: 0,
-    anisotropy: 0.7,
-  },
+  glossy: { roughness: 0.42, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06, foil: 0, anisotropy: 0 },
+  matte: { roughness: 0.85, metalness: 0, clearcoat: 0, clearcoatRoughness: 0.6, foil: 0, anisotropy: 0 },
+  holographic: { roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, foil: 1, anisotropy: 0 },
+  metallic: { roughness: 0.36, metalness: 0.75, clearcoat: 0.5, clearcoatRoughness: 0.18, foil: 0, anisotropy: 0.7 }
 };
 
 const BAND_COLUMNS = [0, 0.07, 0.93, 1];
@@ -169,9 +142,9 @@ if (foilStrength > 0.0) {
 `;
 
 const METALS = {
-  silver: { color: "#d9dce2", roughness: 0.16 },
-  gold: { color: "#e4b965", roughness: 0.2 },
-  graphite: { color: "#4d4f55", roughness: 0.28 },
+  silver: { color: '#d9dce2', roughness: 0.16 },
+  gold: { color: '#e4b965', roughness: 0.2 },
+  graphite: { color: '#4d4f55', roughness: 0.28 }
 };
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -179,32 +152,28 @@ const mix = (a, b, t) => a + (b - a) * t;
 
 const parseColor = (value, fallback) => {
   try {
-    const ctx = document.createElement("canvas").getContext("2d");
+    const ctx = document.createElement('canvas').getContext('2d');
     if (!ctx) return fallback;
-    ctx.fillStyle = "#000000";
+    ctx.fillStyle = '#000000';
     ctx.fillStyle = value;
     const resolved = ctx.fillStyle;
-    if (resolved.startsWith("#")) {
+    if (resolved.startsWith('#')) {
       const n = parseInt(resolved.slice(1), 16);
       return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
     }
     const parts = resolved.match(/[\d.]+/g);
     if (!parts || parts.length < 3) return fallback;
-    return [
-      Number(parts[0]) / 255,
-      Number(parts[1]) / 255,
-      Number(parts[2]) / 255,
-    ];
+    return [Number(parts[0]) / 255, Number(parts[1]) / 255, Number(parts[2]) / 255];
   } catch {
     return fallback;
   }
 };
 
-const luminance = (rgb) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+const luminance = rgb => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
 const toCss = (rgb, alpha = 1) =>
   `rgba(${Math.round(rgb[0] * 255)}, ${Math.round(rgb[1] * 255)}, ${Math.round(rgb[2] * 255)}, ${alpha})`;
 
-const seeded = (start) => {
+const seeded = start => {
   let state = start >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -222,14 +191,7 @@ const traceRoundedRect = (path, x, y, width, height, radius) => {
   path.lineTo(x + width - r, y);
   path.bezierCurveTo(x + width - k, y, x + width, y + k, x + width, y + r);
   path.lineTo(x + width, y + height - r);
-  path.bezierCurveTo(
-    x + width,
-    y + height - k,
-    x + width - k,
-    y + height,
-    x + width - r,
-    y + height,
-  );
+  path.bezierCurveTo(x + width, y + height - k, x + width - k, y + height, x + width - r, y + height);
   path.lineTo(x + r, y + height);
   path.bezierCurveTo(x + k, y + height, x, y + height - k, x, y + height - r);
   path.lineTo(x, y + r);
@@ -238,12 +200,13 @@ const traceRoundedRect = (path, x, y, width, height, radius) => {
 
 const loadImage = (cache, url) => {
   if (!url) return Promise.resolve(null);
+  if (typeof url !== 'string') return Promise.resolve(url);
   const cached = cache.get(url);
   if (cached) return cached;
-  const promise = new Promise((resolve) => {
+  const promise = new Promise(resolve => {
     const image = new Image();
-    image.crossOrigin = "anonymous";
-    image.decoding = "async";
+    image.crossOrigin = 'anonymous';
+    image.decoding = 'async';
     image.onload = () => resolve(image);
     image.onerror = () => resolve(null);
     image.src = url;
@@ -254,17 +217,13 @@ const loadImage = (cache, url) => {
 
 const cardLayout = (orientation, cornerRadius) => {
   const [width, height] = CARD_SIZES[orientation] || CARD_SIZES.portrait;
-  const radius = mix(
-    0.03,
-    Math.min(width, height) * 0.2,
-    clamp(cornerRadius, 0, 1),
-  );
+  const radius = mix(0.03, Math.min(width, height) * 0.2, clamp(cornerRadius, 0, 1));
   const slot = { width: 0.34, height: 0.07, y: height / 2 - 0.13 };
   const ringY = height / 2 - 0.055;
   return { width, height, radius, slot, ringY, hangY: ringY + RING_RADIUS };
 };
 
-const buildCardGeometry = (layout) => {
+const buildCardGeometry = layout => {
   const { width, height, radius, slot } = layout;
   const outline = new THREE.Shape();
   traceRoundedRect(
@@ -273,7 +232,7 @@ const buildCardGeometry = (layout) => {
     -height / 2 + BEVEL,
     width - BEVEL * 2,
     height - BEVEL * 2,
-    Math.max(radius - BEVEL, 0.005),
+    Math.max(radius - BEVEL, 0.005)
   );
   const hole = new THREE.Path();
   traceRoundedRect(
@@ -282,7 +241,7 @@ const buildCardGeometry = (layout) => {
     slot.y - slot.height / 2 - BEVEL,
     slot.width + BEVEL * 2,
     slot.height + BEVEL * 2,
-    slot.height / 2 + BEVEL,
+    slot.height / 2 + BEVEL
   );
   outline.holes.push(hole);
   const body = new THREE.ExtrudeGeometry(outline, {
@@ -291,61 +250,41 @@ const buildCardGeometry = (layout) => {
     bevelThickness: BEVEL,
     bevelSize: BEVEL,
     bevelSegments: 5,
-    curveSegments: 24,
+    curveSegments: 24
   });
   body.translate(0, 0, -THICKNESS / 2);
   const face = new THREE.ShapeGeometry(outline, 24);
-  const position = face.getAttribute("position");
-  const uv = face.getAttribute("uv");
+  const position = face.getAttribute('position');
+  const uv = face.getAttribute('uv');
   for (let i = 0; i < position.count; i++) {
-    uv.setXY(
-      i,
-      (position.getX(i) + width / 2) / width,
-      (position.getY(i) + height / 2) / height,
-    );
+    uv.setXY(i, (position.getX(i) + width / 2) / width, (position.getY(i) + height / 2) / height);
   }
   uv.needsUpdate = true;
   return { body, face };
 };
 
-const buildClampGeometry = (width) => {
+const buildClampGeometry = width => {
   const shape = new THREE.Shape();
   const w = width * 1.16;
-  traceRoundedRect(
-    shape,
-    -w / 2 + 0.014,
-    -CLAMP_BODY / 2 + 0.014,
-    w - 0.028,
-    CLAMP_BODY - 0.028,
-    0.024,
-  );
+  traceRoundedRect(shape, -w / 2 + 0.014, -CLAMP_BODY / 2 + 0.014, w - 0.028, CLAMP_BODY - 0.028, 0.024);
   const geometry = new THREE.ExtrudeGeometry(shape, {
     depth: 0.02,
     bevelEnabled: true,
     bevelThickness: 0.014,
     bevelSize: 0.014,
     bevelSegments: 6,
-    curveSegments: 10,
+    curveSegments: 10
   });
   geometry.translate(0, 0, -0.01);
   return geometry;
 };
 
-const buildBandGeometry = (count) => {
+const buildBandGeometry = count => {
   const columns = BAND_COLUMNS.length;
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute(
-    "position",
-    new THREE.BufferAttribute(new Float32Array(count * columns * 3), 3),
-  );
-  geometry.setAttribute(
-    "normal",
-    new THREE.BufferAttribute(new Float32Array(count * columns * 3), 3),
-  );
-  geometry.setAttribute(
-    "uv",
-    new THREE.BufferAttribute(new Float32Array(count * columns * 2), 2),
-  );
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * columns * 3), 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * columns * 3), 3));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * columns * 2), 2));
   const index = [];
   for (let i = 0; i < count - 1; i++) {
     for (let c = 0; c < columns - 1; c++) {
@@ -357,7 +296,7 @@ const buildBandGeometry = (count) => {
   return geometry;
 };
 
-const buildEnvironment = (renderer) => {
+const buildEnvironment = renderer => {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0.035, 0.035, 0.04);
   const geometry = new THREE.PlaneGeometry(1, 1);
@@ -365,7 +304,7 @@ const buildEnvironment = (renderer) => {
   const panel = (intensity, position, scale, rotation = 0) => {
     const material = new THREE.MeshBasicMaterial({
       color: new THREE.Color(intensity, intensity, intensity),
-      side: THREE.DoubleSide,
+      side: THREE.DoubleSide
     });
     materials.push(material);
     const mesh = new THREE.Mesh(geometry, material);
@@ -387,7 +326,7 @@ const buildEnvironment = (renderer) => {
   const target = pmrem.fromScene(scene, 0.035);
   pmrem.dispose();
   geometry.dispose();
-  materials.forEach((material) => material.dispose());
+  materials.forEach(material => material.dispose());
   return target;
 };
 
@@ -400,18 +339,17 @@ const makeCanvasTexture = (canvas, anisotropy) => {
 
 const buildGrainTexture = () => {
   const size = 128;
-  const canvas = document.createElement("canvas");
+  const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext('2d');
   if (!ctx) return new THREE.CanvasTexture(canvas);
   const random = seeded(7);
   const field = Float32Array.from({ length: size * size }, () => random());
   const height = (x, y) => {
     let sum = 0;
     for (let j = -1; j <= 1; j++) {
-      for (let i = -1; i <= 1; i++)
-        sum += field[((y + j + size) % size) * size + ((x + i + size) % size)];
+      for (let i = -1; i <= 1; i++) sum += field[((y + j + size) % size) * size + ((x + i + size) % size)];
     }
     return (sum / 9) * 1.6;
   };
@@ -441,7 +379,7 @@ const buildWeaveTexture = () => {
   const threads = 8;
   const random = seeded(19);
   const fiber = Float32Array.from({ length: size * size }, () => random());
-  const profile = (f) => Math.sqrt(Math.max(0, 1 - 4 * f * f));
+  const profile = f => Math.sqrt(Math.max(0, 1 - 4 * f * f));
   const height = (x, y) => {
     const px = ((x % size) + size) % size;
     const py = ((y % size) + size) % size;
@@ -452,14 +390,9 @@ const buildWeaveTexture = () => {
     const fu = u - cu - 0.5;
     const fv = v - cv - 0.5;
     const lift = (cu + cv) % 2 === 0;
-    const warp =
-      profile(fu) * (0.55 + 0.45 * Math.cos(fv * Math.PI * (lift ? 1 : 0.6)));
-    const weft =
-      profile(fv) * (0.55 + 0.45 * Math.cos(fu * Math.PI * (lift ? 0.6 : 1)));
-    return (
-      (lift ? Math.max(warp, weft * 0.7) : Math.max(weft, warp * 0.7)) +
-      fiber[py * size + px] * 0.08
-    );
+    const warp = profile(fu) * (0.55 + 0.45 * Math.cos(fv * Math.PI * (lift ? 1 : 0.6)));
+    const weft = profile(fv) * (0.55 + 0.45 * Math.cos(fu * Math.PI * (lift ? 0.6 : 1)));
+    return (lift ? Math.max(warp, weft * 0.7) : Math.max(weft, warp * 0.7)) + fiber[py * size + px] * 0.08;
   };
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
@@ -485,17 +418,14 @@ const buildWeaveTexture = () => {
 };
 
 const drawFitted = (ctx, image, width, height, fit) => {
-  const scale = (fit === "contain" ? Math.min : Math.max)(
-    width / image.width,
-    height / image.height,
-  );
+  const scale = (fit === 'contain' ? Math.min : Math.max)(width / image.width, height / image.height);
   const w = image.width * scale;
   const h = image.height * scale;
   ctx.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
 };
 
 const paintFace = (canvas, image, color, fit) => {
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext('2d');
   if (!ctx) return;
   ctx.fillStyle = toCss(color);
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -504,12 +434,10 @@ const paintFace = (canvas, image, color, fit) => {
 
 const paintStrap = (canvas, image, color) => {
   const across = 192;
-  const along = image
-    ? Math.max(64, Math.round((image.width / image.height) * across))
-    : across * 2;
+  const along = image ? Math.max(64, Math.round((image.width / image.height) * across)) : across * 2;
   canvas.width = across;
   canvas.height = along;
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext('2d');
   if (!ctx) return along / across;
   ctx.fillStyle = toCss(color);
   ctx.fillRect(0, 0, across, along);
@@ -533,8 +461,7 @@ const paintStrap = (canvas, image, color) => {
 };
 
 const createSimulation = () => {
-  const vectors = () =>
-    Array.from({ length: JOINTS + 1 }, () => new THREE.Vector3());
+  const vectors = () => Array.from({ length: JOINTS + 1 }, () => new THREE.Vector3());
   return {
     nodes: vectors(),
     previous: vectors(),
@@ -552,13 +479,13 @@ const createSimulation = () => {
       angular: new THREE.Vector3(),
       mass: 1,
       inverseInertia: new THREE.Vector3(1, 1, 1),
-      hang: new THREE.Vector3(),
+      hang: new THREE.Vector3()
     },
     grab: null,
     turn: 0,
     twist: 0,
     twistRaw: 0,
-    calm: 0,
+    calm: 0
   };
 };
 
@@ -572,17 +499,13 @@ const scratch = {
   g: new THREE.Vector3(),
   pin: new THREE.Vector3(),
   q: new THREE.Quaternion(),
-  r: new THREE.Quaternion(),
+  r: new THREE.Quaternion()
 };
 
 const applyInverseInertia = (body, vector, out) => {
   scratch.r.copy(body.quaternion).invert();
   out.copy(vector).applyQuaternion(scratch.r);
-  out.set(
-    out.x * body.inverseInertia.x,
-    out.y * body.inverseInertia.y,
-    out.z * body.inverseInertia.z,
-  );
+  out.set(out.x * body.inverseInertia.x, out.y * body.inverseInertia.y, out.z * body.inverseInertia.z);
   return out.applyQuaternion(body.quaternion);
 };
 
@@ -602,10 +525,7 @@ const bodyWeight = (body, r, normal) => {
 
 const pushBody = (body, r, impulse) => {
   body.position.addScaledVector(impulse, 1 / body.mass);
-  rotateBody(
-    body.quaternion,
-    applyInverseInertia(body, scratch.e.crossVectors(r, impulse), scratch.f),
-  );
+  rotateBody(body.quaternion, applyInverseInertia(body, scratch.e.crossVectors(r, impulse), scratch.f));
 };
 
 const solveSegment = (sim, i, h, physics) => {
@@ -658,8 +578,7 @@ const placeHanging = (sim, layout, intro) => {
     else nodes[i].y -= sim.rest;
   }
   body.quaternion.identity();
-  if (intro)
-    body.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+  if (intro) body.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
   body.hang.set(0, layout.hangY, 0);
   const offset = scratch.a.copy(body.hang).applyQuaternion(body.quaternion);
   body.position.copy(nodes[JOINTS]).sub(offset);
@@ -687,7 +606,7 @@ const configureSimulation = (sim, layout, length) => {
   body.inverseInertia.set(
     12 / (height * height + t * t),
     12 / (width * width + t * t),
-    12 / (width * width + height * height),
+    12 / (width * width + height * height)
   );
   body.hang.set(0, layout.hangY, 0);
 };
@@ -696,10 +615,7 @@ const stepSimulation = (sim, dt, physics, time) => {
   const steps = Math.max(1, Math.ceil(dt / MAX_STEP - 1e-6));
   const h = dt / steps;
   const { nodes, previous, velocities, body } = sim;
-  const windX =
-    physics.breeze *
-    (Math.sin(time * 0.53) * 0.7 + Math.sin(time * 1.31 + 1.7) * 0.3) *
-    3;
+  const windX = physics.breeze * (Math.sin(time * 0.53) * 0.7 + Math.sin(time * 1.31 + 1.7) * 0.3) * 3;
   const windZ = physics.breeze * Math.sin(time * 0.37 + 0.6) * 2;
   const grab = sim.grab;
   const pin = scratch.pin;
@@ -721,27 +637,17 @@ const stepSimulation = (sim, dt, physics, time) => {
     body.previousQuaternion.copy(body.quaternion);
     const q = body.quaternion;
     if (grab) {
-      const turn = scratch.q
-        .copy(grab.rotation)
-        .multiply(scratch.r.copy(q).invert());
+      const turn = scratch.q.copy(grab.rotation).multiply(scratch.r.copy(q).invert());
       if (turn.w < 0) turn.set(-turn.x, -turn.y, -turn.z, -turn.w);
-      const torque = scratch.a
-        .set(turn.x, turn.y, turn.z)
-        .multiplyScalar(2 * physics.grip);
+      const torque = scratch.a.set(turn.x, turn.y, turn.z).multiplyScalar(2 * physics.grip);
       torque.addScaledVector(body.angular, -physics.gripDamping);
-      body.angular.addScaledVector(
-        applyInverseInertia(body, torque, scratch.b),
-        h,
-      );
+      body.angular.addScaledVector(applyInverseInertia(body, torque, scratch.b), h);
     }
     const up = scratch.a.set(0, 1, 0).applyQuaternion(q);
     const front = scratch.b.set(-up.x * up.z, -up.y * up.z, 1 - up.z * up.z);
     if (front.lengthSq() > 1e-3) {
       const facing = scratch.d.set(0, 0, 1).applyQuaternion(q);
-      const raw = Math.atan2(
-        scratch.e.crossVectors(front, facing).dot(up),
-        front.dot(facing),
-      );
+      const raw = Math.atan2(scratch.e.crossVectors(front, facing).dot(up), front.dot(facing));
       let turned = raw - sim.twistRaw;
       if (turned > Math.PI) turned -= Math.PI * 2;
       else if (turned < -Math.PI) turned += Math.PI * 2;
@@ -750,11 +656,7 @@ const stepSimulation = (sim, dt, physics, time) => {
     }
     if (!grab) {
       const spin = body.angular.dot(up);
-      body.angular.addScaledVector(
-        up,
-        (physics.twist * (sim.turn - sim.twist) - physics.twistDamping * spin) *
-          h,
-      );
+      body.angular.addScaledVector(up, (physics.twist * (sim.turn - sim.twist) - physics.twistDamping * spin) * h);
     }
     body.velocity.y -= physics.gravity * h;
     body.velocity.x += windX * 0.35 * h;
@@ -770,45 +672,27 @@ const stepSimulation = (sim, dt, physics, time) => {
     }
 
     for (let i = 1; i < JOINTS; i++) {
-      const v = velocities[i]
-        .subVectors(nodes[i], previous[i])
-        .divideScalar(h)
-        .multiplyScalar(nodeDrag);
+      const v = velocities[i].subVectors(nodes[i], previous[i]).divideScalar(h).multiplyScalar(nodeDrag);
       v.multiplyScalar(1 / (1 + physics.nodeAir * v.length() * h));
     }
     body.velocity.subVectors(body.position, body.previous).divideScalar(h);
-    const dq = scratch.q
-      .copy(body.previousQuaternion)
-      .invert()
-      .premultiply(body.quaternion);
-    body.angular
-      .set(dq.x, dq.y, dq.z)
-      .multiplyScalar((2 / h) * (dq.w < 0 ? -1 : 1));
+    const dq = scratch.q.copy(body.previousQuaternion).invert().premultiply(body.quaternion);
+    body.angular.set(dq.x, dq.y, dq.z).multiplyScalar((2 / h) * (dq.w < 0 ? -1 : 1));
 
     const normal = scratch.a.set(0, 0, 1).applyQuaternion(body.quaternion);
     const across = body.velocity.dot(normal);
-    const along = scratch.b
-      .copy(body.velocity)
-      .addScaledVector(normal, -across);
+    const along = scratch.b.copy(body.velocity).addScaledVector(normal, -across);
     along.multiplyScalar(1 / (1 + physics.air * along.length() * h));
     body.velocity
       .copy(along)
-      .addScaledVector(
-        normal,
-        across / (1 + physics.broadside * Math.abs(across) * h),
-      )
+      .addScaledVector(normal, across / (1 + physics.broadside * Math.abs(across) * h))
       .multiplyScalar(linearDrag);
-    body.angular.multiplyScalar(
-      angularDrag / (1 + physics.spinAir * body.angular.length() * h),
-    );
+    body.angular.multiplyScalar(angularDrag / (1 + physics.spinAir * body.angular.length() * h));
     if (body.velocity.lengthSq() > 3600) body.velocity.setLength(60);
     if (body.angular.lengthSq() > 1600) body.angular.setLength(40);
 
-    nodes[JOINTS].copy(body.hang)
-      .applyQuaternion(body.quaternion)
-      .add(body.position);
-    for (let i = 0; i < JOINTS; i++)
-      sim.lengths[i] = nodes[i].distanceTo(nodes[i + 1]);
+    nodes[JOINTS].copy(body.hang).applyQuaternion(body.quaternion).add(body.position);
+    for (let i = 0; i < JOINTS; i++) sim.lengths[i] = nodes[i].distanceTo(nodes[i + 1]);
   }
 
   if (grab) grab.from.copy(grab.target);
@@ -818,78 +702,81 @@ const stepSimulation = (sim, dt, physics, time) => {
   sim.calm = energy < 2e-4 ? sim.calm + dt : 0;
 };
 
-export default function mountLanyard(container, configuration) {
-  const {
-    frontImage,
-    backImage,
-    imageFit = "cover",
-    cardColor = "#ffffff",
-    orientation = "portrait",
-    finish = "glossy",
-    cornerRadius = 0.3,
-    size = 0.6,
-    anchor = "center",
-    strapLength = 0.5,
-    strapImage,
-    strapColor = "#111111",
-    strapWidth = 0.65,
-    metal = "silver",
-    gravity = 1,
-    damping = 0.5,
-    elasticity = 0.5,
-    breeze = 0.5,
-    interactive = true,
-    intro = true,
-  } = configuration;
-  const containerRef = { current: container };
-  const settingsRef = {
-    current: {
-      frontImage,
-      backImage,
-      imageFit: imageFit === "contain" ? "contain" : "cover",
-      cardColor,
-      orientation: orientation === "landscape" ? "landscape" : "portrait",
-      finish,
-      cornerRadius,
-      size,
-      anchor,
-      strapLength,
-      strapImage,
-      strapColor,
-      strapWidth,
-      metal,
-      gravity,
-      damping,
-      elasticity,
-      breeze,
-      interactive,
-      intro,
-    },
-  };
-  const applyRef = { current: null };
-  container.classList.add("lanyard");
+const Lanyard = ({
+  frontImage,
+  frontImageVersion = 0,
+  backImage,
+  imageFit = 'cover',
+  cardColor = '#ffffff',
+  orientation = 'portrait',
+  finish = 'glossy',
+  cornerRadius = 0.3,
+  size = 0.6,
+  anchor = 'center',
+  strapLength = 0.5,
+  strapImage,
+  strapColor = '#111111',
+  strapWidth = 0.65,
+  metal = 'silver',
+  gravity = 1,
+  damping = 0.5,
+  elasticity = 0.5,
+  breeze = 0.5,
+  interactive = true,
+  intro = true,
+  className = '',
+  style,
+  photoButton = null
+}) => {
+  const containerRef = useRef(null);
+  const settingsRef = useRef(null);
+  const applyRef = useRef(null);
 
-  const cleanup = (() => {
+  settingsRef.current = {
+    frontImage,
+    frontImageVersion,
+    backImage,
+    imageFit: imageFit === 'contain' ? 'contain' : 'cover',
+    cardColor,
+    orientation: orientation === 'landscape' ? 'landscape' : 'portrait',
+    finish,
+    cornerRadius,
+    size,
+    anchor,
+    strapLength,
+    strapImage,
+    strapColor,
+    strapWidth,
+    metal,
+    gravity,
+    damping,
+    elasticity,
+    breeze,
+    interactive,
+    intro
+  };
+
+  useEffect(() => {
+    applyRef.current?.();
+  });
+
+  useEffect(() => {
     const container = containerRef.current;
-    if (!container) return () => {};
+    if (!container) return undefined;
 
     let renderer;
     try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: true,
-        powerPreference: "high-performance",
-      });
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     } catch {
-      return () => {};
+      return undefined;
     }
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1;
     const canvas = renderer.domElement;
-    canvas.className = "lanyard-canvas";
-    canvas.setAttribute("aria-hidden", "true");
+    canvas.className = 'lanyard-canvas';
+    canvas.setAttribute('aria-hidden', 'true');
     container.appendChild(canvas);
 
     const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -905,9 +792,9 @@ export default function mountLanyard(container, configuration) {
 
     const imageCache = new Map();
     const images = { front: null, back: null, strap: null };
-    const frontCanvas = document.createElement("canvas");
-    const backCanvas = document.createElement("canvas");
-    const strapCanvas = document.createElement("canvas");
+    const frontCanvas = document.createElement('canvas');
+    const backCanvas = document.createElement('canvas');
+    const strapCanvas = document.createElement('canvas');
     const frontTexture = makeCanvasTexture(frontCanvas, anisotropy);
     const backTexture = makeCanvasTexture(backCanvas, anisotropy);
     const strapTexture = makeCanvasTexture(strapCanvas, anisotropy);
@@ -920,36 +807,27 @@ export default function mountLanyard(container, configuration) {
       foilAspect: { value: 1.4 },
       foilKey: { value: new THREE.Vector3() },
       foilFill: { value: new THREE.Vector3() },
-      foilTop: { value: new THREE.Vector3() },
+      foilTop: { value: new THREE.Vector3() }
     };
-    const injectFoil = (shader) => {
+    const injectFoil = shader => {
       Object.assign(shader.uniforms, foilUniforms);
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", `#include <common>\n${FOIL_VERTEX_HEAD}`)
-        .replace(
-          "#include <project_vertex>",
-          `#include <project_vertex>\n${FOIL_VERTEX_BODY}`,
-        );
+        .replace('#include <common>', `#include <common>\n${FOIL_VERTEX_HEAD}`)
+        .replace('#include <project_vertex>', `#include <project_vertex>\n${FOIL_VERTEX_BODY}`);
       shader.fragmentShader = shader.fragmentShader
-        .replace(
-          "#include <common>",
-          `#include <common>\n${FOIL_FRAGMENT_HEAD}`,
-        )
-        .replace(
-          "#include <opaque_fragment>",
-          `${FOIL_FRAGMENT_BODY}\n#include <opaque_fragment>`,
-        );
+        .replace('#include <common>', `#include <common>\n${FOIL_FRAGMENT_HEAD}`)
+        .replace('#include <opaque_fragment>', `${FOIL_FRAGMENT_BODY}\n#include <opaque_fragment>`);
     };
 
     const frontMaterial = new THREE.MeshPhysicalMaterial({
       map: frontTexture,
       normalMap: grain,
-      normalScale: new THREE.Vector2(0.06, 0.06),
+      normalScale: new THREE.Vector2(0.06, 0.06)
     });
     const backMaterial = new THREE.MeshPhysicalMaterial({
       map: backTexture,
       normalMap: grain,
-      normalScale: new THREE.Vector2(0.06, 0.06),
+      normalScale: new THREE.Vector2(0.06, 0.06)
     });
     frontMaterial.onBeforeCompile = injectFoil;
     backMaterial.onBeforeCompile = injectFoil;
@@ -963,17 +841,14 @@ export default function mountLanyard(container, configuration) {
       sheen: 1,
       sheenRoughness: 0.42,
       sheenColor: new THREE.Color(0.32, 0.32, 0.34),
-      side: THREE.DoubleSide,
+      side: THREE.DoubleSide
     });
 
     const cardGroup = new THREE.Group();
     const bodyMesh = new THREE.Mesh(undefined, edgeMaterial);
     const frontMesh = new THREE.Mesh(undefined, frontMaterial);
     const backMesh = new THREE.Mesh(undefined, backMaterial);
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(RING_RADIUS, RING_TUBE, 18, 72),
-      metalMaterial,
-    );
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(RING_RADIUS, RING_TUBE, 18, 72), metalMaterial);
     ring.rotation.y = Math.PI / 2 - 0.7;
     cardGroup.add(bodyMesh, frontMesh, backMesh, ring);
     scene.add(cardGroup);
@@ -984,15 +859,9 @@ export default function mountLanyard(container, configuration) {
     scene.add(band);
 
     const clampGroup = new THREE.Group();
-    const clampMesh = new THREE.Mesh(
-      buildClampGeometry(STRAP_WIDTH),
-      metalMaterial,
-    );
+    const clampMesh = new THREE.Mesh(buildClampGeometry(STRAP_WIDTH), metalMaterial);
     clampMesh.position.y = EYELET_RADIUS + CLAMP_BODY / 2 - 0.004;
-    const eyelet = new THREE.Mesh(
-      new THREE.TorusGeometry(EYELET_RADIUS, 0.0105, 14, 40),
-      metalMaterial,
-    );
+    const eyelet = new THREE.Mesh(new THREE.TorusGeometry(EYELET_RADIUS, 0.0105, 14, 40), metalMaterial);
     clampGroup.add(clampMesh, eyelet);
     scene.add(clampGroup);
 
@@ -1000,9 +869,9 @@ export default function mountLanyard(container, configuration) {
     const controls = [];
     const mouth = new THREE.Vector3();
     const tuck = new THREE.Vector3();
-    const curve = new THREE.CatmullRomCurve3(controls, false, "centripetal");
+    const curve = new THREE.CatmullRomCurve3(controls, false, 'centripetal');
     const view = { width: 1, height: 1 };
-    let layout = cardLayout("portrait", 0.3);
+    let layout = cardLayout('portrait', 0.3);
     let applied = {};
     let strapScale = STRAP_WIDTH;
     let tileRatio = 2;
@@ -1015,8 +884,7 @@ export default function mountLanyard(container, configuration) {
     let hovering = false;
     let press = null;
     let imageToken = 0;
-    const reducedMotion =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
     const paintFaces = () => {
       const s = settingsRef.current;
@@ -1040,11 +908,7 @@ export default function mountLanyard(container, configuration) {
 
     const repaintStrap = () => {
       const s = settingsRef.current;
-      tileRatio = paintStrap(
-        strapCanvas,
-        images.strap,
-        parseColor(s.strapColor, [0.07, 0.07, 0.07]),
-      );
+      tileRatio = paintStrap(strapCanvas, images.strap, parseColor(s.strapColor, [0.07, 0.07, 0.07]));
       weave.repeat.set(2, 2 * tileRatio);
       strapTexture.dispose();
       strapTexture.needsUpdate = true;
@@ -1054,37 +918,21 @@ export default function mountLanyard(container, configuration) {
     const frameView = () => {
       const s = settingsRef.current;
       const aspect = view.width / view.height;
-      let viewHeight = layout.height / clamp(s.size, 0.15, 0.9);
+      let viewHeight = (layout.height / clamp(s.size, 0.15, 0.9)) * 1.08;
       const minimumWidth = layout.width / 0.72;
-      if (viewHeight * aspect < minimumWidth)
-        viewHeight = minimumWidth / aspect;
+      if (viewHeight * aspect < minimumWidth) viewHeight = minimumWidth / aspect;
       const viewWidth = viewHeight * aspect;
       camera.aspect = aspect;
-      camera.position.set(
-        0,
-        0,
-        viewHeight / 2 / Math.tan((FOV * Math.PI) / 360),
-      );
+      camera.position.set(0, 0, viewHeight / 2 / Math.tan((FOV * Math.PI) / 360));
       camera.lookAt(0, 0, 0);
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
-      foilUniforms.foilKey.value
-        .set(-2.5, 4, 6)
-        .normalize()
-        .transformDirection(camera.matrixWorldInverse);
-      foilUniforms.foilFill.value
-        .set(3, -1, 4)
-        .normalize()
-        .transformDirection(camera.matrixWorldInverse);
-      foilUniforms.foilTop.value
-        .set(0.5, 4.5, 8)
-        .normalize()
-        .transformDirection(camera.matrixWorldInverse);
+      foilUniforms.foilKey.value.set(-2.5, 4, 6).normalize().transformDirection(camera.matrixWorldInverse);
+      foilUniforms.foilFill.value.set(3, -1, 4).normalize().transformDirection(camera.matrixWorldInverse);
+      foilUniforms.foilTop.value.set(0.5, 4.5, 8).normalize().transformDirection(camera.matrixWorldInverse);
       const anchorX = ((ANCHORS[s.anchor] ?? 0.5) - 0.5) * viewWidth;
       const anchorY = viewHeight / 2 + 0.2;
-      const cardTop =
-        viewHeight / 2 -
-        viewHeight * mix(0.12, 0.42, clamp(s.strapLength, 0, 1));
+      const cardTop = viewHeight / 2 - viewHeight * mix(0.12, 0.42, clamp(s.strapLength, 0, 1));
       const hangTop = cardTop + (layout.hangY - layout.height / 2);
       sim.anchor.set(anchorX, anchorY, 0);
       configureSimulation(sim, layout, anchorY - hangTop);
@@ -1108,26 +956,31 @@ export default function mountLanyard(container, configuration) {
         backMesh.rotation.y = Math.PI;
         backMesh.position.z = -(THICKNESS / 2 + BEVEL + 0.0006);
         ring.position.set(0, layout.ringY, 0);
-        applied.framingKey = "";
+        applied.framingKey = '';
       }
       const framingKey = `${layoutKey}|${s.size}|${s.anchor}|${s.strapLength}|${view.width}|${view.height}`;
       if (framingKey !== applied.framingKey) {
+        const previousAnchor = sim.anchor.clone();
+        const previousRest = sim.rest;
         frameView();
-        if (!placed) {
-          placeHanging(sim, layout, s.intro && !reducedMotion);
+        const needsReanchor =
+          !placed ||
+          layoutKey !== applied.layoutKey ||
+          previousAnchor.distanceTo(sim.anchor) > 1e-6 ||
+          Math.abs(previousRest - sim.rest) > 1e-6;
+        if (needsReanchor) {
+          placeHanging(sim, layout, !placed && s.intro && !reducedMotion);
           placed = true;
-        } else if (layoutKey !== applied.layoutKey) {
-          placeHanging(sim, layout, false);
         }
       }
 
-      const imageKey = `${s.frontImage}|${s.backImage}|${s.strapImage}`;
+      const imageKey = `${s.frontImage}|${s.frontImageVersion}|${s.backImage}|${s.strapImage}`;
       if (imageKey !== applied.imageKey) {
         const token = ++imageToken;
         Promise.all([
           loadImage(imageCache, s.frontImage),
           loadImage(imageCache, s.backImage),
-          loadImage(imageCache, s.strapImage),
+          loadImage(imageCache, s.strapImage)
         ]).then(([front, back, strap]) => {
           if (!alive || token !== imageToken) return;
           images.front = front;
@@ -1143,7 +996,7 @@ export default function mountLanyard(container, configuration) {
 
       const finish = FINISHES[s.finish] || FINISHES.glossy;
       const card = parseColor(s.cardColor, [1, 1, 1]);
-      [frontMaterial, backMaterial].forEach((material) => {
+      [frontMaterial, backMaterial].forEach(material => {
         material.roughness = finish.roughness;
         material.metalness = finish.metalness;
         material.clearcoat = finish.clearcoat;
@@ -1152,12 +1005,7 @@ export default function mountLanyard(container, configuration) {
       });
       foilUniforms.foilStrength.value = finish.foil;
       foilUniforms.foilAspect.value = layout.height / layout.width;
-      edgeMaterial.color.setRGB(
-        card[0] * 0.92,
-        card[1] * 0.92,
-        card[2] * 0.92,
-        THREE.SRGBColorSpace,
-      );
+      edgeMaterial.color.setRGB(card[0] * 0.92, card[1] * 0.92, card[2] * 0.92, THREE.SRGBColorSpace);
       edgeMaterial.roughness = Math.min(finish.roughness, 0.35);
       edgeMaterial.metalness = finish.metalness;
       edgeMaterial.clearcoat = 1;
@@ -1170,22 +1018,15 @@ export default function mountLanyard(container, configuration) {
         clampMesh.geometry.dispose();
         clampMesh.geometry = buildClampGeometry(strapScale);
       }
-      canvas.style.touchAction = s.interactive ? "pan-y" : "auto";
+      canvas.style.touchAction = s.interactive ? 'pan-y' : 'auto';
 
-      applied = {
-        layoutKey,
-        framingKey,
-        imageKey,
-        faceKey,
-        strapColor: s.strapColor,
-        strapScale,
-      };
+      applied = { layoutKey, framingKey, imageKey, faceKey, strapColor: s.strapColor, strapScale };
       start();
     };
 
     const points = Array.from({ length: SAMPLES }, () => new THREE.Vector3());
     const sides = Array.from({ length: SAMPLES }, () => new THREE.Vector3());
-    const bends = BAND_BEND.map((angle) => [Math.cos(angle), Math.sin(angle)]);
+    const bends = BAND_BEND.map(angle => [Math.cos(angle), Math.sin(angle)]);
     const work = {
       tangent: new THREE.Vector3(),
       toCamera: new THREE.Vector3(),
@@ -1193,18 +1034,23 @@ export default function mountLanyard(container, configuration) {
       up: new THREE.Vector3(),
       across: new THREE.Vector3(),
       facing: new THREE.Vector3(),
-      end: new THREE.Vector3(),
+      end: new THREE.Vector3()
+    };
+    const photoButtonWork = {
+      local: new THREE.Vector3(),
+      world: new THREE.Vector3(),
+      normal: new THREE.Vector3(),
+      toCamera: new THREE.Vector3(),
+      projected: new THREE.Vector3()
     };
 
     const updateBand = () => {
       const hang = sim.nodes[JOINTS];
       const reach = EYELET_RADIUS + CLAMP_BODY + 0.05;
       let guide = JOINTS - 1;
-      while (guide > 0 && sim.nodes[guide].distanceTo(hang) < reach * 1.1)
-        guide--;
+      while (guide > 0 && sim.nodes[guide].distanceTo(hang) < reach * 1.1) guide--;
       const axis = work.up.subVectors(sim.nodes[guide], hang);
-      if (axis.lengthSq() < 1e-8)
-        axis.set(0, 1, 0).applyQuaternion(sim.body.quaternion);
+      if (axis.lengthSq() < 1e-8) axis.set(0, 1, 0).applyQuaternion(sim.body.quaternion);
       axis.normalize();
       mouth.copy(hang).addScaledVector(axis, reach);
       tuck.copy(hang).addScaledVector(axis, EYELET_RADIUS + CLAMP_BODY * 0.35);
@@ -1212,40 +1058,29 @@ export default function mountLanyard(container, configuration) {
       for (let i = 0; i <= guide; i++) controls.push(sim.nodes[i]);
       controls.push(mouth, tuck);
       curve.updateArcLengths();
-      for (let i = 0; i < SAMPLES; i++)
-        curve.getPointAt(i / (SAMPLES - 1), points[i]);
+      for (let i = 0; i < SAMPLES; i++) curve.getPointAt(i / (SAMPLES - 1), points[i]);
       const length = curve.getLength();
       const held = 1 - mouth.distanceTo(tuck) / Math.max(length, 0.001);
-      const position = bandGeometry.getAttribute("position");
-      const normal = bandGeometry.getAttribute("normal");
-      const uv = bandGeometry.getAttribute("uv");
+      const position = bandGeometry.getAttribute('position');
+      const normal = bandGeometry.getAttribute('normal');
+      const uv = bandGeometry.getAttribute('uv');
       const columns = BAND_COLUMNS.length;
       const restLength = sim.rest * JOINTS;
       const repeats = restLength / (strapScale * tileRatio);
-      const width =
-        strapScale /
-        Math.pow(Math.max(1, length / Math.max(restLength, 0.001)), 0.35);
+      const width = strapScale / Math.pow(Math.max(1, length / Math.max(restLength, 0.001)), 0.35);
       const { tangent, toCamera, across, facing } = work;
       for (let i = 0; i < SAMPLES; i++) {
-        tangent.subVectors(
-          points[Math.min(SAMPLES - 1, i + 1)],
-          points[Math.max(0, i - 1)],
-        );
+        tangent.subVectors(points[Math.min(SAMPLES - 1, i + 1)], points[Math.max(0, i - 1)]);
         if (tangent.lengthSq() < 1e-12) tangent.set(0, -1, 0);
         tangent.normalize();
         toCamera.subVectors(camera.position, points[i]).normalize();
         const side = sides[i].crossVectors(toCamera, tangent);
-        if (side.lengthSq() < 1e-10)
-          side.copy(i > 0 ? sides[i - 1] : scratch.a.set(1, 0, 0));
+        if (side.lengthSq() < 1e-10) side.copy(i > 0 ? sides[i - 1] : scratch.a.set(1, 0, 0));
         side.normalize();
         if (i > 0 && side.dot(sides[i - 1]) < 0) side.negate();
-        const angle =
-          -sim.twist * Math.pow(Math.min(1, i / (SAMPLES - 1) / held), 1.3);
+        const angle = -sim.twist * Math.pow(Math.min(1, i / (SAMPLES - 1) / held), 1.3);
         facing.crossVectors(tangent, side);
-        across
-          .copy(side)
-          .multiplyScalar(Math.cos(angle))
-          .addScaledVector(facing, Math.sin(angle));
+        across.copy(side).multiplyScalar(Math.cos(angle)).addScaledVector(facing, Math.sin(angle));
         facing.crossVectors(tangent, across);
         const p = points[i];
         const v = (1 - i / (SAMPLES - 1)) * repeats;
@@ -1253,17 +1088,12 @@ export default function mountLanyard(container, configuration) {
           const k = i * columns + c;
           const offset = (BAND_COLUMNS[c] - 0.5) * width;
           const [bendCos, bendSin] = bends[c];
-          position.setXYZ(
-            k,
-            p.x + across.x * offset,
-            p.y + across.y * offset,
-            p.z + across.z * offset,
-          );
+          position.setXYZ(k, p.x + across.x * offset, p.y + across.y * offset, p.z + across.z * offset);
           normal.setXYZ(
             k,
             facing.x * bendCos + across.x * bendSin,
             facing.y * bendCos + across.y * bendSin,
-            facing.z * bendCos + across.z * bendSin,
+            facing.z * bendCos + across.z * bendSin
           );
           uv.setXY(k, BAND_COLUMNS[c], v);
         }
@@ -1273,10 +1103,7 @@ export default function mountLanyard(container, configuration) {
       normal.needsUpdate = true;
       uv.needsUpdate = true;
 
-      across
-        .copy(work.end)
-        .addScaledVector(axis, -work.end.dot(axis))
-        .normalize();
+      across.copy(work.end).addScaledVector(axis, -work.end.dot(axis)).normalize();
       facing.crossVectors(across, axis).normalize();
       work.basis.makeBasis(across, axis, facing);
       clampGroup.quaternion.setFromRotationMatrix(work.basis);
@@ -1288,6 +1115,31 @@ export default function mountLanyard(container, configuration) {
       cardGroup.quaternion.copy(sim.body.quaternion);
       updateBand();
       renderer.render(scene, camera);
+      if (photoButton) {
+        const x = Number.parseFloat(photoButton.dataset.photoX) || 0.75;
+        const y = Number.parseFloat(photoButton.dataset.photoY) || 0.55;
+        cardGroup.updateMatrixWorld(true);
+        photoButtonWork.local.set(
+          (x - 0.5) * layout.width,
+          (0.5 - y) * layout.height,
+          THICKNESS / 2 + BEVEL + 0.0007
+        );
+        photoButtonWork.world.copy(cardGroup.localToWorld(photoButtonWork.local));
+        photoButtonWork.normal.set(0, 0, 1).applyQuaternion(cardGroup.quaternion);
+        photoButtonWork.toCamera.subVectors(camera.position, photoButtonWork.world).normalize();
+        photoButtonWork.projected.copy(photoButtonWork.world).project(camera);
+        const isVisible =
+          photoButtonWork.normal.dot(photoButtonWork.toCamera) > 0.08 &&
+          photoButtonWork.projected.z >= -1 &&
+          photoButtonWork.projected.z <= 1 &&
+          Math.abs(photoButtonWork.projected.x) <= 1 &&
+          Math.abs(photoButtonWork.projected.y) <= 1;
+        photoButton.hidden = !isVisible;
+        if (isVisible) {
+          photoButton.style.left = `${((photoButtonWork.projected.x + 1) * view.width) / 2}px`;
+          photoButton.style.top = `${((1 - photoButtonWork.projected.y) * view.height) / 2}px`;
+        }
+      }
     };
 
     const physics = () => {
@@ -1313,11 +1165,11 @@ export default function mountLanyard(container, configuration) {
         twistDamping: 3,
         grip: 40,
         gripDamping: 6,
-        breeze: reducedMotion ? 0 : clamp(s.breeze, 0, 1),
+        breeze: reducedMotion ? 0 : clamp(s.breeze, 0, 1)
       };
     };
 
-    const tick = (now) => {
+    const tick = now => {
       raf = 0;
       if (!alive) return;
       const dt = Math.min(1 / 30, Math.max(1 / 240, (now - last) / 1000));
@@ -1326,14 +1178,7 @@ export default function mountLanyard(container, configuration) {
       const current = physics();
       stepSimulation(sim, dt, current, time);
       const body = sim.body;
-      if (
-        !Number.isFinite(
-          body.position.x +
-            body.position.y +
-            body.position.z +
-            body.quaternion.w,
-        )
-      ) {
+      if (!Number.isFinite(body.position.x + body.position.y + body.position.z + body.quaternion.w)) {
         sim.grab = null;
         placeHanging(sim, layout, false);
       }
@@ -1352,121 +1197,107 @@ export default function mountLanyard(container, configuration) {
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
 
-    const toPointer = (event) => {
+    const toPointer = event => {
       const rect = canvas.getBoundingClientRect();
       pointer.set(
         ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1
       );
       raycaster.setFromCamera(pointer, camera);
     };
 
     const pickCard = () => {
       cardGroup.updateMatrixWorld();
-      const hits = raycaster.intersectObjects(
-        [bodyMesh, frontMesh, backMesh],
-        false,
-      );
+      const hits = raycaster.intersectObjects([bodyMesh, frontMesh, backMesh], false);
       return hits[0] || null;
     };
 
-    const setCursor = (value) => {
+    const setCursor = value => {
       if (canvas.style.cursor !== value) canvas.style.cursor = value;
     };
 
-    const flip = (point) => {
+    const flip = point => {
       const body = sim.body;
       const up = scratch.a.set(0, 1, 0).applyQuaternion(body.quaternion);
       let direction = sim.turn > 0 ? -1 : 1;
       if (sim.turn === 0) {
         const away = scratch.c.subVectors(point, camera.position).normalize();
-        direction =
-          scratch.b.subVectors(point, body.position).cross(away).dot(up) < 0
-            ? -1
-            : 1;
+        direction = scratch.b.subVectors(point, body.position).cross(away).dot(up) < 0 ? -1 : 1;
       }
       sim.turn = sim.turn === 0 ? Math.PI * direction : 0;
       body.angular.addScaledVector(up, FLIP_SPIN * direction);
     };
 
-    const onPointerDown = (event) => {
+    const onPointerDown = event => {
       if (!settingsRef.current.interactive || event.button > 0) return;
       toPointer(event);
       const hit = pickCard();
       if (!hit) return;
       sim.grab = {
-        local: hit.point
-          .clone()
-          .sub(sim.body.position)
-          .applyQuaternion(sim.body.quaternion.clone().invert()),
+        local: hit.point.clone().sub(sim.body.position).applyQuaternion(sim.body.quaternion.clone().invert()),
         rotation: sim.body.quaternion.clone(),
         reach: hit.distance,
         from: hit.point.clone(),
-        target: hit.point.clone(),
+        target: hit.point.clone()
       };
-      press = {
-        x: event.clientX,
-        y: event.clientY,
-        time: performance.now(),
-        point: hit.point.clone(),
-      };
+      press = { x: event.clientX, y: event.clientY, time: performance.now(), point: hit.point.clone() };
       canvas.setPointerCapture?.(event.pointerId);
-      setCursor("grabbing");
+      setCursor('grabbing');
       event.preventDefault();
       start();
     };
 
-    const onPointerMove = (event) => {
+    const onPointerMove = event => {
       if (!settingsRef.current.interactive) return;
       toPointer(event);
       if (sim.grab) {
-        if (
-          press &&
-          Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6
-        )
-          press = null;
+        if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6) press = null;
         raycaster.ray.at(sim.grab.reach, sim.grab.target);
         start();
         return;
       }
-      if (event.pointerType === "touch") return;
+      if (event.pointerType === 'touch') return;
       hovering = !!pickCard();
-      setCursor(hovering ? "grab" : "");
+      setCursor(hovering ? 'grab' : '');
     };
 
-    const onPointerUp = (event) => {
+    const onPointerUp = event => {
       if (!sim.grab) return;
       sim.grab = null;
-      if (
-        press &&
-        event.type === "pointerup" &&
-        performance.now() - press.time < 450
-      )
-        flip(press.point);
+      if (press && event.type === 'pointerup' && performance.now() - press.time < 450) flip(press.point);
       press = null;
       canvas.releasePointerCapture?.(event.pointerId);
-      setCursor(hovering && event.pointerType !== "touch" ? "grab" : "");
+      setCursor(hovering && event.pointerType !== 'touch' ? 'grab' : '');
       start();
     };
 
-    const onTouchStart = (event) => {
-      if (!settingsRef.current.interactive || event.touches.length !== 1)
-        return;
+    const onTouchStart = event => {
+      if (!settingsRef.current.interactive || event.touches.length !== 1) return;
       toPointer(event.touches[0]);
       if (pickCard()) event.preventDefault();
     };
 
-    canvas.addEventListener("pointerdown", onPointerDown);
-    canvas.addEventListener("pointermove", onPointerMove);
-    canvas.addEventListener("pointerup", onPointerUp);
-    canvas.addEventListener("pointercancel", onPointerUp);
-    canvas.addEventListener("lostpointercapture", onPointerUp);
-    canvas.addEventListener("touchstart", onTouchStart, { passive: false });
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('lostpointercapture', onPointerUp);
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
 
+    let pixelRatio = 0;
     const resize = () => {
-      view.width = Math.max(1, container.clientWidth);
-      view.height = Math.max(1, container.clientHeight);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const width = Math.max(1, container.clientWidth);
+      const height = Math.max(1, container.clientHeight);
+      const nextPixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      if (
+        width === view.width &&
+        height === view.height &&
+        nextPixelRatio === pixelRatio
+      ) return;
+      view.width = width;
+      view.height = height;
+      pixelRatio = nextPixelRatio;
+      renderer.setPixelRatio(pixelRatio);
       renderer.setSize(view.width, view.height, false);
       apply();
       render();
@@ -1482,7 +1313,7 @@ export default function mountLanyard(container, configuration) {
     const onVisibility = () => {
       if (!document.hidden) start();
     };
-    document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener('visibilitychange', onVisibility);
 
     applyRef.current = apply;
     resize();
@@ -1493,37 +1324,23 @@ export default function mountLanyard(container, configuration) {
       applyRef.current = null;
       resizeObserver.disconnect();
       intersectionObserver.disconnect();
-      document.removeEventListener("visibilitychange", onVisibility);
-      canvas.removeEventListener("pointerdown", onPointerDown);
-      canvas.removeEventListener("pointermove", onPointerMove);
-      canvas.removeEventListener("pointerup", onPointerUp);
-      canvas.removeEventListener("pointercancel", onPointerUp);
-      canvas.removeEventListener("lostpointercapture", onPointerUp);
-      canvas.removeEventListener("touchstart", onTouchStart);
-      [bodyMesh, frontMesh, backMesh, ring, clampMesh, eyelet, band].forEach(
-        (mesh) => mesh.geometry?.dispose(),
-      );
-      [
-        frontMaterial,
-        backMaterial,
-        edgeMaterial,
-        metalMaterial,
-        bandMaterial,
-      ].forEach((material) => material.dispose());
-      [frontTexture, backTexture, strapTexture, grain, weave].forEach(
-        (texture) => texture.dispose(),
-      );
+      document.removeEventListener('visibilitychange', onVisibility);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerUp);
+      canvas.removeEventListener('lostpointercapture', onPointerUp);
+      canvas.removeEventListener('touchstart', onTouchStart);
+      [bodyMesh, frontMesh, backMesh, ring, clampMesh, eyelet, band].forEach(mesh => mesh.geometry?.dispose());
+      [frontMaterial, backMaterial, edgeMaterial, metalMaterial, bandMaterial].forEach(material => material.dispose());
+      [frontTexture, backTexture, strapTexture, grain, weave].forEach(texture => texture.dispose());
       environment.dispose();
       renderer.dispose();
       if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
     };
-  })();
+  }, []);
 
-  return {
-    update(nextSettings) {
-      settingsRef.current = { ...settingsRef.current, ...nextSettings };
-      applyRef.current?.();
-    },
-    destroy: cleanup,
-  };
-}
+  return <div ref={containerRef} className={`lanyard ${className}`.trim()} style={style} />;
+};
+
+export default Lanyard;

@@ -516,7 +516,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.doesNotMatch(sscHtml, /href="\/ssc\/governance"/);
 });
 
-test('organization workspace modules omit the global footer while other pages retain it', async () => {
+test('organization workspaces and application pages omit the global footer while public pages retain it', async () => {
   const layout = path.join(root, 'views', 'layouts', 'main.ejs');
   const workspacePaths = [
     '/organizations/9/workspace',
@@ -526,11 +526,23 @@ test('organization workspace modules omit the global footer while other pages re
     '/organizations/9/tasks',
     '/organizations/9/minutes/4',
   ];
-  const otherPaths = [
+  const publicPaths = [
     '/',
+    '/student/organizations',
     '/student/organizations/9',
+    '/student/organizations/9/members',
+    '/student/activities',
+    '/student/activities/12',
+  ];
+  const applicationPaths = [
     '/student/dashboard',
+    '/student/profile',
+    '/student/participation',
+    '/student/notifications',
+    '/student/membership-applications',
+    '/organizations/9/members',
     '/login',
+    '/register',
     '/admin',
   ];
   const renderLayout = (currentPath, overrides = {}) => ejs.renderFile(layout, {
@@ -546,6 +558,7 @@ test('organization workspace modules omit the global footer while other pages re
     ],
     flash: null,
     body: '<div>Page content</div>',
+    showPublicFooter: false,
     organization: { id: 9, name: 'Test Organization' },
     membership: { membership_role: 'member' },
     currentUser: { id: 55, permissions: [] },
@@ -581,8 +594,8 @@ test('organization workspace modules omit the global footer while other pages re
     assert.doesNotMatch(html, /class="breadcrumbs"|aria-label="Breadcrumb"/, currentPath);
   }
 
-  for (const currentPath of otherPaths) {
-    const html = await renderLayout(currentPath);
+  for (const currentPath of publicPaths) {
+    const html = await renderLayout(currentPath, { showPublicFooter: true });
     assert.match(html, /class="site-footer"/, currentPath);
     assert.doesNotMatch(html, /class="breadcrumbs"|aria-label="Breadcrumb"/, currentPath);
     assert.doesNotMatch(html, /class="container[^"]*container--workspace/, currentPath);
@@ -592,6 +605,11 @@ test('organization workspace modules omit the global footer while other pages re
     } else {
       assert.match(html, /container--app/, currentPath + ' — non-landing must have container--app');
     }
+  }
+
+  for (const currentPath of applicationPaths) {
+    const html = await renderLayout(currentPath);
+    assert.doesNotMatch(html, /class="site-footer"/, currentPath);
   }
 
   const unauthorizedWorkspace = await renderLayout('/organizations/9/workspace', {
@@ -948,7 +966,7 @@ test('profile editing and sign out remain available without account overview nav
   assert.ok(cardEnd > logoutIndex);
   assert.match(profileHtml, /action="\/logout" method="POST" class="inline-form">[\s\S]*?name="_csrf" value="test-token"[\s\S]*?<button type="submit" class="button button--danger button--logout">Sign Out<\/button>/);
   const componentCss = fs.readFileSync(path.join(root, 'public', 'css', 'components.css'), 'utf8');
-  assert.match(componentCss, /\.button--logout\s*\{[^}]*background:\s*var\(--color-danger\);[^}]*color:\s*var\(--color-text-on-dark\);/);
+  assert.match(componentCss, /\.button--logout\s*\{[^}]*background:\s*var\(--color-danger-action\);[^}]*color:\s*var\(--color-text-on-dark\);/);
   assert.match(profileHtml, /<button class="button button--primary" type="submit" form="student-profile-form">Save profile<\/button>/);
 });
 
@@ -1001,7 +1019,7 @@ test('sidebar layout styles are scoped to organization pages that include the si
   assert.match(css, /\.workspace-nav__item\[aria-current="page"\]\s*\{[\s\S]*?background:\s*var\(--color-brand-soft\);[\s\S]*?color:\s*var\(--color-brand\);/);
   assert.doesNotMatch(mainLayout, /branched-workspace-nav\.js/);
   assert.match(responsiveCss, /@media \(max-width:\s*900px\)\s*\{[\s\S]*?\.page-auth \.auth-card,[\s\S]*?\.page-auth \.auth-info-card\s*\{[\s\S]*?grid-column:\s*1\s*\/\s*-1;/);
-  assert.match(studentOrganizationDetail, /class="workspace-page"/);
+  assert.match(studentOrganizationDetail, /class="[^"]*\bworkspace-page\b[^"]*"/);
   assert.doesNotMatch(studentOrganizationDetail, /workspace-page--with-nav|include\(['"]\.\.\/organization\/partials\/nav/);
 });
 

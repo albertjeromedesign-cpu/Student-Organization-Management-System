@@ -70,6 +70,10 @@
           </div>
           <div class="workspace-actions list-action-row__actions">
             <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>">Details</a>
+            <% if (locals.canManageEvaluationResponses && event.status === 'completed') { %>
+              <a class="button button--secondary button--small"
+                href="/organizations/<%= organization.id %>/events/<%= event.id %>#evaluation-responses">View Evaluation Responses</a>
+            <% } %>
             <% if (canManageRegistrations) { %><a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/registrations">Manage Registrations</a><% } %>
             <% if (canEditEvent && ['draft', 'rejected', 'published'].includes(event.status)) { %><button class="button button--secondary button--small" type="button" data-open-event-edit-modal data-update-url="/organizations/<%= organization.id %>/events/<%= event.id %>/update" data-event-values="<%= JSON.stringify(event.formValues || {}) %>" data-event-status="<%= event.status %>" data-document-name="<%= event.approved_proposal_document_name || '' %>" data-document-url="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id || '' %>" data-poster-path="<%= event.poster_path || '' %>">Edit Event</button><% } %>
             <% if (canSubmitEvent && ['draft', 'rejected'].includes(event.status) && event.approved_proposal_document_id) { %>

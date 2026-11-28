@@ -357,8 +357,7 @@ CREATE TABLE IF NOT EXISTS `events` (
   INDEX `idx_events_category` (`category`),
   INDEX `idx_events_slug` (`slug`),
   CONSTRAINT `fk_events_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_events_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_events_proposal` FOREIGN KEY (`proposal_id`) REFERENCES `event_proposals` (`id`) ON DELETE SET NULL
+  CONSTRAINT `fk_events_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `event_collaborators` (
@@ -370,6 +369,106 @@ CREATE TABLE IF NOT EXISTS `event_collaborators` (
   INDEX `idx_event_collaborators_org` (`organization_id`, `event_id`),
   CONSTRAINT `fk_event_collaborators_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_event_collaborators_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `event_evaluation_forms` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `event_id` BIGINT NOT NULL,
+  `created_by` BIGINT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_event_evaluation_form_event` (`event_id`),
+  UNIQUE KEY `uq_event_evaluation_form_event_id` (`event_id`, `id`),
+  CONSTRAINT `fk_event_evaluation_forms_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_event_evaluation_forms_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `event_evaluation_form_versions` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `form_id` BIGINT NOT NULL,
+  `version_number` INT UNSIGNED NOT NULL,
+  `title` VARCHAR(255) NOT NULL DEFAULT 'Event Evaluation',
+  `description` TEXT NULL,
+  `status` ENUM('draft', 'published') NOT NULL DEFAULT 'draft',
+  `created_by` BIGINT NULL,
+  `published_by` BIGINT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `published_at` TIMESTAMP NULL DEFAULT NULL,
+  UNIQUE KEY `uq_event_evaluation_form_version_number` (`form_id`, `version_number`),
+  UNIQUE KEY `uq_event_evaluation_form_version_id` (`form_id`, `id`),
+  INDEX `idx_event_evaluation_form_version_status` (`form_id`, `status`, `version_number`),
+  CONSTRAINT `chk_event_evaluation_form_version_number` CHECK (`version_number` > 0),
+  CONSTRAINT `chk_event_evaluation_form_version_published` CHECK (
+    (`status` = 'draft' AND `published_at` IS NULL)
+    OR (`status` = 'published' AND `published_at` IS NOT NULL)
+  ),
+  CONSTRAINT `fk_event_evaluation_form_versions_form` FOREIGN KEY (`form_id`) REFERENCES `event_evaluation_forms` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_event_evaluation_form_versions_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_event_evaluation_form_versions_publisher` FOREIGN KEY (`published_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `event_evaluation_questions` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `form_version_id` BIGINT NOT NULL,
+  `legacy_field` ENUM('overall_rating', 'written_comment') NULL,
+  `question_type` ENUM(
+    'star_rating',
+    'linear_scale',
+    'multiple_choice',
+    'checkboxes',
+    'short_answer',
+    'paragraph',
+    'yes_no',
+    'dropdown'
+  ) NOT NULL,
+  `question_text` TEXT NOT NULL,
+  `question_description` TEXT NULL,
+  `is_required` TINYINT(1) NOT NULL DEFAULT 0,
+  `sort_order` INT UNSIGNED NOT NULL,
+  `scale_min` INT NULL,
+  `scale_max` INT NULL,
+  `scale_min_label` VARCHAR(100) NULL,
+  `scale_max_label` VARCHAR(100) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_event_evaluation_question_order` (`form_version_id`, `sort_order`),
+  UNIQUE KEY `uq_event_evaluation_question_version_id` (`form_version_id`, `id`),
+  UNIQUE KEY `uq_event_evaluation_question_legacy_field` (`form_version_id`, `legacy_field`),
+  INDEX `idx_event_evaluation_questions_version` (`form_version_id`),
+  CONSTRAINT `chk_event_evaluation_question_required` CHECK (`is_required` IN (0, 1)),
+  CONSTRAINT `chk_event_evaluation_question_scale` CHECK (
+    (
+      `question_type` IN ('star_rating', 'linear_scale')
+      AND `scale_min` IS NOT NULL
+      AND `scale_max` IS NOT NULL
+      AND `scale_max` > `scale_min`
+    )
+    OR (
+      `question_type` NOT IN ('star_rating', 'linear_scale')
+      AND `scale_min` IS NULL
+      AND `scale_max` IS NULL
+      AND `scale_min_label` IS NULL
+      AND `scale_max_label` IS NULL
+    )
+  ),
+  CONSTRAINT `chk_event_evaluation_question_legacy_field` CHECK (
+    `legacy_field` IS NULL
+    OR (`legacy_field` = 'overall_rating' AND `question_type` = 'star_rating')
+    OR (`legacy_field` = 'written_comment' AND `question_type` = 'paragraph')
+  ),
+  CONSTRAINT `fk_event_evaluation_questions_version` FOREIGN KEY (`form_version_id`) REFERENCES `event_evaluation_form_versions` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `event_evaluation_question_options` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `question_id` BIGINT NOT NULL,
+  `option_value` VARCHAR(255) NOT NULL,
+  `option_label` VARCHAR(255) NOT NULL,
+  `sort_order` INT UNSIGNED NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_event_evaluation_question_option_value` (`question_id`, `option_value`),
+  UNIQUE KEY `uq_event_evaluation_question_option_order` (`question_id`, `sort_order`),
+  UNIQUE KEY `uq_event_evaluation_question_option_id` (`question_id`, `id`),
+  CONSTRAINT `fk_event_evaluation_question_options_question` FOREIGN KEY (`question_id`) REFERENCES `event_evaluation_questions` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `event_review_history` (
@@ -406,6 +505,71 @@ CREATE TABLE IF NOT EXISTS `event_registrations` (
   INDEX `idx_event_reg_waitlist_pos` (`waitlist_position`),
   CONSTRAINT `fk_event_reg_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_event_reg_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 9a. Public feedback submitted by registered participants after an event completes.
+CREATE TABLE IF NOT EXISTS `event_feedback` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `event_id` BIGINT NOT NULL,
+  `user_id` BIGINT NOT NULL,
+  `evaluation_form_id` BIGINT NULL,
+  `evaluation_form_version_id` BIGINT NULL,
+  `rating` TINYINT UNSIGNED NOT NULL,
+  `review_text` TEXT NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_event_feedback_event_user` (`event_id`, `user_id`),
+  UNIQUE KEY `uq_event_feedback_id_version` (`id`, `evaluation_form_version_id`),
+  INDEX `idx_event_feedback_event_created` (`event_id`, `created_at`),
+  INDEX `idx_event_feedback_form_version` (`evaluation_form_id`, `evaluation_form_version_id`),
+  CONSTRAINT `chk_event_feedback_rating` CHECK (`rating` BETWEEN 1 AND 5),
+  CONSTRAINT `chk_event_feedback_evaluation_reference` CHECK (
+    (`evaluation_form_id` IS NULL AND `evaluation_form_version_id` IS NULL)
+    OR (`evaluation_form_id` IS NOT NULL AND `evaluation_form_version_id` IS NOT NULL)
+  ),
+  CONSTRAINT `fk_event_feedback_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_event_feedback_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_event_feedback_evaluation_form` FOREIGN KEY (`event_id`, `evaluation_form_id`) REFERENCES `event_evaluation_forms` (`event_id`, `id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_event_feedback_evaluation_version` FOREIGN KEY (`evaluation_form_id`, `evaluation_form_version_id`) REFERENCES `event_evaluation_form_versions` (`form_id`, `id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `event_evaluation_answers` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `feedback_id` BIGINT NOT NULL,
+  `form_version_id` BIGINT NOT NULL,
+  `question_id` BIGINT NOT NULL,
+  `answer_text` TEXT NULL,
+  `answer_number` DECIMAL(10, 2) NULL,
+  `answer_boolean` TINYINT(1) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_event_evaluation_answer_feedback_question` (`feedback_id`, `question_id`),
+  UNIQUE KEY `uq_event_evaluation_answer_id_question` (`id`, `question_id`),
+  INDEX `idx_event_evaluation_answers_question` (`question_id`),
+  CONSTRAINT `chk_event_evaluation_answer_boolean` CHECK (`answer_boolean` IS NULL OR `answer_boolean` IN (0, 1)),
+  CONSTRAINT `chk_event_evaluation_answer_single_value` CHECK (
+    (`answer_text` IS NULL OR `answer_number` IS NULL)
+    AND (`answer_text` IS NULL OR `answer_boolean` IS NULL)
+    AND (`answer_number` IS NULL OR `answer_boolean` IS NULL)
+  ),
+  CONSTRAINT `fk_event_evaluation_answers_feedback_version`
+    FOREIGN KEY (`feedback_id`, `form_version_id`)
+    REFERENCES `event_feedback` (`id`, `evaluation_form_version_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_event_evaluation_answers_question_version`
+    FOREIGN KEY (`form_version_id`, `question_id`)
+    REFERENCES `event_evaluation_questions` (`form_version_id`, `id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `event_evaluation_answer_options` (
+  `answer_id` BIGINT NOT NULL,
+  `question_id` BIGINT NOT NULL,
+  `option_id` BIGINT NOT NULL,
+  PRIMARY KEY (`answer_id`, `option_id`),
+  INDEX `idx_event_evaluation_answer_options_question` (`question_id`, `option_id`),
+  CONSTRAINT `fk_event_evaluation_answer_options_answer`
+    FOREIGN KEY (`answer_id`, `question_id`)
+    REFERENCES `event_evaluation_answers` (`id`, `question_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_event_evaluation_answer_options_option`
+    FOREIGN KEY (`question_id`, `option_id`)
+    REFERENCES `event_evaluation_question_options` (`question_id`, `id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 10. Membership applications table (requests to join organizations)
@@ -558,6 +722,20 @@ CREATE TABLE IF NOT EXISTS `event_proposals` (
   CONSTRAINT `fk_proposals_academic_period` FOREIGN KEY (`academic_period_id`) REFERENCES `academic_periods` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_proposals_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @has_events_proposal_fk = (
+  SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+  WHERE CONSTRAINT_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'events'
+    AND CONSTRAINT_NAME = 'fk_events_proposal'
+    AND CONSTRAINT_TYPE = 'FOREIGN KEY'
+);
+SET @ddl = IF(@has_events_proposal_fk = 0,
+  'ALTER TABLE `events` ADD CONSTRAINT `fk_events_proposal` FOREIGN KEY (`proposal_id`) REFERENCES `event_proposals` (`id`) ON DELETE SET NULL',
+  'SELECT 1');
+PREPARE events_proposal_fk_stmt FROM @ddl;
+EXECUTE events_proposal_fk_stmt;
+DEALLOCATE PREPARE events_proposal_fk_stmt;
 
 CREATE TABLE IF NOT EXISTS `proposal_review_history` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -762,3 +940,12 @@ VALUES ('030_organization_task_reviewer_priority');
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('033_organization_year_directories');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('042_event_feedback');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('043_event_evaluations');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('044_event_evaluation_details');

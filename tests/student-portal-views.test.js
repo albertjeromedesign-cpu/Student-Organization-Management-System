@@ -63,6 +63,10 @@ test('student portal views render their populated and empty states', async () =>
     summary: 'A practical workshop.', description: 'Learn by doing.', location: 'Academic Hall',
     category: 'Academic', start_at: date, end_at: new Date('2026-11-10T12:00:00.000Z'),
     capacity: 20, registered_count: 8, organization_name: 'Test Organization',
+    status: 'completed',
+    organization_logo_path: null,
+    participatingOrganizations: [{ id: 4, name: 'Test Organization', logo_path: null }],
+    collaborators: [],
     organization_code: 'TEST_ORG', availability: {
       badge: 'Registration Open', badgeType: 'success', canRegister: true, isFull: false,
       capacity: 20, seatsRemaining: 12,
@@ -117,6 +121,9 @@ test('student portal views render their populated and empty states', async () =>
     if ((view === 'activities' && locals.events.length) || view === 'event-detail' || view === 'organization-detail') {
       assert.match(html, /event-poster-placeholder\.svg/);
     }
+    if (view === 'activities' && locals.events.length) {
+      assert.match(html, /href="\/student\/activities\/10"/);
+    }
     if (view === 'organization-detail') {
       assert.match(html, /href="\/login\?returnTo=%2Fstudent%2Forganizations%2F4">Follow<\/a>/);
       assert.match(html, /Sign in to apply/);
@@ -153,6 +160,65 @@ test('student portal views render their populated and empty states', async () =>
       assert.match(html, /\/student\/organizations\/4"/);
     }
     if (view === 'event-detail') {
+      assert.match(html, /class="public-event-detail__layout"/);
+      assert.match(html, /Event Feedback/);
+      assert.match(html, /No feedback has been shared yet/);
+      assert.match(html, /Only registered participants can rate and review this event/);
+      assert.match(html, /href="\/student\/organizations\/4"/);
+      assert.match(html, /Event Completed/);
+      assert.doesNotMatch(html, /action="[^"]*feedback|\/feedback/);
+
+      const populatedEventHtml = await ejs.renderFile(file, {
+        ...locals,
+        event: {
+          ...event,
+          poster_path: '/uploads/events/campus-workshop.png',
+          organization_logo_path: '/uploads/organizations/test-logo.png',
+          description: 'First paragraph.\n\nSecond paragraph.',
+        },
+      });
+      assert.match(populatedEventHtml, /src="\/uploads\/events\/campus-workshop\.png"/);
+      assert.match(populatedEventHtml, /src="\/uploads\/organizations\/test-logo\.png"/);
+      assert.match(populatedEventHtml, /First paragraph\.\n\nSecond paragraph\./);
+
+      const completedRegisteredHtml = await ejs.renderFile(file, {
+        ...locals,
+        currentUser: { id: 27, roles: ['student'] },
+        event: { ...event, status: 'completed', user_registration_status: 'registered' },
+        eventFeedback: [],
+      });
+      assert.match(completedRegisteredHtml, /data-evaluation-url="\/student\/activities\/10\/evaluation"/);
+      assert.match(completedRegisteredHtml, /data-submit-url="\/student\/activities\/10\/evaluation"/);
+      assert.match(completedRegisteredHtml, /data-csrf-token="test-token"/);
+      assert.match(completedRegisteredHtml, /Loading evaluation form/);
+      assert.match(completedRegisteredHtml, /\/js\/event-evaluation\.js/);
+      assert.doesNotMatch(completedRegisteredHtml, /action="\/student\/activities\/10\/feedback"/);
+
+      const upcomingRegisteredHtml = await ejs.renderFile(file, {
+        ...locals,
+        currentUser: { id: 27, roles: ['student'] },
+        event: { ...event, status: 'published', user_registration_status: 'registered' },
+        eventFeedback: [],
+      });
+      assert.match(upcomingRegisteredHtml, /data-event-evaluation/);
+      assert.doesNotMatch(upcomingRegisteredHtml, /action="\/student\/activities\/10\/feedback"/);
+
+      const ownFeedbackHtml = await ejs.renderFile(file, {
+        ...locals,
+        currentUser: { id: 27, roles: ['student'] },
+        event: { ...event, status: 'completed', user_registration_status: 'registered' },
+        eventFeedback: [{
+          rating: 5,
+          reviewText: 'A helpful workshop.',
+          participantName: 'Test Student',
+          createdAt: date,
+          isOwnFeedback: true,
+        }],
+      });
+      assert.match(ownFeedbackHtml, /data-event-evaluation/);
+      assert.match(ownFeedbackHtml, /A helpful workshop\./);
+      assert.doesNotMatch(ownFeedbackHtml, /action="\/student\/activities\/10\/feedback"/);
+
       assert.match(html, /Sign in to register/);
       assert.doesNotMatch(html, /action="\/student\/activities\/10\/register"/);
       const authenticatedHtml = await ejs.renderFile(file, {
@@ -594,6 +660,7 @@ test('SSC users no longer receive overview navigation links', async () => {
   const administratorHtml = await ejs.renderFile(file, {
     ...common,
     currentUser: { roles: ['system_admin'], permissions: ['system.user_manage'], memberships: [] },
+    currentPath: '/admin/users',
     activeNav: null,
   });
 
@@ -611,14 +678,14 @@ test('SSC users no longer receive overview navigation links', async () => {
   assert.doesNotMatch(studentHtml, /SSC Dashboard|Organization Proposals/);
   assert.match(administratorHtml, /User Accounts &amp; Roles/);
   assert.doesNotMatch(administratorHtml.replace(/<svg\b[\s\S]*?<\/svg>/g, ''), /SSC Dashboard|Activity Approvals/);
-  assert.match(administratorHtml, /href="\/student\/activities"[^>]*data-nav="activities"/);
+  assert.doesNotMatch(administratorHtml, /href="\/student\/activities"[^>]*data-nav="activities"/);
 
   const headerSource = fs.readFileSync(file, 'utf8');
   const primaryNavigationSource = headerSource.match(/<nav id="site-nav"[\s\S]*?<\/nav>/)[0];
   const primaryLinkCount = (primaryNavigationSource.match(/<a class="site-nav__link/g) || []).length;
   const primaryIconCount = (primaryNavigationSource.match(/include\('nav-icon'/g) || []).length;
   assert.ok(primaryIconCount >= primaryLinkCount);
-  assert.doesNotMatch(primaryNavigationSource, /action="\/logout"|Sign Out/);
+  assert.doesNotMatch(sscHtml, /action="\/logout"|Sign Out/);
 });
 
 test('organization and governance navigation render consistent SVG icons', async () => {
@@ -681,7 +748,7 @@ test('notification navigation badge shows unread counts and hides at zero', asyn
   assert.match(caughtUpHtml, /data-notification-badge[^>]*hidden[^>]*>0<\/span>/);
 });
 
-test('student profile renders a read-only Google photo and the ORBIT Lanyard', async () => {
+test('student profile renders the unified details card and interactive Campus ID', async () => {
   const template = path.join(root, 'views', 'student', 'profile.ejs');
   const html = await ejs.renderFile(template, {
     csrfToken: 'test-token',
@@ -695,13 +762,33 @@ test('student profile renders a read-only Google photo and the ORBIT Lanyard', a
     },
   });
 
-  assert.match(html, /src="https:\/\/lh3\.googleusercontent\.com\/profile-image"/);
-  assert.match(html, /managed by your Google Account/);
-  assert.doesNotMatch(html, /Upload photo|Change photo|Remove photo|Crop profile photo/);
+  assert.match(html, /data-profile-photo-url="https:\/\/lh3\.googleusercontent\.com\/profile-image"/);
+  assert.doesNotMatch(html, /Profile photo|managed by your Google Account|myaccount\.google\.com/);
+  assert.match(html, /class="student-profile-card"/);
+  assert.match(html, /class="student-profile-card__main"/);
+  assert.match(html, /student-profile-card__details[\s\S]*class="workspace-actions student-profile-card__actions"/);
+  assert.match(html, /Personal details/);
+  assert.match(html, /Your name and student ID reflect immediately on your Campus ID Card\./);
   assert.match(html, /data-profile-lanyard-root/);
+  assert.match(html, /data-profile-badge-photo-button/);
+  assert.match(html, /data-profile-badge-photo-input/);
+  assert.match(html, /accept="image\/png,image\/jpeg,image\/webp/);
+  assert.match(html, /Drag to swing · Click card to flip/);
+  for (const id of ['firstName', 'middleName', 'lastName', 'studentId', 'email', 'collegeDepartment']) {
+    assert.match(html, new RegExp(`id="${id}"`));
+  }
+  assert.match(html, /Save profile/);
+  assert.match(html, /Sign Out/);
   assert.match(html, /data-fallback-image="\/images\/organization-logo-placeholder\.svg"/);
   assert.match(html, /data-back-image="\/images\/organization-logo-placeholder\.svg"/);
-  assert.match(html, /Drag the badge to swing it, or click to turn it over\./);
+});
+
+test('student profile lanyard framing preserves assembly visibility', () => {
+  const lanyardSource = fs.readFileSync(path.join(root, 'components', 'Lanyard.jsx'), 'utf8');
+  const profileCss = fs.readFileSync(path.join(root, 'public', 'css', 'student-profile.css'), 'utf8');
+
+  assert.match(lanyardSource, /let viewHeight = \(layout\.height \/ clamp\(s\.size,\s*0\.15,\s*0\.9\)\) \* 1\.08/);
+  assert.match(profileCss, /\.student-profile-card__stage\s*\{[^}]*overflow:\s*visible;/s);
 });
 
 test('student account pages require authentication', async (t) => {

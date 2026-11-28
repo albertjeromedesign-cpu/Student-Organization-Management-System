@@ -32,7 +32,7 @@
     <% } %>
   </main>
 
-  <% if (!locals.hideChrome && !isOrganizationWorkspace) { %>
+  <% if (!locals.hideChrome && locals.showPublicFooter) { %>
     <%- include('../partials/footer') %>
   <% } %>
   <%- include('../partials/confirmation-dialog') %>

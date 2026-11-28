@@ -30,7 +30,7 @@ test('a registered user can open a cancelled activity notice without exposing it
   assert.deepEqual(queryParameters, [27, 27, 27, 41, 27]);
 });
 
-test('anonymous activity detail lookups only include published activities', async (t) => {
+test('anonymous activity detail lookups include published and completed activities, but not cancelled ones', async (t) => {
   let executedQuery;
   t.mock.method(pool, 'execute', async (query, parameters) => {
     executedQuery = query;
@@ -39,8 +39,27 @@ test('anonymous activity detail lookups only include published activities', asyn
   });
 
   assert.equal(await getActivityById(41), null);
-  assert.match(executedQuery, /e\.status = 'published'/);
+  assert.match(executedQuery, /e\.status IN \('published', 'completed'\)/);
   assert.doesNotMatch(executedQuery, /e\.status = 'cancelled'/);
+});
+
+test('an officially completed event is unavailable for new registrations even before its end time', async (t) => {
+  const futureStart = new Date(Date.now() + 60 * 60 * 1000);
+  const futureEnd = new Date(Date.now() + 2 * 60 * 60 * 1000);
+  t.mock.method(pool, 'execute', async () => [[{
+    id: 41,
+    status: 'completed',
+    start_at: futureStart,
+    end_at: futureEnd,
+    capacity: 20,
+    registered_count: 0,
+    waitlisted_count: 0,
+  }]]);
+
+  const event = await getActivityById(41);
+
+  assert.equal(event.availability.isCompleted, true);
+  assert.equal(event.availability.canRegister, false);
 });
 
 test.after(async () => {

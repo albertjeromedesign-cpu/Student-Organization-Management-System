@@ -22,7 +22,7 @@
         <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
         <input type="hidden" name="returnTo" value="<%= locals.returnTo || '' %>">
         <div class="form-group">
-          <label class="form-label" for="login-email">Email address</label>
+          <label class="form-label" for="login-email">Username or Email Address</label>
           <input class="form-input" id="login-email" name="email" type="text" autocomplete="username" placeholder="you@cspc.edu.ph" required value="<%= locals.values && locals.values.email ? locals.values.email : '' %>">
         </div>
         <div class="form-group">

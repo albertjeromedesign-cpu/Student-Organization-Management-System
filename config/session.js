@@ -88,6 +88,7 @@ for (const method of ['all', 'clear', 'destroy', 'get', 'length', 'set', 'touch'
     return mysqlSessionStore[method](...args, (error, result) => {
       if (!error) return callback(null, result);
       if (!isDatabaseError(error)) return callback(error);
+      if (config.isProduction) return callback(error);
 
       activateMemorySessionStore(error);
       return memorySessionStore[method](...args, callback);
@@ -97,6 +98,10 @@ for (const method of ['all', 'clear', 'destroy', 'get', 'length', 'set', 'touch'
 
 mysqlSessionStore.on('error', (error) => {
   if (isDatabaseError(error)) {
+    if (config.isProduction) {
+      console.warn('[session] Store warning:', error.message || error);
+      return;
+    }
     activateMemorySessionStore(error);
     return;
   }

@@ -177,7 +177,6 @@ test('high-impact application flows use the shared confirmation API', () => {
     'admin/user-detail.ejs',
     'admin/users.ejs',
     'governance/proposal-detail.ejs',
-    'organization/calendar.ejs',
     'organization/event-detail.ejs',
     'organization/event-form.ejs',
     'organization/partials/event-edit-modal.ejs',
@@ -191,4 +190,12 @@ test('high-impact application flows use the shared confirmation API', () => {
     const template = fs.readFileSync(path.join(root, source), 'utf8');
     assert.match(template, /data-confirm-title=/, `${source} should provide action-specific confirmation text`);
   }
+
+  const calendar = fs.readFileSync(path.join(root, 'organization', 'calendar.ejs'), 'utf8');
+  const eventEditModal = fs.readFileSync(path.join(root, 'organization', 'partials', 'event-edit-modal.ejs'), 'utf8');
+  const eventDeleteForm = fs.readFileSync(path.join(root, 'organization', 'partials', 'event-delete-form.ejs'), 'utf8');
+  assert.match(calendar, /include\('partials\/event-edit-modal'\)/);
+  assert.match(calendar, /include\('partials\/event-delete-form'/);
+  assert.match(eventEditModal, /data-confirm-title="Publish this event\?"/);
+  assert.match(eventDeleteForm, /data-confirm-title="Delete this draft event\?"/);
 });

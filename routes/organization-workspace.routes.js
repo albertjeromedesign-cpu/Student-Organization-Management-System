@@ -6,6 +6,8 @@ const requireUserPermission = require('../middleware/require-user-permission');
 const requirePublicRelationsOfficer = require('../middleware/require-public-relations-officer');
 const controller = require('../controllers/organization-workspace.controller');
 const eventController = require('../controllers/organization-events.controller');
+const eventEvaluationController = require('../controllers/organization-event-evaluations.controller');
+const eventEvaluationResponsesController = require('../controllers/event-evaluation-responses.controller');
 const brandingController = require('../controllers/organization-branding.controller');
 
 const router = express.Router();
@@ -75,6 +77,36 @@ router.get(
   '/:organizationId/events/:eventId/registrations/export.csv',
   requireUserPermission('organization.event_view'),
   eventController.exportRegistrations
+);
+router.get(
+  '/:organizationId/events/:eventId/evaluation',
+  requirePublicRelationsOfficer,
+  requireUserPermission('organization.event_edit'),
+  eventEvaluationController.showEvaluation
+);
+router.get(
+  '/:organizationId/events/:eventId/evaluation/versions',
+  requirePublicRelationsOfficer,
+  requireUserPermission('organization.event_edit'),
+  eventEvaluationController.showPublishedVersions
+);
+router.get(
+  '/:organizationId/events/:eventId/evaluation/responses',
+  requirePublicRelationsOfficer,
+  requireUserPermission('organization.event_edit'),
+  eventEvaluationResponsesController.showEvaluationResponses
+);
+router.post(
+  '/:organizationId/events/:eventId/evaluation/draft',
+  requirePublicRelationsOfficer,
+  requireUserPermission('organization.event_edit'),
+  eventEvaluationController.saveDraft
+);
+router.post(
+  '/:organizationId/events/:eventId/evaluation/publish',
+  requirePublicRelationsOfficer,
+  requireUserPermission('organization.event_edit'),
+  eventEvaluationController.publishDraft
 );
 router.get('/:organizationId/events/new', requirePublicRelationsOfficer, eventController.showNewEvent);
 router.post('/:organizationId/events', requirePublicRelationsOfficer, eventController.createEvent);

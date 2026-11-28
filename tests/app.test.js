@@ -12,7 +12,8 @@ test('Application public endpoints (Degraded Mode & Public Routes)', async (t) =
     const res = await agent.get('/');
     assert.strictEqual(res.status, 200);
     assert.match(res.text, /CSPC ORBIT/);
-    assert.match(res.text, /Connected campus\.[\s\S]*Empowered organizations\./);
+    const landingText = res.text.replace(/<[^>]*>/g, '');
+    assert.match(landingText, /Connected campus\.[\s\S]*Empowered organizations\./);
     assert.match(res.text, /Discover student organizations, connect with their officers, explore campus events, and access official organizational resources/);
     assert.match(res.text, /href="\/student\/organizations">Explore Organizations<\/a>/);
     assert.match(res.text, /href="\/student\/activities">/);
@@ -138,7 +139,13 @@ test('Authentication routes & CSRF protection', async (t) => {
   });
 
   await t.test('unauthenticated POSTs to protected routes redirect to login before CSRF validation', async () => {
-    for (const destination of ['/logout', '/student/profile', '/organizations/1/tasks', '/admin/users']) {
+    for (const destination of [
+      '/logout',
+      '/student/profile',
+      '/student/activities/99/feedback',
+      '/organizations/1/tasks',
+      '/admin/users',
+    ]) {
       const res = await agent.post(destination).send({});
       assert.strictEqual(res.status, 302, `${destination} should redirect unauthenticated users`);
       assert.match(res.headers.location, /^\/login\?returnTo=/);

@@ -138,9 +138,38 @@ This creates the `cspc_orbit` database and initializes the following tables:
 - `audit_logs`
 - `events`
 - `event_registrations`
+- `event_feedback`
+- `event_evaluation_forms`
+- `event_evaluation_form_versions`
+- `event_evaluation_questions`
+- `event_evaluation_question_options`
+- `event_evaluation_answers`
+- `event_evaluation_answer_options`
 - `membership_applications`
 - `notifications`
 - `event_attendance`
+
+For an existing database, apply the event-feedback migration after the earlier migrations:
+
+```powershell
+Get-Content .\database\migrations\042_event_feedback.sql | mysql -u root -p
+```
+
+It creates the public feedback table with a unique event/user constraint. Feedback submissions are restricted to users with a registered status after the event status becomes `completed`.
+
+For an existing database, apply the dynamic event-evaluation migration after migration 042:
+
+```powershell
+Get-Content .\database\migrations\043_event_evaluations.sql | mysql -u root -p
+```
+
+The migration extends `event_feedback` as the submission record, preserves its existing ratings, comments, and timestamps, and adds versioned forms and answers. The new form-version references remain nullable during the application compatibility rollout. Fresh installations receive the same tables from `database/schema.sql`.
+
+Apply the form/question details migration after migration 043 so existing installations can store versioned form titles, descriptions, and question descriptions:
+
+```powershell
+Get-Content .\database\migrations\044_event_evaluation_details.sql | mysql -u root -p
+```
 
 ### 5. Seed Initial Data (Roles & Development Accounts)
 

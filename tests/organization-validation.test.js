@@ -154,7 +154,7 @@ test('organization workspace pages render their empty and populated states', asy
   const date = new Date('2026-10-12T08:00:00.000Z');
   const views = [
     ['workspace', { ...common, counts: { activeMembers: 1, pendingApplications: 0, upcomingActivities: 1, openTasks: 0, documents: 0 }, upcomingActivities: [{ id: 10, title: 'Activity', poster_path: null, start_at: date, proposed_location: 'Hall', status: 'published' }], recentTasks: [], recentDocuments: [], myOpenTasks: [] }],
-    ['members', { ...common, members: [{ membership_id: 1, user_id: 1, membership_role: 'officer', position_title: 'Vice Governor', membership_status: 'active', first_name: 'Demo', last_name: 'Member' }], totalCount: 1, keyword: '' }],
+    ['members', { ...common, members: [{ membership_id: 1, user_id: 1, membership_role: 'officer', position_title: 'Vice Governor', membership_status: 'active', first_name: 'Demo', last_name: 'Member' }], totalCount: 1, keyword: '', pageSize: 20 }],
     ['applications', { ...common, applications: [], totalCount: 0, status: 'pending' }],
     ['proposal-detail', { ...common, proposal: { id: 1, title: 'Proposal', poster_path: null, summary: '', description: '', proposed_location: 'Hall', category: 'General', event_scope: 'organization', proposed_budget: null, responsible_officers: null, current_review_stage: null, ssc_approval_required: 0, proposed_start_at: date, proposed_end_at: date, registration_opens_at: null, registration_closes_at: null, capacity: null, expected_participants: null, objectives: null, requirements: null, creator_name: null, submitted_at: null, status: 'draft' }, currentReviewer: null, participants: [], history: [], complianceItems: [], documentOptions: [] }],
     ['tasks', { ...common, tasks: [], members: [], totalCount: 0, filters: { status: '', assignee: '', priority: '' }, taskErrors: {}, taskValues: {} }],
@@ -182,7 +182,12 @@ test('organization workspace pages render their empty and populated states', asy
     await t.test(`${view} page renders`, async () => {
       const file = path.join(__dirname, '..', 'views', 'organization', `${view}.ejs`);
       const html = await ejs.renderFile(file, locals);
-      assert.match(html, /Test Organization/);
+      if (view === 'documents') {
+        assert.match(html, /archive\.pdf/);
+        assert.match(html, /Former account/);
+      } else {
+        assert.match(html, /Test Organization/);
+      }
       const sscHtml = await ejs.renderFile(file, {
         ...locals,
         organization: {

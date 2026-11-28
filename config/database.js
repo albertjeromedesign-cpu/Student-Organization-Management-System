@@ -13,6 +13,7 @@ const pool = mysql.createPool({
   user: db.user,
   password: db.password,
   database: db.database,
+  ...(db.ssl ? { ssl: db.ssl } : {}),
   connectionLimit: db.connectionLimit,
   waitForConnections: true,
   connectTimeout: 5000,

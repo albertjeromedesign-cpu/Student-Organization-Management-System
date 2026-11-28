@@ -1,66 +1,232 @@
-<div class="workspace-page">
-  <header class="workspace-page__heading">
-    <div><p class="eyebrow"><%= event.organization_name %></p><h1><%= event.title %></h1><p><%= event.summary || '' %></p></div>
-    <a class="button button--secondary" href="/student/activities">Back to activities</a>
+<%
+  const eventStart = new Date(event.start_at);
+  const eventEnd = new Date(event.end_at);
+  const now = Date.now();
+  const isEventCompleted = event.status === 'completed';
+  const isEventEnded = eventEnd.getTime() < now;
+  const eventStatus = event.availability.isCancelled
+    ? { label: 'Event Cancelled', badge: 'suspended' }
+    : isEventCompleted
+      ? { label: 'Event Completed', badge: 'inactive' }
+      : isEventEnded
+        ? { label: 'Event Ended', badge: 'inactive' }
+        : eventStart.getTime() <= now && eventEnd.getTime() >= now
+          ? { label: 'Event Ongoing', badge: 'active' }
+          : { label: 'Event Upcoming', badge: 'pending' };
+  const registeredCount = Number(event.registered_count || 0);
+  const capacity = event.availability.capacity;
+  const registrationProgress = capacity > 0
+    ? Math.min(100, Math.round((registeredCount / capacity) * 100))
+    : 0;
+  const feedbackEntries = Array.isArray(locals.eventFeedback) ? locals.eventFeedback : [];
+  const userFeedback = feedbackEntries.find((feedback) => feedback.isOwnFeedback) || null;
+%>
+<div class="workspace-page public-event-detail">
+  <header class="public-event-detail__header">
+    <div class="public-event-detail__intro">
+      <p class="eyebrow"><%= event.organization_name %></p>
+      <div class="public-event-detail__title-row">
+        <h1><%= event.title %></h1>
+        <span class="public-event-detail__category"><%= event.category || 'General' %></span>
+      </div>
+      <% if (event.summary) { %><p class="public-event-detail__summary"><%= event.summary %></p><% } %>
+    </div>
+    <a class="public-event-detail__back text-link" href="/student/activities">
+      <%- include('../partials/nav-icon', { name: 'chevron-left' }) %>
+      <span>Back to Activities</span>
+    </a>
   </header>
 
-  <section class="workspace-grid">
-    <article class="bento-card workspace-panel">
-      <img class="event-poster" src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>">
-      <% if (event.participatingOrganizations) { %>
-      <div class="published-event-organizers published-event-organizers--detail">
-        <div class="published-event-organizers__logos" aria-label="Participating organizations">
-          <% event.participatingOrganizations.forEach(function(organization) { %>
-            <img src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.name %> logo">
-          <% }) %>
-        </div>
-        <div class="published-event-organizers__names">
-          <% event.participatingOrganizations.forEach(function(organization, index) { %><span><%= organization.name %></span><% if (index < event.participatingOrganizations.length - 1) { %><b aria-hidden="true">·</b><% } %><% }) %>
-        </div>
-      </div>
-      <% if (event.collaborators.length) { %><p class="published-event-card__collaboration">In collaboration</p><% } %>
-      <% } %>
-      <h2>Activity details</h2>
-      <p><%= event.description || event.summary || 'No additional description has been provided.' %></p>
-      <dl class="account-details-grid">
-        <div class="account-detail-item"><dt class="caption">When</dt><dd><time datetime="<%= new Date(event.start_at).toISOString() %>"><%= new Date(event.start_at).toLocaleString() %></time> – <time datetime="<%= new Date(event.end_at).toISOString() %>"><%= new Date(event.end_at).toLocaleString() %></time></dd></div>
-        <div class="account-detail-item"><dt class="caption">Where</dt><dd><%= event.location %></dd></div>
-        <div class="account-detail-item"><dt class="caption">Category</dt><dd><%= event.category || 'General' %></dd></div>
-        <div class="account-detail-item"><dt class="caption">Organizer</dt><dd><a class="text-link" href="/student/organizations/<%= event.organization_id %>"><%= event.organization_name %></a></dd></div>
-        <div class="account-detail-item"><dt class="caption">Availability</dt><dd><%= event.availability.badge %></dd></div>
-        <div class="account-detail-item"><dt class="caption">Places</dt><dd><%= event.availability.capacity === null ? 'No capacity limit' : `${event.availability.seatsRemaining} remaining` %></dd></div>
-      </dl>
-    </article>
+  <div class="public-event-detail__layout">
+    <div class="public-event-detail__information">
+      <figure class="public-event-detail__poster bento-card">
+        <img
+          src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>"
+          alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>"
+        >
+      </figure>
 
-    <aside class="bento-card workspace-panel">
-      <h2>Registration</h2>
-      <% if (!locals.currentUser && event.availability.canRegister) { %>
-        <p>Sign in to register for this activity.</p>
-        <a class="button button--primary" href="/login?returnTo=<%= encodeURIComponent(`/student/activities/${event.id}`) %>">Sign in to register</a>
-      <% } else if (!locals.currentUser) { %>
-        <p>Registration is not available for this activity.</p>
-      <% } else if (event.user_registration_status === 'registered') { %>
-        <p>You are registered for this activity.</p>
-        <form action="/student/activities/<%= event.id %>/cancel-registration" method="POST" data-confirm-context="Cancel registration" data-confirm-title="Cancel your registration?" data-confirm-message="Cancel your registration for “<%= event.title %>”?" data-confirm-label="Cancel registration" data-confirm-variant="danger">
-          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-          <button class="button button--secondary" type="submit">Cancel registration</button>
-        </form>
-      <% } else if (event.user_registration_status === 'waitlisted') { %>
-        <p>You are on the waitlist<% if (event.user_waitlist_pos) { %> at position #<%= event.user_waitlist_pos %><% } %>.</p>
-        <form action="/student/activities/<%= event.id %>/cancel-registration" method="POST" data-confirm-context="Leave waitlist" data-confirm-title="Leave this waitlist?" data-confirm-message="Remove yourself from the waitlist for “<%= event.title %>”?" data-confirm-label="Leave waitlist" data-confirm-variant="danger">
-          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-          <button class="button button--secondary" type="submit">Leave waitlist</button>
-        </form>
-      <% } else if (event.availability.canRegister) { %>
-        <% if (event.availability.isFull) { %><p>This activity is full; registration will add you to the waitlist.</p><% } else { %><p>Registration is currently available.</p><% } %>
-        <form action="/student/activities/<%= event.id %>/register" method="POST">
-          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-          <button class="button button--primary" type="submit"><%= event.availability.isFull ? 'Join waitlist' : 'Register for activity' %></button>
-        </form>
-      <% } else { %>
-        <p>Registration is not available for this activity.</p>
-      <% } %>
-      <p class="caption"><%= Number(event.registered_count || 0) %> registered<% if (event.capacity !== null) { %> · capacity <%= event.capacity %><% } %></p>
+      <dl class="public-event-detail__metadata" aria-label="Event information">
+        <div class="public-event-detail__meta-item">
+          <dt><%- include('../partials/nav-icon', { name: 'map-pin' }) %><span>Location</span></dt>
+          <dd><%= event.location || 'Venue to be announced' %></dd>
+        </div>
+        <div class="public-event-detail__meta-item">
+          <dt><%- include('../partials/nav-icon', { name: 'calendar' }) %><span>Date</span></dt>
+          <dd>
+            <time datetime="<%= eventStart.toISOString() %>"><%= eventStart.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) %></time>
+          </dd>
+        </div>
+        <div class="public-event-detail__meta-item">
+          <dt><span>Time</span></dt>
+          <dd>
+            <time datetime="<%= eventStart.toISOString() %>"><%= eventStart.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) %></time>
+            <span aria-hidden="true">–</span>
+            <time datetime="<%= eventEnd.toISOString() %>"><%= eventEnd.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) %></time>
+          </dd>
+        </div>
+        <div class="public-event-detail__meta-item">
+          <dt><span>Category</span></dt>
+          <dd><%= event.category || 'General' %></dd>
+        </div>
+      </dl>
+
+      <section class="public-event-detail__section public-event-detail__activity">
+        <h2>Activity Details</h2>
+        <p><%= event.description || event.summary || 'No additional description has been provided.' %></p>
+      </section>
+
+      <section class="public-event-detail__organizer" aria-labelledby="event-organizer-heading">
+        <img
+          src="<%= event.organization_logo_path || '/images/organization-logo-placeholder.svg' %>"
+          alt=""
+        >
+        <div>
+          <p class="caption">Organized by</p>
+          <a class="text-link" href="/student/organizations/<%= event.organization_id %>" id="event-organizer-heading"><%= event.organization_name %></a>
+        </div>
+      </section>
+
+      <section class="public-event-detail__availability" aria-label="Event availability">
+        <span class="caption">Event availability</span>
+        <span class="status-badge status-badge--<%= eventStatus.badge %>"><%= eventStatus.label %></span>
+      </section>
+
+      <section id="event-feedback" class="public-event-detail__feedback bento-card" aria-labelledby="event-feedback-heading">
+        <div class="public-event-detail__feedback-header">
+          <div>
+            <h2 id="event-feedback-heading">Event Feedback</h2>
+            <p>Registered participants can share their experience with this activity.</p>
+          </div>
+        </div>
+
+        <% if (locals.currentUser) { %>
+          <div
+            class="public-event-detail__evaluation"
+            data-event-evaluation
+            data-evaluation-url="/student/activities/<%= event.id %>/evaluation"
+            data-submit-url="/student/activities/<%= event.id %>/evaluation"
+            data-csrf-token="<%= csrfToken %>"
+          >
+            <p class="public-event-detail__evaluation-status" role="status" aria-live="polite" data-evaluation-status>
+              Loading evaluation form…
+            </p>
+            <noscript>
+              <p class="public-event-detail__feedback-notice">Enable JavaScript to load and submit the event evaluation.</p>
+            </noscript>
+          </div>
+        <% } else { %>
+          <p class="public-event-detail__feedback-notice">Only registered participants can rate and review this event.</p>
+          <a class="text-link" href="/login?returnTo=<%= encodeURIComponent(`/student/activities/${event.id}#event-feedback`) %>">Sign in to continue</a>
+        <% } %>
+
+        <% if (feedbackEntries.length) { %>
+          <ol class="public-event-detail__feedback-list">
+            <% feedbackEntries.forEach(function(feedback) { %>
+              <li class="public-event-detail__feedback-entry">
+                <header class="public-event-detail__feedback-entry-header">
+                  <div>
+                    <strong><%= feedback.participantName %></strong>
+                    <% if (feedback.isOwnFeedback) { %><span class="caption">Your feedback</span><% } %>
+                  </div>
+                  <div class="public-event-detail__feedback-rating" aria-label="<%= feedback.rating %> out of 5 stars">
+                    <span aria-hidden="true"><%= '★'.repeat(feedback.rating) %><%= '☆'.repeat(5 - feedback.rating) %></span>
+                  </div>
+                  <time class="caption" datetime="<%= new Date(feedback.createdAt).toISOString() %>"><%= new Date(feedback.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) %></time>
+                </header>
+                <p><%= feedback.reviewText %></p>
+              </li>
+            <% }) %>
+          </ol>
+        <% } else { %>
+          <div class="public-event-detail__feedback-empty">
+            <p>No feedback has been shared yet.</p>
+            <span>Participant feedback will appear here after it is submitted.</span>
+          </div>
+        <% } %>
+      </section>
+    </div>
+
+    <aside class="public-event-detail__registration bento-card" aria-labelledby="event-registration-heading">
+      <div class="public-event-detail__registration-header">
+        <h2 id="event-registration-heading">Registration</h2>
+        <span class="status-badge status-badge--<%= eventStatus.badge %> public-event-detail__registration-badge"><%= eventStatus.label %></span>
+      </div>
+
+      <div class="public-event-detail__registration-status">
+          <% if (!locals.currentUser && event.availability.canRegister) { %>
+            <% if (event.availability.isFull) { %>
+              <p>Registration is full. Sign in to join the waitlist.</p>
+            <% } else { %>
+              <p>Registration is available. Sign in to reserve your place.</p>
+            <% } %>
+            <a class="button button--primary button--full" href="/login?returnTo=<%= encodeURIComponent(`/student/activities/${event.id}`) %>">Sign in to register</a>
+          <% } else if (!locals.currentUser) { %>
+            <p>Registration is not available for this activity.</p>
+          <% } else if (event.user_registration_status === 'registered') { %>
+            <p>You are registered for this activity.</p>
+            <form action="/student/activities/<%= event.id %>/cancel-registration" method="POST" data-confirm-context="Cancel registration" data-confirm-title="Cancel your registration?" data-confirm-message="Cancel your registration for “<%= event.title %>”?" data-confirm-label="Cancel registration" data-confirm-variant="danger">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button class="button button--secondary button--full" type="submit">Cancel registration</button>
+            </form>
+          <% } else if (event.user_registration_status === 'waitlisted') { %>
+            <p>You are on the waitlist<% if (event.user_waitlist_pos) { %> at position #<%= event.user_waitlist_pos %><% } %>.</p>
+            <form action="/student/activities/<%= event.id %>/cancel-registration" method="POST" data-confirm-context="Leave waitlist" data-confirm-title="Leave this waitlist?" data-confirm-message="Remove yourself from the waitlist for “<%= event.title %>”?" data-confirm-label="Leave waitlist" data-confirm-variant="danger">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button class="button button--secondary button--full" type="submit">Leave waitlist</button>
+            </form>
+          <% } else if (event.availability.canRegister) { %>
+            <% if (event.availability.isFull) { %><p>This activity is full; registration will add you to the waitlist.</p><% } else { %><p>Registration is currently available.</p><% } %>
+            <form action="/student/activities/<%= event.id %>/register" method="POST">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button class="button button--primary button--full" type="submit"><%= event.availability.isFull ? 'Join waitlist' : 'Register for activity' %></button>
+            </form>
+          <% } else if (event.availability.isFull) { %>
+            <p>Registration is full and no additional places are available.</p>
+          <% } else if (event.availability.isRegNotYetOpen) { %>
+            <p>Registration has not opened yet.</p>
+          <% } else if (event.availability.isRegClosed || event.availability.isCompleted) { %>
+            <p>Registration is closed for this activity.</p>
+          <% } else { %>
+            <p>Registration is not available for this activity.</p>
+          <% } %>
+        </div>
+
+        <div class="public-event-detail__registration-stats">
+          <div>
+            <span class="caption">Registered participants</span>
+            <strong><%= registeredCount.toLocaleString() %></strong>
+          </div>
+          <% if (capacity === null) { %>
+            <div>
+              <span class="caption">Capacity</span>
+              <strong>No limit</strong>
+            </div>
+          <% } else { %>
+            <div>
+              <span class="caption">Maximum capacity</span>
+              <strong><%= Number(capacity).toLocaleString() %></strong>
+            </div>
+            <div>
+              <span class="caption">Remaining places</span>
+              <strong><%= Number(event.availability.seatsRemaining).toLocaleString() %></strong>
+            </div>
+            <% if (capacity > 0) { %>
+              <div
+                class="public-event-detail__progress"
+                role="progressbar"
+                aria-label="Registration capacity"
+                aria-valuemin="0"
+                aria-valuemax="<%= capacity %>"
+                aria-valuenow="<%= Math.min(registeredCount, Number(capacity)) %>"
+              >
+                <span style="width: <%= registrationProgress %>%"></span>
+              </div>
+            <% } %>
+          <% } %>
+        </div>
+
     </aside>
-  </section>
+  </div>
 </div>
+<script src="/js/event-evaluation.js" defer></script>

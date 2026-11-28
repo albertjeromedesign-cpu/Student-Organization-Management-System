@@ -1,71 +1,112 @@
-<div class="workspace-page">
-  <header class="workspace-page__heading"><div><p class="eyebrow">Account</p><h1>My profile</h1><p>Update the personal details used across your CSPC ORBIT account.</p>
-    <% if (locals.isProfileCompletion) { %><p class="form-alert form-alert--info" role="status">Complete your required profile information before continuing to the Dashboard.</p><% } %>
-  </div></header>
-  <section class="bento-card profile-photo-card" aria-labelledby="profile-photo-heading" data-profile-photo>
-    <div class="profile-photo-card__identity">
-      <div class="profile-photo-card__avatar" data-profile-avatar>
-        <% if (user.profilePhotoUrl) { %>
-          <img data-profile-photo-image src="<%= user.profilePhotoUrl %>" alt="Your Google Account profile photo">
-        <% } else { %>
-          <img data-profile-photo-image alt="Your profile photo" hidden>
-        <% } %>
-        <span data-profile-photo-initials<% if (user.profilePhotoUrl) { %> hidden<% } %> aria-hidden="true"><%= [user.firstName, user.lastName].filter(Boolean).map(function(part) { return part.charAt(0); }).join('').toUpperCase() || 'U' %></span>
-      </div>
-      <div>
-        <h2 id="profile-photo-heading">Profile photo</h2>
-        <% if (user.googleLinked) { %>
-          <p>Your profile photo is managed by your Google Account. To change it, update your <a href="https://myaccount.google.com/" target="_blank" rel="noopener noreferrer">Google profile picture</a>.</p>
-        <% } else { %>
-          <p>Profile photos are not editable in ORBIT. Link a Google Account to use its profile photo; otherwise, your default avatar is shown.</p>
-        <% } %>
-      </div>
+<div class="workspace-page student-profile-page">
+  <header class="workspace-page__heading student-profile-page__heading">
+    <div>
+      <p class="eyebrow">ACCOUNT</p>
+      <h1>My profile</h1>
+      <p>Update the personal details used across your CSPC ORBIT account.</p>
+      <% if (locals.isProfileCompletion) { %>
+        <p class="form-alert form-alert--info" role="status">Complete your required profile information before continuing to the Dashboard.</p>
+      <% } %>
     </div>
-  </section>
-  <section class="bento-card profile-lanyard-card" aria-labelledby="profile-lanyard-heading">
-    <div class="profile-lanyard-card__copy">
-      <p class="eyebrow">Your campus identity</p>
-      <h2 id="profile-lanyard-heading">ORBIT ID badge</h2>
-      <p>Drag the badge to swing it, or click to turn it over.</p>
-    </div>
-    <div class="profile-lanyard-card__stage" aria-label="Interactive CSPC ORBIT ID badge">
-      <div class="profile-lanyard-card__canvas"
-           data-profile-lanyard-root
-           data-fallback-image="/images/organization-logo-placeholder.svg"
-           data-back-image="/images/organization-logo-placeholder.svg"></div>
-    </div>
-  </section>
-  <div class="bento-card workspace-form">
-    <form id="student-profile-form" action="/account/profile" method="POST">
-      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <div class="workspace-grid">
-        <div class="workspace-field"><label for="firstName">First name</label><input id="firstName" name="firstName" autocomplete="given-name" maxlength="100" required value="<%= user.firstName || '' %>"><% if (errors.firstName) { %><p class="form-error"><%= errors.firstName %></p><% } %></div>
-        <div class="workspace-field"><label for="middleName">Middle name (optional)</label><input id="middleName" name="middleName" autocomplete="additional-name" maxlength="100" value="<%= user.middleName || '' %>"><% if (errors.middleName) { %><p class="form-error"><%= errors.middleName %></p><% } %></div>
-        <div class="workspace-field"><label for="lastName">Last name</label><input id="lastName" name="lastName" autocomplete="family-name" maxlength="100" required value="<%= user.lastName || '' %>"><% if (errors.lastName) { %><p class="form-error"><%= errors.lastName %></p><% } %></div>
-        <div class="workspace-field"><label for="studentId">Student ID (optional)</label><input id="studentId" name="studentId" maxlength="50" value="<%= user.studentId || '' %>"><% if (errors.studentId) { %><p class="form-error"><%= errors.studentId %></p><% } %></div>
-        <div class="workspace-field"><label for="email">Email address</label><input id="email" type="email" value="<%= user.email || '' %>" readonly><span class="caption">Email cannot be changed here.</span></div>
-        <% if (locals.isProfileCompletion && !user.collegeDepartmentId) { %>
-          <div class="workspace-field<% if (errors.collegeDepartmentId) { %> form-group--error<% } %>">
-            <label for="collegeDepartmentId">College Department <span class="required-mark" aria-hidden="true">*</span></label>
-            <select id="collegeDepartmentId" name="collegeDepartmentId" required>
-              <option value="">Select your College Department</option>
-              <% (locals.collegeDepartments || []).forEach(function(department) { %>
-                <option value="<%= department.id %>" <%= locals.values && String(locals.values.collegeDepartmentId) === String(department.id) ? 'selected' : '' %>><%= department.name %></option>
-              <% }) %>
-            </select>
-            <% if (errors.collegeDepartmentId) { %><p class="form-error"><%= errors.collegeDepartmentId %></p><% } %>
+  </header>
+
+  <section class="student-profile-card" aria-label="Campus ID card and personal details">
+    <div class="student-profile-card__main">
+      <div class="student-profile-card__identity">
+        <div class="student-profile-card__stage" aria-label="Interactive CSPC ORBIT campus ID card">
+          <div class="student-profile-card__lanyard"
+               data-profile-lanyard-host
+               data-profile-photo-url="<%= user.profilePhotoUrl || '' %>"
+               data-fallback-image="/images/organization-logo-placeholder.svg"
+               data-back-image="/images/organization-logo-placeholder.svg">
+            <div data-profile-lanyard-root></div>
+            <button class="student-profile-card__photo-button"
+                    type="button"
+                    aria-label="Change Campus ID photo"
+                    data-profile-badge-photo-button
+                    data-photo-x="0.75"
+                    data-photo-y="0.55"
+                    hidden>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M4 8.5h3l1.5-2h7L17 8.5h3v10H4v-10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                <circle cx="12" cy="13.5" r="3.25" stroke="currentColor" stroke-width="1.7"/>
+              </svg>
+            </button>
           </div>
-        <% } else { %>
-          <div class="workspace-field"><label for="collegeDepartment">College Department</label><input id="collegeDepartment" type="text" value="<%= user.collegeDepartmentName || 'College Department Not Assigned' %>" readonly></div>
-        <% } %>
+          <input class="student-profile-card__photo-input"
+                 type="file"
+                 accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                 aria-label="Choose Campus ID photo"
+                 name="profilePhoto"
+                 form="student-profile-form"
+                 data-profile-badge-photo-input>
+          <p class="sr-only" aria-live="polite" data-profile-badge-photo-status></p>
+        </div>
+        <p class="student-profile-card__hint">Drag to swing · Click card to flip</p>
       </div>
-    </form>
-    <div class="workspace-actions">
-      <button class="button button--primary" type="submit" form="student-profile-form">Save profile</button>
-      <form action="/logout" method="POST" class="inline-form">
-        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-        <button type="submit" class="button button--danger button--logout">Sign Out</button>
-      </form>
+
+      <div class="student-profile-card__details">
+        <header class="student-profile-card__section-heading">
+          <h2>Personal details</h2>
+          <p>Your name and student ID reflect immediately on your Campus ID Card.</p>
+        </header>
+
+        <form id="student-profile-form" action="/account/profile" method="POST" enctype="multipart/form-data">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <div class="student-profile-form__grid">
+            <div class="workspace-field">
+              <label for="firstName">First name</label>
+              <input id="firstName" name="firstName" autocomplete="given-name" maxlength="100" required value="<%= user.firstName || '' %>">
+              <% if (errors.firstName) { %><p class="form-error"><%= errors.firstName %></p><% } %>
+            </div>
+            <div class="workspace-field">
+              <label for="middleName">Middle name (optional)</label>
+              <input id="middleName" name="middleName" autocomplete="additional-name" maxlength="100" value="<%= user.middleName || '' %>">
+              <% if (errors.middleName) { %><p class="form-error"><%= errors.middleName %></p><% } %>
+            </div>
+            <div class="workspace-field">
+              <label for="lastName">Last name</label>
+              <input id="lastName" name="lastName" autocomplete="family-name" maxlength="100" required value="<%= user.lastName || '' %>">
+              <% if (errors.lastName) { %><p class="form-error"><%= errors.lastName %></p><% } %>
+            </div>
+            <div class="workspace-field">
+              <label for="studentId">Student ID (optional)</label>
+              <input id="studentId" name="studentId" maxlength="50" value="<%= user.studentId || '' %>">
+              <% if (errors.studentId) { %><p class="form-error"><%= errors.studentId %></p><% } %>
+            </div>
+            <div class="workspace-field">
+              <label for="email">Email address</label>
+              <input id="email" type="email" value="<%= user.email || '' %>" readonly>
+              <span class="caption">Email cannot be changed here.</span>
+            </div>
+            <% if (locals.isProfileCompletion && !user.collegeDepartmentId) { %>
+              <div class="workspace-field<% if (errors.collegeDepartmentId) { %> form-group--error<% } %>">
+                <label for="collegeDepartmentId">College Department <span class="required-mark" aria-hidden="true">*</span></label>
+                <select id="collegeDepartmentId" name="collegeDepartmentId" required>
+                  <option value="">Select your College Department</option>
+                  <% (locals.collegeDepartments || []).forEach(function(department) { %>
+                    <option value="<%= department.id %>" <%= locals.values && String(locals.values.collegeDepartmentId) === String(department.id) ? 'selected' : '' %>><%= department.name %></option>
+                  <% }) %>
+                </select>
+                <% if (errors.collegeDepartmentId) { %><p class="form-error"><%= errors.collegeDepartmentId %></p><% } %>
+              </div>
+            <% } else { %>
+              <div class="workspace-field">
+                <label for="collegeDepartment">College Department</label>
+                <input id="collegeDepartment" type="text" value="<%= user.collegeDepartmentName || 'College Department Not Assigned' %>" readonly>
+              </div>
+            <% } %>
+          </div>
+        </form>
+
+        <div class="workspace-actions student-profile-card__actions">
+          <button class="button button--primary" type="submit" form="student-profile-form">Save profile</button>
+          <form action="/logout" method="POST" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button type="submit" class="button button--danger button--logout">Sign Out</button>
+          </form>
+        </div>
+      </div>
     </div>
-  </div>
+  </section>
 </div>

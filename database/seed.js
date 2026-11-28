@@ -1,6 +1,6 @@
 const { pool, closePool } = require("../config/database");
 const { loadConfig } = require("../config/env");
-const { hashPassword, verifyPassword } = require("../utils/password");
+const { hashPassword, validatePasswordPolicy } = require("../utils/password");
 const { logAuditEvent } = require("../services/audit.service");
 
 const INITIAL_ROLES = [
@@ -72,15 +72,12 @@ const DISALLOWED_PROD_PASSWORDS = new Set([
   "cspcorbit",
 ]);
 
-const SSC_DEMO_PASSWORD = "SSCdemo123!";
-const COLLEGE_COUNCIL_DEMO_PASSWORD = "CollegeCouncilDemo2026!";
 const REVIEWER_DEMO_ACCOUNTS = Object.freeze([
   {
     role: "College Council Adviser",
     organizationCode: "CAS-CSC",
     username: "cas_csc_adviser",
     email: "cas_csc_adviser@cspc-orbit.test",
-    password: "Orbit!s-UkTIJcc34Is9tMUlD47",
     firstName: "Demo",
     lastName: "CAS-CSC Adviser",
     globalRole: "college_council",
@@ -93,7 +90,6 @@ const REVIEWER_DEMO_ACCOUNTS = Object.freeze([
     organizationCode: "CCS-SC",
     username: "ccs_sc_adviser",
     email: "ccs_sc_adviser@cspc-orbit.test",
-    password: "Orbit!da7akh99iiJLzp8o4KPF7",
     firstName: "Demo",
     lastName: "CCS-SC Adviser",
     globalRole: "college_council",
@@ -106,7 +102,6 @@ const REVIEWER_DEMO_ACCOUNTS = Object.freeze([
     organizationCode: "CEA-CSC",
     username: "cea_csc_adviser",
     email: "cea_csc_adviser@cspc-orbit.test",
-    password: "Orbit!2aSji0tfu3Cty81PYkDX7",
     firstName: "Demo",
     lastName: "CEA-CSC Adviser",
     globalRole: "college_council",
@@ -119,7 +114,6 @@ const REVIEWER_DEMO_ACCOUNTS = Object.freeze([
     organizationCode: "CTDE-CSC",
     username: "ctde_csc_adviser",
     email: "ctde_csc_adviser@cspc-orbit.test",
-    password: "Orbit!M35WnOO5wXfMviCQmMbG7",
     firstName: "Demo",
     lastName: "CTDE-CSC Adviser",
     globalRole: "college_council",
@@ -132,7 +126,6 @@ const REVIEWER_DEMO_ACCOUNTS = Object.freeze([
     organizationCode: "CTHBM-CSC",
     username: "cthbm_csc_adviser",
     email: "cthbm_csc_adviser@cspc-orbit.test",
-    password: "Orbit!HnTnYldtzDqDgsqmD-NS7",
     firstName: "Demo",
     lastName: "CTHBM-CSC Adviser",
     globalRole: "college_council",
@@ -145,7 +138,6 @@ const REVIEWER_DEMO_ACCOUNTS = Object.freeze([
     organizationCode: "CHS-SC",
     username: "chs_sc_adviser",
     email: "chs_sc_adviser@cspc-orbit.test",
-    password: "Orbit!rQ0fxmtvsI27iYSGTrdp7",
     firstName: "Demo",
     lastName: "CHS-SC Adviser",
     globalRole: "college_council",
@@ -158,7 +150,6 @@ const REVIEWER_DEMO_ACCOUNTS = Object.freeze([
     organizationCode: "SASO",
     username: "saso_reviewer",
     email: "saso_reviewer@cspc-orbit.test",
-    password: "Orbit!gqB0NIH-L7eR6ovjqpwJ7",
     firstName: "Demo",
     lastName: "SASO Reviewer",
     globalRole: "saso_reviewer",
@@ -362,6 +353,70 @@ const SSC_DEMO_ACCOUNTS = [
   },
 ];
 
+function collegeCouncilDemoPasswordEnv(organization, position) {
+  return `SEED_DEMO_COLLEGE_COUNCIL_${organization.usernameCode.toUpperCase()}_${position.key.toUpperCase()}_PASSWORD`;
+}
+
+function reviewerDemoPasswordEnv(account) {
+  return `SEED_DEMO_REVIEWER_${account.username.toUpperCase()}_PASSWORD`;
+}
+
+function sscDemoPasswordEnv(account) {
+  const accountKey = account.email
+    .split("@")[0]
+    .replace(/^ssc\./, "")
+    .replace(/[^a-z0-9]+/gi, "_")
+    .toUpperCase();
+  return `SEED_DEMO_SSC_${accountKey}_PASSWORD`;
+}
+
+const DEMO_PASSWORD_ENV_VARS = [
+  ...SSC_DEMO_ACCOUNTS.map(sscDemoPasswordEnv),
+  ...COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.flatMap((organization) =>
+    COLLEGE_COUNCIL_POSITIONS.map((position) =>
+      collegeCouncilDemoPasswordEnv(organization, position),
+    ),
+  ),
+  ...REVIEWER_DEMO_ACCOUNTS.map(reviewerDemoPasswordEnv),
+];
+
+function getDemoAccountPassword(environmentVariable, accountLabel) {
+  const password = process.env[environmentVariable];
+  if (!password) {
+    console.warn(
+      `[seed] Skipping demo account ${accountLabel}: required ${environmentVariable} is missing.`,
+    );
+    return null;
+  }
+
+  const policy = validatePasswordPolicy(password);
+  if (
+    password.length < 12 ||
+    Buffer.byteLength(password, "utf8") > 72 ||
+    !policy.isValid
+  ) {
+    console.warn(
+      `[seed] Skipping demo account ${accountLabel}: ${environmentVariable} must be 12-72 UTF-8 bytes and satisfy the password policy.`,
+    );
+    return null;
+  }
+
+  const duplicateVariable = DEMO_PASSWORD_ENV_VARS.find(
+    (name) =>
+      name !== environmentVariable &&
+      process.env[name] &&
+      process.env[name] === password,
+  );
+  if (duplicateVariable) {
+    console.warn(
+      `[seed] Skipping demo account ${accountLabel}: ${environmentVariable} must contain a unique password; it matches ${duplicateVariable}.`,
+    );
+    return null;
+  }
+
+  return password;
+}
+
 async function seedSscDemoAccounts(isProduction) {
   if (isProduction) {
     console.log(
@@ -419,7 +474,6 @@ async function seedSscDemoAccounts(isProduction) {
     );
   }
 
-  const passwordHash = await hashPassword(SSC_DEMO_PASSWORD);
   for (const account of SSC_DEMO_ACCOUNTS) {
     const accountGovernanceOrganizationIds =
       account.governanceScope === "ssc"
@@ -456,6 +510,13 @@ async function seedSscDemoAccounts(isProduction) {
       );
       continue;
     }
+
+    const password = getDemoAccountPassword(
+      sscDemoPasswordEnv(account),
+      account.email,
+    );
+    if (!password) continue;
+    const passwordHash = await hashPassword(password);
 
     const connection = await pool.getConnection();
     try {
@@ -835,7 +896,6 @@ async function seedCollegeCouncilPositionAccounts(isProduction) {
       "[seed] Required college_council role is missing; run the role seeder first.",
     );
   const collegeRoleId = roleRows[0].id;
-  const passwordHash = await hashPassword(COLLEGE_COUNCIL_DEMO_PASSWORD);
   const result = {
     created: 0,
     alreadyPresent: 0,
@@ -924,6 +984,17 @@ async function seedCollegeCouncilPositionAccounts(isProduction) {
           );
           continue;
         }
+
+        const passwordEnv = collegeCouncilDemoPasswordEnv(
+          organizationConfig,
+          position,
+        );
+        const password = getDemoAccountPassword(passwordEnv, username);
+        if (!password) {
+          await connection.rollback();
+          continue;
+        }
+        const passwordHash = await hashPassword(password);
 
         const [userResult] = await connection.execute(
           `INSERT INTO users (username, first_name, last_name, email, password_hash, account_status)
@@ -1085,7 +1156,7 @@ async function seedReviewerDemoAccounts(isProduction) {
     try {
       await connection.beginTransaction();
       const [identityRows] = await connection.execute(
-        `SELECT id, username, first_name, last_name, email, password_hash, account_status
+        `SELECT id, username, first_name, last_name, email, account_status
          FROM users WHERE username = ? OR email = ? FOR UPDATE`,
         [account.username, account.email],
       );
@@ -1129,7 +1200,6 @@ async function seedReviewerDemoAccounts(isProduction) {
           existing.first_name === account.firstName &&
           existing.last_name === account.lastName &&
           existing.account_status === "active" &&
-          (await verifyPassword(account.password, existing.password_hash)) &&
           JSON.stringify(membershipRows) ===
             JSON.stringify(expectedMembership) &&
           JSON.stringify(existingRoleRows.map((row) => row.name)) ===
@@ -1140,7 +1210,7 @@ async function seedReviewerDemoAccounts(isProduction) {
         const outcome = isExpectedAccount ? "alreadyPresent" : "conflicts";
         result[outcome] += 1;
         console.log(
-          `[seed] ${isExpectedAccount ? "Verified existing" : "Conflict; left unchanged"} reviewer demo account ${account.username}.`,
+          `[seed] ${isExpectedAccount ? "Verified existing; password preserved" : "Conflict; left unchanged"} reviewer demo account ${account.username}.`,
         );
         continue;
       }
@@ -1164,7 +1234,13 @@ async function seedReviewerDemoAccounts(isProduction) {
         }
       }
 
-      const passwordHash = await hashPassword(account.password);
+      const passwordEnv = reviewerDemoPasswordEnv(account);
+      const password = getDemoAccountPassword(passwordEnv, account.username);
+      if (!password) {
+        await connection.rollback();
+        continue;
+      }
+      const passwordHash = await hashPassword(password);
       const [userResult] = await connection.execute(
         `INSERT INTO users (username, first_name, last_name, email, password_hash, account_status)
          VALUES (?, ?, ?, ?, ?, 'active')`,
@@ -1518,8 +1594,6 @@ module.exports = {
   seedSscDemoAccounts,
   REVIEWER_DEMO_ACCOUNTS,
   SSC_DEMO_ACCOUNTS,
-  SSC_DEMO_PASSWORD,
-  COLLEGE_COUNCIL_DEMO_PASSWORD,
   COLLEGE_COUNCIL_DEMO_ORGANIZATIONS,
   COLLEGE_COUNCIL_POSITIONS,
   COLLEGE_COUNCIL_POSITION_PERMISSIONS,

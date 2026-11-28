@@ -654,13 +654,20 @@ test('public activity listing and detail queries exclude drafts at the database 
     return [[]];
   });
 
+  const listingStart = queries.length;
   await getPublishedActivities();
+  const listingQueries = queries.slice(listingStart);
+  const detailStart = queries.length;
   await getActivityById(22);
+  const detailQueries = queries.slice(detailStart);
 
-  const eventQueries = queries.filter((query) => query.includes('events e'));
-  assert.ok(eventQueries.length >= 5);
-  assert.ok(eventQueries.every((query) => query.includes("e.status = 'published'")));
-  assert.ok(eventQueries.every((query) => !query.includes("e.status = 'draft'")));
+  const listingEventQueries = listingQueries.filter((query) => query.includes('events e'));
+  const detailEventQueries = detailQueries.filter((query) => query.includes('events e'));
+  assert.ok(listingEventQueries.length >= 4);
+  assert.ok(listingEventQueries.every((query) => query.includes("e.status = 'published'")));
+  assert.ok(detailEventQueries.length > 0);
+  assert.ok(detailEventQueries.every((query) => query.includes("e.status IN ('published', 'completed')")));
+  assert.ok([...listingEventQueries, ...detailEventQueries].every((query) => !query.includes("e.status = 'draft'")));
 });
 
 test('event form uses required predefined category options and rejects custom category values in validation', async () => {

@@ -24,7 +24,7 @@ function csrfProtection(req, res, next) {
       /^\/organizations\/\d+\/my-tasks\/\d+\/update$/.test(req.path) ||
       /^\/organizations\/\d+\/branding\/(?:logo|cover)$/.test(req.path) ||
       /^\/admin\/organizations\/\d+\/branding\/(?:logo|cover)$/.test(req.path) ||
-      /^\/account\/profile\/photo$/.test(req.path)
+      /^\/account\/profile(?:\/photo)?$/.test(req.path)
     )
   ) {
     return next();

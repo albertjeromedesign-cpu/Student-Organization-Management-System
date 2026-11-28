@@ -45,7 +45,7 @@ function computeEventAvailability(event) {
   const regOpens = event.registration_opens_at ? new Date(event.registration_opens_at) : null;
   const regCloses = event.registration_closes_at ? new Date(event.registration_closes_at) : null;
 
-  const isCompleted = endAt < now;
+  const isCompleted = event.status === 'completed' || endAt < now;
   const isCancelled = event.status === 'cancelled';
   const isRegNotYetOpen = regOpens && regOpens > now;
   const isRegClosed = (regCloses && regCloses < now) || startAt < now;
@@ -249,7 +249,7 @@ async function getPublishedActivities({
 }
 
 /**
- * Retrieves a published event or a cancelled event the current user registered for.
+ * Retrieves a public published/completed event or a cancelled event the current user registered for.
  */
 async function getActivityById(eventId, { currentUserId = null } = {}) {
   const safeId = parseInt(eventId, 10);
@@ -257,7 +257,7 @@ async function getActivityById(eventId, { currentUserId = null } = {}) {
 
   let userSelect = 'NULL AS user_registration_status, NULL AS user_waitlist_pos, NULL AS user_registered_at';
   const queryParams = [safeId];
-  let visibilityCondition = `(e.status = 'published' AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION})`;
+  let visibilityCondition = `(e.status IN ('published', 'completed') AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION})`;
 
   if (currentUserId) {
     userSelect = `
@@ -266,7 +266,7 @@ async function getActivityById(eventId, { currentUserId = null } = {}) {
       (SELECT registered_at FROM event_registrations er WHERE er.event_id = e.id AND er.user_id = ?) AS user_registered_at
     `;
     queryParams.unshift(currentUserId, currentUserId, currentUserId);
-    visibilityCondition = `((e.status = 'published' AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}) OR (
+    visibilityCondition = `((e.status IN ('published', 'completed') AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}) OR (
       e.status = 'cancelled' AND EXISTS (
         SELECT 1 FROM event_registrations own_registration
         WHERE own_registration.event_id = e.id AND own_registration.user_id = ?

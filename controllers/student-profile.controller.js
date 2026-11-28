@@ -1,6 +1,14 @@
-const { findUserProfileById } = require('../services/user.service');
+const {
+  findUserProfileById,
+  updateCustomProfilePhoto,
+} = require('../services/user.service');
 const { updateStudentProfile, ProfileError } = require('../services/student-profile.service');
 const { listCollegeDepartments } = require('../services/college-department.service');
+const {
+  removeProfilePhoto,
+  storeProfilePhoto,
+} = require('../utils/profile-photo');
+const { removeStagedPhoto } = require('./profile-photo.controller');
 
 async function showProfile(req, res, next) {
   try {
@@ -18,7 +26,7 @@ async function showProfile(req, res, next) {
     res.renderPage('student/profile', {
       pageTitle: 'My Profile',
       activeNav: 'profile',
-      extraStyles: ['/css/organization.css', '/js/profile-lanyard.css'],
+      extraStyles: ['/css/organization.css', '/css/student-profile.css', '/js/profile-lanyard.css'],
       extraScripts: ['/js/profile-lanyard.js'],
       user: {
         ...req.currentUser,
@@ -43,6 +51,7 @@ async function showProfile(req, res, next) {
 
 async function processProfileUpdate(req, res, next) {
   const userId = req.currentUser.id;
+  let storedPhotoFilename = null;
 
   try {
     await updateStudentProfile(userId, req.body, {
@@ -52,21 +61,55 @@ async function processProfileUpdate(req, res, next) {
       ),
     });
 
+    if (req.profilePhotoUpload) {
+      storedPhotoFilename = await storeProfilePhoto(
+        req.profilePhotoUpload.file.path,
+        req.profilePhotoUpload.extension
+      );
+      const previousPhotoFilename = await updateCustomProfilePhoto(
+        userId,
+        storedPhotoFilename,
+        req.ip
+      );
+      req.profilePhotoUpload.file.path = null;
+      storedPhotoFilename = null;
+      if (previousPhotoFilename) {
+        try {
+          await removeProfilePhoto(previousPhotoFilename);
+        } catch (cleanupError) {
+          console.error('[profile-photo] Replaced profile image could not be removed.', cleanupError);
+        }
+      }
+    }
+
     req.session.flash = {
       type: 'success',
-      message: 'Profile information updated successfully.',
+      message: req.profilePhotoUpload
+        ? 'Profile information and photo updated successfully.'
+        : 'Profile information updated successfully.',
     };
 
-    res.redirect(req.session.googleAuthenticated
-      ? '/student/dashboard'
-      : (req.baseUrl === '/account' ? '/account/profile' : '/student/profile'));
+    const redirectPath = req.profilePhotoUpload
+      ? '/account/profile'
+      : req.session.googleAuthenticated
+        ? '/student/dashboard'
+        : (req.baseUrl === '/account' ? '/account/profile' : '/student/profile');
+    res.redirect(redirectPath);
   } catch (error) {
     if (error instanceof ProfileError) {
+      if (storedPhotoFilename) {
+        try {
+          await removeProfilePhoto(storedPhotoFilename);
+        } catch (cleanupError) {
+          console.error('[profile-photo] Uncommitted profile image could not be removed.', cleanupError);
+        }
+      }
+      await removeStagedPhoto(req.profilePhotoUpload?.file);
       const user = await findUserProfileById(userId);
       return res.status(400).renderPage('student/profile', {
         pageTitle: 'My Profile',
         activeNav: 'profile',
-        extraStyles: ['/css/organization.css', '/js/profile-lanyard.css'],
+        extraStyles: ['/css/organization.css', '/css/student-profile.css', '/js/profile-lanyard.css'],
         extraScripts: ['/js/profile-lanyard.js'],
         user: {
           ...req.currentUser,
@@ -91,6 +134,14 @@ async function processProfileUpdate(req, res, next) {
           : [],
       });
     }
+    if (storedPhotoFilename) {
+      try {
+        await removeProfilePhoto(storedPhotoFilename);
+      } catch (cleanupError) {
+        console.error('[profile-photo] Uncommitted profile image could not be removed.', cleanupError);
+      }
+    }
+    await removeStagedPhoto(req.profilePhotoUpload?.file);
     next(error);
   }
 }

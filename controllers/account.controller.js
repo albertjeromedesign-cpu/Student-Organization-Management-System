@@ -12,7 +12,7 @@ async function showProfile(req, res, next) {
     return res.renderPage('student/profile', {
       pageTitle: 'My Profile',
       activeNav: 'profile',
-      extraStyles: ['/css/organization.css', '/js/profile-lanyard.css'],
+      extraStyles: ['/css/organization.css', '/css/student-profile.css', '/js/profile-lanyard.css'],
       extraScripts: ['/js/profile-lanyard.js'],
       user: {
         ...req.currentUser,

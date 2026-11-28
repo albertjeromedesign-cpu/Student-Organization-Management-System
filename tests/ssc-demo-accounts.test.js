@@ -1,17 +1,59 @@
 const assert = require('node:assert/strict');
-const test = require('node:test');
+const { afterEach, beforeEach, test } = require('node:test');
 const {
+  COLLEGE_COUNCIL_DEMO_ORGANIZATIONS,
+  COLLEGE_COUNCIL_POSITIONS,
   COLLEGE_COUNCIL_POSITION_PERMISSIONS,
+  REVIEWER_DEMO_ACCOUNTS,
   SSC_DEMO_ACCOUNTS,
-  SSC_DEMO_PASSWORD,
   seedSscDemoAccounts,
 } = require('../database/seed');
 const { pool } = require('../config/database');
+const { verifyPassword } = require('../utils/password');
+
+function sscPasswordEnv(account) {
+  const accountKey = account.email
+    .split('@')[0]
+    .replace(/^ssc\./, '')
+    .replace(/[^a-z0-9]+/gi, '_')
+    .toUpperCase();
+  return `SEED_DEMO_SSC_${accountKey}_PASSWORD`;
+}
+
+function allDemoPasswordEnvNames() {
+  const sscNames = SSC_DEMO_ACCOUNTS.map(sscPasswordEnv);
+  const collegeNames = COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.flatMap(
+    (organization) => COLLEGE_COUNCIL_POSITIONS.map(
+      (position) => `SEED_DEMO_COLLEGE_COUNCIL_${organization.usernameCode.toUpperCase()}_${position.key.toUpperCase()}_PASSWORD`,
+    ),
+  );
+  const reviewerNames = REVIEWER_DEMO_ACCOUNTS.map(
+    (account) => `SEED_DEMO_REVIEWER_${account.username.toUpperCase()}_PASSWORD`,
+  );
+  return [...sscNames, ...collegeNames, ...reviewerNames];
+}
+
+let originalDemoEnvironment;
+beforeEach(() => {
+  const names = allDemoPasswordEnvNames();
+  originalDemoEnvironment = new Map(
+    names.map((name) => [name, process.env[name]]),
+  );
+  names.forEach((name, index) => {
+    process.env[name] = `SyntheticDemoCredential${String(index).padStart(3, '0')}X9`;
+  });
+});
+afterEach(() => {
+  for (const [name, value] of originalDemoEnvironment) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+});
 
 test('SSC demo seed defines ten unique accounts without proposal-review grants', () => {
   assert.equal(SSC_DEMO_ACCOUNTS.length, 10);
-  assert.equal(SSC_DEMO_PASSWORD, 'SSCdemo123!');
   assert.equal(new Set(SSC_DEMO_ACCOUNTS.map((account) => account.email)).size, 10);
+  assert.ok(SSC_DEMO_ACCOUNTS.every((account) => !Object.hasOwn(account, 'password')));
   assert.ok(SSC_DEMO_ACCOUNTS.every((account) => account.email.endsWith('@cspc-orbit.test')));
   assert.ok(SSC_DEMO_ACCOUNTS.every((account) => account.globalRole !== 'system_admin'));
   assert.equal(SSC_DEMO_ACCOUNTS.filter((account) => account.governanceScope === 'councils').length, 5);
@@ -65,6 +107,7 @@ test('SSC demo seed defines ten unique accounts without proposal-review grants',
     'organization.event_view',
     'organization.event_create',
     'organization.event_edit',
+    'organization.event_delete',
   ]);
 });
 
@@ -77,6 +120,7 @@ test('new SSC demo memberships store office titles and the matching College Coun
   const originalGetConnection = pool.getConnection;
   const membershipWrites = [];
   const permissionWrites = [];
+  const userWrites = [];
   let nextUserId = 1;
 
   pool.execute = async (sql) => {
@@ -100,7 +144,10 @@ test('new SSC demo memberships store office titles and the matching College Coun
     rollback: async () => {},
     release: () => {},
     execute: async (sql, params = []) => {
-      if (/INSERT INTO users/.test(sql)) return [{ insertId: nextUserId++ }];
+      if (/INSERT INTO users/.test(sql)) {
+        userWrites.push(params);
+        return [{ insertId: nextUserId++ }];
+      }
       if (/INSERT INTO organization_members/.test(sql)) membershipWrites.push({ sql, params });
       if (/INSERT IGNORE INTO user_permissions/.test(sql)) permissionWrites.push(params[1]);
       return [{ affectedRows: 1 }];
@@ -110,6 +157,12 @@ test('new SSC demo memberships store office titles and the matching College Coun
   try {
     await seedSscDemoAccounts(false);
     assert.equal(membershipWrites.length, SSC_DEMO_ACCOUNTS.length);
+    assert.equal(userWrites.length, SSC_DEMO_ACCOUNTS.length);
+    for (const account of SSC_DEMO_ACCOUNTS) {
+      const user = userWrites.find((params) => params[2] === account.email);
+      assert.match(user[3], /^\$2[aby]\$12\$/);
+      assert.equal(await verifyPassword(process.env[sscPasswordEnv(account)], user[3]), true);
+    }
     for (let index = 0; index < SSC_DEMO_ACCOUNTS.length; index += 1) {
       const account = SSC_DEMO_ACCOUNTS[index];
       assert.match(membershipWrites[index].sql, /position_title/);
@@ -121,6 +174,128 @@ test('new SSC demo memberships store office titles and the matching College Coun
         COLLEGE_COUNCIL_POSITION_PERMISSIONS[account.positionPermissionSet]
       ).sort()
     );
+  } finally {
+    pool.execute = originalExecute;
+    pool.getConnection = originalGetConnection;
+  }
+});
+
+test('SSC demo accounts without configured credentials are not created', async () => {
+  const originalExecute = pool.execute;
+  const originalGetConnection = pool.getConnection;
+  const originalWarn = console.warn;
+  let userInserts = 0;
+  SSC_DEMO_ACCOUNTS.forEach((account) => delete process.env[sscPasswordEnv(account)]);
+  pool.execute = async (sql) => {
+    if (/organization_code = 'SSC'/.test(sql)) return [[{ id: 10 }]];
+    if (/organization_type IN/.test(sql)) return [[{ id: 11 }]];
+    if (/FROM roles WHERE name IN/.test(sql)) {
+      return [[
+        { id: 1, name: 'supreme_student_council' },
+        { id: 2, name: 'ssc_staff' },
+        { id: 3, name: 'ssc_admin' },
+      ]];
+    }
+    if (/information_schema\.tables/.test(sql)) return [[{ exists: 1 }]];
+    if (/FROM users WHERE email =/.test(sql)) return [[]];
+    if (/FROM organization_members/.test(sql)) return [[]];
+    assert.fail(`Unexpected database query: ${sql}`);
+  };
+  pool.getConnection = async () => {
+    userInserts += 1;
+    assert.fail('Missing credentials must not open account-creation transactions.');
+  };
+  console.warn = () => {};
+  try {
+    await seedSscDemoAccounts(false);
+    assert.equal(userInserts, 0);
+  } finally {
+    pool.execute = originalExecute;
+    pool.getConnection = originalGetConnection;
+    console.warn = originalWarn;
+  }
+});
+
+test('rerunning the SSC seed preserves existing password hashes', async () => {
+  const originalExecute = pool.execute;
+  const originalGetConnection = pool.getConnection;
+  const accountsById = new Map(
+    SSC_DEMO_ACCOUNTS.map((account, index) => [index + 100, account]),
+  );
+  const hashes = new Map(
+    SSC_DEMO_ACCOUNTS.map((account, index) => [account.email, `stored-hash-${index}`]),
+  );
+  const originalHashes = new Map(hashes);
+  let userPasswordWrites = 0;
+
+  pool.execute = async (sql, params = []) => {
+    if (/organization_code = 'SSC'/.test(sql)) return [[{ id: 10 }]];
+    if (/organization_type IN/.test(sql)) return [[{ id: 11 }]];
+    if (/FROM roles WHERE name IN/.test(sql)) {
+      return [[
+        { id: 1, name: 'supreme_student_council' },
+        { id: 2, name: 'ssc_staff' },
+        { id: 3, name: 'ssc_admin' },
+      ]];
+    }
+    if (/information_schema\.tables/.test(sql)) return [[{ exists: 1 }]];
+    if (/FROM users WHERE email =/.test(sql)) {
+      const index = SSC_DEMO_ACCOUNTS.findIndex((account) => account.email === params[0]);
+      return [[{ id: index + 100 }]];
+    }
+    assert.fail(`Unexpected database query: ${sql}`);
+  };
+  pool.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => assert.fail('Existing SSC accounts must not be rewritten.'),
+    rollback: async () => {},
+    release: () => {},
+    execute: async (sql, params = []) => {
+      if (/SELECT first_name, last_name, email, account_status/.test(sql)) {
+        const account = accountsById.get(params[0]);
+        return [[{
+          first_name: account.firstName,
+          last_name: account.lastName,
+          email: account.email,
+          account_status: 'active',
+        }]];
+      }
+      if (/FROM organization_members WHERE user_id/.test(sql)) {
+        const account = accountsById.get(params[0]);
+        return [[{
+          id: params[0],
+          organization_id: 10,
+          membership_role: account.membershipRole,
+          membership_status: 'active',
+          position_title: account.position,
+        }]];
+      }
+      if (/FROM user_roles/.test(sql)) {
+        const account = accountsById.get(params[0]);
+        return [[
+          { name: 'supreme_student_council' },
+          { name: account.globalRole },
+        ]];
+      }
+      if (/INSERT INTO users/.test(sql)) {
+        userPasswordWrites += 1;
+        return [{ affectedRows: 1 }];
+      }
+      if (/UPDATE users SET password_hash/.test(sql)) {
+        userPasswordWrites += 1;
+        return [{ affectedRows: 1 }];
+      }
+      assert.fail(`Unexpected connection query: ${sql}`);
+    },
+  });
+
+  for (const [index, account] of SSC_DEMO_ACCOUNTS.entries()) {
+    process.env[sscPasswordEnv(account)] = `ChangedSyntheticCredential${index}X9`;
+  }
+  try {
+    await seedSscDemoAccounts(false);
+    assert.equal(userPasswordWrites, 0);
+    assert.deepEqual(hashes, originalHashes);
   } finally {
     pool.execute = originalExecute;
     pool.getConnection = originalGetConnection;

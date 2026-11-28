@@ -3,6 +3,7 @@ const { GLOBAL_PERMISSION_KEYS } = require('../config/permission-keys');
 const { logAuditEvent } = require('./audit.service');
 const { validateCollegeDepartmentId } = require('./college-department.service');
 const { normalizeGoogleProfilePhotoUrl } = require('../utils/google-profile-photo');
+const { resolveProfilePhotoPath } = require('../utils/profile-photo');
 
 /**
  * Finds an account by email address or username.
@@ -119,6 +120,46 @@ async function updateGoogleProfilePhoto(userId, subject, photoUrl) {
      WHERE id = ? AND google_subject = ?`,
     [normalizedPhotoUrl, userId, subject]
   );
+}
+
+async function updateCustomProfilePhoto(userId, filename, ipAddress = null) {
+  if (!resolveProfilePhotoPath(filename)) {
+    throw new TypeError('Invalid generated profile photo filename.');
+  }
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute(
+      'SELECT profile_photo_path FROM users WHERE id = ? FOR UPDATE',
+      [userId]
+    );
+    if (!rows.length) {
+      const error = new Error('The account could not be found.');
+      error.code = 'ACCOUNT_NOT_FOUND';
+      throw error;
+    }
+
+    await connection.execute(
+      'UPDATE users SET profile_photo_path = ? WHERE id = ?',
+      [filename, userId]
+    );
+    await logAuditEvent({
+      actorUserId: userId,
+      action: 'user.profile_photo_updated',
+      targetType: 'user',
+      targetId: userId,
+      ipAddress,
+      connection,
+    });
+    await connection.commit();
+    return rows[0].profile_photo_path || null;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 /**
@@ -300,9 +341,14 @@ async function getUserAuthContext(userId) {
     username: user.username,
     accountStatus: user.account_status,
     googleLinked: Boolean(user.google_subject),
-    profilePhotoUrl: user.google_subject
-      ? normalizeGoogleProfilePhotoUrl(user.google_profile_photo_url)
+    profilePhotoPath: resolveProfilePhotoPath(user.profile_photo_path)
+      ? user.profile_photo_path
       : null,
+    profilePhotoUrl: resolveProfilePhotoPath(user.profile_photo_path)
+      ? `/account/profile-photo/${encodeURIComponent(user.profile_photo_path)}`
+      : user.google_subject
+        ? normalizeGoogleProfilePhotoUrl(user.google_profile_photo_url)
+        : null,
     emailVerifiedAt: user.email_verified_at,
     lastLoginAt: user.last_login_at,
     createdAt: user.created_at,
@@ -322,6 +368,7 @@ module.exports = {
   findUserByGoogleSubject,
   linkGoogleSubjectToUser,
   updateGoogleProfilePhoto,
+  updateCustomProfilePhoto,
   createStudentUser,
   updateLastLogin,
   getUserRoles,

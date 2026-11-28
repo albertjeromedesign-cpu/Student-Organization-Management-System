@@ -108,11 +108,17 @@ function baseLocals(req) {
     canManageMinutes: isMinutesUploadPosition(positionTitle) || permissions.has('organization.minutes_manage'),
     canCreateEvent: isPublicRelationsOfficer(positionTitle),
     canEditEvent: isPublicRelationsOfficer(positionTitle),
+    canManageEvaluationResponses: canManageEvaluationResponses(req),
     canDeleteEvent: isPublicRelationsOfficer(positionTitle)
       && permissions.has('organization.event_delete'),
     canSubmitEvent: isPublicRelationsOfficer(positionTitle),
     canCancelEvent: permissions.has('organization.event_cancel'),
   };
+}
+
+function canManageEvaluationResponses(req) {
+  return isPublicRelationsOfficer(req.currentMembership?.position_title)
+    && (req.currentUser?.permissions || []).includes('organization.event_edit');
 }
 
 function setFlash(req, type, message) {
@@ -592,6 +598,9 @@ async function renderEventDetail(req, res, result, {
       ...(canEditEvents
         ? ['/js/calendar-event-modal.js', '/js/event-poster-preview.js', '/js/event-document-selector.js', '/js/event-collaboration.js']
         : []),
+      ...(locals.canManageEvaluationResponses && result.event.status === 'completed'
+        ? ['/js/event-evaluation-responses.js']
+        : []),
     ],
     pageTitle: `${result.event.title || 'Untitled draft'} | ${req.currentOrganization.name}`,
   });
@@ -777,6 +786,7 @@ async function processCancelEvent(req, res, next) {
 }
 
 module.exports = {
+  canManageEvaluationResponses,
   showEvents,
   showRegistrations,
   exportRegistrations,
