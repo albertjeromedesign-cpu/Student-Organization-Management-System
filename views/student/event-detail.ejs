@@ -208,19 +208,21 @@
           <% } %>
         </div>
 
-        <% if (!locals.currentUser) { %>
-          <a class="button button--secondary button--full public-event-detail__interest-button" href="/login?returnTo=<%= encodeURIComponent(`/student/activities/${event.id}`) %>">Sign in to mark as Interested</a>
-        <% } else { %>
-          <form action="/student/activities/<%= event.id %>/interest" method="POST" data-event-interest-form>
-            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-            <input type="hidden" name="interested" value="<%= event.user_is_interested ? '0' : '1' %>">
-            <button
-              class="button button--secondary button--full public-event-detail__interest-button<%= event.user_is_interested ? ' public-event-detail__interest-button--active' : '' %>"
-              type="submit"
-              aria-pressed="<%= event.user_is_interested ? 'true' : 'false' %>"
-              data-interest-label="<%= event.user_is_interested ? 'Remove Interest' : 'Interested' %>"
-            ><%= event.user_is_interested ? 'Remove Interest' : 'Interested' %></button>
-          </form>
+        <% if (!registrationRequired) { %>
+          <% if (!locals.currentUser) { %>
+            <a class="button button--secondary button--full public-event-detail__interest-button" href="/login?returnTo=<%= encodeURIComponent(`/student/activities/${event.id}`) %>">Sign in to mark as Interested</a>
+          <% } else { %>
+            <form action="/student/activities/<%= event.id %>/interest" method="POST" data-event-interest-form>
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <input type="hidden" name="interested" value="<%= event.user_is_interested ? '0' : '1' %>">
+              <button
+                class="button button--secondary button--full public-event-detail__interest-button<%= event.user_is_interested ? ' public-event-detail__interest-button--active' : '' %>"
+                type="submit"
+                aria-pressed="<%= event.user_is_interested ? 'true' : 'false' %>"
+                data-interest-label="<%= event.user_is_interested ? 'Remove Interest' : 'Interested' %>"
+              ><%= event.user_is_interested ? 'Remove Interest' : 'Interested' %></button>
+            </form>
+          <% } %>
         <% } %>
 
         <% if (registrationRequired) { %>

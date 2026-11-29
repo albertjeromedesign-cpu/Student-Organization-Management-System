@@ -229,13 +229,7 @@ test('student portal views render their populated and empty states', async () =>
       });
       assert.match(authenticatedHtml, /action="\/student\/activities\/10\/register"/);
       assert.match(authenticatedHtml, /Register for activity/);
-      assert.match(authenticatedHtml, /action="\/student\/activities\/10\/interest"/);
-      assert.match(authenticatedHtml, /aria-pressed="false"/);
-      assert.ok(
-        authenticatedHtml.indexOf('action="/student/activities/10/interest"') >
-          authenticatedHtml.indexOf('action="/student/activities/10/register"'),
-        'the Interested control should follow registration',
-      );
+      assert.doesNotMatch(authenticatedHtml, /action="\/student\/activities\/10\/interest"/);
 
       const noRegistrationHtml = await ejs.renderFile(file, {
         ...locals,
@@ -252,6 +246,20 @@ test('student portal views render their populated and empty states', async () =>
       assert.match(noRegistrationHtml, /action="\/student\/activities\/10\/interest"/);
       assert.match(noRegistrationHtml, /Remove Interest/);
       assert.match(noRegistrationHtml, /aria-pressed="true"/);
+      assert.ok(
+        noRegistrationHtml.indexOf('No Registration Required') <
+          noRegistrationHtml.indexOf('action="/student/activities/10/interest"'),
+        'the Interested control should follow the no-registration indication',
+      );
+
+      const notInterestedHtml = await ejs.renderFile(file, {
+        ...locals,
+        currentUser: { id: 27, roles: ['student'] },
+        event: { ...event, status: 'published', registration_required: 0 },
+      });
+      assert.match(notInterestedHtml, />Interested<\/button>/);
+      assert.match(notInterestedHtml, /aria-pressed="false"/);
+      assert.doesNotMatch(notInterestedHtml, /action="\/student\/activities\/10\/register"/);
 
       const anonymousNoRegistrationHtml = await ejs.renderFile(file, {
         ...locals,
