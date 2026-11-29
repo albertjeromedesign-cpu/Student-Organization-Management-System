@@ -139,7 +139,7 @@ function toLocalInput(value) {
 }
 
 function eventFormValues(event) {
-  if (!event) return { category: '', waitlistEnabled: '1' };
+  if (!event) return { category: '', waitlistEnabled: '1', registrationRequired: '1' };
   return {
     title: event.title,
     summary: event.summary,
@@ -152,6 +152,7 @@ function eventFormValues(event) {
     registrationClosesAt: toLocalInput(event.registration_closes_at),
     capacity: event.capacity === null ? '' : event.capacity,
     waitlistEnabled: event.waitlist_enabled ? '1' : '0',
+    registrationRequired: Number(event.registration_required) === 0 ? '0' : '1',
     approvedEventDocumentId: event.approved_proposal_document_id || '',
   };
 }
@@ -167,6 +168,9 @@ function validationValues(input) {
 
 function validatedEvent(input) {
   const result = validateProposal(validationValues(input));
+  const registrationRequired = input.registrationRequired === undefined
+    ? '1'
+    : input.registrationRequired;
   const selectedCategory = typeof input.category === 'string' ? input.category.trim() : '';
   if (!selectedCategory) {
     result.errors.category = 'Select an event category.';
@@ -175,6 +179,10 @@ function validatedEvent(input) {
   }
   if (!['0', '1'].includes(input.waitlistEnabled)) {
     result.errors.waitlistEnabled = 'Choose whether the event waitlist is enabled.';
+    result.isValid = false;
+  }
+  if (!['0', '1'].includes(registrationRequired)) {
+    result.errors.registrationRequired = 'Choose whether event registration is required.';
     result.isValid = false;
   }
   return {
@@ -191,6 +199,7 @@ function validatedEvent(input) {
       registrationClosesAt: result.values.registrationClosesAt,
       capacity: result.values.capacity,
       waitlistEnabled: input.waitlistEnabled === '1',
+      registrationRequired: registrationRequired === '1',
     },
   };
 }
@@ -199,6 +208,7 @@ function validatedDraftEvent(input) {
   const draftInput = {
     ...input,
     waitlistEnabled: input.waitlistEnabled === undefined ? '1' : input.waitlistEnabled,
+    registrationRequired: input.registrationRequired === undefined ? '1' : input.registrationRequired,
   };
   const result = validatedEvent(draftInput);
   const optionalWhenDraft = [

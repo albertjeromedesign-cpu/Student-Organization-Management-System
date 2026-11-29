@@ -15,6 +15,7 @@
           : { label: 'Event Upcoming', badge: 'pending' };
   const registeredCount = Number(event.registered_count || 0);
   const capacity = event.availability.capacity;
+  const registrationRequired = Number(event.registration_required) !== 0;
   const registrationProgress = capacity > 0
     ? Math.min(100, Math.round((registeredCount / capacity) * 100))
     : 0;
@@ -154,7 +155,22 @@
       </div>
 
       <div class="public-event-detail__registration-status">
-          <% if (!locals.currentUser && event.availability.canRegister) { %>
+          <% if (!registrationRequired) { %>
+            <p class="public-event-detail__no-registration" role="status">No Registration Required</p>
+            <% if (locals.currentUser && event.user_registration_status === 'registered') { %>
+              <p>You are already registered for this activity.</p>
+              <form action="/student/activities/<%= event.id %>/cancel-registration" method="POST" data-confirm-context="Cancel registration" data-confirm-title="Cancel your registration?" data-confirm-message="Cancel your registration for “<%= event.title %>”?" data-confirm-label="Cancel registration" data-confirm-variant="danger">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button class="button button--secondary button--full" type="submit">Cancel registration</button>
+              </form>
+            <% } else if (locals.currentUser && event.user_registration_status === 'waitlisted') { %>
+              <p>You are on the waitlist<% if (event.user_waitlist_pos) { %> at position #<%= event.user_waitlist_pos %><% } %>.</p>
+              <form action="/student/activities/<%= event.id %>/cancel-registration" method="POST" data-confirm-context="Leave waitlist" data-confirm-title="Leave this waitlist?" data-confirm-message="Remove yourself from the waitlist for “<%= event.title %>”?" data-confirm-label="Leave waitlist" data-confirm-variant="danger">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button class="button button--secondary button--full" type="submit">Leave waitlist</button>
+              </form>
+            <% } %>
+          <% } else if (!locals.currentUser && event.availability.canRegister) { %>
             <% if (event.availability.isFull) { %>
               <p>Registration is full. Sign in to join the waitlist.</p>
             <% } else { %>
@@ -192,6 +208,22 @@
           <% } %>
         </div>
 
+        <% if (!locals.currentUser) { %>
+          <a class="button button--secondary button--full public-event-detail__interest-button" href="/login?returnTo=<%= encodeURIComponent(`/student/activities/${event.id}`) %>">Sign in to mark as Interested</a>
+        <% } else { %>
+          <form action="/student/activities/<%= event.id %>/interest" method="POST" data-event-interest-form>
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="interested" value="<%= event.user_is_interested ? '0' : '1' %>">
+            <button
+              class="button button--secondary button--full public-event-detail__interest-button<%= event.user_is_interested ? ' public-event-detail__interest-button--active' : '' %>"
+              type="submit"
+              aria-pressed="<%= event.user_is_interested ? 'true' : 'false' %>"
+              data-interest-label="<%= event.user_is_interested ? 'Remove Interest' : 'Interested' %>"
+            ><%= event.user_is_interested ? 'Remove Interest' : 'Interested' %></button>
+          </form>
+        <% } %>
+
+        <% if (registrationRequired) { %>
         <div class="public-event-detail__registration-stats">
           <div>
             <span class="caption">Registered participants</span>
@@ -225,8 +257,10 @@
             <% } %>
           <% } %>
         </div>
+        <% } %>
 
     </aside>
   </div>
 </div>
 <script src="/js/event-evaluation.js" defer></script>
+<script src="/js/event-interest.js" defer></script>

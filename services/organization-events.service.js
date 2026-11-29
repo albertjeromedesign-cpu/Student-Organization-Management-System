@@ -210,6 +210,7 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
     `SELECT e.id, e.organization_id, e.title, e.summary, e.description,
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
             e.registration_opens_at, e.registration_closes_at, e.capacity, e.waitlist_enabled,
+            e.registration_required,
             e.status, e.updated_at,
             e.publication_approved_at, event_document.document_id AS approved_proposal_document_id,
             approved_document.original_filename AS approved_proposal_document_name,
@@ -234,6 +235,7 @@ async function getOrganizationEvent(organizationId, eventId) {
     `SELECT e.id, e.organization_id, e.created_by, e.title, e.slug, e.summary, e.description,
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
             e.registration_opens_at, e.registration_closes_at, e.capacity, e.waitlist_enabled,
+            e.registration_required,
             e.status, e.published_at, e.publication_approved_at, e.created_at, e.updated_at,
             CONCAT(u.first_name, ' ', u.last_name) AS creator_name,
             event_document.document_id AS approved_proposal_document_id,
@@ -358,7 +360,8 @@ async function saveOrganizationEvent({
       await connection.execute(
         `UPDATE events SET title = ?, summary = ?, description = ?, location = ?, category = ?,
              start_at = ?, end_at = ?, registration_opens_at = ?, registration_closes_at = ?,
-             capacity = ?, waitlist_enabled = ?, poster_path = COALESCE(?, poster_path),
+             capacity = ?, waitlist_enabled = ?, registration_required = ?,
+             poster_path = COALESCE(?, poster_path),
              status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP),
              publication_approved_at = CURRENT_TIMESTAMP
          WHERE id = ? AND organization_id = ? AND deleted_at IS NULL`,
@@ -366,7 +369,8 @@ async function saveOrganizationEvent({
           values.title || null, values.summary || null, values.description || null, values.location || null, values.category,
           toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
-          values.capacity, values.waitlistEnabled ? 1 : 0, posterPath, eventId, organizationId,
+          values.capacity, values.waitlistEnabled ? 1 : 0, values.registrationRequired ? 1 : 0,
+          posterPath, eventId, organizationId,
         ]
       );
       await logAuditEvent({
@@ -379,13 +383,13 @@ async function saveOrganizationEvent({
         `INSERT INTO events
           (organization_id, created_by, title, slug, summary, description, location, category,
            start_at, end_at, registration_opens_at, registration_closes_at, capacity, waitlist_enabled,
-           status, poster_path, published_at, publication_approved_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+           registration_required, status, poster_path, published_at, publication_approved_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
         [
           organizationId, actorId, values.title, slugFor(values.title), values.summary, values.description,
           values.location, values.category, toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
-          values.capacity, values.waitlistEnabled ? 1 : 0, posterPath,
+          values.capacity, values.waitlistEnabled ? 1 : 0, values.registrationRequired ? 1 : 0, posterPath,
         ]
       );
       savedEventId = result.insertId;
@@ -513,13 +517,15 @@ async function saveOrganizationEventDraft({
         `UPDATE events
          SET title = ?, summary = ?, description = ?, location = ?, category = ?,
              start_at = ?, end_at = ?, registration_opens_at = ?, registration_closes_at = ?,
-             capacity = ?, waitlist_enabled = ?, poster_path = COALESCE(?, poster_path)
+             capacity = ?, waitlist_enabled = ?, registration_required = ?,
+             poster_path = COALESCE(?, poster_path)
          WHERE id = ? AND organization_id = ? AND status = 'draft' AND deleted_at IS NULL`,
          [
            values.title || null, values.summary || null, values.description || null, values.location || null, values.category,
           toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
-          values.capacity, values.waitlistEnabled ? 1 : 0, posterPath, eventId, organizationId,
+          values.capacity, values.waitlistEnabled ? 1 : 0, values.registrationRequired ? 1 : 0,
+          posterPath, eventId, organizationId,
         ]
       );
       await validateAndReplaceEventCollaborators(connection, eventId, organizationId, collaboratorOrganizationIds);
@@ -528,14 +534,14 @@ async function saveOrganizationEventDraft({
         `INSERT INTO events
           (organization_id, created_by, title, slug, summary, description, location, category,
            start_at, end_at, registration_opens_at, registration_closes_at, capacity,
-           waitlist_enabled, status, poster_path, published_at, publication_approved_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL, NULL)`,
+           waitlist_enabled, registration_required, status, poster_path, published_at, publication_approved_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL, NULL)`,
         [
           organizationId, actorId, values.title || null, slugFor(values.title || 'event'), values.summary || null,
           values.description || null, values.location || null, values.category, toSqlDateTime(values.startAt),
           toSqlDateTime(values.endAt), toSqlDateTime(values.registrationOpensAt),
           toSqlDateTime(values.registrationClosesAt), values.capacity,
-          values.waitlistEnabled ? 1 : 0, posterPath,
+          values.waitlistEnabled ? 1 : 0, values.registrationRequired ? 1 : 0, posterPath,
         ]
       );
       savedEventId = result.insertId;

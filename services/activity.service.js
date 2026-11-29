@@ -54,10 +54,11 @@ function computeEventAvailability(event) {
   const registeredCount = parseInt(event.registered_count || 0, 10);
   const isFull = capacity !== null && registeredCount >= capacity;
   const seatsRemaining = capacity !== null ? Math.max(0, capacity - registeredCount) : null;
+  const registrationRequired = Number(event.registration_required) !== 0;
 
-  let badge = 'Registration Open';
-  let badgeType = 'success';
-  let canRegister = true;
+  let badge = registrationRequired ? 'Registration Open' : 'No Registration Required';
+  let badgeType = registrationRequired ? 'success' : 'info';
+  let canRegister = registrationRequired;
 
   if (isCancelled) {
     badge = 'Event Cancelled';
@@ -66,6 +67,8 @@ function computeEventAvailability(event) {
   } else if (isCompleted) {
     badge = 'Event Completed';
     badgeType = 'small';
+    canRegister = false;
+  } else if (!registrationRequired) {
     canRegister = false;
   } else if (isRegNotYetOpen) {
     badge = 'Registration Opens Soon';
@@ -96,6 +99,7 @@ function computeEventAvailability(event) {
     isCancelled,
     isRegNotYetOpen,
     isRegClosed,
+    registrationRequired,
     seatsRemaining,
     capacity,
     registeredCount,
@@ -191,7 +195,8 @@ async function getPublishedActivities({
     SELECT
       e.id, e.organization_id, e.title, e.slug, e.summary, e.description,
       e.poster_path, e.location, e.category, e.start_at, e.end_at, e.registration_opens_at,
-      e.registration_closes_at, e.capacity, e.waitlist_enabled, e.status, e.published_at,
+      e.registration_closes_at, e.capacity, e.waitlist_enabled, e.registration_required,
+      e.status, e.published_at,
       o.name AS organization_name, o.organization_code, o.logo_path AS organization_logo_path,
       collaborator.id AS collaborator_id,
       collaborator.name AS collaborator_name,
@@ -249,13 +254,14 @@ async function getPublishedActivities({
 }
 
 /**
- * Retrieves a public published/completed event or a cancelled event the current user registered for.
+ * Retrieves a public published/completed event or a cancelled event the current user follows.
  */
 async function getActivityById(eventId, { currentUserId = null } = {}) {
   const safeId = parseInt(eventId, 10);
   if (!Number.isInteger(safeId) || safeId <= 0) return null;
 
-  let userSelect = 'NULL AS user_registration_status, NULL AS user_waitlist_pos, NULL AS user_registered_at';
+  let userSelect = `NULL AS user_registration_status, NULL AS user_waitlist_pos,
+                    NULL AS user_registered_at, 0 AS user_is_interested`;
   const queryParams = [safeId];
   let visibilityCondition = `(e.status IN ('published', 'completed') AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION})`;
 
@@ -263,23 +269,31 @@ async function getActivityById(eventId, { currentUserId = null } = {}) {
     userSelect = `
       (SELECT status FROM event_registrations er WHERE er.event_id = e.id AND er.user_id = ?) AS user_registration_status,
       (SELECT waitlist_position FROM event_registrations er WHERE er.event_id = e.id AND er.user_id = ?) AS user_waitlist_pos,
-      (SELECT registered_at FROM event_registrations er WHERE er.event_id = e.id AND er.user_id = ?) AS user_registered_at
+      (SELECT registered_at FROM event_registrations er WHERE er.event_id = e.id AND er.user_id = ?) AS user_registered_at,
+      EXISTS (SELECT 1 FROM event_interests ei WHERE ei.event_id = e.id AND ei.user_id = ?) AS user_is_interested
     `;
-    queryParams.unshift(currentUserId, currentUserId, currentUserId);
+    queryParams.unshift(currentUserId, currentUserId, currentUserId, currentUserId);
     visibilityCondition = `((e.status IN ('published', 'completed') AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}) OR (
-      e.status = 'cancelled' AND EXISTS (
-        SELECT 1 FROM event_registrations own_registration
-        WHERE own_registration.event_id = e.id AND own_registration.user_id = ?
+      e.status = 'cancelled' AND (
+        EXISTS (
+          SELECT 1 FROM event_registrations own_registration
+          WHERE own_registration.event_id = e.id AND own_registration.user_id = ?
+        )
+        OR EXISTS (
+          SELECT 1 FROM event_interests own_interest
+          WHERE own_interest.event_id = e.id AND own_interest.user_id = ?
+        )
       )
     ))`;
-    queryParams.push(currentUserId);
+    queryParams.push(currentUserId, currentUserId);
   }
 
   const sql = `
     SELECT
       e.id, e.organization_id, e.title, e.slug, e.summary, e.description,
       e.poster_path, e.location, e.category, e.start_at, e.end_at, e.registration_opens_at,
-      e.registration_closes_at, e.capacity, e.waitlist_enabled, e.status, e.published_at,
+      e.registration_closes_at, e.capacity, e.waitlist_enabled, e.registration_required,
+      e.status, e.published_at,
       o.name AS organization_name, o.organization_code, o.logo_path AS organization_logo_path, o.description AS organization_description,
       collaborator.id AS collaborator_id,
       collaborator.name AS collaborator_name,
@@ -367,7 +381,7 @@ async function getFeaturedUpcomingActivities({ limit = 3, currentUserId = null }
   const sql = `
     SELECT
       e.id, e.title, e.slug, e.poster_path, e.summary, e.location, e.category, e.start_at, e.end_at,
-      e.capacity, e.waitlist_enabled,
+      e.capacity, e.waitlist_enabled, e.registration_required,
       o.name AS organization_name, o.organization_code, o.logo_path AS organization_logo_path,
       collaborator.id AS collaborator_id,
       collaborator.name AS collaborator_name,

@@ -55,7 +55,8 @@ async function registerForEvent(eventId, userId, { ipAddress = null } = {}) {
 
     // 1. Lock event row to guarantee accurate capacity checks under concurrent requests
     const [eventRows] = await connection.execute(
-      `SELECT id, organization_id, title, capacity, waitlist_enabled, status, start_at, end_at,
+      `SELECT id, organization_id, title, capacity, waitlist_enabled, registration_required,
+              status, start_at, end_at,
               registration_opens_at, registration_closes_at
        FROM events e
        WHERE e.id = ? AND e.deleted_at IS NULL
@@ -70,6 +71,10 @@ async function registerForEvent(eventId, userId, { ipAddress = null } = {}) {
 
     const event = eventRows[0];
     const now = new Date();
+
+    if (Number(event.registration_required) === 0) {
+      throw new RegistrationError('Registration is not required for this activity.', 409);
+    }
 
     // 2. Validate timing windows
     if (event.end_at && new Date(event.end_at) < now) {

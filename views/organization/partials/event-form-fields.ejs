@@ -68,6 +68,14 @@
     </select>
     <% if (errors.waitlistEnabled) { %><span class="form-error"><%= errors.waitlistEnabled %></span><% } %>
   </div>
+  <div class="workspace-field">
+    <label for="<%= eventFieldId('registration-required') %>">Registration</label>
+    <select id="<%= eventFieldId('registration-required') %>" name="registrationRequired">
+      <option value="1" <%= values.registrationRequired !== '0' ? 'selected' : '' %>>Required</option>
+      <option value="0" <%= values.registrationRequired === '0' ? 'selected' : '' %>>Not required</option>
+    </select>
+    <% if (errors.registrationRequired) { %><span class="form-error"><%= errors.registrationRequired %></span><% } %>
+  </div>
   <fieldset class="workspace-field workspace-field--wide event-collaboration-field" data-event-collaboration>
     <legend>Event Collaboration <span class="caption">Optional</span></legend>
     <p class="caption">Select other organizations participating as co-hosts. Leave this section empty if your organization is organizing the event independently.</p>

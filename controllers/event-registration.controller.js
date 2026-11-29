@@ -3,6 +3,10 @@ const {
   cancelRegistration,
   RegistrationError,
 } = require('../services/event-registration.service');
+const {
+  setEventInterest,
+  EventInterestError,
+} = require('../services/event-interest.service');
 
 async function processRegister(req, res, next) {
   const eventId = req.params.id;
@@ -61,8 +65,39 @@ async function processCancelRegistration(req, res, next) {
   }
 }
 
+async function processSetEventInterest(req, res, next) {
+  const eventId = req.params.id;
+  const userId = req.currentUser.id;
+  const interested = req.body?.interested === '1'
+    ? true
+    : req.body?.interested === '0'
+      ? false
+      : null;
+
+  try {
+    const result = await setEventInterest(eventId, userId, interested);
+    req.session.flash = {
+      type: 'success',
+      message: result.interested
+        ? `You marked "${result.eventTitle}" as Interested.`
+        : `You removed your interest in "${result.eventTitle}".`,
+    };
+    res.redirect(`/student/activities/${eventId}`);
+  } catch (error) {
+    if (error instanceof EventInterestError) {
+      req.session.flash = {
+        type: 'error',
+        message: error.message,
+      };
+      return res.redirect(`/student/activities/${eventId}`);
+    }
+    next(error);
+  }
+}
+
 module.exports = {
   processRegister,
   processCancelRegistration,
+  processSetEventInterest,
 };
 

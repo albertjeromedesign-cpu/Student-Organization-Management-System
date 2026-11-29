@@ -64,6 +64,8 @@ test('student portal views render their populated and empty states', async () =>
     category: 'Academic', start_at: date, end_at: new Date('2026-11-10T12:00:00.000Z'),
     capacity: 20, registered_count: 8, organization_name: 'Test Organization',
     status: 'completed',
+    registration_required: 1,
+    user_is_interested: false,
     organization_logo_path: null,
     participatingOrganizations: [{ id: 4, name: 'Test Organization', logo_path: null }],
     collaborators: [],
@@ -227,6 +229,37 @@ test('student portal views render their populated and empty states', async () =>
       });
       assert.match(authenticatedHtml, /action="\/student\/activities\/10\/register"/);
       assert.match(authenticatedHtml, /Register for activity/);
+      assert.match(authenticatedHtml, /action="\/student\/activities\/10\/interest"/);
+      assert.match(authenticatedHtml, /aria-pressed="false"/);
+      assert.ok(
+        authenticatedHtml.indexOf('action="/student/activities/10/interest"') >
+          authenticatedHtml.indexOf('action="/student/activities/10/register"'),
+        'the Interested control should follow registration',
+      );
+
+      const noRegistrationHtml = await ejs.renderFile(file, {
+        ...locals,
+        currentUser: { id: 27, roles: ['student'] },
+        event: {
+          ...event,
+          status: 'published',
+          registration_required: 0,
+          user_is_interested: true,
+        },
+      });
+      assert.match(noRegistrationHtml, /No Registration Required/);
+      assert.doesNotMatch(noRegistrationHtml, /action="\/student\/activities\/10\/register"/);
+      assert.match(noRegistrationHtml, /action="\/student\/activities\/10\/interest"/);
+      assert.match(noRegistrationHtml, /Remove Interest/);
+      assert.match(noRegistrationHtml, /aria-pressed="true"/);
+
+      const anonymousNoRegistrationHtml = await ejs.renderFile(file, {
+        ...locals,
+        event: { ...event, registration_required: 0 },
+      });
+      assert.match(anonymousNoRegistrationHtml, /No Registration Required/);
+      assert.match(anonymousNoRegistrationHtml, /Sign in to mark as Interested/);
+      assert.doesNotMatch(anonymousNoRegistrationHtml, /action="\/student\/activities\/10\/register"/);
     }
     if (view === 'organizations') {
       assert.match(html, /href="\/student\/organizations\/4">View Organization<\/a>/);

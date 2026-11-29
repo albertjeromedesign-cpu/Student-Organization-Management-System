@@ -698,6 +698,9 @@ test('event form uses required predefined category options and rejects custom ca
     }
   );
   assert.match(html, /<select[^>]*name="category"[^>]*required>/);
+  assert.match(html, /<select[^>]*name="registrationRequired">/);
+  assert.match(html, /<option value="1" selected>Required<\/option>/);
+  assert.match(html, /<option value="0"\s*>Not required<\/option>/);
   assert.match(html, /<option value="">Select event category<\/option>/);
   for (const category of categories) assert.match(html, new RegExp(`value="${category}"`));
   assert.doesNotMatch(html, /value="General"/);
@@ -1017,6 +1020,7 @@ test('event direct URLs deny other officers while members with event-view access
     capacity: '',
     expectedParticipants: '',
     waitlistEnabled: '1',
+    registrationRequired: '0',
     approvedEventDocumentId: '52',
   };
   const proSaveDraft = await submitEventForm(client, '/organizations/7/events', {
@@ -1027,7 +1031,7 @@ test('event direct URLs deny other officers while members with event-view access
   });
   assert.equal(proSaveDraft.status, 302, proSaveDraft.text);
   assert.ok(createStatements.some(({ sql }) =>
-    sql.includes("VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL, NULL)")
+    sql.includes("VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL, NULL)")
   ));
   assert.ok(!createStatements.some(({ sql }) =>
     sql.includes("status, poster_path, published_at, publication_approved_at")
@@ -1040,8 +1044,12 @@ test('event direct URLs deny other officers while members with event-view access
   assert.ok(createStatements.some(({ sql }) => sql.includes("status, poster_path, published_at, publication_approved_at")));
   assert.ok(!createStatements.some(({ sql }) => sql.includes("INSERT INTO organization_documents")));
   assert.ok(createStatements.some(({ sql }) => sql.includes("INSERT INTO event_approved_proposal_documents")));
-  const createInsert = createStatements.find(({ sql }) => sql.includes('INSERT INTO events'));
+  const createInsert = createStatements.find(({ sql }) =>
+    sql.includes('INSERT INTO events') && sql.includes("'published'")
+  );
   assert.ok(!createInsert.sql.includes('proposal_id'));
+  assert.match(createInsert.sql, /registration_required/);
+  assert.equal(createInsert.params[14], 0);
   const emptyDraftEdit = await submitEventForm(client, '/organizations/7/events/21/update', {
     _csrf: csrfToken,
     eventAction: 'draft',

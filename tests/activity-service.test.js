@@ -25,9 +25,10 @@ test('a registered user can open a cancelled activity notice without exposing it
 
   assert.equal(event.status, 'cancelled');
   assert.equal(event.availability.canRegister, false);
-  assert.match(executedQuery, /e\.status = 'cancelled' AND EXISTS/);
+  assert.match(executedQuery, /e\.status = 'cancelled' AND \(/);
   assert.match(executedQuery, /own_registration\.user_id = \?/);
-  assert.deepEqual(queryParameters, [27, 27, 27, 41, 27]);
+  assert.match(executedQuery, /own_interest\.user_id = \?/);
+  assert.deepEqual(queryParameters, [27, 27, 27, 27, 41, 27, 27]);
 });
 
 test('anonymous activity detail lookups include published and completed activities, but not cancelled ones', async (t) => {
@@ -60,6 +61,22 @@ test('an officially completed event is unavailable for new registrations even be
 
   assert.equal(event.availability.isCompleted, true);
   assert.equal(event.availability.canRegister, false);
+});
+
+test('activities configured without registration show no registration availability', async () => {
+  const { computeEventAvailability } = require('../services/activity.service');
+  const availability = computeEventAvailability({
+    registration_required: 0,
+    status: 'published',
+    start_at: new Date(Date.now() + 60 * 60 * 1000),
+    end_at: new Date(Date.now() + 2 * 60 * 60 * 1000),
+    capacity: 20,
+    registered_count: 0,
+  });
+
+  assert.equal(availability.registrationRequired, false);
+  assert.equal(availability.canRegister, false);
+  assert.equal(availability.badge, 'No Registration Required');
 });
 
 test.after(async () => {

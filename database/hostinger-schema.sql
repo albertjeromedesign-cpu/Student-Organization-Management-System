@@ -334,6 +334,7 @@ CREATE TABLE IF NOT EXISTS `events` (
   `registration_closes_at` TIMESTAMP NULL DEFAULT NULL,
   `capacity` INT NULL DEFAULT NULL,
   `waitlist_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `registration_required` TINYINT(1) NOT NULL DEFAULT 1,
   `status` ENUM('draft', 'pending_approval', 'published', 'rejected', 'cancelled', 'completed') NOT NULL DEFAULT 'draft',
   `published_at` TIMESTAMP NULL DEFAULT NULL,
   `publication_approved_at` TIMESTAMP NULL DEFAULT NULL,
@@ -496,6 +497,17 @@ CREATE TABLE IF NOT EXISTS `event_registrations` (
   INDEX `idx_event_reg_waitlist_pos` (`waitlist_position`),
   CONSTRAINT `fk_event_reg_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_event_reg_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `event_interests` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `event_id` BIGINT NOT NULL,
+  `user_id` BIGINT NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_event_interests_event_user` (`event_id`, `user_id`),
+  INDEX `idx_event_interests_user` (`user_id`),
+  CONSTRAINT `fk_event_interests_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_event_interests_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 9a. Public feedback submitted by registered participants after an event completes.
@@ -940,3 +952,6 @@ VALUES ('043_event_evaluations');
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('044_event_evaluation_details');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('045_event_interest_and_registration_requirement');

@@ -34,6 +34,7 @@ router.get('/dashboard', requireAuth, studentDashboardController.showDashboard);
 // 2. Event registration
 router.post('/activities/:id/register', requireAuth, eventRegistrationController.processRegister);
 router.post('/activities/:id/cancel-registration', requireAuth, eventRegistrationController.processCancelRegistration);
+router.post('/activities/:id/interest', requireAuth, eventRegistrationController.processSetEventInterest);
 router.post('/activities/:id/feedback', requireAuth, eventFeedbackController.processSubmitEventFeedback);
 router.get('/activities/:id/evaluation', requireAuth, eventEvaluationResponsesController.showParticipantEvaluation);
 router.post('/activities/:id/evaluation', requireAuth, eventEvaluationResponsesController.processSubmitEvaluation);
