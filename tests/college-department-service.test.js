@@ -2,22 +2,40 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
   InvalidCollegeDepartmentError,
+  listCollegeDepartments,
   validateCollegeDepartmentId,
   backfillMissingCollegeDepartments,
 } = require('../services/college-department.service');
 
 test('department selection loads active College Councils and rejects inactive or nonexistent IDs', async () => {
   const executor = {
-    execute: async () => [[{ id: 5 }, { id: 6 }], []],
+    execute: async () => [[
+      { id: 3, organization_code: 'CAS-CSC' },
+      { id: 5, organization_code: 'CCS-SC' },
+      { id: 7, organization_code: 'CEA-CSC' },
+      { id: 9, organization_code: 'CHS-SC' },
+      { id: 11, organization_code: 'CTDE-CSC' },
+      { id: 13, organization_code: 'CTHBM-CSC' },
+    ], []],
   };
-  assert.equal(await validateCollegeDepartmentId('6', executor), 6);
-  await assert.rejects(validateCollegeDepartmentId('9', executor), InvalidCollegeDepartmentError);
+  assert.equal(await validateCollegeDepartmentId('5', executor), 5);
+  await assert.rejects(validateCollegeDepartmentId('99', executor), InvalidCollegeDepartmentError);
   await assert.rejects(validateCollegeDepartmentId('invalid', executor), InvalidCollegeDepartmentError);
 
   await assert.rejects(
     validateCollegeDepartmentId('6', { execute: async () => [[], []] }),
     InvalidCollegeDepartmentError
   );
+
+  const departments = await listCollegeDepartments(executor);
+  assert.deepEqual(departments.map(({ name }) => name), [
+    'College of Arts and Sciences',
+    'College of Computer Studies',
+    'College of Engineering and Architecture',
+    'College of Health Sciences',
+    'College of Technological and Developmental Education',
+    'College of Tourism, Hospitality and Business Management',
+  ]);
 });
 
 test('legacy backfill maps council affiliation, randomizes students and SSC accounts, and preserves ambiguous/protected accounts for review', async () => {
@@ -26,7 +44,10 @@ test('legacy backfill maps council affiliation, randomizes students and SSC acco
     beginTransaction: async () => {},
     execute: async (sql, params = []) => {
       if (sql.includes('SELECT id, organization_code, name') && sql.includes("organization_type = 'college_council'")) {
-        return [[{ id: 5 }, { id: 6 }], []];
+        return [[
+          { id: 5, organization_code: 'CAS-CSC', name: 'CAS Council' },
+          { id: 6, organization_code: 'CCS-SC', name: 'CCS Council' },
+        ], []];
       }
       if (sql.includes('SELECT id FROM users WHERE college_department_id IS NULL')) {
         return [[{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }, { id: 6 }], []];

@@ -1,6 +1,7 @@
 const { pool } = require('../config/database');
 const { logAuditEvent } = require('./audit.service');
 const { createNotification } = require('./notification.service');
+const { isCollegeDepartmentCouncilCode } = require('./college-department.service');
 
 class ApplicationError extends Error {
   constructor(message, statusCode = 400) {
@@ -38,7 +39,8 @@ async function submitApplication(orgId, userId, message = '', { ipAddress = null
     const org = orgRows[0];
     if (org.organization_type === 'college_council') {
       const [userRows] = await connection.execute(
-        `SELECT u.college_department_id, department.id AS active_department_id
+        `SELECT u.college_department_id, department.id AS active_department_id,
+                department.organization_code AS active_department_code
          FROM users u
          LEFT JOIN organizations department
            ON department.id = u.college_department_id
@@ -51,6 +53,8 @@ async function submitApplication(orgId, userId, message = '', { ipAddress = null
       if (
         !userRows.length ||
         !userRows[0].active_department_id ||
+        !isCollegeDepartmentCouncilCode(userRows[0].active_department_code) ||
+        !isCollegeDepartmentCouncilCode(org.organization_code) ||
         Number(userRows[0].college_department_id) !== Number(org.id)
       ) {
         throw new ApplicationError(

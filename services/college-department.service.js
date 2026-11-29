@@ -9,6 +9,24 @@ class InvalidCollegeDepartmentError extends Error {
   }
 }
 
+const COLLEGE_DEPARTMENTS_BY_COUNCIL_CODE = Object.freeze({
+  'CAS-CSC': 'College of Arts and Sciences',
+  'CCS-SC': 'College of Computer Studies',
+  'CEA-CSC': 'College of Engineering and Architecture',
+  'CHS-SC': 'College of Health Sciences',
+  'CTDE-CSC': 'College of Technological and Developmental Education',
+  'CTHBM-CSC': 'College of Tourism, Hospitality and Business Management',
+});
+
+function getCollegeDepartmentName({ organization_code: organizationCode } = {}) {
+  return COLLEGE_DEPARTMENTS_BY_COUNCIL_CODE[organizationCode] || null;
+}
+
+function isCollegeDepartmentCouncilCode(organizationCode) {
+  return typeof organizationCode === 'string'
+    && Object.prototype.hasOwnProperty.call(COLLEGE_DEPARTMENTS_BY_COUNCIL_CODE, organizationCode);
+}
+
 async function listCollegeDepartments(executor = pool) {
   const [rows] = await executor.execute(
     `SELECT id, organization_code, name
@@ -16,7 +34,13 @@ async function listCollegeDepartments(executor = pool) {
      WHERE organization_type = 'college_council' AND organization_status = 'active'
      ORDER BY name`
   );
-  return rows;
+  return rows
+    .filter((row) => isCollegeDepartmentCouncilCode(row.organization_code))
+    .map((row) => ({
+      id: row.id,
+      organization_code: row.organization_code,
+      name: getCollegeDepartmentName(row),
+    }));
 }
 
 async function validateCollegeDepartmentId(departmentId, executor = pool) {
@@ -129,6 +153,9 @@ async function backfillMissingCollegeDepartments(connection, chooseIndex = rando
 
 module.exports = {
   InvalidCollegeDepartmentError,
+  COLLEGE_DEPARTMENTS_BY_COUNCIL_CODE,
+  getCollegeDepartmentName,
+  isCollegeDepartmentCouncilCode,
   listCollegeDepartments,
   validateCollegeDepartmentId,
   backfillMissingCollegeDepartments,

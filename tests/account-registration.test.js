@@ -14,7 +14,7 @@ test('password and Google student registrations are active and receive only the 
       statements.push({ sql, params });
       if (sql.includes('FROM organizations') && sql.includes("organization_type = 'college_council'")) {
         assert.deepEqual(params, []);
-        return [[{ id: 6, name: 'School of Education' }], []];
+        return [[{ id: 6, organization_code: 'CCS-SC', name: 'College of Computer Studies – Student Council (CCS-SC)' }], []];
       }
       if (sql.startsWith('INSERT INTO users')) return [{ insertId: 82 }, []];
       if (sql.includes("SELECT id FROM roles WHERE name = 'student'")) return [[{ id: 3 }], []];

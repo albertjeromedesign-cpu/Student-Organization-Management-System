@@ -1,7 +1,10 @@
 const { pool } = require('../config/database');
 const { GLOBAL_PERMISSION_KEYS } = require('../config/permission-keys');
 const { logAuditEvent } = require('./audit.service');
-const { validateCollegeDepartmentId } = require('./college-department.service');
+const {
+  getCollegeDepartmentName,
+  validateCollegeDepartmentId,
+} = require('./college-department.service');
 const { normalizeGoogleProfilePhotoUrl } = require('../utils/google-profile-photo');
 const { resolveProfilePhotoPath } = require('../utils/profile-photo');
 
@@ -42,13 +45,19 @@ async function findUserById(id) {
 
 async function findUserProfileById(id) {
   const [rows] = await pool.execute(
-    `SELECT u.*, department.name AS college_department_name
+    `SELECT u.*, department.organization_code AS college_department_organization_code
      FROM users u
      LEFT JOIN organizations department ON department.id = u.college_department_id
      WHERE u.id = ? LIMIT 1`,
     [id]
   );
-  return rows[0] || null;
+  const user = rows[0] || null;
+  if (user) {
+    user.college_department_name = getCollegeDepartmentName({
+      organization_code: user.college_department_organization_code,
+    });
+  }
+  return user;
 }
 
 /**

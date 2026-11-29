@@ -18,8 +18,12 @@ test('registration renders active department names as a required database-backed
     assert.match(sql, /organization_type = 'college_council'/);
     assert.match(sql, /organization_status = 'active'/);
     return [[
-      { id: 6, name: 'College of Arts and Sciences – College Student Council (CAS-CSC)' },
-      { id: 7, name: 'College of Computer Studies – Student Council (CCS-SC)' },
+      { id: 6, organization_code: 'CAS-CSC', name: 'College of Arts and Sciences – College Student Council (CAS-CSC)' },
+      { id: 7, organization_code: 'CCS-SC', name: 'College of Computer Studies – Student Council (CCS-SC)' },
+      { id: 8, organization_code: 'CEA-CSC', name: 'College of Engineering and Architecture – College Student Council (CEA-CSC)' },
+      { id: 9, organization_code: 'CHS-SC', name: 'College of Health Sciences – Student Council (CHS-SC)' },
+      { id: 10, organization_code: 'CTDE-CSC', name: 'College of Technological and Developmental Education – College Student Council (CTDE-CSC)' },
+      { id: 11, organization_code: 'CTHBM-CSC', name: 'College of Tourism, Hospitality and Business Management – College Student Council (CTHBM-CSC)' },
     ], []];
   });
 
@@ -45,7 +49,12 @@ test('registration renders active department names as a required database-backed
   assert.match(html, /<select id="collegeDepartmentId" name="collegeDepartmentId" class="form-input" required>/);
   assert.match(html, /College of Arts and Sciences/);
   assert.match(html, /College of Computer Studies/);
+  assert.match(html, /College of Engineering and Architecture/);
+  assert.match(html, /College of Health Sciences/);
+  assert.match(html, /College of Technological and Developmental Education/);
+  assert.match(html, /College of Tourism, Hospitality and Business Management/);
   assert.match(html, /<option value="7" selected>College of Computer Studies/);
+  assert.doesNotMatch(html, /CAS-CSC|CCS-SC|College Student Council|Student Council/);
 });
 
 test('profile displays the assigned department name on repeated page loads without changing it', async (t) => {
@@ -53,7 +62,7 @@ test('profile displays the assigned department name on repeated page loads witho
   t.mock.method(pool, 'execute', async (sql, params) => {
     queryCount += 1;
     assert.match(sql, /LEFT JOIN organizations department/);
-    assert.match(sql, /department\.name AS college_department_name/);
+    assert.match(sql, /department\.organization_code AS college_department_organization_code/);
     assert.deepEqual(params, [19]);
     return [[{
       id: 19,
@@ -64,6 +73,7 @@ test('profile displays the assigned department name on repeated page loads witho
       email: 'jamie@example.test',
       college_department_id: 6,
       college_department_name: 'School of Education',
+      college_department_organization_code: 'CAS-CSC',
     }], []];
   });
 
@@ -82,7 +92,7 @@ test('profile displays the assigned department name on repeated page loads witho
       csrfToken: 'test-token',
       errors: {},
     });
-    assert.match(html, /value="School of Education" readonly/);
+    assert.match(html, /value="College of Arts and Sciences" readonly/);
   }
   assert.equal(queryCount, 2);
 });

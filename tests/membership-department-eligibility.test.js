@@ -10,7 +10,9 @@ const { submitApplication } = require('../services/membership-application.servic
 function createApplicationConnection({
   organizationId = 6,
   organizationType = 'college_council',
+  organizationCode = 'CAS-CSC',
   departmentId = 6,
+  departmentCode = 'CAS-CSC',
   applicationsOpen = 1,
 } = {}) {
   const writes = [];
@@ -26,7 +28,7 @@ function createApplicationConnection({
         return [[{
           id: organizationId,
           name: 'Test Organization',
-          organization_code: organizationType === 'college_council' ? 'CAS-CSC' : 'SSC',
+          organization_code: organizationType === 'college_council' ? organizationCode : 'SSC',
           organization_type: organizationType,
           organization_status: 'active',
           membership_applications_open: applicationsOpen,
@@ -36,6 +38,7 @@ function createApplicationConnection({
         return [[{
           college_department_id: departmentId,
           active_department_id: departmentId,
+          active_department_code: departmentCode,
         }], []];
       }
       if (sql.includes('SELECT id, membership_status, membership_role FROM organization_members')) return [[], []];
@@ -68,6 +71,26 @@ test('student can apply to the College Council matching their department', async
   assert.equal(fake.writes.filter((entry) => entry.sql.startsWith('INSERT INTO membership_applications')).length, 1);
   assert.equal(fake.committed, true);
   assert.equal(fake.rolledBack, false);
+});
+
+test('CCS students can apply to the CCS council and CAS students can apply to the CAS council', async (t) => {
+  const ccs = createApplicationConnection({
+    organizationId: 5,
+    organizationCode: 'CCS-SC',
+    departmentId: 5,
+    departmentCode: 'CCS-SC',
+  });
+  t.mock.method(pool, 'getConnection', async () => ccs.connection);
+  assert.equal((await submitApplication(5, 88)).status, 'pending');
+
+  const cas = createApplicationConnection({
+    organizationId: 3,
+    organizationCode: 'CAS-CSC',
+    departmentId: 3,
+    departmentCode: 'CAS-CSC',
+  });
+  t.mock.method(pool, 'getConnection', async () => cas.connection);
+  assert.equal((await submitApplication(3, 88)).status, 'pending');
 });
 
 test('mismatched or unassigned students are rejected by the direct application endpoint', async (t) => {
@@ -127,6 +150,20 @@ test('students from all six departments can apply to SSC regardless of departmen
     application.writes.some((entry) => entry.sql.startsWith('INSERT INTO membership_applications')) &&
     application.committed
   ));
+});
+
+test('other organization types are not restricted by College Department', async (t) => {
+  const fake = createApplicationConnection({
+    organizationId: 21,
+    organizationType: 'student_organization',
+    departmentId: 9,
+  });
+  t.mock.method(pool, 'getConnection', async () => fake.connection);
+
+  const result = await submitApplication(21, 88);
+  assert.equal(result.status, 'pending');
+  assert.equal(fake.committed, true);
+  assert.equal(fake.rolledBack, false);
 });
 
 test('organization cards open public pages while application eligibility remains on organization details', async () => {
