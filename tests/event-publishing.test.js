@@ -804,7 +804,6 @@ test('event direct URLs deny other officers while members with event-view access
     if (sql.includes('FROM event_review_history h')) return [[]];
     if (sql.includes('FROM event_collaborators ec')) return [[]];
     if (sql.includes('FROM organization_documents d')) return [[]];
-    if (sql.includes('FROM organization_tasks t')) return [[]];
     if (sql.startsWith('SELECT COUNT(*) AS total FROM organization_members om')) return [[{ total: 0 }]];
     if (sql.includes('SELECT om.id AS membership_id')) return [[]];
     if (sql.includes('SELECT e.id, e.organization_id')) {
@@ -861,7 +860,6 @@ test('event direct URLs deny other officers while members with event-view access
   assert.match(calendar.text, /workspace-shell workspace-shell--calendar/);
   assert.doesNotMatch(calendar.text, /class="workspace-context"/);
   assert.match(calendar.text, /src="\/js\/organization-calendar.js"/);
-  assert.match(calendar.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span>Task Management<\/span>/);
   assert.doesNotMatch(calendar.text, /data-open-event-modal/);
   assert.doesNotMatch(calendar.text, /data-event-edit-dialog/);
   const weekCalendar = await client.get('/organizations/7/calendar?month=2026-11&view=week&week=2026-11-10').set('Accept', 'text/html');
@@ -875,13 +873,11 @@ test('event direct URLs deny other officers while members with event-view access
   const eventsList = await client.get('/organizations/7/events').set('Accept', 'text/html');
   assert.equal(eventsList.status, 200);
   assert.match(eventsList.text, /class="workspace-context"/);
-  assert.match(eventsList.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span>Task Management<\/span>/);
   assert.doesNotMatch(eventsList.text, />Create event</);
 
   membershipRole = 'member';
   const memberCalendar = await client.get('/organizations/7/calendar').set('Accept', 'text/html');
   assert.equal(memberCalendar.status, 200);
-  assert.doesNotMatch(memberCalendar.text, /href="\/organizations\/7\/tasks"[\s\S]*?<span>Task Management<\/span>/);
   membershipRole = 'officer';
 
   const newDraft = await client.get('/organizations/7/events/new').set('Accept', 'application/json');

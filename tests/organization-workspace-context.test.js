@@ -85,8 +85,6 @@ test('Drafts navigation shows the current organization count and hides a zero co
       canManageMinutes: false,
       currentUser: { id: 42 },
       canManageMembers: false,
-      canViewTasks: false,
-      canManageTasks: false,
       organizationWorkspaceContext: { draftCount: 3 },
     },
   };

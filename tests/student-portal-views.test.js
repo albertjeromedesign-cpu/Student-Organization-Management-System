@@ -406,103 +406,6 @@ test('student organization views show the disabled membership state when applica
   assert.doesNotMatch(cardHtml, /Join Organization|Membership Closed|\/organizations\/4\/apply/);
 });
 
-test('organization task assignment options include all active organization members', async () => {
-  const template = path.join(root, 'views', 'organization', 'tasks.ejs');
-  const locals = {
-    organization: { id: 9, name: 'College Student Council' },
-    activeNav: 'workspace-tasks',
-    currentPath: '/organizations/9/tasks',
-    currentUser: { id: 2, permissions: ['organization.task_manage'] },
-    membership: { membership_role: 'president' },
-    canManageTasks: true,
-    canManageMembers: true,
-    canViewActivities: true,
-    canViewEvents: true,
-    canViewTasks: true,
-    canViewDocuments: true,
-    tasks: [{
-      id: 10, title: 'Existing task', description: '', assigned_to: 27,
-      created_by: 2,
-      assignee_name: 'Existing assignee', creator_name: 'Council Governor',
-      priority: 'normal', status: 'todo', dueAtInput: '', event_id: 5,
-      related_event_title: 'Council Orientation', assigned_by_name: 'Task Coordinator',
-    }],
-    members: [
-      { user_id: 2, first_name: 'Council', last_name: 'Governor', membership_role: 'president' },
-      { user_id: 27, first_name: 'Existing', last_name: 'Assignee', membership_role: 'member', can_view_tasks: 0 },
-      { user_id: 28, first_name: 'Eligible', last_name: 'Member', membership_role: 'member', can_view_tasks: 1 },
-    ],
-    totalCount: 1,
-    page: 1,
-    totalPages: 1,
-    filters: { status: '', assignee: '', priority: '' },
-    events: [{ id: 5, title: 'Council Orientation' }],
-    taskValues: { title: '', description: '', dueAt: '', priority: 'normal', assignedTo: '', eventId: '' },
-    taskErrors: {},
-    csrfToken: 'test-token',
-  };
-  const html = await ejs.renderFile(template, locals);
-
-  assert.match(html, /<h2 id="task-create-title">Create Task<\/h2>/);
-  assert.match(html, /data-open-task-modal><svg[\s\S]*?<\/svg>Create Task/);
-  assert.match(html, /action="\/organizations\/9\/tasks" method="POST"/);
-  assert.match(html, /id="task-assignee" name="assignedTo"[^>]*><option value="">Choose an assignee<\/option><option value="2">Council Governor<\/option><option value="27">Existing Assignee<\/option><option value="28">Eligible Member<\/option>/);
-  assert.match(html, /id="task-event" name="eventId"[^>]*><option value="">No related event<\/option><option value="5">Council Orientation<\/option>/);
-  assert.match(html, /<option value="27" selected>Existing Assignee<\/option>/);
-  assert.match(html, /<option value="5" selected>Council Orientation<\/option>/);
-  assert.match(html, /Event: Council Orientation/);
-  assert.match(html, /Assigned by Task Coordinator/);
-
-  const emptyEventsHtml = await ejs.renderFile(template, { ...locals, events: [], tasks: [] });
-  assert.match(emptyEventsHtml, /No events are available for this organization yet\./);
-  assert.match(emptyEventsHtml, /<option value="">No related event<\/option>/);
-
-  const unknownAssignerHtml = await ejs.renderFile(template, {
-    ...locals,
-    tasks: [{ ...locals.tasks[0], assigned_by_name: null }],
-  });
-  assert.match(unknownAssignerHtml, /Assigned by Unknown/);
-
-  const pendingVerificationHtml = await ejs.renderFile(template, {
-    ...locals,
-    tasks: [{ ...locals.tasks[0], status: 'pending_verification', assigned_to: 27 }],
-  });
-  assert.match(pendingVerificationHtml, /For Review/);
-  assert.match(pendingVerificationHtml, /name="action" value="verify"/);
-  assert.match(pendingVerificationHtml, /name="action" value="return"/);
-
-  const selfAssignedHtml = await ejs.renderFile(template, {
-    ...locals,
-    currentUser: { ...locals.currentUser, id: 27 },
-    tasks: [{ ...locals.tasks[0], status: 'pending_verification', assigned_to: 27 }],
-  });
-  assert.match(selfAssignedHtml, /Pending review by Task Coordinator/);
-  assert.doesNotMatch(selfAssignedHtml, /name="action" value="verify"/);
-
-  const revisionHtml = await ejs.renderFile(template, {
-    ...locals,
-    tasks: [{
-      ...locals.tasks[0],
-      status: 'needs_more_work',
-      revision_reason: 'Please correct the room layout.',
-    }],
-  });
-  assert.match(revisionHtml, /Needs Revision/);
-  assert.match(revisionHtml, /Please correct the room layout\./);
-
-  const verifiedHtml = await ejs.renderFile(template, {
-    ...locals,
-    tasks: [{
-      ...locals.tasks[0],
-      status: 'verified_complete',
-      verified_by_name: 'Reviewing Officer',
-      verified_at: new Date('2026-10-20T10:00:00Z'),
-    }],
-  });
-  assert.match(verifiedHtml, /Completed/);
-  assert.match(verifiedHtml, /Approved by Reviewing Officer/);
-});
-
 test('student dashboard renders live metrics, cards, and navigation destinations', async () => {
   const file = path.join(root, 'views', 'student', 'dashboard.ejs');
   const html = await ejs.renderFile(file, {
@@ -698,7 +601,6 @@ test('organization and governance navigation render consistent SVG icons', async
       canManageMembers: false,
       canViewActivities: false,
       canViewEvents: false,
-      canViewTasks: false,
       canViewDocuments: false,
     }
   );

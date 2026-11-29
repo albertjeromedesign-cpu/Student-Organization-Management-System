@@ -37,8 +37,6 @@ function directoryLocals({ members, keyword = '', page = 1, totalPages = 1, tota
     canViewDocuments: false,
     canViewMinutes: false,
     canManageMinutes: false,
-    canViewTasks: false,
-    canManageTasks: false,
     csrfToken: 'test-token',
     members,
     keyword,

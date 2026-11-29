@@ -14,53 +14,13 @@ const INITIAL_ROLES = [
       "Authorized officer representing a recognized student organization",
   },
   {
-    name: "ssc_staff",
-    description:
-      "Supreme Student Council staff member assisting in student affairs",
-  },
-  {
-    name: "ssc_admin",
-    description:
-      "Supreme Student Council administrative officer with oversight responsibilities",
-  },
-  {
     name: "system_admin",
     description:
       "Central IT and system administrator responsible for platform infrastructure",
   },
-  {
-    name: "saso_reviewer",
-    description: "Student Affairs and Services Office proposal reviewer",
-  },
 ];
 
 const DEMO_ORGANIZATIONS = [];
-
-const DEMO_SAMPLE_TASKS = [
-  {
-    title: "DEMO SAMPLE: Confirm workshop facilitators",
-    description:
-      "Confirm student facilitators and collect their workshop availability.",
-    priority: "high",
-    status: "in_progress",
-    dueDaysFromNow: 7,
-  },
-  {
-    title: "DEMO SAMPLE: Prepare project exhibit checklist",
-    description:
-      "Draft a checklist for display tables, power access, and project descriptions.",
-    priority: "normal",
-    status: "todo",
-    dueDaysFromNow: 14,
-  },
-  {
-    title: "DEMO SAMPLE: Review last term activity notes",
-    description: "Review prior planning notes and list items to carry forward.",
-    priority: "low",
-    status: "completed",
-    dueDaysFromNow: -3,
-  },
-];
 
 const DISALLOWED_PROD_PASSWORDS = new Set([
   "admin",
@@ -72,99 +32,12 @@ const DISALLOWED_PROD_PASSWORDS = new Set([
   "cspcorbit",
 ]);
 
-const REVIEWER_DEMO_ACCOUNTS = Object.freeze([
-  {
-    role: "College Council Adviser",
-    organizationCode: "CAS-CSC",
-    username: "cas_csc_adviser",
-    email: "cas_csc_adviser@cspc-orbit.test",
-    firstName: "Demo",
-    lastName: "CAS-CSC Adviser",
-    globalRole: "college_council",
-    membershipRole: "adviser",
-    positionTitle: "Council Adviser",
-    permissions: [],
-  },
-  {
-    role: "College Council Adviser",
-    organizationCode: "CCS-SC",
-    username: "ccs_sc_adviser",
-    email: "ccs_sc_adviser@cspc-orbit.test",
-    firstName: "Demo",
-    lastName: "CCS-SC Adviser",
-    globalRole: "college_council",
-    membershipRole: "adviser",
-    positionTitle: "Council Adviser",
-    permissions: [],
-  },
-  {
-    role: "College Council Adviser",
-    organizationCode: "CEA-CSC",
-    username: "cea_csc_adviser",
-    email: "cea_csc_adviser@cspc-orbit.test",
-    firstName: "Demo",
-    lastName: "CEA-CSC Adviser",
-    globalRole: "college_council",
-    membershipRole: "adviser",
-    positionTitle: "Council Adviser",
-    permissions: [],
-  },
-  {
-    role: "College Council Adviser",
-    organizationCode: "CTDE-CSC",
-    username: "ctde_csc_adviser",
-    email: "ctde_csc_adviser@cspc-orbit.test",
-    firstName: "Demo",
-    lastName: "CTDE-CSC Adviser",
-    globalRole: "college_council",
-    membershipRole: "adviser",
-    positionTitle: "Council Adviser",
-    permissions: [],
-  },
-  {
-    role: "College Council Adviser",
-    organizationCode: "CTHBM-CSC",
-    username: "cthbm_csc_adviser",
-    email: "cthbm_csc_adviser@cspc-orbit.test",
-    firstName: "Demo",
-    lastName: "CTHBM-CSC Adviser",
-    globalRole: "college_council",
-    membershipRole: "adviser",
-    positionTitle: "Council Adviser",
-    permissions: [],
-  },
-  {
-    role: "College Council Adviser",
-    organizationCode: "CHS-SC",
-    username: "chs_sc_adviser",
-    email: "chs_sc_adviser@cspc-orbit.test",
-    firstName: "Demo",
-    lastName: "CHS-SC Adviser",
-    globalRole: "college_council",
-    membershipRole: "adviser",
-    positionTitle: "Council Adviser",
-    permissions: [],
-  },
-  {
-    role: "SASO Reviewer",
-    organizationCode: "SASO",
-    username: "saso_reviewer",
-    email: "saso_reviewer@cspc-orbit.test",
-    firstName: "Demo",
-    lastName: "SASO Reviewer",
-    globalRole: "saso_reviewer",
-    permissions: [],
-  },
-]);
-
 const COLLEGE_COUNCIL_POSITION_PERMISSIONS = Object.freeze({
   governor: [
     "organization.membership_manage",
     "organization.branding_manage",
     "organization.activity_view",
     "organization.event_view",
-    "organization.task_view",
-    "organization.task_manage",
     "organization.document_view",
     "organization.document_manage",
     "organization.activity_create",
@@ -177,7 +50,6 @@ const COLLEGE_COUNCIL_POSITION_PERMISSIONS = Object.freeze({
   vice_governor: [
     "organization.activity_view",
     "organization.event_view",
-    "organization.task_view",
     "organization.document_view",
   ],
   executive_secretary: [
@@ -553,7 +425,8 @@ async function seedSscDemoAccounts(isProduction) {
           );
         }
       }
-      const permissions = COLLEGE_COUNCIL_POSITION_PERMISSIONS[account.positionPermissionSet];
+      const permissions =
+        COLLEGE_COUNCIL_POSITION_PERMISSIONS[account.positionPermissionSet];
       if (!permissions) {
         throw new Error(
           `[seed] No workspace permission set is defined for SSC position ${account.position}.`,
@@ -1405,7 +1278,9 @@ async function alignLegacySscDemoAccount({
 }
 
 async function seedEvents() {
-  console.log("[seed] Event seeding is disabled; events are created through the organization workflow.");
+  console.log(
+    "[seed] Event seeding is disabled; events are created through the organization workflow.",
+  );
 }
 
 async function seedDevelopmentAccounts(isProduction) {

@@ -21,7 +21,6 @@ function csrfProtection(req, res, next) {
     (typeof req.is !== 'function' || req.is('multipart/form-data')) &&
     (
       /^\/organizations\/\d+\/(?:documents\/?|minutes\/?|events\/?|events\/\d+\/update)$/.test(req.path) ||
-      /^\/organizations\/\d+\/my-tasks\/\d+\/update$/.test(req.path) ||
       /^\/organizations\/\d+\/branding\/(?:logo|cover)$/.test(req.path) ||
       /^\/admin\/organizations\/\d+\/branding\/(?:logo|cover)$/.test(req.path) ||
       /^\/account\/profile(?:\/photo)?$/.test(req.path)

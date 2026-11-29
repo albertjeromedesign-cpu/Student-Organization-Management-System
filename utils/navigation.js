@@ -36,7 +36,7 @@ function resolveActiveNav(pathname) {
     if (url.searchParams.get('section') === 'drafts') return 'workspace-event-drafts';
   }
 
-  const workspaceMatch = path.match(/^\/organizations\/\d+\/(workspace|members|applications|calendar|events|tasks|my-tasks|documents|minutes)(?:\/|$)/);
+  const workspaceMatch = path.match(/^\/organizations\/\d+\/(workspace|members|applications|calendar|events|documents|minutes)(?:\/|$)/);
   if (workspaceMatch) return `workspace-${workspaceMatch[1]}`;
 
   return null;

@@ -5,7 +5,6 @@ const ejs = require('ejs');
 const {
   isValidDateTime,
   validateProposal,
-  validateTask,
   toSqlDateTime,
 } = require('../utils/organization-validation');
 const { transitionProposalStatus, intervalsOverlap } = require('../utils/ssc-governance');
@@ -90,16 +89,6 @@ test('proposal workflow administration view renders seeded workflow settings', a
   assert.match(html, /Save workflow/);
 });
 
-test('organization task validation', () => {
-  const validAssigneeAndReviewer = { assignedTo: '66', reviewerId: '55' };
-  assert.equal(validateTask({ ...validAssigneeAndReviewer, title: 'Prepare agenda', priority: 'high' }).isValid, true);
-  assert.equal(validateTask({ ...validAssigneeAndReviewer, title: 'Task', priority: 'urgent' }).isValid, true);
-  assert.equal(validateTask({ ...validAssigneeAndReviewer, title: 'Task', priority: 'medium' }).values.priority, 'normal');
-  assert.equal(validateTask({ title: 'Task', assignedTo: '-1' }).isValid, false);
-  assert.equal(validateTask({ ...validAssigneeAndReviewer, title: 'Task', eventId: 'invalid' }).isValid, false);
-  assert.equal(validateTask({ ...validAssigneeAndReviewer, title: 'Task', eventId: '91' }).isValid, true);
-});
-
 test('organization date helpers reject impossible calendar times and format SQL datetimes', () => {
   assert.equal(isValidDateTime('2026-02-30T10:00'), false);
   assert.equal(isValidDateTime('2026-10-12T24:00'), false);
@@ -140,8 +129,6 @@ test('organization workspace pages render their empty and populated states', asy
     membershipApplicationsOpen: true,
     canViewActivities: false,
     canViewEvents: false,
-    canViewTasks: false,
-    canManageTasks: false,
     canViewDocuments: false,
     canManageDocuments: false,
     canManageBranding: false,
@@ -157,7 +144,6 @@ test('organization workspace pages render their empty and populated states', asy
     ['members', { ...common, members: [{ membership_id: 1, user_id: 1, membership_role: 'officer', position_title: 'Vice Governor', membership_status: 'active', first_name: 'Demo', last_name: 'Member' }], totalCount: 1, keyword: '', pageSize: 20 }],
     ['applications', { ...common, applications: [], totalCount: 0, status: 'pending' }],
     ['proposal-detail', { ...common, proposal: { id: 1, title: 'Proposal', poster_path: null, summary: '', description: '', proposed_location: 'Hall', category: 'General', event_scope: 'organization', proposed_budget: null, responsible_officers: null, current_review_stage: null, ssc_approval_required: 0, proposed_start_at: date, proposed_end_at: date, registration_opens_at: null, registration_closes_at: null, capacity: null, expected_participants: null, objectives: null, requirements: null, creator_name: null, submitted_at: null, status: 'draft' }, currentReviewer: null, participants: [], history: [], complianceItems: [], documentOptions: [] }],
-    ['tasks', { ...common, tasks: [], members: [], totalCount: 0, filters: { status: '', assignee: '', priority: '' }, taskErrors: {}, taskValues: {} }],
     ['documents', { ...common, documents: [{ id: 1, category: null, original_filename: 'archive.pdf', mime_type: 'application/pdf', file_size: 100, visibility: 'organization', uploader_name: null }], documentCategories: [], documentUploadCategories: [], canUploadDocuments: false, maxFileBytes: 10485760 }],
     ['events', { ...common, events: [], canCreateEvent: false, canEditEvent: false, canDeleteEvent: false, canSubmitEvent: false, canCancelEvent: false }],
     ['event-form', { ...common, values: { waitlistEnabled: '1' }, errors: {}, event: null, maxPosterBytes: 5 * 1024 * 1024 }],

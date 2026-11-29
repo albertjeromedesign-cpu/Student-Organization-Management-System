@@ -143,7 +143,6 @@ test('Authentication routes & CSRF protection', async (t) => {
       '/logout',
       '/student/profile',
       '/student/activities/99/feedback',
-      '/organizations/1/tasks',
       '/admin/users',
     ]) {
       const res = await agent.post(destination).send({});

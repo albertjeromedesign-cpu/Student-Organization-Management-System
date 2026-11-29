@@ -29,7 +29,6 @@ const {
   startOfCalendarWeek,
 } = require('../utils/calendar');
 const { isMinutesUploadPosition } = require('../services/organization-workspace-modules.service');
-const { getTaskCalendarEntries, getMembers } = require('../services/organization-workspace.service');
 const { listActiveOrganizations } = require('../services/organization.service');
 const {
   getEventRegistrationPage,
@@ -98,9 +97,6 @@ function baseLocals(req) {
     canViewActivities: permissions.has('organization.activity_view'),
     canViewEvents: permissions.has('organization.event_view'),
     canManageRegistrations: permissions.has('organization.event_view'),
-    canViewTasks: ['officer', 'president'].includes(membershipRole)
-      || permissions.has('organization.task_view'),
-    canManageTasks: ['officer', 'president'].includes(membershipRole) && permissions.has('organization.task_manage'),
     canViewDocuments: ['officer', 'president', 'vice_president', 'secretary', 'treasurer'].includes(membershipRole)
       || permissions.has('organization.document_view'),
     canManageDocuments: ['officer', 'president'].includes(membershipRole) && permissions.has('organization.document_manage'),
@@ -431,29 +427,6 @@ async function showCalendar(req, res, next) {
     )).flat();
     const events = [...new Map(rawEvents.map((event) => [String(event.id), event])).values()]
       .map((event) => ({ ...event, formValues: eventFormValues(event) }));
-    const displayType = ['all', 'events', 'tasks'].includes(req.query.type) ? req.query.type : 'all';
-    const taskStatus = typeof req.query.taskStatus === 'string' ? req.query.taskStatus : '';
-    const taskPriority = typeof req.query.taskPriority === 'string' ? req.query.taskPriority : '';
-    const taskAssignee = typeof req.query.taskAssignee === 'string' ? req.query.taskAssignee : '';
-    const canViewTasks = baseLocals(req).canViewTasks;
-    const membershipRole = req.currentMembership.membership_role;
-    const taskData = canViewTasks
-      ? (await Promise.all(queryMonths.map((queryMonth) => getTaskCalendarEntries(
-        req.currentOrganization.id,
-        {
-          month: queryMonth,
-          status: taskStatus,
-          priority: taskPriority,
-          assignee: taskAssignee,
-          membershipRole,
-          userId: req.currentUser.id,
-        }
-      )))).flat()
-      : [];
-    const taskMemberData = canViewTasks
-      ? await getMembers(req.currentOrganization.id, { membershipStatus: 'active', pageSize: 100 })
-      : { members: [] };
-    const taskAssignees = taskMemberData.members || [];
     const eligibleEventDocuments = isPublicRelationsOfficer(req.currentMembership.position_title)
       ? await getEligibleEventDocuments(req.currentOrganization.id)
       : [];
@@ -476,19 +449,8 @@ async function showCalendar(req, res, next) {
     for (const event of calendarEvents) {
       if (event.calendar_date < eventDateRangeStart) event.calendar_date = eventDateRangeStart;
     }
-    const tasks = taskData
-      .filter((task) => /^\d{4}-\d{2}-\d{2}$/.test(task.calendar_date || ''))
-      .filter((task) => view !== 'week' || (task.calendar_date >= weekStart && task.calendar_date < weekEnd))
-      .map((task) => ({
-        ...task,
-        itemType: 'task',
-        isCompleted: ['completed', 'verified_complete'].includes(task.status),
-      }));
-    const calendarTasks = displayType === 'events' ? [] : tasks;
-    const filteredEvents = displayType === 'tasks' ? [] : calendarEvents;
     const calendarItems = [
-      ...filteredEvents.map((event) => ({ ...event, itemType: 'event' })),
-      ...calendarTasks,
+      ...calendarEvents.map((event) => ({ ...event, itemType: 'event' })),
     ];
     const calendarCells = view === 'week'
       ? buildCalendarWeekCells(weekStart, calendarItems)
@@ -498,13 +460,6 @@ async function showCalendar(req, res, next) {
       ...locals,
       events,
       calendarEvents,
-      tasks,
-      calendarTasks,
-      displayType,
-      taskStatus,
-      taskPriority,
-      taskAssignee,
-      taskAssignees,
       drafts: events.filter((event) => event.status === 'draft'),
       undatedDrafts,
       eligibleEventDocuments,
@@ -531,7 +486,6 @@ async function showCalendar(req, res, next) {
         '/js/event-document-selector.js',
         '/js/event-collaboration.js',
         '/js/organization-calendar.js',
-        ...(canViewTasks ? ['/js/organization-task-details.js'] : []),
       ],
       pageTitle: `Calendar | ${req.currentOrganization.name}`,
     });

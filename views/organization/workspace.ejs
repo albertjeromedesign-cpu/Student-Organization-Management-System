@@ -1,6 +1,4 @@
 <div class="workspace-page workspace-page--with-nav">
-  <% const taskStatusLabels = { todo: 'To Do', in_progress: 'In Progress', pending_verification: 'Pending Validation', verified_complete: 'Completed', needs_more_work: 'Needs Revision', completed: 'Completed', cancelled: 'Cancelled' }; %>
-  <% const taskStatusClasses = { todo: 'todo', in_progress: 'in-progress', pending_verification: 'pending', verified_complete: 'completed', needs_more_work: 'revision', completed: 'completed', cancelled: 'cancelled' }; %>
   <%- include('partials/branding-header', { organization, canManageBranding, brandingAction: canManageBranding ? `/organizations/${organization.id}/branding` : '', brandingReturnTo: `/organizations/${organization.id}/workspace` }) %>
   <header class="bento-card workspace-hero" data-magic-bento-card>
     <div>
@@ -26,29 +24,10 @@
     <article class="bento-card metric-card" data-magic-bento-card><span>Active members</span><strong><%= counts.activeMembers.toLocaleString() %></strong><a href="/organizations/<%= organization.id %>/members">View members</a></article>
     <% if (canManageMembers) { %><article class="bento-card metric-card" data-magic-bento-card><span>Pending applications</span><strong><%= counts.pendingApplications.toLocaleString() %></strong><a href="/organizations/<%= organization.id %>/applications">Review applications</a></article><% } %>
     <article class="bento-card metric-card" data-magic-bento-card><span>Upcoming activities</span><strong><%= counts.upcomingActivities.toLocaleString() %></strong><a href="/student/activities?orgId=<%= organization.id %>">View activities</a></article>
-    <% if (canViewTasks) { %><article class="bento-card metric-card" data-magic-bento-card><span>Open tasks</span><strong><%= counts.openTasks.toLocaleString() %></strong><a href="/organizations/<%= organization.id %>/<%= membership.membership_role === 'member' ? 'my-tasks' : 'tasks' %>">View tasks</a></article><% } %>
     <% if (canViewDocuments) { %><article class="bento-card metric-card" data-magic-bento-card><span>Shared documents</span><strong><%= counts.documents.toLocaleString() %></strong><a href="/organizations/<%= organization.id %>/documents">Browse documents</a></article><% } %>
   </section>
 
   <section class="workspace-grid">
-    <% if (canViewTasks) { %>
-      <article class="bento-card workspace-panel">
-        <div class="workspace-panel__heading"><div><p class="eyebrow">My Work</p><h2>Tasks assigned to me</h2></div><a class="text-link" href="/organizations/<%= organization.id %>/my-tasks">All my tasks</a></div>
-        <% if (myOpenTasks.length) { %>
-          <ul class="workspace-list">
-            <% myOpenTasks.forEach(function(task) { %>
-              <% const priorityKey = String(task.priority || '').toLowerCase(); %>
-              <% const priorityLabel = { critical: 'Critical', urgent: 'Urgent', high: 'High', normal: 'Medium', medium: 'Medium', low: 'Low' }[priorityKey] || task.priority; %>
-              <% const overdue = task.due_at && new Date(task.due_at).getTime() < Date.now(); %>
-              <li class="workspace-task-summary<%= overdue ? ' workspace-task-summary--overdue' : '' %>">
-                <div class="workspace-task-summary__content"><strong><%= task.title %></strong><span><span class="organization-task-priority organization-task-priority--<%= ['critical', 'urgent'].includes(priorityKey) ? 'critical' : ['high', 'normal', 'medium', 'low'].includes(priorityKey) ? priorityKey : 'normal' %>"><span class="organization-task-priority__icon" aria-hidden="true"></span><%= priorityLabel %></span><% if (overdue) { %><span class="organization-task-overdue"><span aria-hidden="true">!</span> Overdue</span><% } %><span><%= task.due_at ? `Due ${task.due_at.toLocaleString()}` : 'No due date' %></span> • Assigned by <%= task.assigned_by_name || 'Unknown' %></span></div>
-                <span class="organization-task-status organization-task-status--<%= taskStatusClasses[task.status] || 'neutral' %>"><%= taskStatusLabels[task.status] || task.status %></span>
-              </li>
-            <% }) %>
-          </ul>
-        <% } else { %><p class="workspace-empty">No open tasks are currently assigned to you.</p><% } %>
-      </article>
-    <% } %>
     <article class="bento-card workspace-panel">
       <div class="workspace-panel__heading"><div><p class="eyebrow">Published schedule</p><h2>Upcoming activities</h2></div></div>
       <% if (upcomingActivities.length) { %>
@@ -59,24 +38,6 @@
         </ul>
       <% } else { %><p class="workspace-empty">No upcoming published activities yet. Events appear after publication with an active Approved Document attached.</p><% } %>
     </article>
-
-    <% if (canViewTasks) { %><article class="bento-card workspace-panel">
-      <div class="workspace-panel__heading"><div><p class="eyebrow">Organization tasks</p><h2>Open tasks</h2></div><a class="text-link" href="/organizations/<%= organization.id %>/<%= membership.membership_role === 'member' ? 'my-tasks' : 'tasks' %>"><%= membership.membership_role === 'member' ? 'My tasks' : 'All tasks' %></a></div>
-      <% if (recentTasks.length) { %>
-        <ul class="workspace-list">
-          <% recentTasks.forEach(function(task) { %>
-            <% const priorityKey = String(task.priority || '').toLowerCase(); %>
-            <% const priorityLabel = { critical: 'Critical', urgent: 'Urgent', high: 'High', normal: 'Medium', medium: 'Medium', low: 'Low' }[priorityKey] || task.priority; %>
-            <% const completed = ['verified_complete', 'completed'].includes(task.status); %>
-            <% const overdue = !completed && task.status !== 'cancelled' && task.due_at && new Date(task.due_at).getTime() < Date.now(); %>
-            <li class="workspace-task-summary<%= completed ? ' workspace-task-summary--completed' : '' %><%= overdue ? ' workspace-task-summary--overdue' : '' %>">
-              <div class="workspace-task-summary__content"><strong><%= task.title %></strong><span><span class="organization-task-priority organization-task-priority--<%= ['critical', 'urgent'].includes(priorityKey) ? 'critical' : ['high', 'normal', 'medium', 'low'].includes(priorityKey) ? priorityKey : 'normal' %>"><span class="organization-task-priority__icon" aria-hidden="true"></span><%= priorityLabel %></span><% if (overdue) { %><span class="organization-task-overdue"><span aria-hidden="true">!</span> Overdue</span><% } %><span><%= task.assignee_name || 'Unassigned' %><% if (task.due_at) { %> • Due <%= task.due_at.toLocaleString() %><% } %> • Assigned by <%= task.assigned_by_name || 'Unknown' %></span></span></div>
-              <span class="organization-task-status organization-task-status--<%= taskStatusClasses[task.status] || 'neutral' %>"><%= taskStatusLabels[task.status] || task.status %></span>
-            </li>
-          <% }) %>
-        </ul>
-      <% } else { %><p class="workspace-empty">There are no open tasks for this organization.</p><% } %>
-    </article><% } %>
 
     <% if (canViewDocuments) { %><article class="bento-card workspace-panel">
       <div class="workspace-panel__heading"><div><p class="eyebrow">Shared records</p><h2>Recent documents</h2></div><a class="text-link" href="/organizations/<%= organization.id %>/documents">All documents</a></div>

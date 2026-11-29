@@ -59,8 +59,6 @@ test('navigation active states follow routes for all portal roles', () => {
     ['/organizations/9/applications', 'workspace-applications'],
     ['/organizations/9/proposals/7', null],
     ['/organizations/9/events/3/edit', 'workspace-events'],
-    ['/organizations/9/tasks', 'workspace-tasks'],
-    ['/organizations/9/my-tasks', 'workspace-my-tasks'],
     ['/organizations/9/documents/3/download', 'workspace-documents'],
   ];
 
@@ -523,7 +521,6 @@ test('organization workspaces and application pages omit the global footer while
     '/organizations/9/events',
     '/organizations/9/calendar',
     '/organizations/9/documents/3/download',
-    '/organizations/9/tasks',
     '/organizations/9/minutes/4',
   ];
   const publicPaths = [
@@ -566,8 +563,6 @@ test('organization workspaces and application pages omit the global footer while
     canViewDocuments: false,
     canViewMinutes: false,
     canManageMinutes: false,
-    canViewTasks: false,
-    canManageTasks: false,
     canManageMembers: false,
     organizationWorkspaceContext: {
       organization: { id: 9, name: 'Test Organization' },
@@ -755,7 +750,6 @@ test('organization workspace navigation groups only working pages and highlights
     canViewActivities: true,
     canViewEvents: true,
     canCreateEvent: true,
-    canViewTasks: true,
     canViewDocuments: true,
     canManageBranding: true,
   };
@@ -786,7 +780,6 @@ test('organization workspace navigation groups only working pages and highlights
     presidentHtml.indexOf('Events &amp; Activities') < presidentHtml.indexOf('Resources')
   );
   assert.doesNotMatch(presidentHtml, /Forms|Planning|\/proposals/);
-  assert.match(presidentHtml, /Task Management/);
   assert.match(presidentHtml, /Resources/);
   assert.match(presidentHtml, /href="\/organizations\/9\/calendar"[\s\S]*?<span>Calendar<\/span>/);
   assert.match(presidentHtml, /href="\/organizations\/9\/workspace"[\s\S]*?<span>Dashboard<\/span>/);
@@ -816,48 +809,22 @@ test('organization workspace navigation groups only working pages and highlights
     currentUser: {
       id: 44,
       roles: ['supreme_student_council', 'ssc_staff'],
-      permissions: ['organization.task_view', 'organization.proposal_view', 'organization.proposal_ssc_stage_review'],
+      permissions: ['organization.proposal_view', 'organization.proposal_ssc_stage_review'],
     },
   });
   assert.doesNotMatch(sscHtml, /site-nav__organization-avatar|data-organization-avatar/);
-  assert.match(sscHtml, /href="\/organizations\/4\/my-tasks"/);
   assert.doesNotMatch(sscHtml, /Governance Overview|href="\/ssc(?:\/|")/);
-
-  const memberTasksHtml = await ejs.renderFile(file, {
-    ...base,
-    membership: { membership_role: 'member' },
-    currentUser: { id: 55, roles: [], permissions: ['organization.task_view'] },
-    canManageMembers: false,
-    canViewTasks: true,
-    activeNav: 'workspace-my-tasks',
-  });
-  assert.match(memberTasksHtml, /href="\/organizations\/9\/my-tasks" aria-current="page"[\s\S]*?<span>My Tasks<\/span>/);
-  assert.doesNotMatch(memberTasksHtml, /Task Management|Organization Management/);
-  assert.equal((memberTasksHtml.match(/href="\/organizations\/9\/my-tasks"/g) || []).length, 1);
-
-  const officerTasksHtml = await ejs.renderFile(file, {
-    ...base,
-    membership: { membership_role: 'officer' },
-    currentUser: { id: 44, roles: [], permissions: ['organization.task_view'] },
-    canManageMembers: false,
-    canViewTasks: true,
-    activeNav: 'workspace-tasks',
-  });
-  assert.doesNotMatch(officerTasksHtml, /Forms|Planning|\/proposals/);
-  assert.match(officerTasksHtml, /href="\/organizations\/9\/my-tasks"[\s\S]*?<span>My Tasks<\/span>/);
-  assert.match(officerTasksHtml, /href="\/organizations\/9\/tasks" aria-current="page"[\s\S]*?<span>Task Management<\/span>/);
 
   const memberHtml = await ejs.renderFile(file, {
     ...base,
     membership: { membership_role: 'member' },
     canManageMembers: false,
     canViewEvents: false,
-    canViewTasks: false,
     canViewDocuments: false,
     canManageBranding: false,
   });
   assert.match(memberHtml, /Org\. Directory/);
-  assert.doesNotMatch(memberHtml, /Membership Applications|Events &amp; Activities|Calendar|Task Management|Resources/);
+  assert.doesNotMatch(memberHtml, /Membership Applications|Events &amp; Activities|Calendar|Task Management|Resources|My Tasks|\/tasks|\/my-tasks/);
   assert.doesNotMatch(memberHtml, /href="\/organizations\/9\/proposals|Forms|Planning/);
 });
 
@@ -886,7 +853,6 @@ test('SSC and College Council share all permission-eligible workspace navigation
     canViewMinutes: true,
     canManageMinutes: true,
     canManageBranding: true,
-    canViewTasks: true,
   };
   const collegeCouncilHtml = await ejs.renderFile(file, {
     ...sharedLocals,
@@ -1033,7 +999,6 @@ test('organization workspace navigation marks exactly the current page', async (
       canManageMembers: true,
       canViewActivities: true,
       canViewEvents: true,
-      canViewTasks: true,
       canViewDocuments: true,
     }
   );
@@ -1061,7 +1026,6 @@ test('navigation destinations resolve to protected portal routes', async (t) => 
     '/organizations/9/members',
     '/organizations/9/applications',
     '/organizations/9/events',
-    '/organizations/9/tasks',
     '/organizations/9/documents',
   ];
 

@@ -117,14 +117,6 @@ router.post('/:organizationId/events/:eventId/submit', requirePublicRelationsOff
 router.post('/:organizationId/events/:eventId/cancel', leadershipAccess, requireUserPermission('organization.event_cancel'), eventController.processCancelEvent);
 router.get('/:organizationId/events/:eventId', requireUserPermission('organization.event_view'), eventController.showEvent);
 
-router.get('/:organizationId/my-tasks', controller.showMyTasks);
-router.post('/:organizationId/my-tasks/:taskId/update', controller.updateMyTask);
-router.get('/:organizationId/tasks', controller.showTasks);
-router.post('/:organizationId/tasks', leadershipAccess, controller.createTask);
-router.get('/:organizationId/tasks/:taskId/history/:historyId/attachments/:attachmentId', controller.downloadTaskAttachment);
-router.post('/:organizationId/tasks/:taskId/delete', leadershipAccess, controller.deleteTask);
-router.post('/:organizationId/tasks/:taskId/update', controller.updateTask);
-
 router.get('/:organizationId/documents', controller.requireDocumentView, controller.showDocuments);
 router.post('/:organizationId/documents', controller.uploadDocument);
 router.get('/:organizationId/documents/:documentId', controller.requireDocumentView, controller.openDocument);

@@ -1,14 +1,4 @@
 const PROPOSAL_STATUSES = new Set(['draft', 'submitted', 'under_review', 'revision_requested', 'approved', 'rejected', 'cancelled']);
-const TASK_STATUSES = new Set([
-  'todo',
-  'in_progress',
-  'pending_verification',
-  'verified_complete',
-  'needs_more_work',
-  'completed',
-  'cancelled',
-]);
-const TASK_PRIORITIES = new Set(['low', 'normal', 'high', 'urgent']);
 const PROPOSAL_WORKFLOW_CATEGORIES = new Set([
   'General',
   'Internal Activity',
@@ -160,41 +150,12 @@ function validateProposal(input) {
   return { values, errors, isValid: Object.keys(errors).length === 0 };
 }
 
-function validateTask(input) {
-  const values = {
-    title: typeof input.title === 'string' ? input.title.trim() : '',
-    description: typeof input.description === 'string' ? input.description.trim() : '',
-    assignedTo: input.assignedTo ? String(input.assignedTo).trim() : '',
-    reviewerId: input.reviewerId ? String(input.reviewerId).trim() : '',
-    eventId: input.eventId ? String(input.eventId).trim() : '',
-    dueAt: typeof input.dueAt === 'string' ? input.dueAt : '',
-    priority: typeof input.priority === 'string' ? (input.priority === 'medium' ? 'normal' : input.priority) : 'normal',
-  };
-  const errors = {};
-  if (!values.title) errors.title = 'Task title is required.';
-  else if (values.title.length > 255) errors.title = 'Task title must be 255 characters or fewer.';
-  if (values.description.length > 5000) errors.description = 'Description must be 5,000 characters or fewer.';
-  if (values.assignedTo && !/^[1-9]\d*$/.test(values.assignedTo)) errors.assignedTo = 'Choose a valid organization member.';
-  if (!values.assignedTo) errors.assignedTo = 'Choose an assignee.';
-  if (values.reviewerId && !/^[1-9]\d*$/.test(values.reviewerId)) errors.reviewerId = 'Choose a valid reviewer.';
-  if (!values.reviewerId) errors.reviewerId = 'Choose a reviewer.';
-  if (values.assignedTo && values.reviewerId && values.assignedTo === values.reviewerId) {
-    errors.reviewerId = 'The assignee cannot review their own work.';
-  }
-  if (values.eventId && !/^[1-9]\d*$/.test(values.eventId)) errors.eventId = 'Choose a valid event.';
-  if (values.dueAt && !isValidDateTime(values.dueAt)) errors.dueAt = 'Enter a valid due date and time.';
-  if (!TASK_PRIORITIES.has(values.priority)) errors.priority = 'Choose a valid priority.';
-  return { values, errors, isValid: Object.keys(errors).length === 0 };
-}
-
 function toSqlDateTime(value) {
   return value ? `${value.replace('T', ' ')}:00` : null;
 }
 
 module.exports = {
   PROPOSAL_STATUSES,
-  TASK_STATUSES,
-  TASK_PRIORITIES,
   PROPOSAL_WORKFLOW_CATEGORIES,
   PROPOSAL_EVENT_SCOPES,
   EVENT_CATEGORIES,
@@ -202,6 +163,5 @@ module.exports = {
   normalizeEventCategory,
   isValidDateTime,
   validateProposal,
-  validateTask,
   toSqlDateTime,
 };

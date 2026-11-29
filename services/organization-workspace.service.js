@@ -172,10 +172,8 @@ async function requireActorPermission(connection, actorId, permissionKey) {
 }
 
 async function getDashboard(organizationId, membershipRole, userId, permissions = []) {
-  const isMember = membershipRole === 'member';
   const permissionSet = new Set(permissions);
   const canManageMembers = membershipRole === 'president' && permissionSet.has('organization.membership_manage');
-  const canViewTasks = LEADERSHIP_ROLES.includes(membershipRole) || permissionSet.has('organization.task_view');
   const canViewDocuments = ORGANIZATION_OFFICER_ROLES.includes(membershipRole)
     || permissionSet.has('organization.document_view');
   const documentVisibility = canSeeLeadershipDocuments(membershipRole) ? 1 : 0;
@@ -190,12 +188,6 @@ async function getDashboard(organizationId, membershipRole, userId, permissions 
       WHERE e.organization_id = ? AND e.status = 'published' AND e.deleted_at IS NULL
         AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
         AND e.end_at >= CURRENT_TIMESTAMP`, [organizationId]),
-    canViewTasks ? pool.execute(
-      `SELECT COUNT(*) AS count FROM organization_tasks
-       WHERE organization_id = ? AND status IN ('todo', 'in_progress', 'pending_verification', 'needs_more_work')
-         AND (? = 0 OR assigned_to = ?)`,
-      [organizationId, isMember ? 1 : 0, userId]
-    ) : emptyCount,
     canViewDocuments ? pool.execute(
       `SELECT COUNT(*) AS count FROM organization_documents
        WHERE organization_id = ? AND archived_at IS NULL AND (visibility = 'organization' OR ? = 1)`,
@@ -209,32 +201,12 @@ async function getDashboard(organizationId, membershipRole, userId, permissions 
        ORDER BY e.start_at ASC LIMIT 5`,
       [organizationId]
     ),
-    canViewTasks ? pool.execute(
-      `SELECT t.id, t.title, t.status, t.priority, t.due_at,
-              CONCAT(u.first_name, ' ', u.last_name) AS assignee_name,
-              CONCAT(ab.first_name, ' ', ab.last_name) AS assigned_by_name
-       FROM organization_tasks t LEFT JOIN users u ON u.id = t.assigned_to
-       LEFT JOIN users ab ON ab.id = t.assigned_by
-       WHERE t.organization_id = ? AND t.status IN ('todo', 'in_progress', 'pending_verification', 'needs_more_work')
-         AND (? = 0 OR t.assigned_to = ?)
-       ORDER BY t.due_at IS NULL, t.due_at ASC, t.updated_at DESC LIMIT 5`,
-      [organizationId, isMember ? 1 : 0, userId]
-    ) : emptyRows,
     canViewDocuments ? pool.execute(
       `SELECT id, original_filename, visibility, updated_at
        FROM organization_documents WHERE organization_id = ? AND archived_at IS NULL
          AND (visibility = 'organization' OR ? = 1)
        ORDER BY updated_at DESC LIMIT 5`,
       [organizationId, documentVisibility]
-    ) : emptyRows,
-    canViewTasks ? pool.execute(
-      `SELECT t.id, t.title, t.status, t.priority, t.due_at,
-              CONCAT(ab.first_name, ' ', ab.last_name) AS assigned_by_name
-       FROM organization_tasks t LEFT JOIN users ab ON ab.id = t.assigned_by
-       WHERE t.organization_id = ? AND t.assigned_to = ?
-         AND t.status IN ('todo', 'in_progress', 'pending_verification', 'needs_more_work')
-       ORDER BY t.due_at IS NULL, t.due_at ASC, t.updated_at DESC LIMIT 5`,
-      [organizationId, userId]
     ) : emptyRows,
   ];
   const results = await Promise.all(queries);
@@ -244,13 +216,10 @@ async function getDashboard(organizationId, membershipRole, userId, permissions 
       activeMembers: count(0),
       pendingApplications: count(1),
       upcomingActivities: count(2),
-      openTasks: count(3),
-      documents: count(4),
+      documents: count(3),
     },
-    upcomingActivities: results[5][0],
-    recentTasks: results[6][0],
-    recentDocuments: results[7][0],
-    myOpenTasks: results[8][0],
+    upcomingActivities: results[4][0],
+    recentDocuments: results[5][0],
   };
 }
 
@@ -1709,12 +1678,6 @@ module.exports = {
   updateMembershipApplicationsStatus,
   reviewApplication,
   getProposal,
-  getTaskPage,
-  getTaskCalendarEntries,
-  saveTask,
-  updateTask,
-  deleteTask,
-  getTaskAttachment,
   listDocuments,
   listPublicOrganizationDocuments,
   getPublicOrganizationDocument,

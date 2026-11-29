@@ -33,18 +33,10 @@
           <a class="workspace-nav__item" href="/organizations/<%= organization.id %>/members"<% if (activeNav === 'workspace-members') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'users' }) %><span>Org. Directory</span></a>
         </div>
 
-        <% if (locals.currentUser && locals.currentUser.id) { %>
-          <div class="workspace-nav__section">
-            <p class="workspace-nav__section-title">My Work</p>
-            <a class="workspace-nav__item" href="/organizations/<%= organization.id %>/my-tasks"<% if (activeNav === 'workspace-my-tasks') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'list-check' }) %><span>My Tasks</span></a>
-          </div>
-        <% } %>
-
-        <% if (locals.canManageMembers || ((locals.canViewTasks || locals.canManageTasks) && membership.membership_role !== 'member')) { %>
+        <% if (locals.canManageMembers) { %>
           <div class="workspace-nav__section">
             <p class="workspace-nav__section-title">Organization Management</p>
             <% if (locals.canManageMembers) { %><a class="workspace-nav__item" href="/organizations/<%= organization.id %>/applications"<% if (activeNav === 'workspace-applications') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'user-plus' }) %><span>Membership Applications</span></a><% } %>
-            <% if ((locals.canViewTasks || locals.canManageTasks) && membership.membership_role !== 'member') { %><a class="workspace-nav__item" href="/organizations/<%= organization.id %>/tasks"<% if (activeNav === 'workspace-tasks') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'list-check' }) %><span>Task Management</span></a><% } %>
           </div>
         <% } %>
       </div>

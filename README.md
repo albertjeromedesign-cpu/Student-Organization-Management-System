@@ -335,7 +335,7 @@ mysql -u root -p < database/migrations/004_organization_workspace.sql
 Get-Content .\database\migrations\004_organization_workspace.sql | mysql -u root -p
 ```
 
-The migration adds `event_proposals`, `proposal_review_history`, `organization_tasks`, and `organization_documents`, and records `004_organization_workspace` in `schema_migrations`. It does not alter or delete Phase 1–3 rows. New installations can use `database/schema.sql`, which includes these tables.
+The migration adds `event_proposals`, `proposal_review_history`, `organization_tasks`, and `organization_documents`, and records `004_organization_workspace` in `schema_migrations`. It preserves historical Task records and does not alter or delete Phase 1–3 rows. New installations can use `database/schema.sql`, which includes these historical tables.
 
 For databases created before categorized public organization documents were introduced, apply the additive category migration after Phase 4:
 
@@ -363,7 +363,7 @@ ORG_DOCUMENT_MAX_BYTES=10485760
 
 The default file limit is 10 MiB (maximum configurable 50 MiB). Organization documents accept PDF, PNG, JPEG, DOC, DOCX, XLS, and XLSX files with matching content signatures. The server generates stored filenames. PDFs and images preview in the browser; office documents and other non-previewable types download as their original bytes. Files, including archived files, live outside `public/` in `private-storage/organization-documents`; protect this directory with operating-system permissions and back it up together with the database. Downloads require an active organization membership. Leadership-only files are visible only to active officers and presidents. Archival hides a file without erasing it.
 
-For local feature checks, seed development data (`npm run db:seed`) or simply start the app in development mode; the bootstrap will create the demo accounts when the database is reachable. Sign in with the documented demo officer account. It has officer permissions only in its seeded organization; use it to test the dashboard, proposals, assigned tasks, and uploads. It cannot assign officer positions or deactivate memberships because those actions require the organization-level `president` position.
+For local feature checks, seed development data (`npm run db:seed`) or simply start the app in development mode; the bootstrap will create the demo accounts when the database is reachable. Sign in with the documented demo officer account. It has officer permissions only in its seeded organization; use it to test the dashboard, proposals, and uploads. It cannot assign officer positions or deactivate memberships because those actions require the organization-level `president` position.
 
 To create a clearly labeled local-only president for manual testing, first back up the database and then promote the seeded demo officer only in the demo organization:
 
@@ -392,7 +392,7 @@ ON DUPLICATE KEY UPDATE membership_role = 'president', membership_status = 'acti
 
 The seeded demo student is the separate applicant. Re-seeding does not reset an already reviewed application; use a new demo applicant for repeat tests.
 
-Proposal, task, member, and document actions are available under `/organizations/:organizationId/`. Membership review, position assignment, and deactivating a member are president-only because this phase does not yet provide a separate delegated-review permission. Proposal submission starts that proposal's configured review stages; proposal review does **not** itself publish an event.
+Proposal, member, and document actions are available under `/organizations/:organizationId/`. Membership review, position assignment, and deactivating a member are president-only because this phase does not yet provide a separate delegated-review permission. Proposal submission starts that proposal's configured review stages; proposal review does **not** itself publish an event.
 
 ### Phase 5: SSC Governance and Proposal Review
 

@@ -275,12 +275,6 @@ async function cleanupDemoData() {
       );
       console.log(`[cleanup] Deleted ${deletedMembers.affectedRows} organization memberships for demo users.`);
 
-      const [deletedTasks] = await connection.execute(
-        `DELETE FROM organization_tasks WHERE created_by IN (${userPlaceholders}) OR assigned_to IN (${userPlaceholders})`,
-        [...demoUserIds, ...demoUserIds]
-      );
-      console.log(`[cleanup] Deleted ${deletedTasks.affectedRows} organization tasks for demo users.`);
-
       // Update audit logs actor to NULL rather than deleting audit history
       const [updatedLogs] = await connection.execute(
         `UPDATE audit_logs SET actor_user_id = NULL WHERE actor_user_id IN (${userPlaceholders})`,
@@ -312,11 +306,6 @@ async function cleanupDemoData() {
     if (obsoleteOrgIds.length > 0) {
       const orgPlaceholders = obsoleteOrgIds.map(() => '?').join(', ');
 
-      // Any remaining tasks under obsolete orgs
-      await connection.execute(
-        `DELETE FROM organization_tasks WHERE organization_id IN (${orgPlaceholders})`,
-        obsoleteOrgIds
-      );
 
       // Any remaining membership applications under obsolete orgs
       await connection.execute(

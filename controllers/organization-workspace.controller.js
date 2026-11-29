@@ -6,7 +6,6 @@ const { randomUUID } = require('crypto');
 const { pool } = require('../config/database');
 const { loadConfig } = require('../config/env');
 const { multipartCsrfProtection } = require('../middleware/csrf');
-const { validateTask } = require('../utils/organization-validation');
 const {
   WorkspaceError,
   getDashboard,
@@ -17,11 +16,6 @@ const {
   updateMembershipApplicationsStatus,
   reviewApplication,
   getProposal,
-  getTaskPage,
-  saveTask,
-  updateTask,
-  deleteTask,
-  getTaskAttachment,
   listDocuments,
   storeDocument,
   getDocumentForDownload,
@@ -68,20 +62,6 @@ const upload = multer({
     callback(null, true);
   },
 });
-const taskSubmissionUpload = multer({
-  limits: { fileSize: config.documents.maxFileBytes, files: 5 },
-  storage: multer.diskStorage({
-    destination: (_req, _file, callback) => callback(null, path.join(config.documents.storagePath, '.uploads')),
-    filename: (_req, _file, callback) => callback(null, randomUUID()),
-  }),
-  fileFilter: (_req, file, callback) => {
-    const extension = path.extname(file.originalname).toLowerCase();
-    if (DOCUMENT_TYPES[extension] !== file.mimetype) {
-      return callback(new WorkspaceError('Upload a supported document with a matching file type.', 400));
-    }
-    callback(null, true);
-  },
-}).array('supportingFiles', 5);
 const meetingMinutesUpload = multer({
   limits: { fileSize: config.documents.maxFileBytes, files: 1 },
   storage: multer.diskStorage({
@@ -128,10 +108,6 @@ function baseLocals(req) {
       || Number(req.currentOrganization.membership_applications_open) === 1,
     canViewEvents: permissions.has('organization.event_view'),
     canCreateEvent: isPublicRelationsOfficer(positionTitle),
-    canViewTasks: ['officer', 'president'].includes(membershipRole) || permissions.has('organization.task_view'),
-    canUpdateAssignedTasks: ['officer', 'president'].includes(membershipRole)
-      || (membershipRole !== 'adviser' && permissions.has('organization.task_view')),
-    canManageTasks: ['officer', 'president'].includes(membershipRole),
     canViewDocuments: ['officer', 'president', 'vice_president', 'secretary', 'treasurer'].includes(membershipRole)
       || permissions.has('organization.document_view'),
     canManageDocuments: ['officer', 'president'].includes(membershipRole) && permissions.has('organization.document_manage'),
@@ -170,8 +146,8 @@ function workspaceContextHref(req, month, date) {
 
 async function loadWorkspaceContext(req, res, next) {
   if (req.method !== 'GET' || req.path.endsWith('.csv')
-      || !/(?:^|\/)(?:workspace|minutes|members|applications|proposals|calendar|events|my-tasks|tasks|documents)(?:\/|$)/.test(req.path)
-      || /\/(?:documents\/\d+(?:\/download)?|minutes\/\d+\/document(?:\/download)?|tasks\/\d+\/history\/\d+\/attachments\/\d+)$/.test(req.path)) {
+      || !/(?:^|\/)(?:workspace|minutes|members|applications|proposals|calendar|events|documents)(?:\/|$)/.test(req.path)
+      || /\/(?:documents\/\d+(?:\/download)?|minutes\/\d+\/document(?:\/download)?)$/.test(req.path)) {
     return next();
   }
 
@@ -269,22 +245,6 @@ function proposalDateTime(value) {
     return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}T${pad(value.getHours())}:${pad(value.getMinutes())}`;
   }
   return String(value).replace(' ', 'T').slice(0, 16);
-}
-
-function taskFormValues(input) {
-  return {
-    action: input.action || '',
-    revisionReason: typeof input.revisionReason === 'string' ? input.revisionReason.trim() : '',
-    title: typeof input.title === 'string' ? input.title.trim() : '',
-    description: typeof input.description === 'string' ? input.description.trim() : '',
-    assignedTo: input.assignedTo || '',
-    reviewerId: input.reviewerId || '',
-    requireFile: input.requireFile === true || input.requireFile === 'on' || input.requireFile === '1',
-    eventId: input.eventId || '',
-    dueAt: typeof input.dueAt === 'string' ? input.dueAt : '',
-    priority: input.priority || 'normal',
-    status: input.status || 'todo',
-  };
 }
 
 function renderError(res, error, req) {
@@ -611,268 +571,6 @@ async function showProposal(req, res, next) {
   }
 }
 
-async function showTasks(req, res, next) {
-  if (req.currentMembership.membership_role === 'member') {
-    return res.redirect(`/organizations/${req.currentOrganization.id}/my-tasks`);
-  }
-  if (
-    !['officer', 'president'].includes(req.currentMembership.membership_role)
-    && !(req.currentUser.permissions || []).includes('organization.task_view')
-  ) {
-    return handleError(req, res, next, new WorkspaceError('Your account does not have permission to view organization tasks.', 403));
-  }
-  try {
-    const result = await getTaskPage(req.currentOrganization.id, {
-      ...req.query,
-      membershipRole: req.currentMembership.membership_role,
-      userId: req.currentUser.id,
-    });
-    result.tasks = result.tasks.map((task) => ({
-      ...task,
-      dueAtInput: proposalDateTime(task.due_at),
-    }));
-    res.renderPage('organization/tasks', {
-      ...baseLocals(req),
-      ...result,
-      taskErrors: {},
-      taskValues: {},
-      extraScripts: ['/js/organization-task-modal.js', '/js/organization-task-details.js'],
-      pageTitle: `Tasks | ${req.currentOrganization.name}`,
-    });
-  } catch (error) {
-    handleError(req, res, next, error);
-  }
-}
-
-async function showMyTasks(req, res, next) {
-  try {
-    const result = await getTaskPage(req.currentOrganization.id, {
-      ...req.query,
-      assignee: String(req.currentUser.id),
-      membershipRole: req.currentMembership.membership_role,
-      userId: req.currentUser.id,
-    });
-    result.tasks = result.tasks.map((task) => ({
-      ...task,
-      dueAtInput: proposalDateTime(task.due_at),
-    }));
-    return res.renderPage('organization/my-tasks', {
-      ...baseLocals(req),
-      ...result,
-      extraScripts: ['/js/organization-task-details.js'],
-      pageTitle: `My Tasks | ${req.currentOrganization.name}`,
-    });
-  } catch (error) {
-    return handleError(req, res, next, error);
-  }
-}
-
-async function processCreateTask(req, res, next) {
-  const input = { ...req.body, reviewerId: req.body.reviewerId || String(req.currentUser.id) };
-  const validation = validateTask(input);
-  if (!validation.isValid) {
-    await cleanupTaskUploads(req);
-    try {
-      const result = await getTaskPage(req.currentOrganization.id, {
-        ...req.query,
-        membershipRole: req.currentMembership.membership_role,
-        userId: req.currentUser.id,
-      });
-      result.tasks = result.tasks.map((task) => ({
-        ...task,
-        dueAtInput: proposalDateTime(task.due_at),
-      }));
-      return res.status(400).renderPage('organization/tasks', {
-        ...baseLocals(req), ...result, taskErrors: validation.errors,
-        taskValues: validation.values,
-        extraScripts: ['/js/organization-task-modal.js', '/js/organization-task-details.js'],
-        pageTitle: `Tasks | ${req.currentOrganization.name}`,
-      });
-    } catch (error) {
-      return next(error);
-    }
-  }
-  try {
-    await saveTask({
-      organizationId: req.currentOrganization.id,
-      actorId: req.currentUser.id,
-      values: validation.values,
-      ipAddress: req.ip,
-      files: req.files || [],
-    });
-    setFlash(req, 'success', 'Task created.');
-    res.redirect(`/organizations/${req.currentOrganization.id}/tasks`);
-  } catch (error) {
-    await cleanupTaskUploads(req);
-    handleError(req, res, next, error);
-  }
-}
-
-function createTask(req, res, next) {
-  return taskSubmissionUpload(req, res, (uploadError) => {
-    if (uploadError) {
-      return cleanupTaskUploads(req)
-        .then(() => handleError(req, res, next, uploadError))
-        .catch(next);
-    }
-    if (!req.is('multipart/form-data')) return processCreateTask(req, res, next);
-    return multipartCsrfProtection(req, res, (csrfError) => {
-      if (csrfError) {
-        return cleanupTaskUploads(req)
-          .then(() => handleError(req, res, next, csrfError))
-          .catch(next);
-      }
-      return processCreateTask(req, res, next);
-    });
-  });
-}
-
-async function updateTaskController(req, res, next) {
-  const taskId = idOr404(req.params.taskId, 'Task');
-  const values = taskFormValues(req.body);
-  const isManager = ['officer', 'president'].includes(req.currentMembership.membership_role);
-  if (['verify', 'return'].includes(values.action)) {
-    try {
-      await updateTask({
-        organizationId: req.currentOrganization.id,
-        taskId,
-        actorId: req.currentUser.id,
-        input: values,
-        ipAddress: req.ip,
-      });
-      setFlash(req, 'success', values.action === 'verify' ? 'Task completion approved.' : 'Revision requested.');
-      return res.redirect(`/organizations/${req.currentOrganization.id}/tasks`);
-    } catch (error) {
-      return handleError(req, res, next, error);
-    }
-  }
-  if (isManager) {
-    const validation = validateTask(values);
-    if (!validation.isValid || ![
-      'todo', 'in_progress', 'pending_verification', 'verified_complete',
-      'needs_more_work', 'completed', 'cancelled',
-    ].includes(values.status)) {
-      setFlash(req, 'error', Object.values(validation.errors)[0] || 'Choose a valid task status.');
-      return res.redirect(`/organizations/${req.currentOrganization.id}/tasks`);
-    }
-  }
-  try {
-    await updateTask({
-      organizationId: req.currentOrganization.id,
-      taskId,
-      actorId: req.currentUser.id,
-      input: values,
-      ipAddress: req.ip,
-    });
-    setFlash(req, 'success', 'Task updated.');
-    res.redirect(`/organizations/${req.currentOrganization.id}/tasks`);
-  } catch (error) {
-    handleError(req, res, next, error);
-  }
-}
-
-async function processMyTaskUpdate(req, res, next) {
-  const status = req.body.status || 'in_progress';
-  const action = req.body.action;
-  if (!['submit', 'save_progress', undefined].includes(action) || !['todo', 'in_progress'].includes(status)) {
-    await cleanupTaskUploads(req);
-    setFlash(req, 'error', 'Choose a valid task status or task action.');
-    return res.redirect(`/organizations/${req.currentOrganization.id}/my-tasks`);
-  }
-  try {
-    const taskId = idOr404(req.params.taskId, 'Task');
-    await updateTask({
-      organizationId: req.currentOrganization.id,
-      taskId,
-      actorId: req.currentUser.id,
-      input: {
-        status,
-        action,
-        completionNote: req.body.completionNote,
-        progressNote: req.body.progressNote,
-      },
-      assignedTaskOnly: true,
-      ipAddress: req.ip,
-      files: req.files || [],
-    });
-    setFlash(req, 'success', action === 'submit' ? 'Task submitted for review.' : 'Task progress saved.');
-    return res.redirect(`/organizations/${req.currentOrganization.id}/my-tasks`);
-  } catch (error) {
-    await cleanupTaskUploads(req);
-    return handleError(req, res, next, error);
-  }
-}
-
-async function cleanupTaskUploads(req) {
-  for (const file of req.files || []) {
-    try {
-      await fs.unlink(file.path);
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-  }
-}
-
-function updateMyTaskController(req, res, next) {
-  return taskSubmissionUpload(req, res, (uploadError) => {
-    if (uploadError) {
-      return cleanupTaskUploads(req)
-        .then(() => handleError(req, res, next, uploadError))
-        .catch(next);
-    }
-    if (!req.is('multipart/form-data')) return processMyTaskUpdate(req, res, next);
-    return multipartCsrfProtection(req, res, (csrfError) => {
-      if (csrfError) {
-        return cleanupTaskUploads(req)
-          .then(() => handleError(req, res, next, csrfError))
-          .catch(next);
-      }
-      return processMyTaskUpdate(req, res, next);
-    });
-  });
-}
-
-async function deleteTaskController(req, res, next) {
-  try {
-    await deleteTask({
-      organizationId: req.currentOrganization.id,
-      taskId: idOr404(req.params.taskId, 'Task'),
-      actorId: req.currentUser.id,
-      ipAddress: req.ip,
-    });
-    setFlash(req, 'success', 'Task deleted.');
-    return res.redirect(`/organizations/${req.currentOrganization.id}/tasks`);
-  } catch (error) {
-    return handleError(req, res, next, error);
-  }
-}
-
-async function downloadTaskAttachment(req, res, next) {
-  try {
-    const attachment = await getTaskAttachment({
-      organizationId: req.currentOrganization.id,
-      taskId: idOr404(req.params.taskId, 'Task'),
-      historyId: idOr404(req.params.historyId, 'Task submission'),
-      attachmentId: idOr404(req.params.attachmentId, 'Attachment'),
-      actorId: req.currentUser.id,
-    });
-    try {
-      await fs.access(attachment.filePath);
-    } catch (error) {
-      if (error.code === 'ENOENT') throw new WorkspaceError('Task attachment not found.', 404);
-      throw error;
-    }
-    return sendDocumentFile(res, next, {
-      filePath: attachment.filePath,
-      filename: attachment.original_filename,
-      mimeType: attachment.mime_type,
-      forceDownload: true,
-    });
-  } catch (error) {
-    return handleError(req, res, next, error);
-  }
-}
-
 async function showDocuments(req, res, next) {
   try {
     const documents = await listDocuments(req.currentOrganization.id, req.currentMembership.membership_role);
@@ -1026,13 +724,6 @@ module.exports = {
   processApplicationReview,
   processMembershipApplicationsStatus,
   showProposal,
-  showTasks,
-  showMyTasks,
-  createTask,
-  updateTask: updateTaskController,
-  updateMyTask: updateMyTaskController,
-  deleteTask: deleteTaskController,
-  downloadTaskAttachment,
   showDocuments,
   requireDocumentView,
   uploadDocument,

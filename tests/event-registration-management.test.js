@@ -345,7 +345,6 @@ test('the mounted Organization Workspace renders the calendar action and serves 
     if (sql.includes('SELECT COUNT(*) AS draft_count')) {
       return [[{ draft_count: 0 }]];
     }
-    if (sql.includes('FROM organization_tasks t')) return [[]];
     if (sql.includes('SELECT COUNT(*) AS total FROM organization_members')) return [[{ total: 0 }]];
     if (sql.includes('SELECT om.id AS membership_id')) return [[]];
     if (sql.includes('FROM events e') && sql.includes('e.deleted_at IS NULL')) {
