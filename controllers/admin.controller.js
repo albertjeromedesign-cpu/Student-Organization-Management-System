@@ -5,6 +5,10 @@ const { createNotification } = require('../services/notification.service');
 const { isEligibleReviewer, resolveStageReviewer, assignmentScope } = require('../services/proposal-approval.service');
 const { GLOBAL_PERMISSION_KEYS, PERMISSION_DETAILS } = require('../config/permission-keys');
 const { removeProfilePhoto } = require('../utils/profile-photo');
+const {
+  getCollegeDepartmentName,
+  listCollegeDepartments,
+} = require('../services/college-department.service');
 
 const VALID_ACCOUNT_STATUSES = ['active', 'pending', 'suspended'];
 const VALID_MEMBERSHIP_ROLES = ['member', 'officer', 'president', 'vice_president', 'secretary', 'treasurer', 'adviser'];
@@ -103,13 +107,15 @@ async function getUserFull(userId) {
 
   const currentPermissions = await fetchUserPermissionKeys(userId);
   const [departmentRows] = await pool.execute(
-    `SELECT name FROM organizations WHERE id = ?`,
+    `SELECT name, organization_code FROM organizations WHERE id = ?`,
     [user.college_department_id]
   );
 
   return {
     ...user,
-    college_department_name: departmentRows[0]?.name || null,
+    college_department_name: getCollegeDepartmentName({
+      organization_code: departmentRows[0]?.organization_code,
+    }),
     roles: roleRows,
     roleNames: roleRows.map((row) => row.name),
     memberships: membershipRows,
@@ -620,11 +626,7 @@ async function showUser(req, res, next) {
     }
 
     const [orgRows] = await pool.execute('SELECT id, organization_code, name FROM organizations ORDER BY name');
-    const [collegeDepartmentRows] = await pool.execute(
-      `SELECT id, organization_code, name FROM organizations
-       WHERE organization_type = 'college_council' AND organization_status = 'active'
-       ORDER BY name`
-    );
+    const collegeDepartmentRows = await listCollegeDepartments();
     const [councilAffiliations] = await pool.execute(
       `SELECT DISTINCT o.id
        FROM organization_members om

@@ -229,10 +229,6 @@ function collegeCouncilDemoPasswordEnv(organization, position) {
   return `SEED_DEMO_COLLEGE_COUNCIL_${organization.usernameCode.toUpperCase()}_${position.key.toUpperCase()}_PASSWORD`;
 }
 
-function reviewerDemoPasswordEnv(account) {
-  return `SEED_DEMO_REVIEWER_${account.username.toUpperCase()}_PASSWORD`;
-}
-
 function sscDemoPasswordEnv(account) {
   const accountKey = account.email
     .split("@")[0]
@@ -249,7 +245,6 @@ const DEMO_PASSWORD_ENV_VARS = [
       collegeCouncilDemoPasswordEnv(organization, position),
     ),
   ),
-  ...REVIEWER_DEMO_ACCOUNTS.map(reviewerDemoPasswordEnv),
 ];
 
 function getDemoAccountPassword(environmentVariable, accountLabel) {
@@ -947,253 +942,6 @@ async function seedCollegeCouncilPositionAccounts(isProduction) {
   return result;
 }
 
-async function seedReviewerDemoAccounts(isProduction) {
-  if (isProduction) {
-    console.log(
-      "[seed] Production environment detected: skipping adviser and SASO demo accounts.",
-    );
-    return { created: 0, alreadyPresent: 0, conflicts: 0 };
-  }
-
-  const [columns] = await pool.execute(
-    `SELECT TABLE_NAME, COLUMN_NAME
-     FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE()
-       AND ((TABLE_NAME = 'users' AND COLUMN_NAME = 'username')
-         OR (TABLE_NAME = 'organization_members' AND COLUMN_NAME = 'position_title'))`,
-  );
-  const availableColumns = new Set(
-    columns.map((column) => `${column.TABLE_NAME}.${column.COLUMN_NAME}`),
-  );
-  if (
-    !availableColumns.has("users.username") ||
-    !availableColumns.has("organization_members.position_title")
-  ) {
-    throw new Error(
-      "[seed] Apply database/migrations/015_college_council_position_accounts.sql before seeding reviewer demo accounts.",
-    );
-  }
-
-  await pool.execute(
-    `INSERT IGNORE INTO roles (name, description)
-     VALUES ('saso_reviewer', 'Student Affairs and Services Office proposal reviewer')`,
-  );
-  const organizationCodes = COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.map(
-    (organization) => organization.code,
-  );
-  const [organizations] = await pool.execute(
-    `SELECT id, organization_code, organization_type, organization_status
-     FROM organizations WHERE organization_code IN (${organizationCodes.map(() => "?").join(",")})`,
-    organizationCodes,
-  );
-  const organizationByCode = new Map(
-    organizations.map((organization) => [
-      organization.organization_code,
-      organization,
-    ]),
-  );
-  const missingOrganizations = organizationCodes.filter((code) => {
-    const organization = organizationByCode.get(code);
-    return (
-      !organization ||
-      organization.organization_type !== "college_council" ||
-      organization.organization_status !== "active"
-    );
-  });
-  if (missingOrganizations.length) {
-    throw new Error(
-      `[seed] Expected active college-council organization records were not found: ${missingOrganizations.join(", ")}.`,
-    );
-  }
-
-  const [roleRows] = await pool.execute(
-    "SELECT id, name FROM roles WHERE name IN ('college_council', 'saso_reviewer')",
-  );
-  const roleIds = new Map(roleRows.map((role) => [role.name, Number(role.id)]));
-  const missingRoles = ["college_council", "saso_reviewer"].filter(
-    (name) => !roleIds.has(name),
-  );
-  if (missingRoles.length)
-    throw new Error(
-      `[seed] Required reviewer demo account roles are missing: ${missingRoles.join(", ")}.`,
-    );
-
-  const result = { created: 0, alreadyPresent: 0, conflicts: 0 };
-  for (const account of REVIEWER_DEMO_ACCOUNTS) {
-    const organization =
-      account.organizationCode === "SASO"
-        ? null
-        : organizationByCode.get(account.organizationCode);
-    const organizationId = organization ? Number(organization.id) : null;
-    const connection = await pool.getConnection();
-    try {
-      await connection.beginTransaction();
-      const [identityRows] = await connection.execute(
-        `SELECT id, username, first_name, last_name, email, account_status
-         FROM users WHERE username = ? OR email = ? FOR UPDATE`,
-        [account.username, account.email],
-      );
-      if (identityRows.length) {
-        const existing = identityRows[0];
-        const [membershipRows] = await connection.execute(
-          `SELECT o.organization_code, om.membership_role, om.position_title, om.membership_status
-           FROM organization_members om
-           INNER JOIN organizations o ON o.id = om.organization_id
-           WHERE om.user_id = ? ORDER BY o.organization_code`,
-          [existing.id],
-        );
-        const [existingRoleRows] = await connection.execute(
-          `SELECT r.name FROM user_roles ur
-           INNER JOIN roles r ON r.id = ur.role_id
-           WHERE ur.user_id = ? ORDER BY r.name`,
-          [existing.id],
-        );
-        const [permissionRows] = await connection.execute(
-          "SELECT permission_key FROM user_permissions WHERE user_id = ? ORDER BY permission_key",
-          [existing.id],
-        );
-        const expectedMembership = organization
-          ? [
-              {
-                organization_code: account.organizationCode,
-                membership_role: account.membershipRole,
-                position_title: account.positionTitle,
-                membership_status: "active",
-              },
-            ]
-          : [];
-        const expectedPermissions = [...account.permissions].sort();
-        const actualPermissions = permissionRows
-          .map((row) => row.permission_key)
-          .sort();
-        const isExpectedAccount =
-          identityRows.length === 1 &&
-          existing.username === account.username &&
-          existing.email === account.email &&
-          existing.first_name === account.firstName &&
-          existing.last_name === account.lastName &&
-          existing.account_status === "active" &&
-          JSON.stringify(membershipRows) ===
-            JSON.stringify(expectedMembership) &&
-          JSON.stringify(existingRoleRows.map((row) => row.name)) ===
-            JSON.stringify([account.globalRole]) &&
-          JSON.stringify(actualPermissions) ===
-            JSON.stringify(expectedPermissions);
-        await connection.rollback();
-        const outcome = isExpectedAccount ? "alreadyPresent" : "conflicts";
-        result[outcome] += 1;
-        console.log(
-          `[seed] ${isExpectedAccount ? "Verified existing; password preserved" : "Conflict; left unchanged"} reviewer demo account ${account.username}.`,
-        );
-        continue;
-      }
-
-      if (organization) {
-        const [positionRows] = await connection.execute(
-          `SELECT u.username FROM organization_members om
-           INNER JOIN users u ON u.id = om.user_id
-           WHERE om.organization_id = ?
-             AND (om.membership_role = 'adviser' OR om.position_title = ?)
-           LIMIT 1 FOR UPDATE`,
-          [organizationId, account.positionTitle],
-        );
-        if (positionRows.length) {
-          await connection.rollback();
-          result.conflicts += 1;
-          console.warn(
-            `[seed] Adviser position conflict in ${account.organizationCode}; existing membership was not modified.`,
-          );
-          continue;
-        }
-      }
-
-      const passwordEnv = reviewerDemoPasswordEnv(account);
-      const password = getDemoAccountPassword(passwordEnv, account.username);
-      if (!password) {
-        await connection.rollback();
-        continue;
-      }
-      const passwordHash = await hashPassword(password);
-      const [userResult] = await connection.execute(
-        `INSERT INTO users (username, first_name, last_name, email, password_hash, account_status)
-         VALUES (?, ?, ?, ?, ?, 'active')`,
-        [
-          account.username,
-          account.firstName,
-          account.lastName,
-          account.email,
-          passwordHash,
-        ],
-      );
-      const userId = Number(userResult.insertId);
-      await connection.execute(
-        "INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)",
-        [userId, roleIds.get(account.globalRole)],
-      );
-      if (organization) {
-        await connection.execute(
-          `INSERT INTO organization_members
-             (organization_id, user_id, membership_role, position_title, membership_status, joined_at)
-           VALUES (?, ?, ?, ?, 'active', CURRENT_TIMESTAMP)`,
-          [
-            organizationId,
-            userId,
-            account.membershipRole,
-            account.positionTitle,
-          ],
-        );
-      }
-      for (const permission of account.permissions) {
-        await connection.execute(
-          `INSERT INTO user_permissions (user_id, permission_key, granted_by, granted_at)
-           VALUES (?, ?, NULL, CURRENT_TIMESTAMP)`,
-          [userId, permission],
-        );
-      }
-      await logAuditEvent({
-        actorUserId: userId,
-        action: "demo.organization_account.seeded",
-        targetType: "user",
-        targetId: userId,
-        details: {
-          username: account.username,
-          organizationCode: account.organizationCode,
-          role: account.role,
-          permissions: account.permissions,
-        },
-        connection,
-      });
-      await connection.commit();
-      result.created += 1;
-      console.log(`[seed] Created reviewer demo account ${account.username}.`);
-    } catch (error) {
-      try {
-        await connection.rollback();
-      } catch (rollbackError) {
-        throw new AggregateError(
-          [error, rollbackError],
-          `Could not roll back reviewer demo account seed for ${account.username}.`,
-        );
-      }
-      if (error.code === "ER_DUP_ENTRY") {
-        result.conflicts += 1;
-        console.warn(
-          `[seed] Identity or adviser-position conflict for ${account.username}; no existing record was modified.`,
-        );
-        continue;
-      }
-      throw error;
-    } finally {
-      connection.release();
-    }
-  }
-
-  console.log(
-    `[seed] Adviser and SASO reviewer demo accounts: ${JSON.stringify(result)}.`,
-  );
-  return result;
-}
-
 async function alignLegacySscDemoAccount({
   account,
   userId,
@@ -1414,7 +1162,6 @@ async function ensureDevelopmentBootstrap(configOverride) {
   await seedCouncilOrganizations();
   await seedCouncilAccounts(false);
   await seedCollegeCouncilPositionAccounts(false);
-  await seedReviewerDemoAccounts(false);
   await seedOrganizations();
   await seedSscDemoAccounts(false);
   await seedEvents();
@@ -1435,7 +1182,6 @@ async function main() {
     await seedCouncilOrganizations();
     await seedCouncilAccounts(config.isProduction);
     await seedCollegeCouncilPositionAccounts(config.isProduction);
-    await seedReviewerDemoAccounts(config.isProduction);
     await seedOrganizations();
     await seedSscDemoAccounts(config.isProduction);
     await seedEvents();
@@ -1465,9 +1211,7 @@ module.exports = {
   seedCouncilOrganizations,
   seedCouncilAccounts,
   seedCollegeCouncilPositionAccounts,
-  seedReviewerDemoAccounts,
   seedSscDemoAccounts,
-  REVIEWER_DEMO_ACCOUNTS,
   SSC_DEMO_ACCOUNTS,
   COLLEGE_COUNCIL_DEMO_ORGANIZATIONS,
   COLLEGE_COUNCIL_POSITIONS,
@@ -1476,7 +1220,6 @@ module.exports = {
   seedEvents,
   seedDevelopmentAccounts,
   seedDevelopmentSampleData,
-  DEMO_SAMPLE_TASKS,
   seedAdminUser,
   main,
 };

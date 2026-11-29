@@ -4,7 +4,6 @@ const {
   COLLEGE_COUNCIL_DEMO_ORGANIZATIONS,
   COLLEGE_COUNCIL_POSITION_PERMISSIONS,
   COLLEGE_COUNCIL_POSITIONS,
-  REVIEWER_DEMO_ACCOUNTS,
   SSC_DEMO_ACCOUNTS,
   seedCollegeCouncilPositionAccounts,
 } = require('../database/seed');
@@ -30,10 +29,7 @@ function allDemoPasswordEnvNames() {
       (position) => collegePasswordEnv(organization, position),
     ),
   );
-  const reviewerNames = REVIEWER_DEMO_ACCOUNTS.map(
-    (account) => `SEED_DEMO_REVIEWER_${account.username.toUpperCase()}_PASSWORD`,
-  );
-  return [...sscNames, ...collegeNames, ...reviewerNames];
+  return [...sscNames, ...collegeNames];
 }
 
 let originalDemoEnvironment;

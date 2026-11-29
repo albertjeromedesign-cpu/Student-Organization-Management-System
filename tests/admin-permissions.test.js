@@ -29,8 +29,8 @@ test('user detail controller supplies shared account statuses and renders the cu
     }
     if (sql.includes('FROM organization_members')) return [[], []];
     if (sql.includes('FROM user_permissions WHERE user_id')) return [[], []];
-    if (sql.includes('SELECT name FROM organizations WHERE id = ?')) return [[], []];
-    if (sql.includes("organization_type = 'college_council'")) return [[{ id: 6, name: 'School of Education' }], []];
+    if (sql.includes('SELECT name, organization_code FROM organizations WHERE id = ?')) return [[{ name: 'CAS Council', organization_code: 'CAS-CSC' }], []];
+    if (sql.includes("organization_type = 'college_council'")) return [[{ id: 6, organization_code: 'CCS-SC', name: 'College of Computer Studies – Student Council (CCS-SC)' }], []];
     if (sql.includes('SELECT DISTINCT o.id')) return [[], []];
     if (sql === 'SELECT id, organization_code, name FROM organizations ORDER BY name') return [[], []];
     if (sql === 'SELECT id, name, description FROM roles ORDER BY name') {
