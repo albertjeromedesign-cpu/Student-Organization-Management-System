@@ -1,17 +1,17 @@
 const { pool } = require('../config/database');
+const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
 
 /**
- * Retrieves official verified participation and attendance records for the student.
- * Note: Only authorized attendance sources populate event_attendance.
- * Unattended registrations or waitlist entries are NEVER counted as verified participation.
+ * Retrieves events for which the student has the valid participation action.
  */
-async function getUserVerifiedParticipation(userId) {
+async function getUserParticipation(userId) {
+  const safeUserId = Number.parseInt(userId, 10);
+  if (!Number.isInteger(safeUserId) || safeUserId <= 0) {
+    throw new TypeError('A valid authenticated user identifier is required.');
+  }
+
   const sql = `
     SELECT
-      ea.id,
-      ea.attendance_status,
-      ea.checked_in_at,
-      ea.created_at AS verified_at,
       e.id AS event_id,
       e.title AS event_title,
       e.slug AS event_slug,
@@ -20,15 +20,28 @@ async function getUserVerifiedParticipation(userId) {
       e.location,
       e.category,
       o.name AS organization_name,
-      o.organization_code
-    FROM event_attendance ea
-    INNER JOIN events e ON e.id = ea.event_id
+      o.organization_code,
+      CASE
+        WHEN e.registration_required = 1 THEN 'Registered'
+        ELSE 'Interested'
+      END AS participation_status
+    FROM events e
     INNER JOIN organizations o ON o.id = e.organization_id
-    WHERE ea.user_id = ?
-    ORDER BY e.start_at DESC
+    LEFT JOIN event_registrations er
+      ON er.event_id = e.id AND er.user_id = ? AND er.status = 'registered'
+    LEFT JOIN event_interests ei
+      ON ei.event_id = e.id AND ei.user_id = ?
+    WHERE e.deleted_at IS NULL
+      AND e.status IN ('published', 'completed')
+      AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
+      AND (
+        (e.registration_required = 1 AND er.id IS NOT NULL)
+        OR (e.registration_required = 0 AND ei.id IS NOT NULL)
+      )
+    ORDER BY e.start_at DESC, e.id DESC
   `;
 
-  const [rows] = await pool.execute(sql, [userId]);
+  const [rows] = await pool.execute(sql, [safeUserId, safeUserId]);
   return rows;
 }
 
@@ -45,7 +58,7 @@ async function getCompletedParticipationCount(userId) {
 }
 
 module.exports = {
-  getUserVerifiedParticipation,
+  getUserParticipation,
   getCompletedParticipationCount,
 };
 

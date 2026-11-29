@@ -109,14 +109,17 @@ test('student portal views render their populated and empty states', async () =>
     ['notifications', { ...common, notifications: [{ id: 2, type: 'account_update', title: 'Profile updated', message: 'Your profile was updated.', created_at: date, read_at: null }], totalCount: 1, unreadCount: 1, page: 1, totalPages: 1 }],
     ['notifications', { ...common, notifications: [], totalCount: 0, unreadCount: 0, page: 1, totalPages: 1 }],
     ['profile', { ...common, user: { firstName: 'Test', middleName: '', lastName: 'Student', studentId: '', email: 'test@cspc.edu.ph' }, errors: {} }],
-    ['participation', { ...common, participationRecords: [{ event_id: 10, event_title: 'Campus workshop', organization_name: 'Test Organization', organization_code: 'TEST_ORG', attendance_status: 'present', category: 'Academic', location: 'Academic Hall', start_at: date, checked_in_at: date }] }],
+    ['participation', { ...common, participationRecords: [
+      { event_id: 10, event_title: 'Campus workshop', organization_name: 'Test Organization', organization_code: 'TEST_ORG', participation_status: 'Registered', category: 'Academic', location: 'Academic Hall', start_at: date },
+      { event_id: 11, event_title: 'Open campus gathering', organization_name: 'Test Organization', organization_code: 'TEST_ORG', participation_status: 'Interested', category: 'Social', location: 'Main Lawn', start_at: date },
+    ] }],
     ['participation', { ...common, participationRecords: [] }],
   ];
 
   for (const [view, locals] of pages) {
     const file = path.join(root, 'views', 'student', `${view}.ejs`);
     const html = await ejs.renderFile(file, locals);
-    assert.match(html, /Test Organization|Campus workshop|Profile updated|No events available yet|No activities found|No applications yet|all caught up|No verified attendance yet|My profile/);
+    assert.match(html, /Test Organization|Campus workshop|Profile updated|No events available yet|No activities found|No applications yet|all caught up|No events in your participation list yet|My profile/);
     if (view === 'activities' && locals.events.length === 0) {
       assert.match(html, /No events available yet/);
     }
@@ -268,6 +271,16 @@ test('student portal views render their populated and empty states', async () =>
       assert.match(anonymousNoRegistrationHtml, /No Registration Required/);
       assert.match(anonymousNoRegistrationHtml, /Sign in to mark as Interested/);
       assert.doesNotMatch(anonymousNoRegistrationHtml, /action="\/student\/activities\/10\/register"/);
+    }
+    if (view === 'participation') {
+      if (locals.participationRecords.length) {
+        assert.match(html, /<span class="pill">Registered<\/span>/);
+        assert.match(html, /<span class="pill">Interested<\/span>/);
+        assert.equal((html.match(/<article class="bento-card workspace-panel">/g) || []).length, 2);
+      } else {
+        assert.match(html, /No events in your participation list yet/);
+      }
+      assert.doesNotMatch(html, /attendance|checked in/i);
     }
     if (view === 'organizations') {
       assert.match(html, /href="\/student\/organizations\/4">View Organization<\/a>/);

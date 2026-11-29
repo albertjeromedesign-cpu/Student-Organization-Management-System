@@ -1,13 +1,13 @@
 const {
-  getUserVerifiedParticipation,
+  getUserParticipation,
 } = require('../services/participation.service');
 
 async function showParticipation(req, res, next) {
   try {
-    const participationRecords = await getUserVerifiedParticipation(req.currentUser.id);
+    const participationRecords = await getUserParticipation(req.currentUser.id);
 
     res.renderPage('student/participation', {
-      pageTitle: 'My Participation History',
+      pageTitle: 'My Participation',
       activeNav: 'participation',
       extraStyles: ['/css/organization.css'],
       participationRecords,
