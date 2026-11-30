@@ -41,76 +41,41 @@ function resolvePostLoginRedirect(rawReturnTo, roles = [], memberships = []) {
       : "/admin";
   }
 
-  if (requestedDestination && !/^\/ssc(?:[/?]|$)/.test(requestedDestination)) {
-    return requestedDestination;
+  const isStudent = roleNames.includes("student");
+  const activeMemberships = memberships.filter(
+    (membership) =>
+      membership.membership_status === "active" &&
+      membership.organization_status === "active" &&
+      [
+        "member",
+        "officer",
+        "president",
+        "adviser",
+        "vice_president",
+        "secretary",
+        "treasurer",
+      ].includes(membership.membership_role),
+  );
+  const isSscDestination =
+    requestedDestination && /^\/ssc(?:[/?]|$)/.test(requestedDestination);
+
+  if (isSscDestination) {
+    const sscMembership = activeMemberships.find(
+      (membership) => membership.organization_code === "SSC",
+    );
+    if (sscMembership) {
+      return `/organizations/${sscMembership.organization_id}/workspace`;
+    }
+    return isStudent ? "/student/dashboard" : "/";
   }
 
-  const isStudent = roleNames.includes("student");
-  const isSscRole = ["ssc_staff", "ssc_admin", "supreme_student_council"].some(
-    (role) => roleNames.includes(role),
-  );
-  const hasOrganizationRole =
-    isSscRole ||
-    roleNames.some((role) =>
-      ["organization_officer", "college_council", "campus_council"].includes(
-        role,
-      ),
-    );
-  const activeWorkspace =
-    (isStudent || hasOrganizationRole) &&
-    memberships.find(
-      (membership) =>
-        membership.membership_status === "active" &&
-        membership.organization_status === "active" &&
-        (!isSscRole || membership.organization_code === "SSC") &&
-        [
-          "member",
-          "officer",
-          "president",
-          "adviser",
-          "vice_president",
-          "secretary",
-          "treasurer",
-        ].includes(membership.membership_role),
-    );
+  if (requestedDestination) return requestedDestination;
+
+  const activeWorkspace = activeMemberships[0];
   if (activeWorkspace) {
     return `/organizations/${activeWorkspace.organization_id}/workspace`;
   }
   if (isStudent) return "/student/dashboard";
-
-  if (requestedDestination && !/^\/ssc(?:[/?]|$)/.test(requestedDestination)) {
-    return requestedDestination;
-  }
-
-  if (
-    ["ssc_staff", "ssc_admin", "supreme_student_council"].some((role) =>
-      roleNames.includes(role),
-    )
-  ) {
-    const activeSscWorkspace = memberships.find(
-      (membership) =>
-        membership.organization_code === "SSC" &&
-        membership.membership_status === "active" &&
-        membership.organization_status === "active" &&
-        ["member", "officer", "president", "adviser"].includes(
-          membership.membership_role,
-        ),
-    );
-    if (activeSscWorkspace)
-      return `/organizations/${activeSscWorkspace.organization_id}/workspace`;
-    return "/";
-  }
-  if (
-    roleNames.some((role) =>
-      ["college_council", "campus_council"].includes(role),
-    )
-  ) {
-    const activeMembership = memberships.find(
-      (membership) => membership.membership_status === "active",
-    );
-    if (activeMembership)
-      return `/organizations/${activeMembership.organization_id}/workspace`;
-  }
   return "/student/profile";
 }
 
@@ -328,22 +293,12 @@ async function processLogin(req, res, next) {
         if (saveError) return next(saveError);
         // Determine post-login dashboard based on role
         const { getUserMemberships } = require("../services/user.service");
-        let memberships = [];
-        if (
-          roles.some((role) =>
-            [
-              "student",
-              "organization_officer",
-              "college_council",
-              "campus_council",
-              "ssc_staff",
-              "ssc_admin",
-              "supreme_student_council",
-            ].includes(role.name),
-          )
-        ) {
-          memberships = await getUserMemberships(user.id);
-        }
+        const hasMembershipRole = roles.some((role) =>
+          ["student", "organization_member"].includes(role.name),
+        );
+        const memberships = hasMembershipRole
+          ? await getUserMemberships(user.id)
+          : [];
 
         const redirectUrl = resolvePostLoginRedirect(
           returnTo,
@@ -697,17 +652,10 @@ async function processGoogleCallback(req, res, next) {
           ) {
             return res.redirect("/student/profile?complete=1");
           }
-          const memberships = roles.some((role) =>
-            [
-              "student",
-              "organization_officer",
-              "college_council",
-              "campus_council",
-              "ssc_staff",
-              "ssc_admin",
-              "supreme_student_council",
-            ].includes(role.name),
-          )
+          const hasMembershipRole = roles.some((role) =>
+            ["student", "organization_member"].includes(role.name),
+          );
+          const memberships = hasMembershipRole
             ? await getUserMemberships(user.id)
             : [];
           return res.redirect(

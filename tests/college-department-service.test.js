@@ -60,10 +60,16 @@ test('legacy backfill maps council affiliation, randomizes students and SSC acco
       if (sql.includes('SELECT r.name')) {
         if (params[0] === 3) return [[{ name: 'student' }], []];
         if (params[0] === 4) return [[{ name: 'system_admin' }], []];
-        if (params[0] === 5) return [[{ name: 'college_council' }, { name: 'student' }], []];
-        if (params[0] === 6) return [[{ name: 'ssc_staff' }], []];
+        if (params[0] === 5) return [[{ name: 'organization_member' }, { name: 'student' }], []];
+        if (params[0] === 6) return [[{ name: 'organization_member' }, { name: 'student' }], []];
       }
-      if (sql.includes('o.organization_code = \'SSC\'')) return [[], []];
+      if (sql.includes("o.organization_type = 'college_council'")) {
+        return params[0] === 5 ? [[{ 1: 1 }], []] : [[], []];
+      }
+      if (sql.includes("permission_key = 'organization.proposal_saso_review'")) return [[], []];
+      if (sql.includes("o.organization_code = 'SSC'")) {
+        return params[0] === 6 ? [[{ 1: 1 }], []] : [[], []];
+      }
       if (sql.startsWith('UPDATE users SET college_department_id')) {
         updates.push({ id: params[1], departmentId: params[0] });
         return [{ affectedRows: 1 }, []];

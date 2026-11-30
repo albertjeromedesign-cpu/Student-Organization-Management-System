@@ -94,18 +94,16 @@ async function isEligibleReviewer(
   }
 
   if (stage === 'ssc' || stage === 'ssc_policy') {
-    const [roles] = await executor.execute(
+    const [memberships] = await executor.execute(
       `SELECT 1
-       FROM user_roles ur
-       INNER JOIN roles r ON r.id = ur.role_id
-       INNER JOIN organization_members om ON om.user_id = ur.user_id
-         AND om.membership_status = 'active'
+       FROM organization_members om
        INNER JOIN organizations ssc ON ssc.id = om.organization_id
          AND ssc.organization_code = 'SSC' AND ssc.organization_status = 'active'
-       WHERE ur.user_id = ? AND r.name IN ('ssc_staff', 'ssc_admin') LIMIT 1`,
+       WHERE om.user_id = ? AND om.membership_status = 'active'
+       LIMIT 1`,
       [userId]
     );
-    if (!roles.length) return false;
+    if (!memberships.length) return false;
   }
 
   if (stage === 'ssc') {

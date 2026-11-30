@@ -173,7 +173,7 @@ Get-Content .\database\migrations\044_event_evaluation_details.sql | mysql -u ro
 
 ### 5. Seed Initial Data (Roles & Development Accounts)
 
-Seed the five system roles, fictional demo organizations, and the optional bootstrap administrator:
+Seed the three system roles, organization records, and the optional bootstrap administrator:
 
 ```bash
 npm run db:seed
@@ -181,113 +181,54 @@ npm run db:seed
 
 What the seed script does:
 
-1. Creates the five system roles if missing: `student`, `organization_officer`, `ssc_staff`, `ssc_admin`, `system_admin`.
-2. Creates fictional demo organizations: `DEMO_CSPS`, `DEMO_JEC`, `DEMO_SSC`.
-3. In development (`NODE_ENV=development`), provisions the ten SSC position accounts and the 60 college-council position accounts listed below. College-council accounts are not created in production.
+1. Creates only `student`, `organization_member`, and `system_admin` as system roles.
+2. Uses the existing SSC and six college-council organization records.
+3. In non-production environments, provisions 10 designated accounts for each council. It skips these accounts in production.
 4. If `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` are present, provisions the initial `system_admin`.
-5. Rerunning `npm run db:seed` is designed to be idempotent and will not silently promote accounts.
+5. Requires exactly one active academic year for each council before assigning yearly officer positions; it does not invent or select an academic year.
+6. Keeps organization positions separate from system roles and does not grant individual organization permissions.
 
 ### Demo Accounts and Login Credentials
 
-For local development, apply the database schema and required migrations, then run `npm run db:seed` from the project root. On an existing database that already has the earlier migrations, apply migration `015_college_council_position_accounts.sql` before seeding:
+For local development, apply the database schema and required migrations, configure one active academic year for each council, then run `npm run db:seed` from the project root. The seeder aborts its account transaction if a council is missing, inactive, or has zero or multiple active academic years.
 
-```bash
-mysql -u <database-user> -p cspc_orbit < database/migrations/015_college_council_position_accounts.sql
-```
-
-The migration only adds nullable username/position columns and their unique indexes; it does not recreate tables or alter existing account data. For a fresh install, use the updated `database/schema.sql` instead. Sign in at [http://localhost:3000/login](http://localhost:3000/login) (the default `PORT`; substitute your configured port if different). These are development-only credentials. Demo accounts are not provisioned in production. Listed passwords are set when the seed creates an account; they may not match an account that already existed or whose password was changed.
+All 70 accounts use the shared development password `OrbitDemo#2026!`. Passwords are stored as bcrypt hashes through the project's password helper. Rerunning the seed reconciles only recognized designated accounts, preserves unrelated accounts, and fails on identity conflicts. Sign in at [http://localhost:3000/login](http://localhost:3000/login) (the default `PORT`; substitute your configured port if different).
 
 #### SSC Position Demo Accounts
 
-All ten accounts belong to the seeded **Supreme Student Council** organization (`SSC`) and use the shared development-only password `SSCdemo123!` when initially created.
+All ten accounts belong to the existing **Supreme Student Council** organization (`SSC`).
 
-| Position                            | Sign-in account                      | Initial demo password |
-| ----------------------------------- | ------------------------------------ | --------------------- |
-| SSC President                       | `ssc.president@cspc-orbit.test`      | `SSCdemo123!`         |
-| Vice President for Internal Affairs | `ssc.vp.internal@cspc-orbit.test`    | `SSCdemo123!`         |
-| Vice President for External Affairs | `ssc.vp.external@cspc-orbit.test`    | `SSCdemo123!`         |
-| Executive Secretary                 | `ssc.secretary@cspc-orbit.test`      | `SSCdemo123!`         |
-| Chief Finance Officer               | `ssc.finance@cspc-orbit.test`        | `SSCdemo123!`         |
-| Deputy Finance Officer              | `ssc.deputy.finance@cspc-orbit.test` | `SSCdemo123!`         |
-| Audit Commissioner                  | `ssc.audit@cspc-orbit.test`          | `SSCdemo123!`         |
-| Business Manager                    | `ssc.business@cspc-orbit.test`       | `SSCdemo123!`         |
-| Public Relations Officer            | `ssc.pro@cspc-orbit.test`            | `SSCdemo123!`         |
-| Chief Ethical Standards Officer     | `ssc.ethics@cspc-orbit.test`         | `SSCdemo123!`         |
-
-Global SSC roles grant entry to the SSC dashboard. Governance actions additionally require an explicit permission and an active organization-specific governance scope. Newly created SSC development accounts receive the same least-privilege workspace grants as the corresponding College Council offices; legacy seeded SSC accounts are aligned once only when their identity, role, active SSC membership, and previously unset office title all match the seed definition. That one-time alignment adds grants and records an audit event; it does not remove existing grants or alter governance scopes, passwords, or roles. Other accounts are left unchanged. An office title alone does not grant capabilities. Position permissions are documented in the [role-permission matrix](./docs/role-permission-matrix.md).
-
-The project has one maintained [role-permission matrix](./docs/role-permission-matrix.md). It documents the SSC and college-council demo positions, organization officers, students, Super Admin, action-level default grants, and modules that are not implemented. Permissions are assigned per account rather than inherited from a configurable position template; refer to the matrix for that limitation and the current admin controls.
+| Position                            | Sign-in email                         |
+| ----------------------------------- | ------------------------------------- |
+| SSC President                       | `ssc.president@my.cspc.edu.ph`        |
+| VP for Internal Affairs             | `ssc.vp.internal@my.cspc.edu.ph`      |
+| VP for External Affairs             | `ssc.vp.external@my.cspc.edu.ph`      |
+| Executive Secretary                 | `ssc.secretary@my.cspc.edu.ph`       |
+| Chief Finance Officer               | `ssc.finance@my.cspc.edu.ph`          |
+| Deputy Finance Officer              | `ssc.deputy.finance@my.cspc.edu.ph`   |
+| Audit Commissioner                  | `ssc.audit@my.cspc.edu.ph`            |
+| Business Manager                    | `ssc.business@my.cspc.edu.ph`         |
+| Public Relations Officer            | `ssc.pro@my.cspc.edu.ph`              |
+| Chief Ethical Standards Officer     | `ssc.ethics@my.cspc.edu.ph`           |
 
 #### College Council Position Demo Accounts
 
-The development seed creates ten accounts for each existing organization `CAS-CSC`, `CCS-SC`, `CEA-CSC`, `CTDE-CSC`, `CTHBM-CSC`, and `CHS-SC`; it does not create or duplicate organization records. The table lists all 60 sign-in usernames and their matching email addresses. Both username and email can be used to sign in. Every row uses the shared initial password `CollegeCouncilDemo2026!` when the seed creates the account. Rerunning the seed never resets an existing password, so an account whose password was changed may no longer use the listed initial password.
+The email prefix identifies the council. Each address is `<prefix>.<position>@my.cspc.edu.ph`.
 
-| Council | Position                        | Username                                  | Email                                                     | Initial demo password     |
-| ------- | ------------------------------- | ----------------------------------------- | --------------------------------------------------------- | ------------------------- |
-| CAS-CSC | Governor                        | `cas_csc_governor`                        | `cas_csc_governor@cspc-orbit.test`                        | `CollegeCouncilDemo2026!` |
-| CAS-CSC | Vice Governor                   | `cas_csc_vice_governor`                   | `cas_csc_vice_governor@cspc-orbit.test`                   | `CollegeCouncilDemo2026!` |
-| CAS-CSC | Executive Secretary             | `cas_csc_executive_secretary`             | `cas_csc_executive_secretary@cspc-orbit.test`             | `CollegeCouncilDemo2026!` |
-| CAS-CSC | Deputy Secretary                | `cas_csc_deputy_secretary`                | `cas_csc_deputy_secretary@cspc-orbit.test`                | `CollegeCouncilDemo2026!` |
-| CAS-CSC | Chief Finance Officer           | `cas_csc_chief_finance_officer`           | `cas_csc_chief_finance_officer@cspc-orbit.test`           | `CollegeCouncilDemo2026!` |
-| CAS-CSC | Deputy Finance Officer          | `cas_csc_deputy_finance_officer`          | `cas_csc_deputy_finance_officer@cspc-orbit.test`          | `CollegeCouncilDemo2026!` |
-| CAS-CSC | Auditor                         | `cas_csc_auditor`                         | `cas_csc_auditor@cspc-orbit.test`                         | `CollegeCouncilDemo2026!` |
-| CAS-CSC | Business Manager                | `cas_csc_business_manager`                | `cas_csc_business_manager@cspc-orbit.test`                | `CollegeCouncilDemo2026!` |
-| CAS-CSC | Public Relations Officer        | `cas_csc_public_relations_officer`        | `cas_csc_public_relations_officer@cspc-orbit.test`        | `CollegeCouncilDemo2026!` |
-| CAS-CSC | Chief Ethical Standards Officer | `cas_csc_chief_ethical_standards_officer` | `cas_csc_chief_ethical_standards_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
+| Council | Email prefix |
+| ------- | ------------ |
+| CAS-CSC | `cas.csc` |
+| CCS-SC | `ccs.sc` |
+| CEA-CSC | `cea.csc` |
+| CTDE-CSC | `ctde.csc` |
+| CTHBM-CSC | `cthbm.csc` |
+| CHS-SC | `chs.sc` |
 
-| CCS-SC | Governor | `ccs_sc_governor` | `ccs_sc_governor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CCS-SC | Vice Governor | `ccs_sc_vice_governor` | `ccs_sc_vice_governor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CCS-SC | Executive Secretary | `ccs_sc_executive_secretary` | `ccs_sc_executive_secretary@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CCS-SC | Deputy Secretary | `ccs_sc_deputy_secretary` | `ccs_sc_deputy_secretary@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CCS-SC | Chief Finance Officer | `ccs_sc_chief_finance_officer` | `ccs_sc_chief_finance_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CCS-SC | Deputy Finance Officer | `ccs_sc_deputy_finance_officer` | `ccs_sc_deputy_finance_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CCS-SC | Auditor | `ccs_sc_auditor` | `ccs_sc_auditor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CCS-SC | Business Manager | `ccs_sc_business_manager` | `ccs_sc_business_manager@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CCS-SC | Public Relations Officer | `ccs_sc_public_relations_officer` | `ccs_sc_public_relations_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CCS-SC | Chief Ethical Standards Officer | `ccs_sc_chief_ethical_standards_officer` | `ccs_sc_chief_ethical_standards_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
+Each council has these ten positions (the position text is also the email suffix, with spaces changed to periods):
 
-| CEA-CSC | Governor | `cea_csc_governor` | `cea_csc_governor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CEA-CSC | Vice Governor | `cea_csc_vice_governor` | `cea_csc_vice_governor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CEA-CSC | Executive Secretary | `cea_csc_executive_secretary` | `cea_csc_executive_secretary@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CEA-CSC | Deputy Secretary | `cea_csc_deputy_secretary` | `cea_csc_deputy_secretary@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CEA-CSC | Chief Finance Officer | `cea_csc_chief_finance_officer` | `cea_csc_chief_finance_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CEA-CSC | Deputy Finance Officer | `cea_csc_deputy_finance_officer` | `cea_csc_deputy_finance_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CEA-CSC | Auditor | `cea_csc_auditor` | `cea_csc_auditor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CEA-CSC | Business Manager | `cea_csc_business_manager` | `cea_csc_business_manager@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CEA-CSC | Public Relations Officer | `cea_csc_public_relations_officer` | `cea_csc_public_relations_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CEA-CSC | Chief Ethical Standards Officer | `cea_csc_chief_ethical_standards_officer` | `cea_csc_chief_ethical_standards_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
+`governor`, `vice.governor`, `executive.secretary`, `deputy.secretary`, `chief.finance.officer`, `deputy.finance.officer`, `auditor`, `business.manager`, `public.relations.officer`, `chief.ethical.standards.officer`.
 
-| CTDE-CSC | Governor | `ctde_csc_governor` | `ctde_csc_governor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTDE-CSC | Vice Governor | `ctde_csc_vice_governor` | `ctde_csc_vice_governor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTDE-CSC | Executive Secretary | `ctde_csc_executive_secretary` | `ctde_csc_executive_secretary@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTDE-CSC | Deputy Secretary | `ctde_csc_deputy_secretary` | `ctde_csc_deputy_secretary@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTDE-CSC | Chief Finance Officer | `ctde_csc_chief_finance_officer` | `ctde_csc_chief_finance_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTDE-CSC | Deputy Finance Officer | `ctde_csc_deputy_finance_officer` | `ctde_csc_deputy_finance_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTDE-CSC | Auditor | `ctde_csc_auditor` | `ctde_csc_auditor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTDE-CSC | Business Manager | `ctde_csc_business_manager` | `ctde_csc_business_manager@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTDE-CSC | Public Relations Officer | `ctde_csc_public_relations_officer` | `ctde_csc_public_relations_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTDE-CSC | Chief Ethical Standards Officer | `ctde_csc_chief_ethical_standards_officer` | `ctde_csc_chief_ethical_standards_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-
-| CTHBM-CSC | Governor | `cthbm_csc_governor` | `cthbm_csc_governor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTHBM-CSC | Vice Governor | `cthbm_csc_vice_governor` | `cthbm_csc_vice_governor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTHBM-CSC | Executive Secretary | `cthbm_csc_executive_secretary` | `cthbm_csc_executive_secretary@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTHBM-CSC | Deputy Secretary | `cthbm_csc_deputy_secretary` | `cthbm_csc_deputy_secretary@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTHBM-CSC | Chief Finance Officer | `cthbm_csc_chief_finance_officer` | `cthbm_csc_chief_finance_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTHBM-CSC | Deputy Finance Officer | `cthbm_csc_deputy_finance_officer` | `cthbm_csc_deputy_finance_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTHBM-CSC | Auditor | `cthbm_csc_auditor` | `cthbm_csc_auditor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTHBM-CSC | Business Manager | `cthbm_csc_business_manager` | `cthbm_csc_business_manager@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTHBM-CSC | Public Relations Officer | `cthbm_csc_public_relations_officer` | `cthbm_csc_public_relations_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CTHBM-CSC | Chief Ethical Standards Officer | `cthbm_csc_chief_ethical_standards_officer` | `cthbm_csc_chief_ethical_standards_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CHS-SC | Governor | `chs_sc_governor` | `chs_sc_governor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CHS-SC | Vice Governor | `chs_sc_vice_governor` | `chs_sc_vice_governor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CHS-SC | Executive Secretary | `chs_sc_executive_secretary` | `chs_sc_executive_secretary@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CHS-SC | Deputy Secretary | `chs_sc_deputy_secretary` | `chs_sc_deputy_secretary@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CHS-SC | Chief Finance Officer | `chs_sc_chief_finance_officer` | `chs_sc_chief_finance_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CHS-SC | Deputy Finance Officer | `chs_sc_deputy_finance_officer` | `chs_sc_deputy_finance_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CHS-SC | Auditor | `chs_sc_auditor` | `chs_sc_auditor@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CHS-SC | Business Manager | `chs_sc_business_manager` | `chs_sc_business_manager@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CHS-SC | Public Relations Officer | `chs_sc_public_relations_officer` | `chs_sc_public_relations_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
-| CHS-SC | Chief Ethical Standards Officer | `chs_sc_chief_ethical_standards_officer` | `chs_sc_chief_ethical_standards_officer@cspc-orbit.test` | `CollegeCouncilDemo2026!` |
+College council accounts use the matching council organization as their college department. All 70 accounts receive active membership and an approved membership application, plus a position assignment in that organization's active academic-year directory. Their system roles are `student` and `organization_member`; organization offices are not system roles, and this seed adds no individual organization permissions.
 
 ### Adviser and SASO Reviewer Demo Credentials
 
@@ -323,7 +264,7 @@ Event records are created through the organization event workflow and read from 
 
 ### Phase 4: Organization Workspace
 
-The organization workspace uses the existing active `organization_members` records for authorization. Global `organization_officer` roles alone do not grant organization access. Seeded demo officers are organization-scoped; the workspace does not add global roles or automatically promote users.
+The organization workspace uses active `organization_members` records for authorization. The `organization_member` system role is synchronized from active membership; organization positions remain organization-specific and are not system roles.
 
 Apply the Phase 4 forward-only, repeatable migration to an existing database (run from the project root):
 
@@ -363,34 +304,7 @@ ORG_DOCUMENT_MAX_BYTES=10485760
 
 The default file limit is 10 MiB (maximum configurable 50 MiB). Organization documents accept PDF, PNG, JPEG, DOC, DOCX, XLS, and XLSX files with matching content signatures. The server generates stored filenames. PDFs and images preview in the browser; office documents and other non-previewable types download as their original bytes. Files, including archived files, live outside `public/` in `private-storage/organization-documents`; protect this directory with operating-system permissions and back it up together with the database. Downloads require an active organization membership. Leadership-only files are visible only to active officers and presidents. Archival hides a file without erasing it.
 
-For local feature checks, seed development data (`npm run db:seed`) or simply start the app in development mode; the bootstrap will create the demo accounts when the database is reachable. Sign in with the documented demo officer account. It has officer permissions only in its seeded organization; use it to test the dashboard, proposals, and uploads. It cannot assign officer positions or deactivate memberships because those actions require the organization-level `president` position.
-
-To create a clearly labeled local-only president for manual testing, first back up the database and then promote the seeded demo officer only in the demo organization:
-
-```sql
-UPDATE organization_members om
-JOIN users u ON u.id = om.user_id
-JOIN organizations o ON o.id = om.organization_id
-SET om.membership_role = 'president'
-WHERE u.email = 'officer.demo@cspc.edu.ph'
-  AND o.organization_code = 'DEMO_CSPS'
-  AND om.membership_status = 'active';
-```
-
-This does not grant or change a global role. Do not run this demonstration update against real organization accounts. Use the organization's authorized appointment and succession policy for real leadership assignments.
-
-To test the president-only application queue with the seeded pending `DEMO_JEC` application, create a president membership for the seeded officer **only in a local demo database**:
-
-```sql
-INSERT INTO organization_members (organization_id, user_id, membership_role, membership_status, joined_at)
-SELECT o.id, u.id, 'president', 'active', CURRENT_TIMESTAMP
-FROM organizations o
-JOIN users u ON u.email = 'officer.demo@cspc.edu.ph'
-WHERE o.organization_code = 'DEMO_JEC'
-ON DUPLICATE KEY UPDATE membership_role = 'president', membership_status = 'active';
-```
-
-The seeded demo student is the separate applicant. Re-seeding does not reset an already reviewed application; use a new demo applicant for repeat tests.
+For local feature checks, seed development data (`npm run db:seed`) after configuring one active academic year for every council. Demo officers receive active memberships and canonical system roles, but no individual organization permissions are granted by this seed. Use the application's authorized organization workflows to change real memberships or leadership assignments; do not manually promote demo accounts in a shared database.
 
 Proposal, member, and document actions are available under `/organizations/:organizationId/`. Membership review, position assignment, and deactivating a member are president-only because this phase does not yet provide a separate delegated-review permission. Proposal submission starts that proposal's configured review stages; proposal review does **not** itself publish an event.
 
@@ -408,21 +322,26 @@ Get-Content .\database\migrations\005_ssc_governance.sql | mysql -u root -p
 
 The migration adds configured academic periods, explicit reviewer-to-organization governance scopes, proposal compliance records, and proposal academic-period references. It does not publish approved proposals or create events. New installations can use `database/schema.sql`.
 
-Only accounts with a current `ssc_staff` or `ssc_admin` global role **and** an active row in `ssc_governance_scopes` can enter the governance workspace. System administrators are not automatically proposal reviewers. An authorized database administrator must apply institutional appointment and scope decisions. For example, after the role is assigned through the approved process, an authorized DBA can scope the reviewer to a specific organization:
+SSC-stage reviewers require an active SSC membership, the specific stage permission, and an active row in `ssc_governance_scopes`. System administrators are not automatically proposal reviewers. An authorized administrator must apply institutional appointment, permission, and scope decisions. For example, after the reviewer has been appointed and granted the required permission, an authorized DBA can scope the reviewer to a specific organization:
 
 ```sql
 INSERT INTO ssc_governance_scopes (user_id, organization_id, granted_by)
 SELECT reviewer.id, organization.id, grantor.id
 FROM users reviewer
-JOIN user_roles ur ON ur.user_id = reviewer.id
-JOIN roles r ON r.id = ur.role_id AND r.name IN ('ssc_staff', 'ssc_admin')
-JOIN organizations o ON o.organization_code = 'DEMO_CSPS'
+JOIN organization_members ssc_membership
+  ON ssc_membership.user_id = reviewer.id
+ AND ssc_membership.membership_status = 'active'
+JOIN organizations ssc
+  ON ssc.id = ssc_membership.organization_id
+ AND ssc.organization_code = 'SSC'
+ AND ssc.organization_status = 'active'
+JOIN organizations o ON o.organization_code = 'CAS-CSC'
 JOIN users grantor ON grantor.email = 'authorized.admin@cspc.edu.ph'
 WHERE reviewer.email = 'appointed.reviewer@cspc.edu.ph'
 ON DUPLICATE KEY UPDATE scope_status = 'active', granted_by = VALUES(granted_by);
 ```
 
-Replace the demo organization and example addresses with institutionally approved values; do not grant a global role or scope solely for testing against real accounts. Scope rows are organization-specific and can be deactivated by an authorized DBA by setting `scope_status = 'inactive'`.
+Replace the example organization and addresses with institutionally approved values; do not grant a global role or scope solely for testing against real accounts. Scope rows are organization-specific and can be deactivated by an authorized DBA by setting `scope_status = 'inactive'`.
 
 Configure real academic-period dates only after confirmation from CSPC. Proposals are assigned to a period automatically on submission only when their complete activity dates fall within exactly one configured period; otherwise, they appear as unassigned. Overlapping period configuration is rejected at proposal submission. Replace every placeholder below with verified values before running the statement:
 
@@ -666,7 +585,7 @@ The test suite covers:
 | **Unauthenticated Protection** | Open incognito window and visit `/student/profile`                                  | Redirected to `/login?returnTo=%2Fstudent%2Fprofile`.                                                                                                                                                                             |
 | **CSRF Protection**            | Submit POST `/login` or authenticated POST `/logout` with missing `_csrf`           | Returns HTTP 403 Forbidden ("Session Expired or Invalid").                                                                                                                                                                        |
 | **Sign Out**                   | Click "Sign Out" on the profile page                                                | Sends POST `/logout`, clears the session-only cookie, and destroys the server session. Open tabs are sent to sign-in; reopening or refreshing protected pages requires authentication, and protected responses are not cacheable. |
-| **Officer Isolation (Dev)**    | Sign in as `officer.demo@cspc.edu.ph` and visit `/dev/organizations/1/officer-test` | Authorized (officer in DEMO_CSPS). Visiting `/dev/organizations/2/officer-test` returns 403 Forbidden (not an officer in DEMO_JEC).                                                                                               |
+| **Demo Officer Membership**   | Run `npm run db:seed` in a non-production environment with one active year per council | The 70 designated accounts have active memberships and yearly positions in their assigned councils; no organization permissions are granted by the demo seed. |
 
 ---
 

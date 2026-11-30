@@ -53,6 +53,7 @@ function createAssignedSscReviewConnection({ failOn = null } = {}) {
       }
       if (sql.includes('FROM users u')) return [[{ id: params[0] }]];
       if (sql.includes('FROM user_roles ur')) return [[{ id: 1 }]];
+      if (sql.includes('INNER JOIN organizations ssc')) return [[{ id: 1 }]];
       if (sql.includes('FROM ssc_governance_scopes s')) return [[{ id: 1 }]];
       if (sql.includes('FROM user_permissions')) return [[{ id: 1 }]];
       if (sql.includes('FROM organization_members')) return [[]];
@@ -190,7 +191,7 @@ test('submission derives SSC approval only from authorized category and event-sc
   assert.equal(submissionUpdates[2][2], 1);
 });
 
-test('SSC stage eligibility requires SSC role, active SSC membership, exact permission, scope, and no organization conflict', async () => {
+test('SSC stage eligibility requires active SSC membership, exact permission, scope, and no organization conflict', async () => {
   const makeExecutor = ({
     activeUser = true,
     sscRoleAndMembership = true,
@@ -204,13 +205,15 @@ test('SSC stage eligibility requires SSC role, active SSC membership, exact perm
       if (sql.includes('FROM proposal_stage_assignments')) {
         return [[{ assignment_scope: 'global:ssc', primary_user_id: 88, alternate_user_id: null }]];
       }
-      if (sql.includes('FROM user_roles ur')) return [sscRoleAndMembership ? [{ id: 1 }] : []];
+      if (sql.includes('INNER JOIN organizations ssc')) return [sscRoleAndMembership ? [{ id: 1 }] : []];
       if (sql.includes('FROM ssc_governance_scopes s')) {
         const hasScope = sql.includes('AND s.organization_id = ?') ? hasProposalScope : hasAnyScope;
         return [hasScope ? [{ id: 1 }] : []];
       }
       if (sql.includes('FROM user_permissions')) return [hasPermission ? [{ id: 1 }] : []];
-      if (sql.includes('FROM organization_members')) return [organizationConflict ? [{ id: 1 }] : []];
+      if (sql.includes("membership_role IN ('officer', 'president')")) {
+        return [organizationConflict ? [{ id: 1 }] : []];
+      }
       return [[]];
     },
   });
@@ -237,11 +240,11 @@ test('SSC stage eligibility requires SSC role, active SSC membership, exact perm
   assert.equal(await isEligibleReviewer(makeExecutor(), 2, 'ssc', 7, 'primary', 2), false);
 });
 
-test('SSC policy reviewer requires its explicit permission and active SSC role and membership', async () => {
+test('SSC policy reviewer requires its explicit permission and active SSC membership', async () => {
   const makeExecutor = ({ sscRoleAndMembership = true, hasPermission = true } = {}) => ({
     execute: async (sql) => {
       if (sql.includes('FROM users u')) return [[{ id: 88 }]];
-      if (sql.includes('FROM user_roles ur')) return [sscRoleAndMembership ? [{ id: 1 }] : []];
+      if (sql.includes('INNER JOIN organizations ssc')) return [sscRoleAndMembership ? [{ id: 1 }] : []];
       if (sql.includes('FROM user_permissions')) return [hasPermission ? [{ id: 1 }] : []];
       return [[]];
     },

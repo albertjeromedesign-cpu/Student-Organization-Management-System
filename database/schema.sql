@@ -54,6 +54,11 @@ CREATE TABLE IF NOT EXISTS `roles` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+INSERT IGNORE INTO `roles` (`name`, `description`) VALUES
+  ('student', 'Student member of the CSPC campus community'),
+  ('organization_member', 'Active member of a recognized student organization'),
+  ('system_admin', 'System administrator responsible for platform management');
+
 -- 4. User roles many-to-many relationship table
 CREATE TABLE IF NOT EXISTS `user_roles` (
   `user_id` BIGINT NOT NULL,

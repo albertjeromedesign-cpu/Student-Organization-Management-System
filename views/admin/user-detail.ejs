@@ -30,13 +30,14 @@
         <% } %>
       </div>
       <div class="stack stack--tight">
-        <h2 class="section-heading">Global Roles</h2>
-        <p><%= user.roleNames.length ? user.roleNames.join(', ') : 'No global roles assigned.' %></p>
+        <h2 class="section-heading">System Roles</h2>
+        <p><%= user.roleNames.length ? user.roleNames.join(', ') : 'No system roles assigned.' %></p>
         <% if (canManageUsers) { %>
           <form action="/admin/users/<%= user.id %>/role" method="POST" class="stack">
             <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
             <fieldset class="admin-permission-list">
-              <legend class="section-heading">Assign global roles</legend>
+              <legend class="section-heading">Assign system roles</legend>
+              <p class="form-hint">Organization Member is available only while the user has an active organization membership.</p>
               <% allRoles.forEach(function(role) { %>
                 <label class="admin-permission-list__item">
                   <input type="checkbox" name="roles" value="<%= role.name %>" <%= user.roleNames.includes(role.name) ? 'checked' : '' %>>

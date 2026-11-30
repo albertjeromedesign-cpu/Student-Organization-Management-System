@@ -113,7 +113,7 @@ test('an SSC President cannot forge a later stage to bypass assigned SSC review'
   });
   t.mock.method(pool, 'getConnection', async () => connection);
   const app = createHttpTestApp({
-    user: { id: 33, roles: ['supreme_student_council'], permissions: [] },
+    user: { id: 33, roles: ['organization_member'], permissions: [] },
     router: proposalReviewRoutes,
     mountPath: '/proposal-review',
   });

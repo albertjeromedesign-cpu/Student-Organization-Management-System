@@ -2,10 +2,12 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { pool } = require('../config/database');
 const { PERMISSION_DETAILS } = require('../config/permission-keys');
+const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
 const {
   deleteUser,
   deleteOrganization,
   showUser,
+  removeMembership,
   updateUserCollegeDepartment,
   updateUserRole,
   updateUserPermissions,
@@ -13,7 +15,8 @@ const {
 } = require('../controllers/admin.controller');
 
 test('user detail controller supplies shared account statuses and renders the current status selected', async (t) => {
-  t.mock.method(pool, 'execute', async (sql) => {
+  const roleQueries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
     if (sql.startsWith('SELECT * FROM users')) {
       return [[{
         id: 42,
@@ -25,6 +28,7 @@ test('user detail controller supplies shared account statuses and renders the cu
       }], []];
     }
     if (sql.includes('FROM roles r INNER JOIN user_roles')) {
+      roleQueries.push({ sql, params: [...params] });
       return [[{ id: 2, name: 'student', description: 'Student' }], []];
     }
     if (sql.includes('FROM organization_members')) return [[], []];
@@ -33,7 +37,8 @@ test('user detail controller supplies shared account statuses and renders the cu
     if (sql.includes("organization_type = 'college_council'")) return [[{ id: 6, organization_code: 'CCS-SC', name: 'College of Computer Studies – Student Council (CCS-SC)' }], []];
     if (sql.includes('SELECT DISTINCT o.id')) return [[], []];
     if (sql === 'SELECT id, organization_code, name FROM organizations ORDER BY name') return [[], []];
-    if (sql === 'SELECT id, name, description FROM roles ORDER BY name') {
+    if (sql.startsWith('SELECT id, name, description FROM roles WHERE name IN')) {
+      roleQueries.push({ sql, params: [...params] });
       return [[{ id: 2, name: 'student', description: 'Student' }], []];
     }
     throw new Error(`Unexpected user-detail query: ${sql}`);
@@ -50,6 +55,18 @@ test('user detail controller supplies shared account statuses and renders the cu
       renderedLocals = locals;
     },
   }, (error) => { throw error; });
+
+  const rolePlaceholders = SYSTEM_ROLE_NAMES.map(() => '?').join(', ');
+  const userRoleQuery = roleQueries.find(({ sql }) => sql.includes('INNER JOIN user_roles'));
+  const roleListQuery = roleQueries.find(({ sql }) => sql.startsWith('SELECT id, name, description'));
+  assert.ok(userRoleQuery.sql.includes(`r.name IN (${rolePlaceholders})`));
+  assert.deepEqual(userRoleQuery.params, [42, ...SYSTEM_ROLE_NAMES]);
+  assert.match(userRoleQuery.sql, /r\.name <> 'organization_member'[\s\S]*membership_status = 'active'[\s\S]*organization_status = 'active'/);
+  assert.equal(
+    roleListQuery.sql,
+    `SELECT id, name, description FROM roles WHERE name IN (${rolePlaceholders}) ORDER BY name`,
+  );
+  assert.deepEqual(roleListQuery.params, [...SYSTEM_ROLE_NAMES]);
 
   assert.equal(renderedView, 'admin/user-detail');
   assert.deepEqual(renderedLocals.accountStatuses, ['active', 'pending', 'suspended']);
@@ -171,6 +188,73 @@ test('admin department update rejects inactive or non-council organizations with
   }
 });
 
+test('role assignment rejects legacy role names before opening a transaction', async () => {
+  const originalGetConnection = pool.getConnection;
+  let connectionAttempts = 0;
+  pool.getConnection = async () => {
+    connectionAttempts += 1;
+    throw new Error('Legacy role names must be rejected before database access.');
+  };
+  const req = {
+    params: { userId: '42' },
+    body: { roles: ['ssc_admin'] },
+    currentUser: { id: 1 },
+    session: {},
+  };
+  let redirect;
+  try {
+    await updateUserRole(req, { redirect: (path) => { redirect = path; } }, (error) => { throw error; });
+    assert.equal(redirect, '/admin/users/42');
+    assert.equal(req.session.flash.type, 'error');
+    assert.equal(connectionAttempts, 0);
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
+test('organization_member cannot be assigned without an active organization membership', async () => {
+  const originalGetConnection = pool.getConnection;
+  let committed = false;
+  let rolledBack = false;
+  const statements = [];
+  const connection = {
+    beginTransaction: async () => {},
+    execute: async (sql) => {
+      statements.push(sql);
+      if (sql.includes('SELECT account_status')) return [[{ account_status: 'active' }], []];
+      if (sql.startsWith('SELECT id, name FROM roles')) {
+        return [[
+          { id: 1, name: 'student' },
+          { id: 2, name: 'organization_member' },
+        ], []];
+      }
+      if (sql.includes('FROM organization_members om')) return [[], []];
+      return [{ affectedRows: 1 }, []];
+    },
+    commit: async () => { committed = true; },
+    rollback: async () => { rolledBack = true; },
+    release: () => {},
+  };
+  pool.getConnection = async () => connection;
+  const req = {
+    params: { userId: '42' },
+    body: { roles: ['student', 'organization_member'] },
+    currentUser: { id: 1 },
+    session: {},
+  };
+  let redirect;
+  try {
+    await updateUserRole(req, { redirect: (path) => { redirect = path; } }, (error) => { throw error; });
+    assert.equal(redirect, '/admin/users/42');
+    assert.equal(req.session.flash.type, 'error');
+    assert.equal(committed, false);
+    assert.equal(rolledBack, true);
+    assert.equal(statements.some((sql) => sql.startsWith('DELETE FROM user_roles')), false);
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
 test('role assignment is transactional and never inserts implicit permissions', async () => {
   const originalGetConnection = pool.getConnection;
   const statements = [];
@@ -182,6 +266,7 @@ test('role assignment is transactional and never inserts implicit permissions', 
       statements.push({ sql, params });
       if (sql.includes('SELECT account_status')) return [[{ account_status: 'active' }], []];
       if (sql.startsWith('SELECT id, name FROM roles')) return [[{ id: 4, name: 'system_admin' }], []];
+      if (sql.includes('FROM organization_members om')) return [[], []];
       if (sql.startsWith('SELECT r.name')) return [[], []];
       if (sql.startsWith('SELECT permission_key')) return [[], []];
       if (sql.startsWith('SELECT u.id')) return [[], []];
@@ -282,6 +367,45 @@ test('user deletion removes personal links and preserves attributable historical
   } finally {
     pool.getConnection = originalGetConnection;
   }
+});
+
+test('organization membership removal rolls back once on failure and always releases the connection', async () => {
+    const originalGetConnection = pool.getConnection;
+    const steps = [];
+    const deleteError = new Error('membership delete failed');
+    const connection = {
+      beginTransaction: async () => { steps.push('begin'); },
+      execute: async (sql) => {
+        steps.push(sql);
+        if (sql.startsWith('SELECT user_id FROM organization_members')) {
+          return [[{ user_id: 42 }], []];
+        }
+        if (sql.startsWith('DELETE FROM organization_members')) throw deleteError;
+        return [{ affectedRows: 1 }, []];
+      },
+      commit: async () => { steps.push('commit'); },
+      rollback: async () => { steps.push('rollback'); },
+      release: () => { steps.push('release'); },
+    };
+    pool.getConnection = async () => connection;
+
+    let forwardedError;
+    try {
+      await removeMembership({
+        params: { orgId: '6', membershipId: '12' },
+        currentUser: { id: 1 },
+        session: {},
+      }, {
+        redirect: () => assert.fail('failed removal must not redirect as successful'),
+      }, (error) => { forwardedError = error; });
+
+      assert.equal(forwardedError, deleteError);
+      assert.equal(steps.filter((step) => step === 'rollback').length, 1);
+      assert.equal(steps.includes('commit'), false);
+      assert.equal(steps.at(-1), 'release');
+    } finally {
+      pool.getConnection = originalGetConnection;
+    }
 });
 
 test('account status updates cannot deactivate the last active system administrator', async () => {

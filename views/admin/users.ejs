@@ -47,7 +47,7 @@
                   <% if (user.student_id) { %><div class="muted-text"><%= user.student_id %></div><% } %>
                 </td>
                 <td><%= user.email %></td>
-                <td><%= user.role_names || 'No global role' %></td>
+                <td><%= user.role_names || 'No system role' %></td>
                 <td>
                   <span class="status-badge status-badge--<%= user.account_status %>"><%= user.account_status %></span>
                 </td>

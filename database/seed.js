@@ -1,24 +1,11 @@
 const { pool, closePool } = require("../config/database");
 const { loadConfig } = require("../config/env");
-const { hashPassword, validatePasswordPolicy } = require("../utils/password");
+const { hashPassword } = require("../utils/password");
 const { logAuditEvent } = require("../services/audit.service");
+const { SYSTEM_ROLES, SYSTEM_ROLE_NAMES } = require("../config/system-roles");
+const { syncOrganizationMemberRole } = require("../services/system-role.service");
 
-const INITIAL_ROLES = [
-  {
-    name: "student",
-    description: "Regular student member of the CSPC campus community",
-  },
-  {
-    name: "organization_officer",
-    description:
-      "Authorized officer representing a recognized student organization",
-  },
-  {
-    name: "system_admin",
-    description:
-      "Central IT and system administrator responsible for platform infrastructure",
-  },
-];
+const INITIAL_ROLES = SYSTEM_ROLES;
 
 const DEMO_ORGANIZATIONS = [];
 
@@ -32,52 +19,7 @@ const DISALLOWED_PROD_PASSWORDS = new Set([
   "cspcorbit",
 ]);
 
-const COLLEGE_COUNCIL_POSITION_PERMISSIONS = Object.freeze({
-  governor: [
-    "organization.membership_manage",
-    "organization.branding_manage",
-    "organization.activity_view",
-    "organization.event_view",
-    "organization.document_view",
-    "organization.document_manage",
-    "organization.activity_create",
-    "organization.activity_edit",
-    "organization.activity_delete",
-    "organization.activity_submit",
-    "organization.activity_cancel",
-    "organization.event_cancel",
-  ],
-  vice_governor: [
-    "organization.activity_view",
-    "organization.event_view",
-    "organization.document_view",
-  ],
-  executive_secretary: [
-    "organization.activity_view",
-    "organization.document_view",
-    "organization.document_manage",
-    "organization.minutes_view",
-    "organization.minutes_manage",
-  ],
-  deputy_secretary: [
-    "organization.activity_view",
-    "organization.document_view",
-    "organization.document_manage",
-    "organization.minutes_view",
-    "organization.minutes_manage",
-  ],
-  chief_finance_officer: ["organization.activity_view"],
-  deputy_finance_officer: ["organization.activity_view"],
-  auditor: [],
-  business_manager: [],
-  public_relations_officer: [
-    "organization.event_view",
-    "organization.event_create",
-    "organization.event_edit",
-    "organization.event_delete",
-  ],
-  chief_ethical_standards_officer: [],
-});
+const DEMO_ACCOUNT_PASSWORD = "OrbitDemo#2026!";
 const COLLEGE_COUNCIL_POSITIONS = Object.freeze([
   { key: "governor", title: "Governor", membershipRole: "president" },
   { key: "vice_governor", title: "Vice Governor", membershipRole: "officer" },
@@ -119,373 +61,647 @@ const COLLEGE_COUNCIL_POSITIONS = Object.freeze([
   },
 ]);
 const COLLEGE_COUNCIL_DEMO_ORGANIZATIONS = Object.freeze([
-  { code: "CAS-CSC", usernameCode: "cas_csc" },
-  { code: "CCS-SC", usernameCode: "ccs_sc" },
-  { code: "CEA-CSC", usernameCode: "cea_csc" },
-  { code: "CTDE-CSC", usernameCode: "ctde_csc" },
-  { code: "CTHBM-CSC", usernameCode: "cthbm_csc" },
-  { code: "CHS-SC", usernameCode: "chs_sc" },
+  { code: "CAS-CSC", usernameCode: "cas_csc", emailCode: "cas.csc" },
+  { code: "CCS-SC", usernameCode: "ccs_sc", emailCode: "ccs.sc" },
+  { code: "CEA-CSC", usernameCode: "cea_csc", emailCode: "cea.csc" },
+  { code: "CTDE-CSC", usernameCode: "ctde_csc", emailCode: "ctde.csc" },
+  { code: "CTHBM-CSC", usernameCode: "cthbm_csc", emailCode: "cthbm.csc" },
+  { code: "CHS-SC", usernameCode: "chs_sc", emailCode: "chs.sc" },
 ]);
 const SSC_DEMO_ACCOUNTS = [
   {
-    firstName: "Alexis",
+    firstName: "Demo",
     lastName: "SSC President",
-    email: "ssc.president@cspc-orbit.test",
+    email: "ssc.president@my.cspc.edu.ph",
     position: "SSC President",
-    positionPermissionSet: "governor",
     membershipRole: "president",
-    globalRole: "ssc_admin",
-    governanceScope: "councils",
   },
   {
-    firstName: "Bailey",
-    lastName: "Internal Affairs",
-    email: "ssc.vp.internal@cspc-orbit.test",
+    firstName: "Demo",
+    lastName: "VP for Internal Affairs",
+    email: "ssc.vp.internal@my.cspc.edu.ph",
     position: "Vice President for Internal Affairs",
-    positionPermissionSet: "vice_governor",
     membershipRole: "officer",
-    globalRole: "ssc_staff",
-    governanceScope: "councils",
   },
   {
-    firstName: "Cameron",
-    lastName: "External Affairs",
-    email: "ssc.vp.external@cspc-orbit.test",
+    firstName: "Demo",
+    lastName: "VP for External Affairs",
+    email: "ssc.vp.external@my.cspc.edu.ph",
     position: "Vice President for External Affairs",
-    positionPermissionSet: "vice_governor",
     membershipRole: "officer",
-    globalRole: "ssc_staff",
-    governanceScope: "councils",
   },
   {
-    firstName: "Dakota",
-    lastName: "SSC Secretary",
-    email: "ssc.secretary@cspc-orbit.test",
+    firstName: "Demo",
+    lastName: "Executive Secretary",
+    email: "ssc.secretary@my.cspc.edu.ph",
     position: "Executive Secretary",
-    positionPermissionSet: "executive_secretary",
     membershipRole: "officer",
-    globalRole: "ssc_staff",
   },
   {
-    firstName: "Emery",
-    lastName: "Chief Finance",
-    email: "ssc.finance@cspc-orbit.test",
+    firstName: "Demo",
+    lastName: "Chief Finance Officer",
+    email: "ssc.finance@my.cspc.edu.ph",
     position: "Chief Finance Officer",
-    positionPermissionSet: "chief_finance_officer",
     membershipRole: "officer",
-    globalRole: "ssc_staff",
-    governanceScope: "councils",
   },
   {
-    firstName: "Finley",
-    lastName: "Deputy Finance",
-    email: "ssc.deputy.finance@cspc-orbit.test",
+    firstName: "Demo",
+    lastName: "Deputy Finance Officer",
+    email: "ssc.deputy.finance@my.cspc.edu.ph",
     position: "Deputy Finance Officer",
-    positionPermissionSet: "deputy_finance_officer",
     membershipRole: "officer",
-    globalRole: "ssc_staff",
-    governanceScope: "councils",
   },
   {
-    firstName: "Gray",
+    firstName: "Demo",
     lastName: "Audit Commissioner",
-    email: "ssc.audit@cspc-orbit.test",
+    email: "ssc.audit@my.cspc.edu.ph",
     position: "Audit Commissioner",
-    positionPermissionSet: "auditor",
     membershipRole: "member",
-    globalRole: "ssc_staff",
   },
   {
-    firstName: "Harper",
+    firstName: "Demo",
     lastName: "Business Manager",
-    email: "ssc.business@cspc-orbit.test",
+    email: "ssc.business@my.cspc.edu.ph",
     position: "Business Manager",
-    positionPermissionSet: "business_manager",
     membershipRole: "officer",
-    globalRole: "ssc_staff",
   },
   {
-    firstName: "Indigo",
-    lastName: "Public Relations",
-    email: "ssc.pro@cspc-orbit.test",
+    firstName: "Demo",
+    lastName: "Public Relations Officer",
+    email: "ssc.pro@my.cspc.edu.ph",
     position: "Public Relations Officer",
-    positionPermissionSet: "public_relations_officer",
     membershipRole: "officer",
-    globalRole: "ssc_staff",
-    governanceScope: "ssc",
   },
   {
-    firstName: "Jordan",
-    lastName: "Ethics Officer",
-    email: "ssc.ethics@cspc-orbit.test",
+    firstName: "Demo",
+    lastName: "Chief Ethical Standards Officer",
+    email: "ssc.ethics@my.cspc.edu.ph",
     position: "Chief Ethical Standards Officer",
-    positionPermissionSet: "chief_ethical_standards_officer",
     membershipRole: "member",
-    globalRole: "ssc_staff",
   },
 ];
 
-function collegeCouncilDemoPasswordEnv(organization, position) {
-  return `SEED_DEMO_COLLEGE_COUNCIL_${organization.usernameCode.toUpperCase()}_${position.key.toUpperCase()}_PASSWORD`;
+const DEMO_ACCOUNT_ORGANIZATION_CODES = Object.freeze([
+  "SSC",
+  ...COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.map((organization) => organization.code),
+]);
+
+function getOrganizationDemoAccounts(organizationCodes = DEMO_ACCOUNT_ORGANIZATION_CODES) {
+  const requestedCodes = new Set(organizationCodes);
+  const accounts = [];
+
+  if (requestedCodes.has("SSC")) {
+    SSC_DEMO_ACCOUNTS.forEach((account, index) => {
+      accounts.push({
+        ...account,
+        organizationCode: "SSC",
+        username: null,
+        legacyEmail: account.email.replace("@my.cspc.edu.ph", "@cspc-orbit.test"),
+        collegeDepartmentCode: null,
+        sortOrder: index + 1,
+      });
+    });
+  }
+
+  for (const organization of COLLEGE_COUNCIL_DEMO_ORGANIZATIONS) {
+    if (!requestedCodes.has(organization.code)) continue;
+    COLLEGE_COUNCIL_POSITIONS.forEach((position, index) => {
+      const username = `${organization.usernameCode}_${position.key}`;
+      accounts.push({
+        firstName: "Demo",
+        lastName: position.title,
+        email: `${organization.emailCode}.${position.key.replace(/_/g, ".")}@my.cspc.edu.ph`,
+        legacyEmail: `${username}@cspc-orbit.test`,
+        username,
+        organizationCode: organization.code,
+        position: position.title,
+        membershipRole: position.membershipRole,
+        collegeDepartmentCode: organization.code,
+        sortOrder: index + 1,
+      });
+    });
+  }
+
+  return accounts;
 }
 
-function sscDemoPasswordEnv(account) {
-  const accountKey = account.email
-    .split("@")[0]
-    .replace(/^ssc\./, "")
-    .replace(/[^a-z0-9]+/gi, "_")
-    .toUpperCase();
-  return `SEED_DEMO_SSC_${accountKey}_PASSWORD`;
-}
-
-const DEMO_PASSWORD_ENV_VARS = [
-  ...SSC_DEMO_ACCOUNTS.map(sscDemoPasswordEnv),
-  ...COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.flatMap((organization) =>
-    COLLEGE_COUNCIL_POSITIONS.map((position) =>
-      collegeCouncilDemoPasswordEnv(organization, position),
+function createDemoSeedResult(organizationCodes) {
+  return {
+    created: 0,
+    updated: 0,
+    alreadyPresent: 0,
+    byOrganization: Object.fromEntries(
+      organizationCodes.map((code) => [
+        code,
+        { created: 0, updated: 0, alreadyPresent: 0 },
+      ]),
     ),
-  ),
-];
+  };
+}
 
-function getDemoAccountPassword(environmentVariable, accountLabel) {
-  const password = process.env[environmentVariable];
-  if (!password) {
-    console.warn(
-      `[seed] Skipping demo account ${accountLabel}: required ${environmentVariable} is missing.`,
-    );
-    return null;
-  }
+function recordDemoSeedOutcome(result, organizationCode, outcome) {
+  result[outcome] += 1;
+  result.byOrganization[organizationCode][outcome] += 1;
+}
 
-  const policy = validatePasswordPolicy(password);
-  if (
-    password.length < 12 ||
-    Buffer.byteLength(password, "utf8") > 72 ||
-    !policy.isValid
-  ) {
-    console.warn(
-      `[seed] Skipping demo account ${accountLabel}: ${environmentVariable} must be 12-72 UTF-8 bytes and satisfy the password policy.`,
-    );
-    return null;
-  }
+function getSeedOrganizationType(organizationCode) {
+  return organizationCode === "SSC" ? "central_council" : "college_council";
+}
 
-  const duplicateVariable = DEMO_PASSWORD_ENV_VARS.find(
-    (name) =>
-      name !== environmentVariable &&
-      process.env[name] &&
-      process.env[name] === password,
+function isExpectedDemoAccount(account, user, memberships, organizationId) {
+  const matchesName =
+    user.first_name === account.firstName &&
+    user.last_name === account.lastName;
+  const matchesUsername = account.username && user.username === account.username;
+  const matchesMembership = memberships.some(
+    (membership) =>
+      Number(membership.organization_id) === organizationId &&
+      (membership.position_title === account.position ||
+        membership.position_title === null),
   );
-  if (duplicateVariable) {
-    console.warn(
-      `[seed] Skipping demo account ${accountLabel}: ${environmentVariable} must contain a unique password; it matches ${duplicateVariable}.`,
+  const matchesEmail =
+    user.email === account.email || user.email === account.legacyEmail;
+
+  return (
+    matchesEmail &&
+    (matchesName || matchesUsername || matchesMembership)
+  ) || (
+    Boolean(matchesUsername) &&
+    (matchesName || matchesMembership)
+  );
+}
+
+async function seedOrganizationDemoAccounts(
+  isProduction,
+  organizationCodes = DEMO_ACCOUNT_ORGANIZATION_CODES,
+) {
+  if (isProduction) {
+    console.log(
+      "[seed] Production environment detected: skipping organization demo accounts.",
     );
-    return null;
+    return createDemoSeedResult(organizationCodes);
   }
 
-  return password;
+  const accounts = getOrganizationDemoAccounts(organizationCodes);
+  if (accounts.length !== organizationCodes.length * 10) {
+    throw new Error("[seed] Every demo organization must define exactly ten officer accounts.");
+  }
+
+  const result = createDemoSeedResult(organizationCodes);
+  const connection = await pool.getConnection();
+  let transactionStarted = false;
+  try {
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    const placeholders = organizationCodes.map(() => "?").join(",");
+    const [organizationRows] = await connection.execute(
+      `SELECT id, organization_code, organization_type, organization_status
+       FROM organizations
+       WHERE organization_code IN (${placeholders})
+       FOR UPDATE`,
+      organizationCodes,
+    );
+    const organizationByCode = new Map(
+      organizationRows.map((organization) => [
+        organization.organization_code,
+        organization,
+      ]),
+    );
+    const missingOrganizations = organizationCodes.filter((code) => {
+      const organization = organizationByCode.get(code);
+      return (
+        !organization ||
+        organization.organization_type !== getSeedOrganizationType(code) ||
+        organization.organization_status !== "active"
+      );
+    });
+    if (missingOrganizations.length) {
+      throw new Error(
+        `[seed] Active demo organizations are missing or misconfigured: ${missingOrganizations.join(", ")}.`,
+      );
+    }
+
+    const organizationIds = organizationCodes.map(
+      (code) => Number(organizationByCode.get(code).id),
+    );
+    const [activeYearRows] = await connection.execute(
+      `SELECT organization_id, academic_year_id
+       FROM organization_year_catalog
+       WHERE organization_id IN (${organizationIds.map(() => "?").join(",")})
+         AND is_active = 1
+       FOR UPDATE`,
+      organizationIds,
+    );
+    const academicYearByOrganization = new Map();
+    for (const row of activeYearRows) {
+      const code = organizationCodes.find(
+        (organizationCode) =>
+          Number(organizationByCode.get(organizationCode).id) ===
+          Number(row.organization_id),
+      );
+      if (!code) continue;
+      const yearIds = academicYearByOrganization.get(code) || [];
+      yearIds.push(Number(row.academic_year_id));
+      academicYearByOrganization.set(code, yearIds);
+    }
+    const invalidActiveYears = organizationCodes.filter(
+      (code) => (academicYearByOrganization.get(code) || []).length !== 1,
+    );
+    if (invalidActiveYears.length) {
+      throw new Error(
+        `[seed] Each demo organization must have exactly one active academic year before officer accounts can be seeded: ${invalidActiveYears.join(", ")}.`,
+      );
+    }
+
+    const roleNamePlaceholders = SYSTEM_ROLE_NAMES.map(() => "?").join(", ");
+    const [roleRows] = await connection.execute(
+      `SELECT id, name FROM roles WHERE name IN (${roleNamePlaceholders})`,
+      [...SYSTEM_ROLE_NAMES],
+    );
+    const roleIds = new Map(roleRows.map((role) => [role.name, Number(role.id)]));
+    if (!roleIds.has("student") || !roleIds.has("organization_member")) {
+      throw new Error(
+        "[seed] Required canonical system roles are missing; seed the system role catalog first.",
+      );
+    }
+
+    const positionIds = new Map();
+    for (const code of organizationCodes) {
+      const organizationId = Number(organizationByCode.get(code).id);
+      const academicYearId = academicYearByOrganization.get(code)[0];
+      const organizationAccounts = accounts.filter(
+        (account) => account.organizationCode === code,
+      );
+      for (const account of organizationAccounts) {
+        await connection.execute(
+          `INSERT IGNORE INTO organization_year_positions
+             (organization_id, academic_year_id, title, sort_order)
+           VALUES (?, ?, ?, ?)`,
+          [organizationId, academicYearId, account.position, account.sortOrder],
+        );
+        const [positionRows] = await connection.execute(
+          `SELECT id, is_active FROM organization_year_positions
+           WHERE organization_id = ? AND academic_year_id = ? AND title = ?
+           LIMIT 1 FOR UPDATE`,
+          [organizationId, academicYearId, account.position],
+        );
+        if (!positionRows.length || Number(positionRows[0].is_active) !== 1) {
+          throw new Error(
+            `[seed] Active academic-year position "${account.position}" is unavailable for ${code}.`,
+          );
+        }
+        positionIds.set(
+          `${code}:${account.position}`,
+          Number(positionRows[0].id),
+        );
+      }
+    }
+
+    for (const account of accounts) {
+      const organizationId = Number(
+        organizationByCode.get(account.organizationCode).id,
+      );
+      const academicYearId =
+        academicYearByOrganization.get(account.organizationCode)[0];
+      const positionId = positionIds.get(
+        `${account.organizationCode}:${account.position}`,
+      );
+      await seedOrganizationDemoAccount({
+        connection,
+        account,
+        organizationId,
+        academicYearId,
+        positionId,
+        roleIds,
+        result,
+      });
+    }
+
+    await connection.commit();
+    transactionStarted = false;
+    console.log(`[seed] Organization demo accounts: ${JSON.stringify(result)}.`);
+    return result;
+  } catch (error) {
+    if (transactionStarted) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        throw new AggregateError(
+          [error, rollbackError],
+          "Organization demo account seeding failed and could not be rolled back.",
+        );
+      }
+    }
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+async function seedOrganizationDemoAccount({
+  connection,
+  account,
+  organizationId,
+  academicYearId,
+  positionId,
+  roleIds,
+  result,
+}) {
+  const [userRows] = await connection.execute(
+    `SELECT id, username, email, first_name, last_name, password_hash,
+            account_status, college_department_id
+     FROM users
+     WHERE email IN (?, ?) OR username = ?
+     FOR UPDATE`,
+    [account.email, account.legacyEmail, account.username],
+  );
+  if (userRows.length > 1) {
+    throw new Error(
+      `[seed] Conflicting existing identities were found for demo account ${account.email}.`,
+    );
+  }
+
+  let user = userRows[0] || null;
+  let created = false;
+  let changed = false;
+  if (user) {
+    const [memberships] = await connection.execute(
+      `SELECT id, organization_id, membership_role, position_title, membership_status
+       FROM organization_members
+       WHERE user_id = ?
+       FOR UPDATE`,
+      [user.id],
+    );
+    if (!isExpectedDemoAccount(account, user, memberships, organizationId)) {
+      throw new Error(
+        `[seed] Existing account ${account.email} does not match the designated demo identity; it was not modified.`,
+      );
+    }
+
+    const [userRoleRows] = await connection.execute(
+      `SELECT r.name FROM user_roles ur
+       INNER JOIN roles r ON r.id = ur.role_id
+       WHERE ur.user_id = ?`,
+      [user.id],
+    );
+    if (userRoleRows.some((role) => role.name === "system_admin")) {
+      throw new Error(
+        `[seed] Refusing to modify designated demo identity ${account.email} because it has the system_admin role.`,
+      );
+    }
+
+    const desiredUsername = account.username || user.username;
+    const desiredDepartmentId = account.collegeDepartmentCode
+      ? organizationId
+      : user.college_department_id;
+    changed =
+      user.email !== account.email ||
+      user.username !== desiredUsername ||
+      user.first_name !== account.firstName ||
+      user.last_name !== account.lastName ||
+      user.account_status !== "active" ||
+      Number(user.college_department_id || 0) !==
+        Number(desiredDepartmentId || 0);
+    if (changed) {
+      await connection.execute(
+        `UPDATE users
+         SET username = ?, first_name = ?, last_name = ?, email = ?,
+             account_status = 'active', college_department_id = ?
+         WHERE id = ?`,
+        [
+          desiredUsername,
+          account.firstName,
+          account.lastName,
+          account.email,
+          desiredDepartmentId || null,
+          user.id,
+        ],
+      );
+    }
+  } else {
+    const demoPasswordHash = await hashPassword(DEMO_ACCOUNT_PASSWORD);
+    const [userResult] = await connection.execute(
+      `INSERT INTO users
+         (username, first_name, last_name, email, password_hash, account_status, college_department_id)
+       VALUES (?, ?, ?, ?, ?, 'active', ?)`,
+      [
+        account.username,
+        account.firstName,
+        account.lastName,
+        account.email,
+        demoPasswordHash,
+        account.collegeDepartmentCode ? organizationId : null,
+      ],
+    );
+    user = {
+      id: Number(userResult.insertId),
+      email: account.email,
+    };
+    created = true;
+    changed = true;
+  }
+
+  const userId = Number(user.id);
+  await connection.execute(
+    "INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
+    [userId, roleIds.get("student")],
+  );
+
+  const [occupyingMemberships] = await connection.execute(
+    `SELECT id, user_id FROM organization_members
+     WHERE organization_id = ? AND position_title = ?
+     FOR UPDATE`,
+    [organizationId, account.position],
+  );
+  if (
+    occupyingMemberships.some(
+      (membership) => Number(membership.user_id) !== userId,
+    )
+  ) {
+    throw new Error(
+      `[seed] The ${account.position} position in ${account.organizationCode} is already assigned to another account.`,
+    );
+  }
+
+  const [membershipRows] = await connection.execute(
+    `SELECT id, membership_role, position_title, membership_status
+     FROM organization_members
+     WHERE organization_id = ? AND user_id = ?
+     FOR UPDATE`,
+    [organizationId, userId],
+  );
+  if (membershipRows.length > 1) {
+    throw new Error(
+      `[seed] Duplicate membership records were found for ${account.email} in ${account.organizationCode}.`,
+    );
+  }
+  if (membershipRows.length) {
+    const membership = membershipRows[0];
+    if (
+      membership.membership_role !== account.membershipRole ||
+      membership.position_title !== account.position ||
+      membership.membership_status !== "active"
+    ) {
+      await connection.execute(
+        `UPDATE organization_members
+         SET membership_role = ?, position_title = ?, membership_status = 'active'
+         WHERE id = ?`,
+        [account.membershipRole, account.position, membership.id],
+      );
+      changed = true;
+    }
+  } else {
+    await connection.execute(
+      `INSERT INTO organization_members
+         (organization_id, user_id, membership_role, position_title, membership_status, joined_at)
+       VALUES (?, ?, ?, ?, 'active', CURRENT_TIMESTAMP)`,
+      [organizationId, userId, account.membershipRole, account.position],
+    );
+    changed = true;
+  }
+
+  const [approvedApplications] = await connection.execute(
+    `SELECT id FROM membership_applications
+     WHERE organization_id = ? AND user_id = ? AND status = 'approved'
+     ORDER BY reviewed_at DESC, id DESC
+     LIMIT 1 FOR UPDATE`,
+    [organizationId, userId],
+  );
+  if (!approvedApplications.length) {
+    const [pendingApplications] = await connection.execute(
+      `SELECT id FROM membership_applications
+       WHERE organization_id = ? AND user_id = ? AND status = 'pending'
+       ORDER BY submitted_at DESC, id DESC
+       LIMIT 1 FOR UPDATE`,
+      [organizationId, userId],
+    );
+    if (pendingApplications.length) {
+      await connection.execute(
+        `UPDATE membership_applications
+         SET status = 'approved', reviewed_at = CURRENT_TIMESTAMP,
+             review_note = 'Approved as a designated organization demo officer.'
+         WHERE id = ?`,
+        [pendingApplications[0].id],
+      );
+    } else {
+      await connection.execute(
+        `INSERT INTO membership_applications
+           (organization_id, user_id, message, status, reviewed_at, review_note)
+         VALUES (?, ?, 'Designated organization demo officer account.', 'approved',
+                 CURRENT_TIMESTAMP, 'Approved as a designated organization demo officer.')`,
+        [organizationId, userId],
+      );
+    }
+    changed = true;
+  }
+  await syncOrganizationMemberRole(connection, userId);
+
+  const [directoryRows] = await connection.execute(
+    `SELECT id, user_id, position_id, is_listed
+     FROM organization_year_members
+     WHERE organization_id = ? AND academic_year_id = ?
+       AND (user_id = ? OR position_id = ?)
+     FOR UPDATE`,
+    [organizationId, academicYearId, userId, positionId],
+  );
+  const memberAssignment = directoryRows.find(
+    (row) => Number(row.user_id) === userId,
+  );
+  const positionAssignment = directoryRows.find(
+    (row) => Number(row.position_id) === positionId,
+  );
+  if (
+    positionAssignment &&
+    positionAssignment.user_id !== null &&
+    Number(positionAssignment.user_id) !== userId
+  ) {
+    throw new Error(
+      `[seed] The ${account.position} directory position in ${account.organizationCode} is already assigned to another account.`,
+    );
+  }
+  if (
+    memberAssignment &&
+    memberAssignment.position_id !== null &&
+    Number(memberAssignment.position_id) !== positionId
+  ) {
+    throw new Error(
+      `[seed] Account ${account.email} already has a different position in the active directory.`,
+    );
+  }
+  if (memberAssignment) {
+    if (
+      Number(memberAssignment.position_id || 0) !== positionId ||
+      Number(memberAssignment.is_listed) !== 1
+    ) {
+      await connection.execute(
+        `UPDATE organization_year_members
+         SET position_id = ?, is_listed = 1
+         WHERE id = ?`,
+        [positionId, memberAssignment.id],
+      );
+      changed = true;
+    }
+  } else if (positionAssignment) {
+    await connection.execute(
+      `UPDATE organization_year_members
+       SET user_id = ?, is_listed = 1
+       WHERE id = ?`,
+      [userId, positionAssignment.id],
+    );
+    changed = true;
+  } else {
+    await connection.execute(
+      `INSERT INTO organization_year_members
+         (organization_id, academic_year_id, user_id, position_id)
+       VALUES (?, ?, ?, ?)`,
+      [organizationId, academicYearId, userId, positionId],
+    );
+    changed = true;
+  }
+
+  if (changed) {
+    await logAuditEvent({
+      actorUserId: userId,
+      action: created
+        ? "demo.organization_officer.created"
+        : "demo.organization_officer.updated",
+      targetType: "user",
+      targetId: userId,
+      details: {
+        email: account.email,
+        organizationCode: account.organizationCode,
+        position: account.position,
+        collegeDepartmentCode: account.collegeDepartmentCode,
+      },
+      connection,
+    });
+  }
+
+  recordDemoSeedOutcome(
+    result,
+    account.organizationCode,
+    created ? "created" : changed ? "updated" : "alreadyPresent",
+  );
 }
 
 async function seedSscDemoAccounts(isProduction) {
-  if (isProduction) {
-    console.log(
-      "[seed] Production environment detected: skipping SSC demo accounts.",
-    );
-    return;
-  }
-
-  const [organizations] = await pool.execute(
-    "SELECT id FROM organizations WHERE organization_code = 'SSC' AND organization_status = 'active' LIMIT 1",
-  );
-  if (!organizations.length) {
-    console.warn(
-      "[seed] SSC demo accounts skipped: the active SSC organization was not found.",
-    );
-    return;
-  }
-  const organizationId = organizations[0].id;
-  const [governanceOrganizations] = await pool.execute(
-    `SELECT id FROM organizations
-     WHERE organization_status = 'active'
-       AND organization_type IN ('college_council', 'campus_council')
-     ORDER BY id`,
-  );
-  const governanceOrganizationIds = governanceOrganizations.map(
-    (organization) => Number(organization.id),
-  );
-  const [roleRows] = await pool.execute(
-    "SELECT id, name FROM roles WHERE name IN ('supreme_student_council', 'ssc_staff', 'ssc_admin')",
-  );
-  const roleIds = new Map(roleRows.map((role) => [role.name, role.id]));
-  const requiredRoles = new Set([
-    "supreme_student_council",
-    ...SSC_DEMO_ACCOUNTS.map((account) => account.globalRole),
-  ]);
-  const missingRoles = [...requiredRoles].filter((role) => !roleIds.has(role));
-  if (missingRoles.length) {
-    throw new Error(
-      `[seed] Missing SSC demo account roles: ${missingRoles.join(", ")}.`,
-    );
-  }
-
-  const [scopeTables] = await pool.execute(
-    `SELECT 1 FROM information_schema.tables
-     WHERE table_schema = DATABASE() AND table_name = 'ssc_governance_scopes' LIMIT 1`,
-  );
-  const hasGovernanceScopes = scopeTables.length > 0;
-  if (!hasGovernanceScopes) {
-    console.warn(
-      "[seed] SSC governance scopes were not seeded: apply migration 005_ssc_governance.sql first.",
-    );
-  } else if (!governanceOrganizationIds.length) {
-    console.warn(
-      "[seed] Oversight scopes were not seeded: no active college or campus councils were found.",
-    );
-  }
-
-  for (const account of SSC_DEMO_ACCOUNTS) {
-    const accountGovernanceOrganizationIds =
-      account.governanceScope === "ssc"
-        ? [Number(organizationId)]
-        : account.governanceScope === "councils"
-          ? governanceOrganizationIds
-          : [];
-    const [existing] = await pool.execute(
-      "SELECT id FROM users WHERE email = ? LIMIT 1",
-      [account.email],
-    );
-    if (existing.length) {
-      const permissions =
-        COLLEGE_COUNCIL_POSITION_PERMISSIONS[account.positionPermissionSet];
-      await alignLegacySscDemoAccount({
-        account,
-        userId: Number(existing[0].id),
-        organizationId: Number(organizationId),
-        permissions,
-      });
-      console.log(
-        `[seed] SSC demo account ${account.email} already exists; preserving its password, roles, and governance scopes.`,
-      );
-      continue;
-    }
-    const [positionRows] = await pool.execute(
-      `SELECT id FROM organization_members
-       WHERE organization_id = ? AND position_title = ? LIMIT 1`,
-      [organizationId, account.position],
-    );
-    if (positionRows.length) {
-      console.warn(
-        `[seed] Position conflict in SSC for ${account.position}; existing membership was not modified.`,
-      );
-      continue;
-    }
-
-    const password = getDemoAccountPassword(
-      sscDemoPasswordEnv(account),
-      account.email,
-    );
-    if (!password) continue;
-    const passwordHash = await hashPassword(password);
-
-    const connection = await pool.getConnection();
-    try {
-      await connection.beginTransaction();
-      const [userResult] = await connection.execute(
-        `INSERT INTO users (first_name, last_name, email, password_hash, account_status)
-         VALUES (?, ?, ?, ?, 'active')`,
-        [account.firstName, account.lastName, account.email, passwordHash],
-      );
-      const userId = userResult.insertId;
-      await connection.execute(
-        "INSERT INTO user_roles (user_id, role_id) VALUES (?, ?), (?, ?)",
-        [
-          userId,
-          roleIds.get("supreme_student_council"),
-          userId,
-          roleIds.get(account.globalRole),
-        ],
-      );
-      await connection.execute(
-        `INSERT INTO organization_members
-           (organization_id, user_id, membership_role, position_title, membership_status, joined_at)
-         VALUES (?, ?, ?, ?, 'active', CURRENT_TIMESTAMP)`,
-        [organizationId, userId, account.membershipRole, account.position],
-      );
-
-      if (hasGovernanceScopes && accountGovernanceOrganizationIds.length) {
-        for (const scopedOrganizationId of accountGovernanceOrganizationIds) {
-          await connection.execute(
-            `INSERT INTO ssc_governance_scopes (user_id, organization_id, scope_status, granted_by)
-             VALUES (?, ?, 'active', NULL)
-             ON DUPLICATE KEY UPDATE scope_status = 'active'`,
-            [userId, scopedOrganizationId],
-          );
-        }
-      }
-      const permissions =
-        COLLEGE_COUNCIL_POSITION_PERMISSIONS[account.positionPermissionSet];
-      if (!permissions) {
-        throw new Error(
-          `[seed] No workspace permission set is defined for SSC position ${account.position}.`,
-        );
-      }
-      for (const permission of permissions) {
-        await connection.execute(
-          `INSERT IGNORE INTO user_permissions (user_id, permission_key, granted_by, granted_at)
-           VALUES (?, ?, NULL, CURRENT_TIMESTAMP)`,
-          [userId, permission],
-        );
-      }
-      await logAuditEvent({
-        actorUserId: userId,
-        action: "demo.ssc_account.seeded",
-        targetType: "user",
-        targetId: userId,
-        details: {
-          email: account.email,
-          position: account.position,
-          globalRoles: ["supreme_student_council", account.globalRole],
-          membershipRole: account.membershipRole,
-          hasOversightScope: accountGovernanceOrganizationIds.length > 0,
-          permissions,
-          governanceScopeCount: hasGovernanceScopes
-            ? accountGovernanceOrganizationIds.length
-            : 0,
-        },
-        connection,
-      });
-      await connection.commit();
-      console.log(
-        `[seed] Created SSC demo account ${account.email} (${account.position}).`,
-      );
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
-    }
-  }
+  return seedOrganizationDemoAccounts(isProduction, ["SSC"]);
 }
 
 async function seedRoles() {
   console.log("[seed] Seeding system roles...");
-  // Base roles defined in INITIAL_ROLES
-  const baseRoles = [...INITIAL_ROLES];
-  // Council-specific roles to ensure they exist
-  const councilRoles = [
-    {
-      name: "supreme_student_council",
-      description: "Supreme Student Council governing body",
-    },
-    {
-      name: "college_council",
-      description: "College or Campus Student Council role",
-    },
-    { name: "campus_council", description: "Campus Student Council role" },
-  ];
-  // Merge without duplicates
-  const allRoles = baseRoles.concat(
-    councilRoles.filter((cr) => !baseRoles.some((br) => br.name === cr.name)),
+  const roleNamePlaceholders = SYSTEM_ROLE_NAMES.map(() => "?").join(", ");
+  const [legacyRoles] = await pool.execute(
+    `SELECT name FROM roles WHERE name NOT IN (${roleNamePlaceholders})`,
+    SYSTEM_ROLE_NAMES,
   );
-  for (const role of allRoles) {
+  if (legacyRoles.length) {
+    throw new Error(
+      "[seed] Apply database/migrations/046_system_role_structure.sql before seeding the role catalog.",
+    );
+  }
+  for (const role of INITIAL_ROLES) {
     await pool.execute(
       `INSERT INTO roles (name, description)
        VALUES (?, ?)
@@ -493,7 +709,7 @@ async function seedRoles() {
       [role.name, role.description],
     );
   }
-  console.log(`[seed] ${allRoles.length} system roles verified.`);
+  console.log(`[seed] ${INITIAL_ROLES.length} system roles verified.`);
 }
 
 const COUNCIL_ORGANIZATIONS = [
@@ -614,415 +830,16 @@ async function seedCouncilOrganizations() {
 }
 
 async function seedCouncilAccounts(isProduction) {
-  console.log("[seed] Seeding council accounts...");
-  const roleMap = {
-    supreme_student_council: "supreme_student_council",
-    college_council: "college_council",
-    campus_council: "campus_council",
-  };
-  for (const org of COUNCIL_ORGANIZATIONS) {
-    if (
-      COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.some(
-        (college) => college.code === org.code,
-      )
-    ) {
-      console.log(
-        `[seed] Skipping single-account seed for ${org.code}; use the ten-position college-council seed.`,
-      );
-      continue;
-    }
-    const envPrefix = org.code; // use org code as env variable prefix
-    const emailVar = `SEED_${envPrefix}_EMAIL`;
-    const passVar = `SEED_${envPrefix}_PASSWORD`;
-    const email = process.env[emailVar];
-    const password = process.env[passVar];
-    if (!email || !password) {
-      console.log(
-        `[seed] Skipping ${org.code} council account: missing ${emailVar} or ${passVar}`,
-      );
-      continue;
-    }
-    // check existing user
-    const [existing] = await pool.execute(
-      "SELECT id FROM users WHERE email = ?",
-      [email],
-    );
-    let userId;
-    if (existing.length === 0) {
-      if (isProduction && password.length < 12) {
-        console.warn(
-          `[seed] Skipping ${org.code} council account: password too short for production.`,
-        );
-        continue;
-      }
-      const pwdHash = await hashPassword(password);
-      const [res] = await pool.execute(
-        `INSERT INTO users (first_name, last_name, email, password_hash, account_status)
-         VALUES (?, ?, ?, ?, 'active')`,
-        [org.name.split(" ")[0], "Council", email, pwdHash],
-      );
-      userId = res.insertId;
-      console.log(`[seed] Created council user ${email}`);
-    } else {
-      userId = existing[0].id;
-      console.log(`[seed] Council user ${email} already exists.`);
-    }
-    // assign global role based on org type
-    const roleName =
-      org.type === "central_council"
-        ? roleMap.supreme_student_council
-        : org.type === "college_council"
-          ? roleMap.college_council
-          : roleMap.campus_council;
-    const [roleRows] = await pool.execute(
-      "SELECT id FROM roles WHERE name = ? LIMIT 1",
-      [roleName],
-    );
-    if (roleRows.length > 0) {
-      await pool.execute(
-        "INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
-        [userId, roleRows[0].id],
-      );
-    }
-    // organization membership as officer
-    const [orgRows] = await pool.execute(
-      "SELECT id FROM organizations WHERE organization_code = ?",
-      [org.code],
-    );
-    if (orgRows.length > 0) {
-      await pool.execute(
-        `INSERT INTO organization_members (organization_id, user_id, membership_role, membership_status, joined_at)
-         VALUES (?, ?, 'officer', 'active', CURRENT_TIMESTAMP)
-         ON DUPLICATE KEY UPDATE membership_status = 'active'`,
-        [orgRows[0].id, userId],
-      );
-    }
-  }
-  console.log("[seed] Council accounts seeding completed.");
+  console.log(
+    "[seed] Generic council account seeding is disabled; the dedicated 70-account organization seed is used.",
+  );
 }
 
 async function seedCollegeCouncilPositionAccounts(isProduction) {
-  if (isProduction) {
-    console.log(
-      "[seed] Production environment detected: skipping college-council demo accounts.",
-    );
-    return { created: 0, alreadyPresent: 0, conflicts: 0, byOrganization: {} };
-  }
-
-  const [columns] = await pool.execute(
-    `SELECT TABLE_NAME, COLUMN_NAME
-     FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE()
-       AND ((TABLE_NAME = 'users' AND COLUMN_NAME = 'username')
-         OR (TABLE_NAME = 'organization_members' AND COLUMN_NAME = 'position_title'))`,
-  );
-  const availableColumns = new Set(
-    columns.map((column) => `${column.TABLE_NAME}.${column.COLUMN_NAME}`),
-  );
-  if (
-    !availableColumns.has("users.username") ||
-    !availableColumns.has("organization_members.position_title")
-  ) {
-    throw new Error(
-      "[seed] Apply database/migrations/015_college_council_position_accounts.sql before seeding college-council accounts.",
-    );
-  }
-
   const organizationCodes = COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.map(
     (organization) => organization.code,
   );
-  const [organizations] = await pool.execute(
-    `SELECT id, organization_code, organization_type, organization_status
-     FROM organizations WHERE organization_code IN (${organizationCodes.map(() => "?").join(",")})`,
-    organizationCodes,
-  );
-  const organizationByCode = new Map(
-    organizations.map((organization) => [
-      organization.organization_code,
-      organization,
-    ]),
-  );
-  const missingOrganizations = organizationCodes.filter((code) => {
-    const organization = organizationByCode.get(code);
-    return (
-      !organization ||
-      organization.organization_type !== "college_council" ||
-      organization.organization_status !== "active"
-    );
-  });
-  if (missingOrganizations.length) {
-    throw new Error(
-      `[seed] Expected active college-council organization records were not found: ${missingOrganizations.join(", ")}.`,
-    );
-  }
-
-  const [roleRows] = await pool.execute(
-    "SELECT id FROM roles WHERE name = 'college_council' LIMIT 1",
-  );
-  if (!roleRows.length)
-    throw new Error(
-      "[seed] Required college_council role is missing; run the role seeder first.",
-    );
-  const collegeRoleId = roleRows[0].id;
-  const result = {
-    created: 0,
-    alreadyPresent: 0,
-    conflicts: 0,
-    byOrganization: {},
-  };
-
-  for (const organizationConfig of COLLEGE_COUNCIL_DEMO_ORGANIZATIONS) {
-    const organization = organizationByCode.get(organizationConfig.code);
-    const organizationId = Number(organization.id);
-    result.byOrganization[organizationConfig.code] = {
-      created: 0,
-      alreadyPresent: 0,
-      conflicts: 0,
-    };
-    for (const position of COLLEGE_COUNCIL_POSITIONS) {
-      const username = `${organizationConfig.usernameCode}_${position.key}`;
-      const email = `${username}@cspc-orbit.test`;
-      const permissions = COLLEGE_COUNCIL_POSITION_PERMISSIONS[position.key];
-      const connection = await pool.getConnection();
-      try {
-        await connection.beginTransaction();
-        const [identityRows] = await connection.execute(
-          `SELECT id, username, email, first_name, last_name, account_status
-           FROM users WHERE username = ? OR email = ? FOR UPDATE`,
-          [username, email],
-        );
-        if (identityRows.length) {
-          const existing = identityRows[0];
-          const [membershipRows] = await connection.execute(
-            `SELECT organization_id, membership_role, position_title, membership_status
-             FROM organization_members WHERE user_id = ? ORDER BY organization_id`,
-            [existing.id],
-          );
-          const [existingRoleRows] = await connection.execute(
-            `SELECT r.name FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id
-             WHERE ur.user_id = ? ORDER BY r.name`,
-            [existing.id],
-          );
-          const [permissionRows] = await connection.execute(
-            "SELECT permission_key FROM user_permissions WHERE user_id = ? ORDER BY permission_key",
-            [existing.id],
-          );
-          const existingPermissions = permissionRows
-            .map((row) => row.permission_key)
-            .sort();
-          const expectedPermissions = [...permissions].sort();
-          const isExpectedAccount =
-            existing.username === username &&
-            existing.email === email &&
-            existing.first_name === "Demo" &&
-            existing.last_name ===
-              `${organizationConfig.code} ${position.title}` &&
-            existing.account_status === "active" &&
-            membershipRows.length === 1 &&
-            Number(membershipRows[0].organization_id) === organizationId &&
-            membershipRows[0].membership_role === position.membershipRole &&
-            membershipRows[0].position_title === position.title &&
-            membershipRows[0].membership_status === "active" &&
-            existingRoleRows.length === 1 &&
-            existingRoleRows[0].name === "college_council" &&
-            JSON.stringify(existingPermissions) ===
-              JSON.stringify(expectedPermissions);
-          await connection.rollback();
-          const outcome = isExpectedAccount ? "alreadyPresent" : "conflicts";
-          result[outcome] += 1;
-          result.byOrganization[organizationConfig.code][outcome] += 1;
-          console.log(
-            `[seed] ${isExpectedAccount ? "Verified existing" : "Conflict; left unchanged"} college-council account ${username}.`,
-          );
-          continue;
-        }
-
-        const [positionRows] = await connection.execute(
-          `SELECT u.username FROM organization_members om
-           INNER JOIN users u ON u.id = om.user_id
-           WHERE om.organization_id = ? AND om.position_title = ? LIMIT 1 FOR UPDATE`,
-          [organizationId, position.title],
-        );
-        if (positionRows.length) {
-          await connection.rollback();
-          result.conflicts += 1;
-          result.byOrganization[organizationConfig.code].conflicts += 1;
-          console.warn(
-            `[seed] Position conflict in ${organizationConfig.code} for ${position.title}; existing membership was not modified.`,
-          );
-          continue;
-        }
-
-        const passwordEnv = collegeCouncilDemoPasswordEnv(
-          organizationConfig,
-          position,
-        );
-        const password = getDemoAccountPassword(passwordEnv, username);
-        if (!password) {
-          await connection.rollback();
-          continue;
-        }
-        const passwordHash = await hashPassword(password);
-
-        const [userResult] = await connection.execute(
-          `INSERT INTO users (username, first_name, last_name, email, password_hash, account_status)
-           VALUES (?, 'Demo', ?, ?, ?, 'active')`,
-          [
-            username,
-            `${organizationConfig.code} ${position.title}`,
-            email,
-            passwordHash,
-          ],
-        );
-        const userId = Number(userResult.insertId);
-        await connection.execute(
-          "INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)",
-          [userId, collegeRoleId],
-        );
-        await connection.execute(
-          `INSERT INTO organization_members
-             (organization_id, user_id, membership_role, position_title, membership_status, joined_at)
-           VALUES (?, ?, ?, ?, 'active', CURRENT_TIMESTAMP)`,
-          [organizationId, userId, position.membershipRole, position.title],
-        );
-        for (const permission of permissions) {
-          await connection.execute(
-            `INSERT INTO user_permissions (user_id, permission_key, granted_by, granted_at)
-             VALUES (?, ?, NULL, CURRENT_TIMESTAMP)`,
-            [userId, permission],
-          );
-        }
-        await logAuditEvent({
-          actorUserId: userId,
-          action: "demo.college_council_position_account.seeded",
-          targetType: "user",
-          targetId: userId,
-          details: {
-            username,
-            organizationCode: organizationConfig.code,
-            position: position.title,
-            membershipRole: position.membershipRole,
-            permissions,
-          },
-          connection,
-        });
-        await connection.commit();
-        result.created += 1;
-        result.byOrganization[organizationConfig.code].created += 1;
-        console.log(
-          `[seed] Created college-council demo account ${username} for ${position.title}.`,
-        );
-      } catch (error) {
-        try {
-          await connection.rollback();
-        } catch (rollbackError) {
-          throw new AggregateError(
-            [error, rollbackError],
-            `Could not roll back college-council account seed for ${username}.`,
-          );
-        }
-        if (error.code === "ER_DUP_ENTRY") {
-          result.conflicts += 1;
-          result.byOrganization[organizationConfig.code].conflicts += 1;
-          console.warn(
-            `[seed] Identity or position conflict for ${username}; no existing record was modified.`,
-          );
-          continue;
-        }
-        throw error;
-      } finally {
-        connection.release();
-      }
-    }
-  }
-
-  console.log(
-    `[seed] College-council position accounts: ${JSON.stringify(result)}.`,
-  );
-  return result;
-}
-
-async function alignLegacySscDemoAccount({
-  account,
-  userId,
-  organizationId,
-  permissions,
-}) {
-  const connection = await pool.getConnection();
-  try {
-    await connection.beginTransaction();
-    const [users] = await connection.execute(
-      `SELECT first_name, last_name, email, account_status
-       FROM users WHERE id = ? FOR UPDATE`,
-      [userId],
-    );
-    const [memberships] = await connection.execute(
-      `SELECT id, organization_id, membership_role, membership_status, position_title
-       FROM organization_members WHERE user_id = ? FOR UPDATE`,
-      [userId],
-    );
-    const [roles] = await connection.execute(
-      `SELECT r.name FROM user_roles ur
-       INNER JOIN roles r ON r.id = ur.role_id
-       WHERE ur.user_id = ?`,
-      [userId],
-    );
-    const user = users[0];
-    const membership = memberships[0];
-    const roleNames = new Set(roles.map((role) => role.name));
-    const matchesSeededSscIdentity =
-      user &&
-      user.first_name === account.firstName &&
-      user.last_name === account.lastName &&
-      user.email === account.email &&
-      user.account_status === "active" &&
-      memberships.length === 1 &&
-      Number(membership.organization_id) === organizationId &&
-      membership.membership_role === account.membershipRole &&
-      membership.membership_status === "active" &&
-      membership.position_title === null &&
-      roleNames.has("supreme_student_council") &&
-      roleNames.has(account.globalRole);
-
-    if (!matchesSeededSscIdentity) {
-      await connection.rollback();
-      return;
-    }
-
-    await connection.execute(
-      `UPDATE organization_members SET position_title = ?
-       WHERE organization_id = ? AND user_id = ? AND position_title IS NULL`,
-      [account.position, organizationId, userId],
-    );
-    for (const permission of permissions) {
-      await connection.execute(
-        `INSERT IGNORE INTO user_permissions (user_id, permission_key, granted_by, granted_at)
-         VALUES (?, ?, NULL, CURRENT_TIMESTAMP)`,
-        [userId, permission],
-      );
-    }
-    await logAuditEvent({
-      actorUserId: userId,
-      action: "demo.ssc_workspace_permissions.aligned",
-      targetType: "organization_membership",
-      targetId: membership.id,
-      details: {
-        organizationId,
-        position: account.position,
-        permissions,
-      },
-      connection,
-    });
-    await connection.commit();
-    console.log(
-      `[seed] Aligned legacy SSC demo workspace permissions for ${account.email}.`,
-    );
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
-  }
+  return seedOrganizationDemoAccounts(isProduction, organizationCodes);
 }
 
 async function seedEvents() {
@@ -1160,14 +977,12 @@ async function ensureDevelopmentBootstrap(configOverride) {
   await ensureOrganizationTypeColumn();
   await seedRoles();
   await seedCouncilOrganizations();
-  await seedCouncilAccounts(false);
-  await seedCollegeCouncilPositionAccounts(false);
   await seedOrganizations();
-  await seedSscDemoAccounts(false);
   await seedEvents();
   await seedDevelopmentAccounts(false);
   await seedDevelopmentSampleData(false);
   await seedAdminUser(config);
+  await seedOrganizationDemoAccounts(false);
 }
 
 async function main() {
@@ -1180,14 +995,12 @@ async function main() {
     await ensureOrganizationTypeColumn();
     await seedRoles();
     await seedCouncilOrganizations();
-    await seedCouncilAccounts(config.isProduction);
-    await seedCollegeCouncilPositionAccounts(config.isProduction);
     await seedOrganizations();
-    await seedSscDemoAccounts(config.isProduction);
     await seedEvents();
     await seedDevelopmentAccounts(config.isProduction);
     await seedDevelopmentSampleData(config.isProduction);
     await seedAdminUser(config);
+    await seedOrganizationDemoAccounts(config.isProduction);
     console.log("[seed] Seeding completed successfully.");
   } catch (error) {
     console.error("[seed] Seeding failed:", error);
@@ -1210,12 +1023,14 @@ module.exports = {
   seedRoles,
   seedCouncilOrganizations,
   seedCouncilAccounts,
+  seedOrganizationDemoAccounts,
   seedCollegeCouncilPositionAccounts,
   seedSscDemoAccounts,
   SSC_DEMO_ACCOUNTS,
   COLLEGE_COUNCIL_DEMO_ORGANIZATIONS,
   COLLEGE_COUNCIL_POSITIONS,
-  COLLEGE_COUNCIL_POSITION_PERMISSIONS,
+  DEMO_ACCOUNT_ORGANIZATION_CODES,
+  getOrganizationDemoAccounts,
   seedOrganizations,
   seedEvents,
   seedDevelopmentAccounts,

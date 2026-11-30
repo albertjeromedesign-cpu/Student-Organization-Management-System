@@ -6,6 +6,7 @@ const { normalizePageSize } = require('../utils/pagination');
 const { loadConfig } = require('../config/env');
 const { logAuditEvent } = require('./audit.service');
 const { createNotification } = require('./notification.service');
+const { syncOrganizationMemberRole } = require('./system-role.service');
 const { toSqlDateTime } = require('../utils/organization-validation');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
 const { shiftCalendarMonth } = require('../utils/calendar');
@@ -328,6 +329,7 @@ async function changeMembershipStatus({ organizationId, membershipId, actorId, s
       "UPDATE organization_members SET membership_status = 'inactive' WHERE id = ?",
       [membershipId]
     );
+    await syncOrganizationMemberRole(connection, member.user_id);
     await logAuditEvent({
       actorUserId: actorId, action: 'organization.member.deactivated', targetType: 'organization_membership',
       targetId: membershipId, details: { organizationId, userId: member.user_id }, ipAddress, connection,
@@ -533,6 +535,7 @@ async function reviewApplication({ organizationId, applicationId, actorId, decis
           [organizationId, application.user_id]
         );
       }
+      await syncOrganizationMemberRole(connection, application.user_id);
     }
     await connection.execute(
       `UPDATE membership_applications

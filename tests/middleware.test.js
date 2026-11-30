@@ -339,18 +339,33 @@ test('requireRole middleware', async (t) => {
     assert.strictEqual(renderedPage, 'pages/403');
   });
 
-  await t.test('supports multiple allowed roles (any-of matching)', async () => {
+  await t.test('rejects legacy roles and supports multiple canonical roles (any-of matching)', async () => {
     let nextCalled = false;
+    let statusCode = null;
     const req = {
       currentUser: { id: 3, roles: ['ssc_admin'] },
+      originalUrl: '/ssc',
+      ip: '127.0.0.1',
+      accepts: () => 'html',
     };
-    const res = {};
+    const res = {
+      status: (code) => {
+        statusCode = code;
+      },
+      renderPage: () => {},
+    };
     const next = () => {
       nextCalled = true;
     };
 
     const middleware = requireRole(['ssc_admin', 'system_admin']);
     await middleware(req, res, next);
+    assert.strictEqual(nextCalled, false);
+    assert.strictEqual(statusCode, 403);
+
+    const canonicalReq = { currentUser: { id: 3, roles: ['organization_member'] } };
+    const canonicalMiddleware = requireRole(['student', 'organization_member']);
+    await canonicalMiddleware(canonicalReq, {}, next);
     assert.strictEqual(nextCalled, true);
   });
 });

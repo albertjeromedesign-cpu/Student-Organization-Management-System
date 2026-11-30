@@ -1,5 +1,6 @@
 const { sanitizeReturnUrl } = require('../utils/validation');
 const { logAuditEvent } = require('../services/audit.service');
+const { isSystemRoleName } = require('../config/system-roles');
 
 /**
  * Reusable role-based authorization guard.
@@ -7,7 +8,8 @@ const { logAuditEvent } = require('../services/audit.service');
  * Returns HTTP 403 Forbidden if unauthorized.
  */
 function requireRole(allowedRoles) {
-  const rolesArray = Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles];
+  const requestedRoles = Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles];
+  const rolesArray = requestedRoles.filter(isSystemRoleName);
 
   return async (req, res, next) => {
     if (!req.currentUser) {

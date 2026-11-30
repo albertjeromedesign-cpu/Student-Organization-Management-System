@@ -4,7 +4,9 @@ const { logAuditEvent } = require('../services/audit.service');
 const { createNotification } = require('../services/notification.service');
 const { isEligibleReviewer, resolveStageReviewer, assignmentScope } = require('../services/proposal-approval.service');
 const { GLOBAL_PERMISSION_KEYS, PERMISSION_DETAILS } = require('../config/permission-keys');
+const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
 const { removeProfilePhoto } = require('../utils/profile-photo');
+const { syncOrganizationMemberRole } = require('../services/system-role.service');
 const {
   getCollegeDepartmentName,
   listCollegeDepartments,
@@ -32,6 +34,21 @@ function setFlash(req, type, message) {
 
 function isAjaxRequest(req) {
   return req.get?.('X-Requested-With') === 'XMLHttpRequest';
+}
+
+async function withMembershipRoleSync(operation) {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const userId = await operation(connection);
+    if (userId) await syncOrganizationMemberRole(connection, userId);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 function respondToUserDeletion(req, res, { status = 200, type = 'success', message, redirectUrl = '/admin/users' }) {
@@ -92,9 +109,23 @@ async function getUserFull(userId) {
   const user = userRows[0];
   if (!user) return null;
 
+  const roleNamePlaceholders = SYSTEM_ROLE_NAMES.map(() => '?').join(', ');
   const [roleRows] = await pool.execute(
-    `SELECT r.id, r.name, r.description FROM roles r INNER JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ? ORDER BY r.name`,
-    [userId]
+    `SELECT r.id, r.name, r.description
+     FROM roles r INNER JOIN user_roles ur ON ur.role_id = r.id
+     WHERE ur.user_id = ? AND r.name IN (${roleNamePlaceholders})
+       AND (
+         r.name <> 'organization_member'
+         OR EXISTS (
+           SELECT 1 FROM organization_members om
+           INNER JOIN organizations o ON o.id = om.organization_id
+           WHERE om.user_id = ur.user_id
+             AND om.membership_status = 'active'
+             AND o.organization_status = 'active'
+         )
+       )
+     ORDER BY r.name`,
+    [userId, ...SYSTEM_ROLE_NAMES]
   );
 
   const [membershipRows] = await pool.execute(
@@ -124,7 +155,11 @@ async function getUserFull(userId) {
 }
 
 async function getRoleList() {
-  const [rows] = await pool.execute('SELECT id, name, description FROM roles ORDER BY name');
+  const roleNamePlaceholders = SYSTEM_ROLE_NAMES.map(() => '?').join(', ');
+  const [rows] = await pool.execute(
+    `SELECT id, name, description FROM roles WHERE name IN (${roleNamePlaceholders}) ORDER BY name`,
+    [...SYSTEM_ROLE_NAMES]
+  );
   return rows;
 }
 
@@ -285,8 +320,11 @@ const PROPOSAL_STAGE_LABELS = {
 
 function userCanFillStageSlot(user, stage, organizationId, slot) {
   const memberships = user.memberships.filter((membership) => Number(membership.organization_id) === Number(organizationId));
-  const isSscRole = user.roles.some((role) => ['ssc_staff', 'ssc_admin'].includes(role));
-  const hasActiveSscMembership = memberships.some((membership) => membership.organization_code === 'SSC');
+  const hasActiveSscMembership = user.memberships.some((membership) =>
+    membership.organization_code === 'SSC' &&
+    membership.membership_status === 'active' &&
+    membership.organization_status === 'active'
+  );
   if (stage === 'council_head') {
     if (slot === 'primary') return memberships.some((membership) => membership.membership_role === 'president');
     return user.permissions.includes('organization.proposal_head_review') &&
@@ -299,11 +337,11 @@ function userCanFillStageSlot(user, stage, organizationId, slot) {
   }
   if (stage === 'ssc') {
     return user.permissions.includes('organization.proposal_ssc_stage_review') &&
-      isSscRole && hasActiveSscMembership && user.governanceScopes.length > 0;
+      hasActiveSscMembership && user.governanceScopes.length > 0;
   }
   if (stage === 'ssc_policy') {
     return user.permissions.includes('organization.proposal_ssc_policy_review') &&
-      isSscRole && hasActiveSscMembership;
+      hasActiveSscMembership;
   }
   return stage === 'saso' && user.permissions.includes('organization.proposal_saso_review');
 }
@@ -324,7 +362,8 @@ async function showProposalStageAssignments(req, res, next) {
        WHERE account_status = 'active' ORDER BY last_name, first_name`
     );
     const [membershipRows] = await pool.execute(
-      `SELECT om.organization_id, om.user_id, om.membership_role, o.organization_code
+      `SELECT om.organization_id, om.user_id, om.membership_role,
+              om.membership_status, o.organization_code, o.organization_status
        FROM organization_members om
        INNER JOIN organizations o ON o.id = om.organization_id AND o.organization_status = 'active'
        WHERE om.membership_status = 'active'`
@@ -574,6 +613,17 @@ async function listUsers(req, res, next) {
       FROM users u
       LEFT JOIN user_roles ur ON ur.user_id = u.id
       LEFT JOIN roles r ON r.id = ur.role_id
+        AND r.name IN ('student', 'organization_member', 'system_admin')
+        AND (
+          r.name <> 'organization_member'
+          OR EXISTS (
+            SELECT 1 FROM organization_members active_om
+            INNER JOIN organizations active_o ON active_o.id = active_om.organization_id
+            WHERE active_om.user_id = u.id
+              AND active_om.membership_status = 'active'
+              AND active_o.organization_status = 'active'
+          )
+        )
       LEFT JOIN organization_members om ON om.user_id = u.id
       LEFT JOIN organizations o ON o.id = om.organization_id
       WHERE 1 = 1
@@ -1066,9 +1116,9 @@ async function updateUserRole(req, res, next) {
   try {
     const userId = Number(req.params.userId);
     const incoming = Array.isArray(req.body.roles) ? req.body.roles : (req.body.role ? [req.body.role] : []);
-    if (!incoming.length || incoming.some((role) => typeof role !== 'string' || !role.trim()) ||
+    if (!incoming.length || incoming.some((role) => typeof role !== 'string' || !SYSTEM_ROLE_NAMES.includes(role)) ||
         new Set(incoming).size !== incoming.length) {
-      setFlash(req, 'error', 'Select valid global roles without duplicates.');
+      setFlash(req, 'error', 'Select valid system roles without duplicates.');
       return res.redirect(`/admin/users/${userId}`);
     }
 
@@ -1096,6 +1146,27 @@ async function updateUserRole(req, res, next) {
     }
 
     const selectedRoleNames = allRoles.map((role) => role.name);
+    const [activeMembershipRows] = await connection.execute(
+      `SELECT 1
+       FROM organization_members om
+       INNER JOIN organizations o ON o.id = om.organization_id
+       WHERE om.user_id = ? AND om.membership_status = 'active'
+         AND o.organization_status = 'active'
+       LIMIT 1 FOR UPDATE`,
+      [userId]
+    );
+    if (Boolean(activeMembershipRows.length) !== selectedRoleNames.includes('organization_member')) {
+      await connection.rollback();
+      transactionStarted = false;
+      setFlash(
+        req,
+        'error',
+        activeMembershipRows.length
+          ? 'Organization Member is assigned automatically while an active organization membership exists.'
+          : 'Organization Member can only be assigned to a user with an active organization membership.'
+      );
+      return res.redirect(`/admin/users/${userId}`);
+    }
     const [currentRoleRows] = await connection.execute(
       `SELECT r.name FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ?`,
       [userId]
@@ -1165,7 +1236,7 @@ async function updateUserRole(req, res, next) {
       return;
     }
 
-    setFlash(req, 'success', 'Global roles updated.');
+    setFlash(req, 'success', 'System roles updated.');
     return res.redirect(`/admin/users/${userId}`);
   } catch (err) {
     if (connection && transactionStarted) {
@@ -1290,18 +1361,21 @@ async function addUserMembership(req, res, next) {
       return res.redirect(`/admin/users/${userId}`);
     }
 
-    await pool.execute(
-      `INSERT INTO organization_members (organization_id, user_id, membership_role, membership_status, joined_at)
-       VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-       ON DUPLICATE KEY UPDATE membership_role = VALUES(membership_role), membership_status = VALUES(membership_status)`,
-      [orgId, userId, role, status]
-    );
-
-    await logAuditEvent({
-      actorUserId: req.currentUser.id,
-      action: 'admin.membership.added',
-      targetType: 'membership',
-      details: { userId, organizationId: orgId, role, status },
+    await withMembershipRoleSync(async (connection) => {
+      await connection.execute(
+        `INSERT INTO organization_members (organization_id, user_id, membership_role, membership_status, joined_at)
+         VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+         ON DUPLICATE KEY UPDATE membership_role = VALUES(membership_role), membership_status = VALUES(membership_status)`,
+        [orgId, userId, role, status]
+      );
+      await logAuditEvent({
+        actorUserId: req.currentUser.id,
+        action: 'admin.membership.added',
+        targetType: 'membership',
+        details: { userId, organizationId: orgId, role, status },
+        connection,
+      });
+      return userId;
     });
 
     setFlash(req, 'success', 'Membership added.');
@@ -1344,13 +1418,16 @@ async function updateUserMembership(req, res, next) {
 
     params.push(membershipId, userId);
     const sql = `UPDATE organization_members SET ${updates.join(', ')} WHERE id = ? AND user_id = ?`;
-    await pool.execute(sql, params);
-
-    await logAuditEvent({
-      actorUserId: req.currentUser.id,
-      action: 'admin.membership.updated',
-      targetType: 'membership',
-      details: { userId, membershipId, role, status },
+    await withMembershipRoleSync(async (connection) => {
+      await connection.execute(sql, params);
+      await logAuditEvent({
+        actorUserId: req.currentUser.id,
+        action: 'admin.membership.updated',
+        targetType: 'membership',
+        details: { userId, membershipId, role, status },
+        connection,
+      });
+      return userId;
     });
 
     setFlash(req, 'success', 'Membership updated.');
@@ -1364,13 +1441,16 @@ async function removeUserMembership(req, res, next) {
   try {
     const userId = Number(req.params.userId);
     const membershipId = Number(req.params.membershipId);
-    await pool.execute('DELETE FROM organization_members WHERE id = ? AND user_id = ?', [membershipId, userId]);
-
-    await logAuditEvent({
-      actorUserId: req.currentUser.id,
-      action: 'admin.membership.removed',
-      targetType: 'membership',
-      details: { userId, membershipId },
+    await withMembershipRoleSync(async (connection) => {
+      await connection.execute('DELETE FROM organization_members WHERE id = ? AND user_id = ?', [membershipId, userId]);
+      await logAuditEvent({
+        actorUserId: req.currentUser.id,
+        action: 'admin.membership.removed',
+        targetType: 'membership',
+        details: { userId, membershipId },
+        connection,
+      });
+      return userId;
     });
 
     setFlash(req, 'success', 'Membership removed.');
@@ -1496,18 +1576,21 @@ async function addMembership(req, res, next) {
       return res.redirect(`/admin/organizations/${orgId}`);
     }
 
-    await pool.execute(
-      `INSERT INTO organization_members (organization_id, user_id, membership_role, membership_status, joined_at)
-       VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-       ON DUPLICATE KEY UPDATE membership_role = VALUES(membership_role), membership_status = VALUES(membership_status)`,
-      [orgId, userId, normalizedRole, normalizedStatus]
-    );
-
-    await logAuditEvent({
-      actorUserId: req.currentUser.id,
-      action: 'admin.membership.added',
-      targetType: 'membership',
-      details: { organizationId: orgId, userId, role: normalizedRole, status: normalizedStatus },
+    await withMembershipRoleSync(async (connection) => {
+      await connection.execute(
+        `INSERT INTO organization_members (organization_id, user_id, membership_role, membership_status, joined_at)
+         VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+         ON DUPLICATE KEY UPDATE membership_role = VALUES(membership_role), membership_status = VALUES(membership_status)`,
+        [orgId, userId, normalizedRole, normalizedStatus]
+      );
+      await logAuditEvent({
+        actorUserId: req.currentUser.id,
+        action: 'admin.membership.added',
+        targetType: 'membership',
+        details: { organizationId: orgId, userId, role: normalizedRole, status: normalizedStatus },
+        connection,
+      });
+      return userId;
     });
 
     setFlash(req, 'success', 'Organization membership updated.');
@@ -1518,6 +1601,8 @@ async function addMembership(req, res, next) {
 }
 
 async function updateMembership(req, res, next) {
+  let connection;
+  let transactionStarted = false;
   try {
     const orgId = Number(req.params.orgId);
     const membershipId = Number(req.params.membershipId);
@@ -1550,39 +1635,77 @@ async function updateMembership(req, res, next) {
     }
 
     params.push(membershipId, orgId);
-    await pool.execute(`UPDATE organization_members SET ${updates.join(', ')} WHERE id = ? AND organization_id = ?`, params);
-
-    await logAuditEvent({
-      actorUserId: req.currentUser.id,
-      action: 'admin.membership.updated',
-      targetType: 'membership',
-      details: { organizationId: orgId, membershipId, role, status },
-    });
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    transactionStarted = true;
+    const [membershipRows] = await connection.execute(
+      'SELECT user_id FROM organization_members WHERE id = ? AND organization_id = ? FOR UPDATE',
+      [membershipId, orgId]
+    );
+    if (membershipRows.length) {
+      await connection.execute(
+        `UPDATE organization_members SET ${updates.join(', ')} WHERE id = ? AND organization_id = ?`,
+        params
+      );
+      await syncOrganizationMemberRole(connection, membershipRows[0].user_id);
+      await logAuditEvent({
+        actorUserId: req.currentUser.id,
+        action: 'admin.membership.updated',
+        targetType: 'membership',
+        details: { organizationId: orgId, membershipId, role, status },
+        connection,
+      });
+    }
+    await connection.commit();
+    transactionStarted = false;
 
     setFlash(req, 'success', 'Membership updated.');
     return res.redirect(`/admin/organizations/${orgId}`);
   } catch (err) {
+    if (transactionStarted && connection) await connection.rollback();
     return next(err);
+  } finally {
+    if (connection) connection.release();
   }
 }
 
 async function removeMembership(req, res, next) {
+  let connection;
+  let transactionStarted = false;
   try {
     const orgId = Number(req.params.orgId);
     const membershipId = Number(req.params.membershipId);
-    await pool.execute('DELETE FROM organization_members WHERE id = ? AND organization_id = ?', [membershipId, orgId]);
-
-    await logAuditEvent({
-      actorUserId: req.currentUser.id,
-      action: 'admin.membership.removed',
-      targetType: 'membership',
-      details: { organizationId: orgId, membershipId },
-    });
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    transactionStarted = true;
+    const [membershipRows] = await connection.execute(
+      'SELECT user_id FROM organization_members WHERE id = ? AND organization_id = ? FOR UPDATE',
+      [membershipId, orgId]
+    );
+    if (membershipRows.length) {
+      await connection.execute('DELETE FROM organization_members WHERE id = ? AND organization_id = ?', [membershipId, orgId]);
+      await syncOrganizationMemberRole(connection, membershipRows[0].user_id);
+      await logAuditEvent({
+        actorUserId: req.currentUser.id,
+        action: 'admin.membership.removed',
+        targetType: 'membership',
+        details: { organizationId: orgId, membershipId },
+        connection,
+      });
+    }
+    await connection.commit();
+    transactionStarted = false;
 
     setFlash(req, 'success', 'Membership removed.');
     return res.redirect(`/admin/organizations/${orgId}`);
   } catch (err) {
+    if (transactionStarted && connection) {
+      await connection.rollback();
+      transactionStarted = false;
+    }
     return next(err);
+  } finally {
+    if (connection) connection.release();
   }
 }
 

@@ -1,408 +1,652 @@
-const assert = require('node:assert/strict');
-const { afterEach, beforeEach, test } = require('node:test');
+const assert = require("node:assert/strict");
+const { afterEach, test } = require("node:test");
+const { pool } = require("../config/database");
 const {
-  COLLEGE_COUNCIL_DEMO_ORGANIZATIONS,
-  COLLEGE_COUNCIL_POSITION_PERMISSIONS,
-  COLLEGE_COUNCIL_POSITIONS,
-  SSC_DEMO_ACCOUNTS,
-  seedCollegeCouncilPositionAccounts,
-} = require('../database/seed');
-const { pool } = require('../config/database');
-const { findUserByEmail } = require('../services/user.service');
-const { verifyPassword } = require('../utils/password');
+  DEMO_ACCOUNT_ORGANIZATION_CODES,
+  getOrganizationDemoAccounts,
+  seedOrganizationDemoAccounts,
+} = require("../database/seed");
+const { SYSTEM_ROLE_NAMES } = require("../config/system-roles");
+const { hashPassword, verifyPassword } = require("../utils/password");
 
-function collegePasswordEnv(organization, position) {
-  return `SEED_DEMO_COLLEGE_COUNCIL_${organization.usernameCode.toUpperCase()}_${position.key.toUpperCase()}_PASSWORD`;
-}
-
-function allDemoPasswordEnvNames() {
-  const sscNames = SSC_DEMO_ACCOUNTS.map((account) => {
-    const accountKey = account.email
-      .split('@')[0]
-      .replace(/^ssc\./, '')
-      .replace(/[^a-z0-9]+/gi, '_')
-      .toUpperCase();
-    return `SEED_DEMO_SSC_${accountKey}_PASSWORD`;
-  });
-  const collegeNames = COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.flatMap(
-    (organization) => COLLEGE_COUNCIL_POSITIONS.map(
-      (position) => collegePasswordEnv(organization, position),
-    ),
-  );
-  return [...sscNames, ...collegeNames];
-}
-
-let originalDemoEnvironment;
-beforeEach(() => {
-  const names = allDemoPasswordEnvNames();
-  originalDemoEnvironment = new Map(
-    names.map((name) => [name, process.env[name]]),
-  );
-  names.forEach((name, index) => {
-    process.env[name] = `SyntheticDemoCredential${String(index).padStart(3, '0')}X9`;
-  });
-});
+const originalGetConnection = pool.getConnection;
 afterEach(() => {
-  for (const [name, value] of originalDemoEnvironment) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  }
+  pool.getConnection = originalGetConnection;
 });
 
-test('college council demo accounts cover all six organizations and ten least-privilege positions', () => {
-  assert.equal(COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.length, 6);
-  assert.equal(COLLEGE_COUNCIL_POSITIONS.length, 10);
-  assert.equal(new Set(COLLEGE_COUNCIL_POSITIONS.map((position) => position.title)).size, 10);
-  assert.equal(new Set(COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.map((organization) => organization.code)).size, 6);
-  assert.ok(COLLEGE_COUNCIL_POSITIONS.every((position) => !Object.hasOwn(position, 'password')));
-
-  const identities = COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.flatMap((organization) =>
-    COLLEGE_COUNCIL_POSITIONS.map((position) => {
-      const username = `${organization.usernameCode}_${position.key}`;
-      return { username, email: `${username}@cspc-orbit.test` };
-    })
-  );
-  assert.equal(identities.length, 60);
-  assert.equal(new Set(identities.map((identity) => identity.username)).size, 60);
-  assert.equal(new Set(identities.map((identity) => identity.email)).size, 60);
-  assert.deepEqual(
-    COLLEGE_COUNCIL_POSITIONS.map((position) => position.membershipRole),
-    ['president', 'officer', 'officer', 'officer', 'officer', 'officer', 'member', 'officer', 'officer', 'member']
-  );
-
-  for (const [position, permissions] of Object.entries(COLLEGE_COUNCIL_POSITION_PERMISSIONS)) {
-    assert.ok(Array.isArray(permissions), `${position} has an explicit permission set`);
-    assert.ok(!permissions.some((permission) => permission.startsWith('system.') || permission.startsWith('ssc.')));
-    assert.ok(!permissions.some((permission) => permission.startsWith('organization.proposal_')));
-    assert.ok(!permissions.includes('organization.event_publish'));
-  }
-  assert.ok(!COLLEGE_COUNCIL_POSITION_PERMISSIONS.governor.includes('organization.event_submit'));
-  assert.ok(!COLLEGE_COUNCIL_POSITION_PERMISSIONS.governor.includes('organization.event_create'));
-  assert.ok(!COLLEGE_COUNCIL_POSITION_PERMISSIONS.governor.includes('organization.event_edit'));
-  assert.ok(!COLLEGE_COUNCIL_POSITION_PERMISSIONS.governor.includes('organization.event_publish'));
-  assert.ok(COLLEGE_COUNCIL_POSITION_PERMISSIONS.executive_secretary.includes('organization.minutes_manage'));
-  assert.ok(COLLEGE_COUNCIL_POSITION_PERMISSIONS.executive_secretary.includes('organization.document_manage'));
-  assert.ok(COLLEGE_COUNCIL_POSITION_PERMISSIONS.public_relations_officer.includes('organization.event_edit'));
-  assert.ok(COLLEGE_COUNCIL_POSITION_PERMISSIONS.public_relations_officer.includes('organization.event_create'));
-  assert.ok(!COLLEGE_COUNCIL_POSITION_PERMISSIONS.public_relations_officer.includes('organization.event_submit'));
-  assert.ok(!COLLEGE_COUNCIL_POSITION_PERMISSIONS.public_relations_officer.includes('organization.event_publish'));
-  assert.ok(!COLLEGE_COUNCIL_POSITION_PERMISSIONS.auditor.includes('system.audit_view'));
-  assert.ok(!COLLEGE_COUNCIL_POSITION_PERMISSIONS.chief_finance_officer.includes('organization.proposal_approve'));
-  assert.ok(!COLLEGE_COUNCIL_POSITION_PERMISSIONS.chief_ethical_standards_officer.length);
-});
-
-test('college council demo accounts are never seeded in production', async () => {
-  const originalExecute = pool.execute;
-  let queries = 0;
-  pool.execute = async () => {
-    queries += 1;
-    throw new Error('Production seeding must not query the database.');
+function makeSeedDatabase() {
+  let state = {
+    organizations: DEMO_ACCOUNT_ORGANIZATION_CODES.map((code, index) => ({
+      id: index + 10,
+      organization_code: code,
+      organization_type: code === "SSC" ? "central_council" : "college_council",
+      organization_status: "active",
+    })),
+    years: DEMO_ACCOUNT_ORGANIZATION_CODES.map((code, index) => ({
+      organization_id: index + 10,
+      academic_year_id: index + 501,
+      is_active: 1,
+    })),
+    roles: [
+      { id: 1, name: "student" },
+      { id: 2, name: "organization_member" },
+      { id: 3, name: "system_admin" },
+    ],
+    users: [],
+    userRoles: [],
+    memberships: [],
+    applications: [],
+    positions: [],
+    directoryMembers: [],
+    audits: [],
+    nextUserId: 100,
+    nextMembershipId: 1,
+    nextApplicationId: 1,
+    nextPositionId: 1,
+    nextDirectoryMemberId: 1,
   };
-  try {
-    const result = await seedCollegeCouncilPositionAccounts(true);
-    assert.deepEqual(result, { created: 0, alreadyPresent: 0, conflicts: 0, byOrganization: {} });
-    assert.equal(queries, 0);
-  } finally {
-    pool.execute = originalExecute;
-  }
-});
+  let transactionSnapshot = null;
+  let roleLookup = null;
 
-test('rerunning the college council seed verifies existing accounts without changing them', async () => {
-  const originalExecute = pool.execute;
-  const originalGetConnection = pool.getConnection;
-  const originalLog = console.log;
-  const originalWarn = console.warn;
-  const organizationIds = new Map(COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.map((organization, index) => [organization.code, index + 10]));
-  const usernames = new Map(COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.flatMap((organization) =>
-    COLLEGE_COUNCIL_POSITIONS.map((position, index) => {
-      const username = `${organization.usernameCode}_${position.key}`;
-      return [username, {
-        id: organizationIds.get(organization.code) * 100 + index,
-        organization,
-        position,
-      }];
-    })
-  ));
-  const writes = [];
-  let rollbacks = 0;
-  let releases = 0;
   const connection = {
-    beginTransaction: async () => {},
-    rollback: async () => { rollbacks += 1; },
-    release: () => { releases += 1; },
-    execute: async (sql, params = []) => {
-      if (/SELECT id, username, email, first_name/.test(sql)) {
-        const account = usernames.get(params[0]);
-        return [[{
-          id: account.id,
-          username: params[0],
-          email: params[1],
-          first_name: 'Demo',
-          last_name: `${account.organization.code} ${account.position.title}`,
-          account_status: 'active',
-        }]];
-      }
-      if (/SELECT organization_id, membership_role/.test(sql)) {
-        const account = usernames.get([...usernames.entries()].find(([, value]) => value.id === params[0])[0]);
-        return [[{
-          organization_id: organizationIds.get(account.organization.code),
-          membership_role: account.position.membershipRole,
-          position_title: account.position.title,
-          membership_status: 'active',
-        }]];
-      }
-      if (/SELECT r\.name FROM user_roles/.test(sql)) return [[{ name: 'college_council' }]];
-      if (/SELECT permission_key FROM user_permissions/.test(sql)) {
-        const account = usernames.get([...usernames.entries()].find(([, value]) => value.id === params[0])[0]);
-        return [COLLEGE_COUNCIL_POSITION_PERMISSIONS[account.position.key].map((permission_key) => ({ permission_key }))];
-      }
-      if (/^\s*(INSERT|UPDATE|DELETE)\b/i.test(sql)) writes.push(sql);
-      assert.fail(`Unexpected connection query: ${sql}`);
+    async beginTransaction() {
+      transactionSnapshot = JSON.parse(JSON.stringify(state));
     },
-  };
-  pool.execute = async (sql, params = []) => {
-    if (/information_schema\.COLUMNS/.test(sql)) {
-      return [[
-        { TABLE_NAME: 'users', COLUMN_NAME: 'username' },
-        { TABLE_NAME: 'organization_members', COLUMN_NAME: 'position_title' },
-      ]];
-    }
-    if (/FROM organizations WHERE organization_code IN/.test(sql)) {
-      return [params.map((organization_code) => ({
-        id: organizationIds.get(organization_code),
-        organization_code,
-        organization_type: 'college_council',
-        organization_status: 'active',
-      }))];
-    }
-    if (/FROM roles WHERE name = 'college_council'/.test(sql)) return [[{ id: 2 }]];
-    assert.fail(`Unexpected pool query: ${sql}`);
-  };
-  pool.getConnection = async () => connection;
-  console.log = () => {};
-  console.warn = () => {};
-  try {
-    const result = await seedCollegeCouncilPositionAccounts(false);
-    assert.equal(result.created, 0);
-    assert.equal(result.alreadyPresent, 60);
-    assert.equal(result.conflicts, 0);
-    for (const organization of COLLEGE_COUNCIL_DEMO_ORGANIZATIONS) {
-      assert.deepEqual(result.byOrganization[organization.code], { created: 0, alreadyPresent: 10, conflicts: 0 });
-    }
-    assert.deepEqual(writes, []);
-    assert.equal(rollbacks, 60);
-    assert.equal(releases, 60);
-  } finally {
-    pool.execute = originalExecute;
-    pool.getConnection = originalGetConnection;
-    console.log = originalLog;
-    console.warn = originalWarn;
-  }
-});
-
-test('college council accounts without configured credentials are not created', async () => {
-  const originalExecute = pool.execute;
-  const originalGetConnection = pool.getConnection;
-  const originalWarn = console.warn;
-  const passwordEnvNames = COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.flatMap(
-    (organization) => COLLEGE_COUNCIL_POSITIONS.map(
-      (position) => collegePasswordEnv(organization, position),
-    ),
-  );
-  passwordEnvNames.forEach((name) => delete process.env[name]);
-  const organizationIds = new Map(
-    COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.map((organization, index) => [
-      organization.code,
-      index + 10,
-    ]),
-  );
-  let userInserts = 0;
-  let rollbacks = 0;
-
-  pool.execute = async (sql, params = []) => {
-    if (/information_schema\.COLUMNS/.test(sql)) {
-      return [[
-        { TABLE_NAME: 'users', COLUMN_NAME: 'username' },
-        { TABLE_NAME: 'organization_members', COLUMN_NAME: 'position_title' },
-      ]];
-    }
-    if (/FROM organizations WHERE organization_code IN/.test(sql)) {
-      return [params.map((organization_code) => ({
-        id: organizationIds.get(organization_code),
-        organization_code,
-        organization_type: 'college_council',
-        organization_status: 'active',
-      }))];
-    }
-    if (/FROM roles WHERE name = 'college_council'/.test(sql)) return [[{ id: 2 }]];
-    assert.fail(`Unexpected pool query: ${sql}`);
-  };
-  pool.getConnection = async () => ({
-    beginTransaction: async () => {},
-    rollback: async () => { rollbacks += 1; },
-    release: () => {},
-    execute: async (sql) => {
-      if (/FROM users WHERE username = \? OR email/.test(sql)) return [[]];
-      if (/FROM organization_members/.test(sql)) return [[]];
-      if (/INSERT INTO users/.test(sql)) {
-        userInserts += 1;
-        return [{ insertId: userInserts }];
-      }
-      assert.fail(`Unexpected connection query: ${sql}`);
+    async commit() {
+      transactionSnapshot = null;
     },
-  });
-  console.warn = () => {};
-  try {
-    const result = await seedCollegeCouncilPositionAccounts(false);
-    assert.equal(result.created, 0);
-    assert.equal(userInserts, 0);
-    assert.equal(rollbacks, 60);
-  } finally {
-    pool.execute = originalExecute;
-    pool.getConnection = originalGetConnection;
-    console.warn = originalWarn;
-  }
-});
+    async rollback() {
+      if (transactionSnapshot) state = transactionSnapshot;
+      transactionSnapshot = null;
+    },
+    release() {},
+    async execute(sql, params = []) {
+      if (/^SELECT id, organization_code/.test(sql)) {
+        const codes = params;
+        return [
+          state.organizations.filter((row) =>
+            codes.includes(row.organization_code),
+          ),
+        ];
+      }
 
-test('college council accounts use unique environment credentials and preserve hashes on rerun', async () => {
-  const originalExecute = pool.execute;
-  const originalGetConnection = pool.getConnection;
-  const originalLog = console.log;
-  const organizationIds = new Map(
-    COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.map((organization, index) => [
-      organization.code,
-      index + 10,
-    ]),
-  );
-  const users = new Map();
-  const memberships = new Map();
-  const roles = new Map();
-  const permissions = new Map();
-  let nextUserId = 1;
-  let userWrites = 0;
+      if (/^SELECT organization_id, academic_year_id/.test(sql)) {
+        const organizationIds = params.map(Number);
+        return [
+          state.years.filter(
+            (row) =>
+              organizationIds.includes(Number(row.organization_id)) &&
+              Number(row.is_active) === 1,
+          ),
+        ];
+      }
 
-  pool.execute = async (sql, params = []) => {
-    if (/information_schema\.COLUMNS/.test(sql)) {
-      return [[
-        { TABLE_NAME: 'users', COLUMN_NAME: 'username' },
-        { TABLE_NAME: 'organization_members', COLUMN_NAME: 'position_title' },
-      ]];
-    }
-    if (/FROM organizations WHERE organization_code IN/.test(sql)) {
-      return [params.map((organization_code) => ({
-        id: organizationIds.get(organization_code),
-        organization_code,
-        organization_type: 'college_council',
-        organization_status: 'active',
-      }))];
-    }
-    if (/FROM roles WHERE name = 'college_council'/.test(sql)) return [[{ id: 2 }]];
-    assert.fail(`Unexpected pool query: ${sql}`);
-  };
-  pool.getConnection = async () => ({
-    beginTransaction: async () => {},
-    commit: async () => {},
-    rollback: async () => {},
-    release: () => {},
-    execute: async (sql, params = []) => {
-      if (/FROM users WHERE username = \? OR email/.test(sql)) {
-        const user = users.get(params[0]);
-        return [user ? [{ ...user }] : []];
+      if (/^SELECT id, name FROM roles/.test(sql)) {
+        roleLookup = { sql, params: [...params] };
+        return [[...state.roles]];
       }
-      if (/FROM organization_members WHERE user_id/.test(sql)) {
-        return [[memberships.get(params[0])]];
+
+      if (/^INSERT IGNORE INTO organization_year_positions/.test(sql)) {
+        const [organizationId, academicYearId, title, sortOrder] = params;
+        const existing = state.positions.find(
+          (row) =>
+            row.organization_id === organizationId &&
+            row.academic_year_id === academicYearId &&
+            row.title === title,
+        );
+        if (!existing) {
+          state.positions.push({
+            id: state.nextPositionId++,
+            organization_id: organizationId,
+            academic_year_id: academicYearId,
+            title,
+            sort_order: sortOrder,
+            is_active: 1,
+          });
+        }
+        return [{ affectedRows: existing ? 0 : 1 }];
       }
-      if (/SELECT r\.name FROM user_roles/.test(sql)) {
-        return [[{ name: roles.get(params[0]) }]];
+
+      if (/^SELECT id, is_active FROM organization_year_positions/.test(sql)) {
+        const [organizationId, academicYearId, title] = params;
+        return [
+          state.positions.filter(
+            (row) =>
+              row.organization_id === organizationId &&
+              row.academic_year_id === academicYearId &&
+              row.title === title,
+          ),
+        ];
       }
-      if (/SELECT permission_key FROM user_permissions/.test(sql)) {
-        return [(permissions.get(params[0]) || []).map((permission_key) => ({ permission_key }))];
+
+      if (/^SELECT id, username, email, first_name/.test(sql)) {
+        const [email, legacyEmail, username] = params;
+        return [
+          state.users.filter(
+            (user) =>
+              user.email === email ||
+              user.email === legacyEmail ||
+              (username && user.username === username),
+          ),
+        ];
       }
-      if (/SELECT u\.username FROM organization_members/.test(sql)) return [[]];
-      if (/INSERT INTO users/.test(sql)) {
-        userWrites += 1;
-        const user = {
-          id: nextUserId++,
-          username: params[0],
-          first_name: 'Demo',
-          last_name: params[1],
-          email: params[2],
-          password_hash: params[3],
-          account_status: 'active',
-        };
-        users.set(user.username, user);
-        return [{ insertId: user.id }];
+
+      if (/^SELECT id, organization_id, membership_role/.test(sql)) {
+        const [userId] = params;
+        return [
+          state.memberships.filter(
+            (membership) => Number(membership.user_id) === Number(userId),
+          ),
+        ];
       }
-      if (/INSERT INTO user_roles/.test(sql)) {
-        roles.set(params[0], 'college_council');
+
+      if (/^SELECT r.name FROM user_roles/.test(sql)) {
+        const [userId] = params;
+        const assignedRoleIds = state.userRoles
+          .filter((row) => Number(row.user_id) === Number(userId))
+          .map((row) => Number(row.role_id));
+        return [
+          state.roles
+            .filter((role) => assignedRoleIds.includes(Number(role.id)))
+            .map((role) => ({ name: role.name })),
+        ];
+      }
+
+      if (/^INSERT IGNORE INTO user_roles/.test(sql)) {
+        const [userId, roleId] = params;
+        if (
+          !state.userRoles.some(
+            (row) =>
+              Number(row.user_id) === Number(userId) &&
+              Number(row.role_id) === Number(roleId),
+          )
+        ) {
+          state.userRoles.push({ user_id: userId, role_id: roleId });
+        }
         return [{ affectedRows: 1 }];
       }
-      if (/INSERT INTO organization_members/.test(sql)) {
-        const [organizationId, userId, membershipRole, positionTitle] = params;
-        memberships.set(userId, {
-          organization_id: organizationId,
-          membership_role: membershipRole,
-          position_title: positionTitle,
-          membership_status: 'active',
+
+      if (/^SELECT id, user_id FROM organization_members/.test(sql)) {
+        const [organizationId, positionTitle] = params;
+        return [
+          state.memberships
+            .filter(
+              (row) =>
+                Number(row.organization_id) === Number(organizationId) &&
+                row.position_title === positionTitle,
+            )
+            .map(({ id, user_id }) => ({ id, user_id })),
+        ];
+      }
+
+      if (/^SELECT id, membership_role, position_title/.test(sql)) {
+        const [organizationId, userId] = params;
+        return [
+          state.memberships.filter(
+            (row) =>
+              Number(row.organization_id) === Number(organizationId) &&
+              Number(row.user_id) === Number(userId),
+          ),
+        ];
+      }
+
+      if (/^UPDATE users/.test(sql)) {
+        const [
+          username,
+          firstName,
+          lastName,
+          email,
+          departmentId,
+          userId,
+        ] = params;
+        const user = state.users.find(
+          (row) => Number(row.id) === Number(userId),
+        );
+        Object.assign(user, {
+          username,
+          first_name: firstName,
+          last_name: lastName,
+          email,
+          account_status: "active",
+          college_department_id: departmentId,
         });
         return [{ affectedRows: 1 }];
       }
-      if (/INSERT INTO user_permissions/.test(sql)) {
-        const current = permissions.get(params[0]) || [];
-        current.push(params[1]);
-        permissions.set(params[0], current);
+
+      if (/^INSERT INTO users/.test(sql)) {
+        const [
+          username,
+          firstName,
+          lastName,
+          email,
+          passwordHash,
+          departmentId,
+        ] = params;
+        const id = state.nextUserId++;
+        state.users.push({
+          id,
+          username,
+          first_name: firstName,
+          last_name: lastName,
+          email,
+          password_hash: passwordHash,
+          account_status: "active",
+          college_department_id: departmentId,
+        });
+        return [{ insertId: id, affectedRows: 1 }];
+      }
+
+      if (/^INSERT INTO organization_members/.test(sql)) {
+        const [organizationId, userId, membershipRole, positionTitle] = params;
+        state.memberships.push({
+          id: state.nextMembershipId++,
+          organization_id: organizationId,
+          user_id: userId,
+          membership_role: membershipRole,
+          position_title: positionTitle,
+          membership_status: "active",
+        });
         return [{ affectedRows: 1 }];
       }
-      return [{ affectedRows: 1 }];
-    },
-  });
-  console.log = () => {};
-  try {
-    const created = await seedCollegeCouncilPositionAccounts(false);
-    assert.equal(created.created, 60);
-    assert.equal(users.size, 60);
-    assert.equal(userWrites, 60);
-    for (const organization of COLLEGE_COUNCIL_DEMO_ORGANIZATIONS) {
-      for (const position of COLLEGE_COUNCIL_POSITIONS) {
-        const username = `${organization.usernameCode}_${position.key}`;
-        const user = users.get(username);
-        const password = process.env[collegePasswordEnv(organization, position)];
-        assert.match(user.password_hash, /^\$2[aby]\$12\$/);
-        assert.equal(await verifyPassword(password, user.password_hash), true);
+
+      if (/^UPDATE organization_members/.test(sql)) {
+        const [membershipRole, positionTitle, id] = params;
+        const membership = state.memberships.find(
+          (row) => Number(row.id) === Number(id),
+        );
+        Object.assign(membership, {
+          membership_role: membershipRole,
+          position_title: positionTitle,
+          membership_status: "active",
+        });
+        return [{ affectedRows: 1 }];
       }
+
+      if (/^SELECT id FROM membership_applications/.test(sql)) {
+        const [organizationId, userId] = params;
+        const status = /status = 'approved'/.test(sql)
+          ? "approved"
+          : "pending";
+        return [
+          state.applications
+            .filter(
+              (row) =>
+                Number(row.organization_id) === Number(organizationId) &&
+                Number(row.user_id) === Number(userId) &&
+                row.status === status,
+            )
+            .slice(0, 1),
+        ];
+      }
+
+      if (/^UPDATE membership_applications/.test(sql)) {
+        const [id] = params;
+        const application = state.applications.find(
+          (row) => Number(row.id) === Number(id),
+        );
+        Object.assign(application, {
+          status: "approved",
+          review_note: "Approved as a designated organization demo officer.",
+        });
+        return [{ affectedRows: 1 }];
+      }
+
+      if (/^INSERT INTO membership_applications/.test(sql)) {
+        const [organizationId, userId] = params;
+        state.applications.push({
+          id: state.nextApplicationId++,
+          organization_id: organizationId,
+          user_id: userId,
+          status: "approved",
+          message: "Designated organization demo officer account.",
+          review_note:
+            "Approved as a designated organization demo officer.",
+        });
+        return [{ insertId: state.nextApplicationId - 1, affectedRows: 1 }];
+      }
+
+      if (/^SELECT id FROM roles WHERE name = 'organization_member'/.test(sql)) {
+        return [
+          state.roles.filter((role) => role.name === "organization_member"),
+        ];
+      }
+
+      if (/^SELECT 1\s+FROM organization_members om/.test(sql)) {
+        const [userId] = params;
+        const hasActiveMembership = state.memberships.some((membership) => {
+          const organization = state.organizations.find(
+            (row) =>
+              Number(row.id) === Number(membership.organization_id),
+          );
+          return (
+            Number(membership.user_id) === Number(userId) &&
+            membership.membership_status === "active" &&
+            organization?.organization_status === "active"
+          );
+        });
+        return [hasActiveMembership ? [{ 1: 1 }] : []];
+      }
+
+      if (/^SELECT id, user_id, position_id, is_listed\s+FROM organization_year_members/.test(sql)) {
+        const [organizationId, academicYearId, userId, positionId] = params;
+        return [
+          state.directoryMembers.filter(
+            (row) =>
+              Number(row.organization_id) === Number(organizationId) &&
+              Number(row.academic_year_id) === Number(academicYearId) &&
+              (Number(row.user_id) === Number(userId) ||
+                Number(row.position_id) === Number(positionId)),
+          ),
+        ];
+      }
+
+      if (/^UPDATE organization_year_members/.test(sql)) {
+        if (/SET position_id =/.test(sql)) {
+          const [positionId, id] = params;
+          const directoryMember = state.directoryMembers.find(
+            (row) => Number(row.id) === Number(id),
+          );
+          Object.assign(directoryMember, {
+            position_id: positionId,
+            is_listed: 1,
+          });
+        } else {
+          const [userId, id] = params;
+          const directoryMember = state.directoryMembers.find(
+            (row) => Number(row.id) === Number(id),
+          );
+          Object.assign(directoryMember, { user_id: userId, is_listed: 1 });
+        }
+        return [{ affectedRows: 1 }];
+      }
+
+      if (/^INSERT INTO organization_year_members/.test(sql)) {
+        const [organizationId, academicYearId, userId, positionId] = params;
+        state.directoryMembers.push({
+          id: state.nextDirectoryMemberId++,
+          organization_id: organizationId,
+          academic_year_id: academicYearId,
+          user_id: userId,
+          position_id: positionId,
+          is_listed: 1,
+        });
+        return [{ affectedRows: 1 }];
+      }
+
+      if (/INSERT INTO audit_logs/.test(sql)) {
+        state.audits.push(params);
+        return [{ affectedRows: 1 }];
+      }
+
+      assert.fail(`Unexpected database query in demo-account seeder: ${sql}`);
+    },
+  };
+
+  pool.getConnection = async () => connection;
+  return {
+    get state() {
+      return state;
+    },
+    get roleLookup() {
+      return roleLookup;
+    },
+  };
+}
+
+test("the seven demo organizations define exactly 70 unique designated accounts", () => {
+  const accounts = getOrganizationDemoAccounts();
+  const counts = new Map();
+  const emailPrefixes = new Map([
+    ["CAS-CSC", "cas.csc"],
+    ["CCS-SC", "ccs.sc"],
+    ["CEA-CSC", "cea.csc"],
+    ["CTDE-CSC", "ctde.csc"],
+    ["CTHBM-CSC", "cthbm.csc"],
+    ["CHS-SC", "chs.sc"],
+  ]);
+  for (const account of accounts) {
+    counts.set(
+      account.organizationCode,
+      (counts.get(account.organizationCode) || 0) + 1,
+    );
+    assert.match(account.email, /^[a-z0-9.]+@my\.cspc\.edu\.ph$/);
+    assert.ok(account.position);
+    assert.ok(account.membershipRole);
+    assert.equal(account.firstName, "Demo");
+    if (account.organizationCode !== "SSC") {
+      assert.equal(account.lastName, account.position);
+      assert.equal(
+        account.email,
+        `${emailPrefixes.get(account.organizationCode)}.${account.position
+          .toLowerCase()
+          .replace(/ /g, ".")}@my.cspc.edu.ph`,
+      );
     }
-    const existingHashes = new Map(
-      [...users].map(([username, user]) => [username, user.password_hash]),
-    );
-    const rerun = await seedCollegeCouncilPositionAccounts(false);
-    assert.equal(rerun.alreadyPresent, 60);
-    assert.equal(userWrites, 60);
-    assert.deepEqual(
-      new Map([...users].map(([username, user]) => [username, user.password_hash])),
-      existingHashes,
-    );
-  } finally {
-    pool.execute = originalExecute;
-    pool.getConnection = originalGetConnection;
-    console.log = originalLog;
+    assert.ok(!Object.hasOwn(account, "password"));
+    assert.ok(!Object.hasOwn(account, "permissions"));
   }
+
+  assert.equal(accounts.length, 70);
+  assert.equal(new Set(accounts.map((account) => account.email)).size, 70);
+  assert.deepEqual([...counts.entries()].sort(), [
+    ["CAS-CSC", 10],
+    ["CCS-SC", 10],
+    ["CEA-CSC", 10],
+    ["CHS-SC", 10],
+    ["CTDE-CSC", 10],
+    ["CTHBM-CSC", 10],
+    ["SSC", 10],
+  ]);
+  assert.equal(
+    accounts.filter((account) => account.collegeDepartmentCode === null).length,
+    10,
+  );
+  assert.equal(
+    accounts.filter((account) => account.collegeDepartmentCode !== null).length,
+    60,
+  );
 });
 
-test('login lookup accepts a username after checking email first', async () => {
-  const originalExecute = pool.execute;
-  const queries = [];
-  pool.execute = async (sql, params) => {
-    queries.push({ sql, params });
-    if (/WHERE email =/.test(sql)) return [[]];
-    if (/WHERE username =/.test(sql)) return [[{ id: 9, username: 'cas_csc_governor' }]];
-    assert.fail(`Unexpected user lookup: ${sql}`);
-  };
-  try {
-    const user = await findUserByEmail('cas_csc_governor');
-    assert.equal(user.id, 9);
-    assert.equal(queries.length, 2);
-    assert.deepEqual(queries.map((query) => query.params), [['cas_csc_governor'], ['cas_csc_governor']]);
-  } finally {
-    pool.execute = originalExecute;
+test("seeding creates approved active memberships and idempotent current-year officer assignments", async () => {
+  const accounts = getOrganizationDemoAccounts();
+  const database = makeSeedDatabase();
+  const roleIds = new Map(
+    database.state.roles.map((role) => [role.name, Number(role.id)]),
+  );
+  const legacyHash = await hashPassword("PreviousDemoCredential2025!");
+  const legacyAccounts = [
+    accounts.find((account) => account.organizationCode === "SSC"),
+    accounts.find((account) => account.organizationCode === "CAS-CSC"),
+  ];
+  const legacyIds = new Set();
+
+  legacyAccounts.forEach((account, index) => {
+    const organization = database.state.organizations.find(
+      (row) => row.organization_code === account.organizationCode,
+    );
+    const id = index + 1;
+    legacyIds.add(id);
+    database.state.users.push({
+      id,
+      username: account.username,
+      email: account.legacyEmail,
+      first_name: "Legacy",
+      last_name: "Demo Officer",
+      password_hash: legacyHash,
+      account_status: "active",
+      college_department_id: account.collegeDepartmentCode
+        ? organization.id
+        : null,
+    });
+    database.state.memberships.push({
+      id,
+      organization_id: organization.id,
+      user_id: id,
+      membership_role: account.membershipRole,
+      position_title: account.position,
+      membership_status: "active",
+    });
+    database.state.userRoles.push(
+      { user_id: id, role_id: roleIds.get("student") },
+      { user_id: id, role_id: roleIds.get("organization_member") },
+    );
+    if (index === 0) {
+      database.state.applications.push({
+        id: 1,
+        organization_id: organization.id,
+        user_id: id,
+        status: "pending",
+      });
+      database.state.nextApplicationId = 2;
+    }
+  });
+
+  const firstResult = await seedOrganizationDemoAccounts(false);
+  assert.equal(firstResult.created, 68);
+  assert.equal(firstResult.updated, 2);
+  const expectedRolePlaceholders = SYSTEM_ROLE_NAMES.map(() => "?").join(", ");
+  assert.equal(
+    database.roleLookup.sql,
+    `SELECT id, name FROM roles WHERE name IN (${expectedRolePlaceholders})`,
+  );
+  assert.deepEqual(database.roleLookup.params, SYSTEM_ROLE_NAMES);
+  assert.ok(database.roleLookup.params.every((name) => typeof name === "string"));
+  for (const code of DEMO_ACCOUNT_ORGANIZATION_CODES) {
+    assert.equal(firstResult.byOrganization[code].created + firstResult.byOrganization[code].updated, 10);
   }
+
+  const state = database.state;
+  assert.equal(state.users.length, 70);
+  assert.equal(state.memberships.length, 70);
+  assert.equal(state.applications.length, 70);
+  assert.equal(state.directoryMembers.length, 70);
+  assert.equal(state.positions.length, 70);
+  const newlyCreatedUsers = state.users.filter((user) => !legacyIds.has(user.id));
+  assert.equal(new Set(newlyCreatedUsers.map((user) => user.password_hash)).size, 68);
+  assert.ok(state.applications.every((application) => application.status === "approved"));
+  assert.ok(
+    state.memberships.every(
+      (membership) => membership.membership_status === "active",
+    ),
+  );
+
+  for (const account of accounts) {
+    const user = state.users.find((row) => row.email === account.email);
+    const organization = state.organizations.find(
+      (row) => row.organization_code === account.organizationCode,
+    );
+    const membership = state.memberships.find(
+      (row) =>
+        Number(row.organization_id) === Number(organization.id) &&
+        Number(row.user_id) === Number(user.id),
+    );
+    const application = state.applications.find(
+      (row) =>
+        Number(row.organization_id) === Number(organization.id) &&
+        Number(row.user_id) === Number(user.id),
+    );
+    const directoryMember = state.directoryMembers.find(
+      (row) =>
+        Number(row.organization_id) === Number(organization.id) &&
+        Number(row.user_id) === Number(user.id),
+    );
+
+    assert.equal(user.account_status, "active");
+    assert.match(user.password_hash, /^\$2[aby]\$12\$/);
+    if (legacyIds.has(user.id)) {
+      assert.equal(user.password_hash, legacyHash);
+      assert.equal(
+        await verifyPassword("PreviousDemoCredential2025!", user.password_hash),
+        true,
+      );
+      assert.equal(
+        await verifyPassword("OrbitDemo#2026!", user.password_hash),
+        false,
+      );
+    } else {
+      assert.equal(
+        await verifyPassword("OrbitDemo#2026!", user.password_hash),
+        true,
+      );
+    }
+    assert.equal(membership.position_title, account.position);
+    assert.equal(membership.membership_role, account.membershipRole);
+    assert.equal(membership.membership_status, "active");
+    assert.equal(application.status, "approved");
+    assert.equal(
+      Number(directoryMember.academic_year_id),
+      Number(
+        state.years.find((year) => year.organization_id === organization.id)
+          .academic_year_id,
+      ),
+    );
+    assert.equal(
+      Number(directoryMember.position_id),
+      Number(
+        state.positions.find(
+          (position) =>
+            Number(position.organization_id) === Number(organization.id) &&
+            position.title === account.position,
+        ).id,
+      ),
+    );
+    assert.equal(
+      Number(user.college_department_id || 0),
+      account.collegeDepartmentCode ? Number(organization.id) : 0,
+    );
+
+    const assignedRoles = state.userRoles
+      .filter((row) => Number(row.user_id) === Number(user.id))
+      .map(
+        (row) =>
+          state.roles.find(
+            (role) => Number(role.id) === Number(row.role_id),
+          ).name,
+      )
+      .sort();
+    assert.deepEqual(assignedRoles, ["organization_member", "student"]);
+  }
+
+  assert.ok(SYSTEM_ROLE_NAMES.includes("student"));
+  assert.ok(SYSTEM_ROLE_NAMES.includes("organization_member"));
+  assert.ok(SYSTEM_ROLE_NAMES.includes("system_admin"));
+  assert.equal(SYSTEM_ROLE_NAMES.length, 3);
+  const hashesBeforeRerun = new Map(
+    state.users.map((user) => [user.id, user.password_hash]),
+  );
+  const secondResult = await seedOrganizationDemoAccounts(false);
+  assert.equal(secondResult.created, 0);
+  assert.equal(secondResult.updated, 0);
+  assert.equal(secondResult.alreadyPresent, 70);
+  assert.equal(state.users.length, 70);
+  assert.equal(state.memberships.length, 70);
+  assert.equal(state.applications.length, 70);
+  assert.equal(state.directoryMembers.length, 70);
+  assert.equal(state.positions.length, 70);
+  assert.ok(
+    state.users.every(
+      (user) => user.password_hash === hashesBeforeRerun.get(user.id),
+    ),
+  );
+});
+
+test("an unrelated account at a designated email causes a full rollback", async () => {
+  const database = makeSeedDatabase();
+  database.state.users.push({
+    id: 1,
+    username: null,
+    email: getOrganizationDemoAccounts()[0].email,
+    first_name: "Unrelated",
+    last_name: "Account",
+    password_hash: "not-a-demo-password",
+    account_status: "active",
+    college_department_id: null,
+  });
+  const before = JSON.stringify(database.state);
+
+  await assert.rejects(
+    seedOrganizationDemoAccounts(false),
+    /does not match the designated demo identity/,
+  );
+  assert.equal(JSON.stringify(database.state), before);
 });

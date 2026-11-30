@@ -1,4 +1,5 @@
 const { pool } = require('../config/database');
+const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
 const { GLOBAL_PERMISSION_KEYS } = require('../config/permission-keys');
 const { logAuditEvent } = require('./audit.service');
 const {
@@ -282,12 +283,24 @@ async function updateLastLogin(userId) {
  * Retrieves the user's assigned role names.
  */
 async function getUserRoles(userId) {
+  const rolePlaceholders = SYSTEM_ROLE_NAMES.map(() => '?').join(', ');
   const [rows] = await pool.execute(
     `SELECT r.name, r.description
      FROM roles r
      INNER JOIN user_roles ur ON ur.role_id = r.id
-     WHERE ur.user_id = ?`,
-    [userId]
+     WHERE ur.user_id = ? AND r.name IN (${rolePlaceholders})
+       AND (
+         r.name <> 'organization_member'
+         OR EXISTS (
+           SELECT 1
+           FROM organization_members om
+           INNER JOIN organizations o ON o.id = om.organization_id
+           WHERE om.user_id = ur.user_id
+             AND om.membership_status = 'active'
+             AND o.organization_status = 'active'
+         )
+       )`,
+    [userId, ...SYSTEM_ROLE_NAMES]
   );
   return rows;
 }

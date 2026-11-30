@@ -100,14 +100,26 @@ async function backfillMissingCollegeDepartments(connection, chooseIndex = rando
           [user.id]
         );
         const roles = new Set(roleRows.map((row) => row.name));
-        if (roles.has('college_council')) {
+        const [inactiveCouncilRows] = await connection.execute(
+          `SELECT 1
+           FROM organization_members om
+           INNER JOIN organizations o ON o.id = om.organization_id
+           WHERE om.user_id = ? AND o.organization_type = 'college_council'
+           LIMIT 1`,
+          [user.id]
+        );
+        if (inactiveCouncilRows.length) {
           counts.manualReview += 1;
           continue;
         }
-        const protectedAccount =
-          roles.has('system_admin') ||
-          roles.has('saso_admin') ||
-          roles.has('saso_reviewer');
+        const [sasoPermissionRows] = await connection.execute(
+          `SELECT 1
+           FROM user_permissions
+           WHERE user_id = ? AND permission_key = 'organization.proposal_saso_review'
+           LIMIT 1`,
+          [user.id]
+        );
+        const protectedAccount = roles.has('system_admin') || sasoPermissionRows.length > 0;
         const [sscMembershipRows] = await connection.execute(
           `SELECT 1
            FROM organization_members om
@@ -122,9 +134,6 @@ async function backfillMissingCollegeDepartments(connection, chooseIndex = rando
         const eligibleForRandomAssignment =
           !protectedAccount && (
             roles.has('student') ||
-            roles.has('ssc_staff') ||
-            roles.has('ssc_admin') ||
-            roles.has('supreme_student_council') ||
             sscMembershipRows.length > 0
           );
 
