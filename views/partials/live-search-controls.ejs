@@ -5,28 +5,30 @@
       <span class="visually-hidden"><%= locals.searchLabel %></span>
       <input id="<%= locals.searchId %>" type="search" name="<%= locals.searchName %>" value="<%= locals.searchValue || '' %>" maxlength="<%= locals.searchMaxLength || 100 %>" placeholder="<%= locals.searchPlaceholder %>" data-live-search-input <%- locals.searchDataAttribute || '' %><% if (locals.searchDisabled) { %> disabled<% } %><% if (locals.searchDescribedBy) { %> aria-describedby="<%= locals.searchDescribedBy %>"<% } %> autocomplete="off">
     </label>
-    <details class="system-search-filter">
-      <summary class="system-search-filter__trigger">
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16l-6.3 7.2v5.3l-3.4 1.8v-7.1z"></path></svg>
-        <span>Filter</span>
-        <span class="system-search-filter__active" data-live-search-filter-count hidden></span>
-      </summary>
-      <div class="system-search-filter__panel">
-        <% (locals.searchFilters || []).forEach(function(filter) { %>
-          <label for="<%= filter.id %>"><%= filter.label %></label>
-          <% if (filter.type === 'date') { %>
-            <input id="<%= filter.id %>" type="date" name="<%= filter.name %>" value="<%= filter.value || '' %>" data-live-search-filter<% if (filter.local) { %> data-local-search-filter="<%= filter.local %>"<% } %><% if (filter.dataAttribute) { %> <%= filter.dataAttribute %><% } %><% if (filter.resetValue !== undefined) { %> data-reset-value="<%= filter.resetValue %>"<% } %>>
-          <% } else { %>
-            <select id="<%= filter.id %>" name="<%= filter.name %>" data-live-search-filter<% if (filter.local) { %> data-local-search-filter="<%= filter.local %>"<% } %><% if (filter.dataAttribute) { %> <%= filter.dataAttribute %><% } %><% if (filter.resetValue !== undefined) { %> data-reset-value="<%= filter.resetValue %>"<% } %>>
-              <% (filter.options || []).forEach(function(option) { %>
-                <option value="<%= option.value %>"<% if (String(filter.value || '') === String(option.value)) { %> selected<% } %>><%= option.label %></option>
-              <% }); %>
-            </select>
-          <% } %>
-        <% }); %>
-        <button class="system-search-filter__reset" type="button" data-live-search-reset <%- locals.resetDataAttribute || '' %>>Reset all</button>
-      </div>
-    </details>
+    <% if (!locals.hideFilters) { %>
+      <details class="system-search-filter">
+        <summary class="system-search-filter__trigger">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16l-6.3 7.2v5.3l-3.4 1.8v-7.1z"></path></svg>
+          <span>Filter</span>
+          <span class="system-search-filter__active" data-live-search-filter-count hidden></span>
+        </summary>
+        <div class="system-search-filter__panel">
+          <% (locals.searchFilters || []).forEach(function(filter) { %>
+            <label for="<%= filter.id %>"><%= filter.label %></label>
+            <% if (filter.type === 'date') { %>
+              <input id="<%= filter.id %>" type="date" name="<%= filter.name %>" value="<%= filter.value || '' %>" data-live-search-filter<% if (filter.local) { %> data-local-search-filter="<%= filter.local %>"<% } %><% if (filter.dataAttribute) { %> <%= filter.dataAttribute %><% } %><% if (filter.resetValue !== undefined) { %> data-reset-value="<%= filter.resetValue %>"<% } %>>
+            <% } else { %>
+              <select id="<%= filter.id %>" name="<%= filter.name %>" data-live-search-filter<% if (filter.local) { %> data-local-search-filter="<%= filter.local %>"<% } %><% if (filter.dataAttribute) { %> <%= filter.dataAttribute %><% } %><% if (filter.resetValue !== undefined) { %> data-reset-value="<%= filter.resetValue %>"<% } %>>
+                <% (filter.options || []).forEach(function(option) { %>
+                  <option value="<%= option.value %>"<% if (String(filter.value || '') === String(option.value)) { %> selected<% } %>><%= option.label %></option>
+                <% }); %>
+              </select>
+            <% } %>
+          <% }); %>
+          <button class="system-search-filter__reset" type="button" data-live-search-reset <%- locals.resetDataAttribute || '' %>>Reset all</button>
+        </div>
+      </details>
+    <% } %>
   </div>
   <span class="system-search-controls__status" role="status" aria-live="polite" data-live-search-status></span>
 </div>

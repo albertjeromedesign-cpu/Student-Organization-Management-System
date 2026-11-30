@@ -15,7 +15,7 @@ async function renderEjs(view, locals) {
 
 test('registration renders active department names as a required database-backed dropdown', async (t) => {
   t.mock.method(pool, 'execute', async (sql) => {
-    assert.match(sql, /organization_type = 'college_council'/);
+    assert.match(sql, /organization_code IN/);
     assert.match(sql, /organization_status = 'active'/);
     return [[
       { id: 6, organization_code: 'CAS-CSC', name: 'College of Arts and Sciences – College Student Council (CAS-CSC)' },

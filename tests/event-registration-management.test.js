@@ -246,11 +246,11 @@ test('event list only exposes registration management for users with event-view 
     canManageRegistrations: false,
   });
 
-  assert.match(authorizedHtml, /href="\/organizations\/9\/events\/22\/registrations">Manage Registrations/);
+  assert.match(authorizedHtml, /href="\/organizations\/9\/events\/22\/registrations">Manage Registrations<\/a>/);
   assert.doesNotMatch(unauthorizedHtml, /Manage Registrations/);
 });
 
-test('Organization Workspace calendar cards and rows expose scoped registration links only with event-view permission', async () => {
+test('Organization Workspace calendar links to details while All Events retains authorized registration links', async () => {
   const viewPath = path.join(__dirname, '..', 'views', 'organization', 'calendar.ejs');
   const event = {
     id: 22,
@@ -287,7 +287,8 @@ test('Organization Workspace calendar cards and rows expose scoped registration 
   };
 
   const monthHtml = await ejs.renderFile(viewPath, locals);
-  assert.match(monthHtml, /href="\/organizations\/9\/events\/22\/registrations">Manage registrations/);
+  assert.match(monthHtml, /href="\/organizations\/9\/events\/22">Details/);
+  assert.doesNotMatch(monthHtml, /href="\/organizations\/9\/events\/22\/registrations"/);
 
   const tableHtml = await ejs.renderFile(viewPath, {
     ...locals,
@@ -295,6 +296,7 @@ test('Organization Workspace calendar cards and rows expose scoped registration 
     canManageRegistrations: false,
   });
   assert.doesNotMatch(tableHtml, /href="\/organizations\/9\/events\/22\/registrations"/);
+  assert.match(tableHtml, /href="\/organizations\/9\/events\/22">Details/);
 
   const authorizedTableHtml = await ejs.renderFile(viewPath, {
     ...locals,
@@ -413,14 +415,14 @@ test('the mounted Organization Workspace renders the calendar action and serves 
   assert.equal(allEventsPage.status, 200);
   assert.match(allEventsPage.text, /<h1>All Events<\/h1>/);
   assert.match(allEventsPage.text, /Arts Night/);
-  assert.match(allEventsPage.text, /href="\/organizations\/9\/events\/22\/registrations">Manage Registrations/);
+  assert.match(allEventsPage.text, /href="\/organizations\/9\/events\/22\/registrations">Manage Registrations<\/a>/);
 
   const registrationsChooser = await client.get('/organizations/9/events?section=registrations');
   assert.equal(registrationsChooser.status, 200);
   assert.match(registrationsChooser.text, /<h1>All Events<\/h1>/);
   assert.match(
     registrationsChooser.text,
-    /href="\/organizations\/9\/events\/22\/registrations">Manage Registrations/
+    /href="\/organizations\/9\/events\/22\/registrations">Manage Registrations<\/a>/
   );
   assert.doesNotMatch(registrationsChooser.text, /href="\/organizations\/9\/events\?section=registrations"/);
 

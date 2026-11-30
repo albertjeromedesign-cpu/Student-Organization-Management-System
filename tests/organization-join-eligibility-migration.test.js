@@ -30,6 +30,8 @@ test('fresh schemas define matching join eligibility fields, index, and self-ref
     assert.match(schema, /INDEX `idx_organizations_join_department_id` \(`join_department_id`\)/);
     assert.match(schema, /CONSTRAINT `fk_organizations_join_department`[\s\S]*?REFERENCES `organizations` \(`id`\) ON DELETE RESTRICT/);
     assert.match(schema, /VALUES \('052_organization_join_eligibility'\)/);
+    assert.doesNotMatch(schema, /`organization_type`|`idx_orgs_type`/);
+    assert.match(schema, /VALUES \('053_remove_organization_type'\)/);
   }
 });
 
@@ -37,8 +39,23 @@ test('council seeds initialize department-only restrictions without resetting ex
   const seed = fs.readFileSync(path.join(root, 'database', 'seed.js'), 'utf8');
   const seedFunction = seed.slice(seed.indexOf('async function seedCouncilOrganizations()'));
 
-  assert.match(seedFunction, /org\.type === "college_council" \? "department_only" : "all_students"/);
+  assert.match(seedFunction, /org\.joinEligibility/);
+  assert.doesNotMatch(seedFunction, /organization_type|org\.type/);
   assert.match(seedFunction, /join_eligibility, join_department_id/);
   assert.match(seedFunction, /SET join_department_id = id/);
   assert.doesNotMatch(seedFunction, /ON DUPLICATE KEY UPDATE[^;]*join_eligibility/i);
+});
+
+test('organization type removal migration safely drops only its index and column', () => {
+  const migration = fs.readFileSync(
+    path.join(root, 'database', 'migrations', '053_remove_organization_type.sql'),
+    'utf8'
+  );
+
+  assert.match(migration, /TABLE_NAME = 'organizations'[\s\S]*INDEX_NAME = 'idx_orgs_type'/);
+  assert.match(migration, /ALTER TABLE `organizations` DROP INDEX `idx_orgs_type`/);
+  assert.match(migration, /COLUMN_NAME = 'organization_type'/);
+  assert.match(migration, /ALTER TABLE `organizations` DROP COLUMN `organization_type`/);
+  assert.match(migration, /VALUES \('053_remove_organization_type'\)/);
+  assert.doesNotMatch(migration, /DELETE\s+FROM|TRUNCATE|DROP\s+TABLE/i);
 });

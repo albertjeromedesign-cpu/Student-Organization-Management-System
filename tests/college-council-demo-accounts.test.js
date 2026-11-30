@@ -19,7 +19,6 @@ function makeSeedDatabase() {
     organizations: DEMO_ACCOUNT_ORGANIZATION_CODES.map((code, index) => ({
       id: index + 10,
       organization_code: code,
-      organization_type: code === "SSC" ? "central_council" : "college_council",
       organization_status: "active",
     })),
     years: DEMO_ACCOUNT_ORGANIZATION_CODES.map((code, index) => ({

@@ -182,6 +182,12 @@
   }
 }
 
+@media (max-width: 1400px) {
+  .site-header--landing.is-menu-open:not(.is-scrolled) .site-nav.is-open {
+    background-color: var(--color-surface);
+  }
+}
+
 /* Mobile navigation. The menu only collapses once main.js has run (.is-enhanced),
    so the links stay reachable if JavaScript fails to load. */
 @media (max-width: 1280px) {

@@ -25,42 +25,36 @@ const TARGET_COLLEGE_COUNCILS = [
     targetCode: 'CAS-CSC',
     name: 'College of Arts and Sciences – College Student Council (CAS-CSC)',
     description: 'College of Arts and Sciences – College Student Council',
-    type: 'college_council',
   },
   {
     currentCode: 'COL_CS',
     targetCode: 'CCS-SC',
     name: 'College of Computer Studies – Student Council (CCS-SC)',
     description: 'College of Computer Studies – Student Council',
-    type: 'college_council',
   },
   {
     currentCode: 'COL_ENG',
     targetCode: 'CEA-CSC',
     name: 'College of Engineering and Architecture – College Student Council (CEA-CSC)',
     description: 'College of Engineering and Architecture – College Student Council',
-    type: 'college_council',
   },
   {
     currentCode: 'COL_HS',
     targetCode: 'CHS-SC',
     name: 'College of Health Sciences – Student Council (CHS-SC)',
     description: 'College of Health Sciences – Student Council',
-    type: 'college_council',
   },
   {
     currentCode: 'COL_TDE',
     targetCode: 'CTDE-CSC',
     name: 'College of Technological and Developmental Education – College Student Council (CTDE-CSC)',
     description: 'College of Technological and Developmental Education – College Student Council',
-    type: 'college_council',
   },
   {
     currentCode: 'COL_THBM',
     targetCode: 'CTHBM-CSC',
     name: 'College of Tourism, Hospitality and Business Management – College Student Council (CTHBM-CSC)',
     description: 'College of Tourism, Hospitality and Business Management – College Student Council',
-    type: 'college_council',
   },
 ];
 
@@ -98,7 +92,7 @@ async function cleanupDemoData() {
 
     // 1. Verify canonical SSC organization
     const [sscRows] = await connection.execute(
-      "SELECT id, organization_code, name, organization_type FROM organizations WHERE organization_code = 'SSC' LIMIT 1"
+      "SELECT id, organization_code, name FROM organizations WHERE organization_code = 'SSC' LIMIT 1"
     );
     if (!sscRows.length) {
       throw new Error('[cleanup] Aborted: Canonical SSC organization (code: SSC) not found.');
@@ -162,9 +156,9 @@ async function cleanupDemoData() {
     for (const college of TARGET_COLLEGE_COUNCILS) {
       const [result] = await connection.execute(
         `UPDATE organizations 
-         SET organization_code = ?, name = ?, description = ?, organization_type = ?, organization_status = 'active'
+         SET organization_code = ?, name = ?, description = ?, organization_status = 'active'
          WHERE organization_code = ? OR organization_code = ?`,
-        [college.targetCode, college.name, college.description, college.type, college.currentCode, college.targetCode]
+        [college.targetCode, college.name, college.description, college.currentCode, college.targetCode]
       );
       console.log(`[cleanup] College Council updated: ${college.targetCode} - "${college.name}" (${result.affectedRows} affected)`);
     }
@@ -329,7 +323,7 @@ async function cleanupDemoData() {
 
     // 10. Post-cleanup Verification Checks
     const [finalOrgs] = await connection.execute(
-      'SELECT id, organization_code, name, organization_type, organization_status FROM organizations ORDER BY id'
+      'SELECT id, organization_code, name, organization_status FROM organizations ORDER BY id'
     );
     console.log('\n--- FINAL ORGANIZATIONS LIST ---');
     console.table(finalOrgs);

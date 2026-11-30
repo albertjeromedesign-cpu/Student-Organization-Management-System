@@ -204,10 +204,6 @@ function recordDemoSeedOutcome(result, organizationCode, outcome) {
   result.byOrganization[organizationCode][outcome] += 1;
 }
 
-function getSeedOrganizationType(organizationCode) {
-  return organizationCode === "SSC" ? "central_council" : "college_council";
-}
-
 function isExpectedDemoAccount(account, user, memberships, organizationId) {
   const matchesName =
     user.first_name === account.firstName &&
@@ -256,7 +252,7 @@ async function seedOrganizationDemoAccounts(
 
     const placeholders = organizationCodes.map(() => "?").join(",");
     const [organizationRows] = await connection.execute(
-      `SELECT id, organization_code, organization_type, organization_status
+      `SELECT id, organization_code, organization_status
        FROM organizations
        WHERE organization_code IN (${placeholders})
        FOR UPDATE`,
@@ -272,7 +268,6 @@ async function seedOrganizationDemoAccounts(
       const organization = organizationByCode.get(code);
       return (
         !organization ||
-        organization.organization_type !== getSeedOrganizationType(code) ||
         organization.organization_status !== "active"
       );
     });
@@ -717,46 +712,46 @@ const COUNCIL_ORGANIZATIONS = [
     code: "SSC",
     name: "Supreme Student Council",
     description: "Supreme Student Council governing body",
-    type: "central_council",
+    joinEligibility: "all_students",
   },
   {
     code: "CAS-CSC",
     name: "College of Arts and Sciences – College Student Council (CAS-CSC)",
     description: "College of Arts and Sciences – College Student Council",
-    type: "college_council",
+    joinEligibility: "department_only",
   },
   {
     code: "CCS-SC",
     name: "College of Computer Studies – Student Council (CCS-SC)",
     description: "College of Computer Studies – Student Council",
-    type: "college_council",
+    joinEligibility: "department_only",
   },
   {
     code: "CEA-CSC",
     name: "College of Engineering and Architecture – College Student Council (CEA-CSC)",
     description:
       "College of Engineering and Architecture – College Student Council",
-    type: "college_council",
+    joinEligibility: "department_only",
   },
   {
     code: "CHS-SC",
     name: "College of Health Sciences – Student Council (CHS-SC)",
     description: "College of Health Sciences – Student Council",
-    type: "college_council",
+    joinEligibility: "department_only",
   },
   {
     code: "CTDE-CSC",
     name: "College of Technological and Developmental Education – College Student Council (CTDE-CSC)",
     description:
       "College of Technological and Developmental Education – College Student Council",
-    type: "college_council",
+    joinEligibility: "department_only",
   },
   {
     code: "CTHBM-CSC",
     name: "College of Tourism, Hospitality and Business Management – College Student Council (CTHBM-CSC)",
     description:
       "College of Tourism, Hospitality and Business Management – College Student Council",
-    type: "college_council",
+    joinEligibility: "department_only",
   },
 ];
 
@@ -766,14 +761,11 @@ async function seedOrganizations() {
   }
   console.log("[seed] Seeding demo organizations...");
   for (const org of DEMO_ORGANIZATIONS) {
-    const type =
-      org.code === "DEMO_SSC" ? "central_council" : "college_council";
-
     await pool.execute(
-      `INSERT INTO organizations (organization_code, name, description, organization_status, organization_type)
-       VALUES (?, ?, ?, 'active', ?)
-       ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description), organization_type = VALUES(organization_type)`,
-      [org.code, org.name, org.description, type],
+      `INSERT INTO organizations (organization_code, name, description, organization_status)
+       VALUES (?, ?, ?, 'active')
+       ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description)`,
+      [org.code, org.name, org.description],
     );
   }
   console.log(
@@ -781,53 +773,18 @@ async function seedOrganizations() {
   );
 }
 
-async function ensureOrganizationTypeColumn() {
-  const [rows] = await pool.execute(
-    `SELECT 1
-     FROM information_schema.columns
-     WHERE table_schema = DATABASE()
-       AND table_name = 'organizations'
-       AND column_name = 'organization_type'
-     LIMIT 1`,
-  );
-
-  if (rows.length > 0) {
-    return;
-  }
-
-  console.log(
-    "[seed] Adding missing organization_type column to organizations table...",
-  );
-  await pool.execute(
-    "ALTER TABLE organizations ADD COLUMN organization_type VARCHAR(50) NOT NULL DEFAULT 'college_council'",
-  );
-
-  const [migrationRows] = await pool.execute(
-    `SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'schema_migrations' LIMIT 1`,
-  );
-
-  if (migrationRows.length > 0) {
-    await pool.execute(
-      "INSERT IGNORE INTO schema_migrations (migration_key) VALUES (?)",
-      ["006_add_organization_type"],
-    );
-  }
-}
-
 async function seedCouncilOrganizations() {
   console.log("[seed] Seeding council organizations...");
   for (const org of COUNCIL_ORGANIZATIONS) {
-    const joinEligibility =
-      org.type === "college_council" ? "department_only" : "all_students";
     await pool.execute(
       `INSERT INTO organizations
-       (organization_code, name, description, organization_status, organization_type, join_eligibility, join_department_id)
-       VALUES (?, ?, ?, 'active', ?, ?, NULL)
-       ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description), organization_type = VALUES(organization_type)`,
-      [org.code, org.name, org.description, org.type, joinEligibility],
+       (organization_code, name, description, organization_status, join_eligibility, join_department_id)
+       VALUES (?, ?, ?, 'active', ?, NULL)
+       ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description)`,
+      [org.code, org.name, org.description, org.joinEligibility],
     );
 
-    if (joinEligibility === "department_only") {
+    if (org.joinEligibility === "department_only") {
       const [organizationRows] = await pool.execute(
         `SELECT id
          FROM organizations
@@ -998,7 +955,6 @@ async function ensureDevelopmentBootstrap(configOverride) {
   console.log(
     `[seed] Ensuring local development bootstrap data for ${config.nodeEnv}...`,
   );
-  await ensureOrganizationTypeColumn();
   await seedRoles();
   await seedCouncilOrganizations();
   await seedOrganizations();
@@ -1016,7 +972,6 @@ async function main() {
   );
 
   try {
-    await ensureOrganizationTypeColumn();
     await seedRoles();
     await seedCouncilOrganizations();
     await seedOrganizations();
@@ -1043,7 +998,6 @@ if (require.main === module) {
 
 module.exports = {
   ensureDevelopmentBootstrap,
-  ensureOrganizationTypeColumn,
   seedRoles,
   seedCouncilOrganizations,
   seedCouncilAccounts,

@@ -90,7 +90,7 @@
           <p class="form-alert form-alert--danger" role="alert" data-permission-dependency-error hidden></p>
           <fieldset class="admin-permission-list">
             <legend class="section-heading">Supported permissions</legend>
-            <% allPermissions.forEach(function(permission) { %>
+            <% allPermissions.filter(function(permission) { return permission.startsWith('organization.'); }).forEach(function(permission) { %>
               <% const dependencies = (locals.permissionDependencies || {})[permission] || []; %>
               <label class="admin-permission-list__item">
                 <input type="checkbox" name="permissions" value="<%= permission %>" data-requires-permissions="<%= dependencies.join(',') %>" <%= userPermissions.includes(permission) ? 'checked' : '' %>>

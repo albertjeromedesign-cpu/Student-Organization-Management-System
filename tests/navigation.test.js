@@ -115,6 +115,21 @@ test('primary navigation exposes role-appropriate destinations and route state',
     currentPath: '/admin',
     csrfToken: 'test-token',
   });
+  const adminHomeHtml = await ejs.renderFile(file, {
+    currentUser: {
+      roles: ['system_admin'],
+      permissions: [
+        'system.user_manage',
+        'system.organization_manage',
+        'system.audit_view',
+        'system.permission_manage',
+      ],
+      memberships: [],
+    },
+    activeNav: 'home',
+    currentPath: '/',
+    csrfToken: 'test-token',
+  });
   const organizationAdminHtml = await ejs.renderFile(file, {
     currentUser: {
       roles: ['system_admin'],
@@ -155,6 +170,24 @@ test('primary navigation exposes role-appropriate destinations and route state',
       memberships: [],
     },
     activeNav: null,
+    currentPath: '/',
+    csrfToken: 'test-token',
+  });
+  const officerHomeHtml = await ejs.renderFile(file, {
+    currentUser: {
+      accountStatus: 'active',
+      roles: ['organization_member'],
+      permissions: [],
+      memberships: [{
+        organization_id: 4,
+        organization_code: 'SSC',
+        membership_role: 'officer',
+        organization_name: 'Supreme Student Council',
+        membership_status: 'active',
+        organization_status: 'active',
+      }],
+    },
+    activeNav: 'home',
     currentPath: '/',
     csrfToken: 'test-token',
   });
@@ -342,6 +375,18 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(mainScript, /header\.classList\.remove\('is-scrolled'\)/);
   assert.doesNotMatch(mainScript, /window\.scrollY\s*\/\s*scrollRange|header\.style\.(?:width|left|borderRadius|backgroundColor)/);
   assert.match(adminHtml, /href="\/admin"[^>]*data-nav="admin-dashboard"/);
+  assert.match(adminHomeHtml, /<header class="site-header site-header--landing">/);
+  assert.doesNotMatch(adminHomeHtml, /data-nav="organizations"|data-nav="activities"|data-nav="dashboard"/);
+  assert.match(adminHomeHtml, /href="\/admin"[^>]*data-nav="admin-dashboard"/);
+  assert.match(adminHomeHtml, /href="\/admin" data-nav="admin-dashboard">[\s\S]*?<rect x="3" y="3" width="8" height="8" rx="1" \/>/);
+  assert.match(adminHomeHtml, /Admin Dashboard/);
+  assert.match(adminHomeHtml, /<ul class="site-nav__list site-nav__list--landing">[\s\S]*?href="\/admin"[^>]*data-nav="admin-dashboard"/);
+  assert.match(layoutCss, /\.site-header--landing \.site-nav__list--landing\s*\{[^}]*pointer-events:\s*auto;/);
+  assert.match(adminHomeHtml, /href="\/admin\/organizations"/);
+  assert.match(adminHomeHtml, /href="\/admin\/organization-academic-years"/);
+  assert.match(adminHomeHtml, /href="\/admin\/users"/);
+  assert.match(adminHomeHtml, /href="\/account\/profile"[^>]*data-nav="profile"/);
+  assert.match(adminHomeHtml, /action="\/logout" method="POST"/);
   assert.doesNotMatch(adminHtml, /Proposal Workflows|Proposal Reviewer Assignments/);
   assert.match(adminHtml, /class="brand" href="\/"[^>]*aria-label="CSPC ORBIT home"/);
   assert.doesNotMatch(adminHtml, /data-nav="organizations"|data-nav="activities"|data-nav="transparency"|data-nav="notifications"/);
@@ -373,11 +418,15 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(responsiveCss, /@media \(min-width: 1281px\)\s*\{[\s\S]*?\.site-nav__link\s*\{[^}]*max-width:\s*100%;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
   assert.match(responsiveCss, /@media \(min-width: 1281px\) and \(max-width: 1400px\)\s*\{[\s\S]*?\.site-header--landing \.site-nav__list--landing\s*\{[^}]*flex-direction:\s*column;/);
   assert.match(responsiveCss, /@media \(max-width: 1280px\)\s*\{[\s\S]*?\.site-nav__list\s*\{[^}]*flex-direction:\s*column;[\s\S]*?\.site-nav__link\s*\{[^}]*min-height:\s*48px;[\s\S]*?\.site-nav__organization-link\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*100%;/);
+  assert.match(responsiveCss, /@media \(max-width: 1400px\)\s*\{\s*\.site-header--landing\.is-menu-open:not\(\.is-scrolled\) \.site-nav\.is-open\s*\{[^}]*background-color:\s*var\(--color-surface\);/);
   assert.match(responsiveCss, /\.site-header--landing \.site-nav\s*\{[^}]*position:\s*static;[^}]*display:\s*none;[^}]*transform:\s*none;/);
   assert.match(studentHtml, /class="site-nav__organization-logo"\s+data-organization-avatar\s+src="\/uploads\/organizations\/council-logo\.png"/);
   assert.match(studentHtml, /site-nav__organization-avatar-fallback[^>]*hidden/);
   assert.doesNotMatch(studentHtml, /organization-logo-placeholder\.svg/);
   assert.match(sscWorkspaceRouteHtml, /href="\/organizations\/4\/workspace"/);
+  assert.match(officerHomeHtml, /class="site-nav__list site-nav__list--landing"/);
+  assert.match(officerHomeHtml, /href="\/organizations\/4\/workspace"/);
+  assert.doesNotMatch(officerHomeHtml, /href="\/admin"|Admin Dashboard/);
   assert.match(sscWorkspaceRouteHtml, /class="site-nav__organization-logo"[\s\S]*?src="\/uploads\/organizations\/ssc-logo\.png"/);
   assert.doesNotMatch(sscWorkspaceRouteHtml, /src="\/uploads\/organizations\/csc-logo\.png"/);
   assert.match(sscWorkspaceRouteHtml, /Events &amp; Activities/);
@@ -636,7 +685,6 @@ test('organization profiles render the full primary navbar for SSC and college c
         id: organizationId,
         organization_code: isSsc ? 'SSC' : 'CCS-SC',
         name: isSsc ? 'Supreme Student Council' : 'College Council',
-        organization_type: isSsc ? 'central_council' : 'college_council',
         description: 'Organization profile',
         logo_path: isSsc ? '/uploads/organizations/ssc-logo.png' : '/uploads/organizations/ccs-logo.png',
         cover_path: null,
@@ -703,6 +751,7 @@ test('organization profiles render the full primary navbar for SSC and college c
     assert.match(html, /href="\/student\/activities"[^>]*data-nav="activities"/);
     assert.match(html, /href="\/student\/organizations"[^>]*data-nav="organizations"/);
     assert.match(html, /href="\/student\/participation"[^>]*data-nav="participation"/);
+    assert.match(html, /href="\/student\/participation"[^>]*data-nav="participation"[^>]*>[\s\S]*?My Events<\/a>/);
     assert.match(html, /href="\/student\/membership-applications"[^>]*data-nav="membership-applications"/);
     assert.match(html, /data-nav="notifications"/);
     assert.match(html, /href="\/student\/profile"[^>]*data-nav="profile"/);

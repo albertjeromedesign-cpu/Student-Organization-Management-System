@@ -15,12 +15,14 @@
       </div>
       <button class="event-create-dialog__close" type="button" data-close-event-edit-modal aria-label="Close">×</button>
     </header>
-    <p class="event-document-current" data-event-document-current <%= editEvent && editEvent.approved_proposal_document_name ? '' : 'hidden' %>>
-      Currently attached: <strong data-event-document-name><%= editEvent ? editEvent.approved_proposal_document_name || '' : '' %></strong>
-      <a class="text-link" data-event-document-link href="<%= editEvent && editEvent.approved_proposal_document_id ? `/organizations/${organization.id}/documents/${editEvent.approved_proposal_document_id}/download` : '' %>" target="_blank" rel="noopener">Open current document</a>
-    </p>
-    <%- include('event-form-fields', { organization, event: null, values: locals.eventEditValues || { category: '', waitlistEnabled: '1' }, errors: locals.eventEditErrors || {}, maxPosterBytes: editMaxPosterBytes, eligibleEventDocuments: editDocuments, formIdPrefix: 'edit-event' }) %>
-    <div class="workspace-actions">
+    <div class="event-create-dialog__body">
+      <p class="event-document-current" data-event-document-current <%= editEvent && editEvent.approved_proposal_document_name ? '' : 'hidden' %>>
+        Currently attached: <strong data-event-document-name><%= editEvent ? editEvent.approved_proposal_document_name || '' : '' %></strong>
+        <a class="text-link" data-event-document-link href="<%= editEvent && editEvent.approved_proposal_document_id ? `/organizations/${organization.id}/documents/${editEvent.approved_proposal_document_id}/download` : '' %>" target="_blank" rel="noopener">Open current document</a>
+      </p>
+      <%- include('event-form-fields', { organization, event: null, values: locals.eventEditValues || { category: '', waitlistEnabled: '1' }, errors: locals.eventEditErrors || {}, maxPosterBytes: editMaxPosterBytes, eligibleEventDocuments: editDocuments, formIdPrefix: 'edit-event' }) %>
+    </div>
+    <div class="workspace-actions event-create-dialog__footer">
       <button class="button button--secondary" type="submit" name="eventAction" value="draft" data-save-event-draft <%= editEvent && editEvent.status !== 'draft' ? 'hidden' : '' %>>Save as Draft</button>
       <button class="button button--primary" type="submit" name="eventAction" value="publish" data-publish-event
         data-confirm-context="Publish event"

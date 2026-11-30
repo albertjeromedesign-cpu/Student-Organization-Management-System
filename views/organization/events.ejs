@@ -43,41 +43,70 @@
   <% if (!isDraftsPage && organizationEvents.length) { %>
     <section class="workspace-grid workspace-grid--single">
       <% organizationEvents.forEach(function(event) { %>
-        <article class="bento-card workspace-panel list-action-row">
-          <div class="list-action-row__content">
-          <img class="event-poster" src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>">
-          <div class="workspace-panel__heading">
-            <div>
-              <h2><a class="text-link" href="/organizations/<%= organization.id %>/events/<%= event.id %>"><%= event.title %></a></h2>
-              <span class="caption"><%= event.location || 'Venue not set' %> • <%= event.start_at ? event.start_at.toLocaleString() : 'No scheduled date' %></span>
+        <article class="bento-card workspace-panel organization-event-card">
+          <div class="organization-event-card__poster-wrap">
+            <img class="organization-event-card__poster" src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>">
+          </div>
+          <div class="organization-event-card__information">
+            <h2 class="organization-event-card__title">
+              <a class="text-link" href="/organizations/<%= organization.id %>/events/<%= event.id %>"><%= event.title %></a>
+            </h2>
+            <div class="organization-event-card__metadata">
+              <% if (event.start_at) { %>
+              <div class="organization-event-card__meta-item">
+                <span><%= event.start_at.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) %></span>
+              </div>
+              <div class="organization-event-card__meta-item">
+                <span><%= event.start_at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) %><% if (event.end_at) { %> – <%= event.end_at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) %><% } %></span>
+              </div>
+              <% } else { %>
+              <div class="organization-event-card__meta-item">
+                <span>No scheduled date</span>
+              </div>
+              <% } %>
+              <div class="organization-event-card__meta-item">
+                <span><%= event.location || 'Venue not set' %></span>
+              </div>
             </div>
             <% if (event.status === 'published') { %>
-              <span class="pill pill--success">Published</span>
+              <span class="pill pill--success organization-event-card__status">Published</span>
             <% } else if (event.status === 'draft') { %>
-              <span class="pill">Draft</span>
+              <span class="pill organization-event-card__status">Draft</span>
             <% } else if (event.status === 'cancelled') { %>
-              <span class="pill pill--danger">Cancelled</span>
+              <span class="pill pill--danger organization-event-card__status">Cancelled</span>
             <% } else { %>
-              <span class="pill"><%= event.status.replace('_', ' ') %></span>
+              <span class="pill organization-event-card__status"><%= event.status.replace('_', ' ') %></span>
             <% } %>
           </div>
-          </div>
-          <div class="workspace-actions list-action-row__actions">
-            <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>">Details</a>
-            <% if (canManageRegistrations) { %><a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/registrations">Manage Registrations</a><% } %>
-            <% if (canEditEvent && ['draft', 'published'].includes(event.status)) { %><button class="button button--secondary button--small" type="button" data-open-event-edit-modal data-update-url="/organizations/<%= organization.id %>/events/<%= event.id %>/update" data-event-values="<%= JSON.stringify(event.formValues || {}) %>" data-event-status="<%= event.status %>" data-document-name="<%= event.approved_proposal_document_name || '' %>" data-document-url="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id || '' %>" data-poster-path="<%= event.poster_path || '' %>">Edit Event</button><% } %>
+          <div class="organization-event-card__actions">
+            <a class="button button--secondary button--small organization-event-card__action" href="/organizations/<%= organization.id %>/events/<%= event.id %>">Details</a>
+            <% if (canEditEvent && ['draft', 'published'].includes(event.status)) { %>
+              <button class="button button--secondary button--small organization-event-card__action" type="button" data-open-event-edit-modal data-update-url="/organizations/<%= organization.id %>/events/<%= event.id %>/update" data-event-values="<%= JSON.stringify(event.formValues || {}) %>" data-event-status="<%= event.status %>" data-document-name="<%= event.approved_proposal_document_name || '' %>" data-document-url="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id || '' %>" data-poster-path="<%= event.poster_path || '' %>">Edit Event</button>
+            <% } %>
+            <% if (canManageRegistrations) { %>
+              <a class="button button--secondary button--small organization-event-card__action" href="/organizations/<%= organization.id %>/events/<%= event.id %>/registrations">Manage Registrations</a>
+            <% } %>
+            <% if (canCancelEvent && event.status === 'published') { %>
+              <form class="organization-event-card__action-form" action="/organizations/<%= organization.id %>/events/<%= event.id %>/cancel" method="POST" data-confirm-context="Cancel event" data-confirm-title="Cancel this event?" data-confirm-message="Cancel “<%= event.title || 'Untitled event' %>”? Registered students will be notified." data-confirm-label="Cancel event" data-confirm-variant="danger">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button class="button button--secondary button--small organization-event-card__action" type="submit">Cancel Event</button>
+              </form>
+            <% } %>
             <% if (canSubmitEvent && event.status === 'draft' && event.approved_proposal_document_id) { %>
-                <form action="/organizations/<%= organization.id %>/events/<%= event.id %>/submit" method="POST">
-                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                  <button class="button button--primary button--small" type="submit"
-                    data-confirm-context="Publish event"
-                    data-confirm-title="Publish this event?"
-                    data-confirm-message="Publish “<%= event.title || 'Untitled event' %>”? An active Approved Document from this organization's Organization Documents is required."
-                    data-confirm-label="Publish event">Publish event</button>
-                </form>
+              <form class="organization-event-card__action-form" action="/organizations/<%= organization.id %>/events/<%= event.id %>/submit" method="POST">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button class="button button--primary button--small organization-event-card__action" type="submit"
+                  data-confirm-context="Publish event"
+                  data-confirm-title="Publish this event?"
+                  data-confirm-message="Publish “<%= event.title || 'Untitled event' %>”? An active Approved Document from this organization's Organization Documents is required."
+                  data-confirm-label="Publish event">Publish event</button>
+              </form>
             <% } %>
-            <% if (canDeleteEvent && event.status === 'draft') { %><%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: null }) %><% } %>
-            <% if (canCancelEvent && event.status === 'published') { %><form action="/organizations/<%= organization.id %>/events/<%= event.id %>/cancel" method="POST" data-confirm-context="Cancel event" data-confirm-title="Cancel this event?" data-confirm-message="Cancel “<%= event.title || 'Untitled event' %>”? Registered students will be notified." data-confirm-label="Cancel event" data-confirm-variant="danger"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary button--small" type="submit">Cancel event</button></form><% } %>
+            <% if (canDeleteEvent && ['draft', 'cancelled'].includes(event.status)) { %>
+              <div class="organization-event-card__action-form">
+                <%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: null }) %>
+              </div>
+            <% } %>
           </div>
         </article>
       <% }) %>

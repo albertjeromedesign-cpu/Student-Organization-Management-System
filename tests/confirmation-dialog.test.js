@@ -164,8 +164,22 @@ test('shared modal markup exposes accessible dialog semantics and actions', () =
   assert.match(partial, /aria-describedby="confirmation-dialog-message"/);
   assert.match(partial, /data-confirmation-cancel/);
   assert.match(partial, /data-confirmation-accept/);
-  assert.match(deleteDraftForm, /data-confirm-title="Delete this draft event\?"/);
+  assert.match(deleteDraftForm, /event\.status === 'cancelled'/);
+  assert.match(deleteDraftForm, /Delete this draft event\?/);
+  assert.match(deleteDraftForm, /Delete this event\?/);
   assert.match(deleteDraftForm, /data-confirm-variant="danger"/);
+});
+
+test('Edit Event modal is viewport-centered and scrolls long form content internally', () => {
+  const root = path.join(__dirname, '..');
+  const modal = fs.readFileSync(path.join(root, 'views', 'organization', 'partials', 'event-edit-modal.ejs'), 'utf8');
+  const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
+
+  assert.match(modal, /<header class="event-create-dialog__header">[\s\S]*?<div class="event-create-dialog__body">[\s\S]*?include\('event-form-fields'[\s\S]*?<div class="workspace-actions event-create-dialog__footer">/);
+  assert.match(styles, /\.event-create-dialog\[data-event-edit-dialog\]\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*auto;[^}]*top:\s*50%;[^}]*left:\s*50%;[^}]*transform:\s*translate\(-50%,\s*-50%\);[^}]*margin:\s*0;[^}]*overflow:\s*hidden;[^}]*max-height:\s*min\(92dvh,\s*900px\);/);
+  assert.match(styles, /\.event-create-dialog\[data-event-edit-dialog\]\s*>\s*\.event-create-dialog__content\s*\{[^}]*max-height:\s*inherit;[^}]*overflow:\s*hidden;/);
+  assert.match(styles, /\.event-create-dialog__body\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/);
+  assert.match(styles, /\.event-create-dialog\[data-event-edit-dialog\]\s+\.event-create-dialog__body\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/);
 });
 
 test('high-impact application flows use the shared confirmation API', () => {

@@ -152,7 +152,9 @@ async function getDashboard(organizationId, membershipRole, userId, permissions 
       [organizationId, documentVisibility]
     ) : emptyCount,
     canViewEvents ? pool.execute(
-      `SELECT e.id, e.title, e.poster_path, e.summary, e.location, e.start_at, e.end_at, e.status
+      `SELECT e.id, e.title, e.poster_path,
+              COALESCE(NULLIF(e.description, ''), e.summary) AS description,
+              e.location, e.start_at, e.end_at, e.status
        FROM events e WHERE e.organization_id = ? AND e.status = 'published' AND e.deleted_at IS NULL
          AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
          AND e.end_at >= CURRENT_TIMESTAMP

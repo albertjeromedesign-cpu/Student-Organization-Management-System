@@ -26,13 +26,9 @@
     <% if (errors.proposedLocation) { %><span class="form-error"><%= errors.proposedLocation %></span><% } %>
   </div>
   <div class="workspace-field workspace-field--wide">
-    <label for="<%= eventFieldId('summary') %>">Summary</label>
-    <textarea id="<%= eventFieldId('summary') %>" name="summary" maxlength="500" rows="2"><%= values.summary || '' %></textarea>
-    <% if (errors.summary) { %><span class="form-error"><%= errors.summary %></span><% } %>
-  </div>
-  <div class="workspace-field workspace-field--wide">
     <label for="<%= eventFieldId('description') %>">Description</label>
-    <textarea id="<%= eventFieldId('description') %>" name="description" maxlength="10000" rows="5"><%= values.description || '' %></textarea>
+    <textarea id="<%= eventFieldId('description') %>" name="description" maxlength="10000" rows="7" placeholder="Describe the event, its purpose, activities, and what participants can expect."><%= values.description || '' %></textarea>
+    <span class="caption">Explain the event in detail. This description is shown wherever the event is presented.</span>
     <% if (errors.description) { %><span class="form-error"><%= errors.description %></span><% } %>
   </div>
   <div class="workspace-field">

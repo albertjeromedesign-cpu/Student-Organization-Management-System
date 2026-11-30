@@ -176,7 +176,7 @@
               </h3>
 
               <p class="caption featured-card__summary">
-                <%= activity.summary %>
+                <%= activity.description ? `${activity.description.slice(0, 220)}${activity.description.length > 220 ? '…' : ''}` : 'Visit the activity page for full details.' %>
               </p>
 
               <div class="divider featured-card__divider"></div>

@@ -564,7 +564,6 @@ test("student organization page uses workspace document browsing patterns for pu
       active_members_count: 12,
       user_membership_status: null,
       user_has_pending_app: null,
-      organization_type: "supreme_student_council",
       upcomingEvents: [],
     },
   };

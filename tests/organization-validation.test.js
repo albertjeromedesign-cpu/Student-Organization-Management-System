@@ -10,7 +10,6 @@ const {
 
 const validEvent = {
   title: 'Student technology workshop',
-  summary: 'A workshop for organization members.',
   description: 'A longer description for the organization event.',
   proposedLocation: 'Academic Hall',
   category: 'Academic',
@@ -47,6 +46,17 @@ test('organization event validation', async (t) => {
     const result = validateEvent({ ...validEvent, title: '', capacity: '-1' });
     assert.ok(result.errors.title);
     assert.ok(result.errors.capacity);
+  });
+
+  await t.test('requires Description and ignores a separate Summary input', () => {
+    const result = validateEvent({
+      ...validEvent,
+      description: '',
+      summary: 'Legacy summary input must not substitute for Description.',
+    });
+
+    assert.equal(result.errors.description, 'This field is required.');
+    assert.equal(Object.hasOwn(result.values, 'summary'), false);
   });
 
   await t.test('event validation no longer consumes proposal-routing fields', () => {
@@ -101,9 +111,9 @@ test('organization workspace pages render their empty and populated states', asy
       ...common,
       counts: { activeMembers: 1, pendingApplications: 0, upcomingActivities: 3, openTasks: 0, documents: 0 },
       upcomingActivities: [
-        { id: 10, title: 'Activity one', poster_path: null, summary: 'First activity summary.', location: 'Hall One', start_at: date, status: 'published' },
-        { id: 11, title: 'Activity two', poster_path: null, summary: 'Second activity summary.', location: 'Hall Two', start_at: date, status: 'published' },
-        { id: 12, title: 'Activity three', poster_path: null, summary: 'Third activity summary.', location: 'Hall Three', start_at: date, status: 'published' },
+        { id: 10, title: 'Activity one', poster_path: null, description: 'First activity description.', location: 'Hall One', start_at: date, status: 'published' },
+        { id: 11, title: 'Activity two', poster_path: null, description: 'Second activity description.', location: 'Hall Two', start_at: date, status: 'published' },
+        { id: 12, title: 'Activity three', poster_path: null, description: 'Third activity description.', location: 'Hall Three', start_at: date, status: 'published' },
       ],
       recentTasks: [],
       recentDocuments: [],
@@ -169,10 +179,19 @@ test('organization workspace pages render their empty and populated states', asy
       if (view === 'members') {
         assert.match(html, /Vice Governor/);
       }
+      if (view === 'event-detail') {
+        assert.match(html, /Description/);
+        assert.doesNotMatch(html, />Summary</);
+        assert.doesNotMatch(html, /Event history|Review and status changes|No review actions have been recorded|workspace-history/);
+        assert.match(html, /workspace-grid workspace-grid--single/);
+        assert.match(html, /Venue[\s\S]*Hall/);
+        assert.match(html, /Schedule[\s\S]*Registration/);
+        assert.match(html, /Approved Event Document/);
+      }
       if (view === 'workspace') {
         assert.match(html, /Published schedule[\s\S]*Upcoming activities/);
         assert.equal((html.match(/<li class="workspace-schedule-row">/g) || []).length, 3);
-        assert.match(html, /First activity summary\./);
+        assert.doesNotMatch(html, /First activity description\./);
         assert.match(html, /Hall One/);
         assert.match(html, /View activities/);
         assert.match(html, /event-poster-placeholder\.svg/);

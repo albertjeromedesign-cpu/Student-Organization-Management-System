@@ -1563,6 +1563,18 @@
   box-shadow: var(--shadow-dialog);
 }
 
+.event-create-dialog[data-event-edit-dialog] {
+  position: fixed;
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  margin: 0;
+  overflow: hidden;
+  max-height: min(92dvh, 900px);
+}
+
 .event-create-dialog::backdrop {
   background: var(--color-overlay);
   backdrop-filter: blur(3px);
@@ -1573,12 +1585,24 @@
   padding: clamp(18px, 4vw, 32px);
 }
 
+.event-create-dialog[data-event-edit-dialog] > .event-create-dialog__content {
+  box-sizing: border-box;
+  min-height: 0;
+  max-height: inherit;
+  overflow: hidden;
+}
 
 .event-create-dialog__body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.event-create-dialog[data-event-edit-dialog] .event-create-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
 .event-create-dialog__actions {
@@ -4159,7 +4183,6 @@
   box-shadow: var(--shadow-card);
 }
 
-.organization-calendar__filters,
 .organization-calendar__controls,
 .organization-calendar__pagination {
   display: flex;
@@ -4168,37 +4191,10 @@
   gap: 9px;
 }
 
-.organization-calendar__filters {
-  flex-wrap: wrap;
-}
-
-.organization-calendar__filter {
-  display: grid;
-  grid-template-rows: auto auto;
-  gap: 4px;
-  min-width: 112px;
-  color: var(--color-text-muted);
-  font-size: 0.7rem;
-  font-weight: 600;
-}
-
-.organization-calendar__filter select {
-  width: 100%;
-  min-width: 0;
-  min-height: 34px;
-  padding: 5px 26px 5px 9px;
-  border: 1px solid var(--color-control-border);
-  border-radius: 7px;
-  background: var(--color-control-surface);
-  color: var(--color-text);
-  font: inherit;
-  font-size: 0.75rem;
-}
-
 .organization-calendar__controls {
-  flex: none;
+  flex: 1 1 auto;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 12px;
 }
 
@@ -4213,10 +4209,10 @@
 }
 
 .organization-calendar__view-switcher a {
-  padding: 5px 9px;
+  padding: 7px 14px;
   border-radius: 6px;
   color: var(--color-text-muted);
-  font-size: 0.75rem;
+  font-size: 0.84rem;
   font-weight: 600;
   text-decoration: none;
 }
@@ -4243,16 +4239,16 @@
 .organization-calendar__nav-button,
 .organization-calendar__today {
   display: inline-flex;
-  min-height: 32px;
+  min-height: 38px;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  padding: 4px 8px;
+  padding: 6px 12px;
   border: 1px solid var(--color-border);
   border-radius: 7px;
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 600;
   text-decoration: none;
 }
@@ -4268,6 +4264,28 @@
   overflow-x: auto;
 }
 
+.organization-calendar__empty-state {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.organization-calendar__empty-state .nav-icon {
+  width: 20px;
+  height: 20px;
+}
+
 .organization-calendar .governance-calendar {
   grid-template-columns: repeat(7, minmax(0, 1fr));
   min-width: 0;
@@ -4278,10 +4296,14 @@
 }
 
 .organization-calendar .governance-calendar__weekday {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
   min-width: 0;
-  padding: 9px 8px;
-  color: var(--color-text-muted);
-  font-size: 0.72rem;
+  padding: 8px;
+  color: var(--color-text);
+  font-size: 0.84rem;
   font-weight: 650;
   text-overflow: clip;
   white-space: nowrap;
@@ -4302,7 +4324,7 @@
 .organization-calendar__day-number {
   align-self: flex-start;
   color: var(--color-text);
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   font-weight: 650;
 }
 
@@ -4428,11 +4450,6 @@
     grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   }
 
-  .organization-calendar__toolbar {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
   .organization-calendar__controls {
     width: 100%;
     justify-content: space-between;
@@ -4459,17 +4476,13 @@
     gap: 12px;
   }
 
-  .organization-calendar__filters {
-    width: 100%;
-  }
-
-  .organization-calendar__filter {
-    flex: 1 1 125px;
-  }
-
   .organization-calendar__controls {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .organization-calendar__view-switcher {
+    max-width: 100%;
   }
 
   .organization-calendar__pagination {
@@ -5402,15 +5415,6 @@
   word-break: normal;
 }
 
-.workspace-page--with-nav .workspace-schedule-row__summary {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-small);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  word-break: normal;
-}
-
 .workspace-page--with-nav .workspace-schedule-row__meta {
   display: flex;
   flex-direction: column;
@@ -5446,5 +5450,164 @@
   .workspace-page--with-nav .workspace-schedule-row__thumbnail {
     width: 64px;
     height: 48px;
+  }
+}
+
+.workspace-page--with-nav .workspace-panel.organization-event-card {
+  display: grid;
+  grid-template-columns: minmax(0, 28fr) minmax(0, 42fr) minmax(180px, 30fr);
+  align-items: stretch;
+  gap: 20px;
+  min-height: 284px;
+}
+
+.organization-event-card__poster-wrap {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  align-items: stretch;
+}
+
+.organization-event-card__poster {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-secondary);
+  object-fit: cover;
+}
+
+.organization-event-card__information {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+}
+
+.workspace-page--with-nav .organization-event-card__title {
+  margin: 0;
+  font-size: clamp(1.15rem, 1.25vw, 1.45rem);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.organization-event-card__title a {
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.organization-event-card__title a:hover {
+  color: var(--color-brand);
+}
+
+.organization-event-card__metadata {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  line-height: 1.45;
+}
+
+.organization-event-card__meta-item {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.organization-event-card__status {
+  margin-top: 2px;
+}
+
+.organization-event-card__actions {
+  display: flex;
+  min-width: 0;
+  align-self: stretch;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.organization-event-card__actions > a,
+.organization-event-card__actions > button,
+.organization-event-card__actions > form,
+.organization-event-card__actions > div {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+}
+
+.organization-event-card__action-form,
+.organization-event-card__action-form .event-delete-form {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+  margin: 0;
+}
+
+.workspace-page--with-nav .organization-event-card__actions .button {
+  display: flex;
+  width: 100%;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 7px 9px;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+}
+
+@media (max-width: 1000px) {
+  .workspace-page--with-nav .workspace-panel.organization-event-card {
+    grid-template-columns: minmax(0, 25fr) minmax(0, 45fr) minmax(160px, 30fr);
+    gap: 14px;
+    min-height: 244px;
+  }
+}
+
+@media (max-width: 760px) {
+  .workspace-page--with-nav .workspace-panel.organization-event-card {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 16px;
+    min-height: 0;
+  }
+
+  .organization-event-card__poster-wrap {
+    width: 100%;
+    height: auto;
+    max-width: 440px;
+    justify-self: center;
+  }
+
+  .organization-event-card__poster {
+    height: auto;
+    max-height: none;
+    aspect-ratio: 16 / 10;
+  }
+
+  .organization-event-card__information {
+    height: auto;
+    gap: 12px;
+  }
+
+  .organization-event-card__actions {
+    align-items: stretch;
+    justify-content: flex-start;
+    padding: 0;
+  }
+
+  .organization-event-card__actions > a,
+  .organization-event-card__actions > button,
+  .organization-event-card__actions > form,
+  .organization-event-card__actions > div {
+    max-width: none;
   }
 }

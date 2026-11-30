@@ -18,8 +18,10 @@ const {
   createOrganizationMembership,
 } = require('../services/admin-organization-members.service');
 const {
+  COLLEGE_DEPARTMENT_COUNCIL_CODES,
   getCollegeDepartmentName,
   InvalidCollegeDepartmentError,
+  isCollegeDepartmentCouncilCode,
   listCollegeDepartments,
   validateCollegeDepartmentId,
 } = require('../services/college-department.service');
@@ -333,8 +335,8 @@ async function showUser(req, res, next) {
        WHERE om.user_id = ?
          AND om.membership_status = 'active'
          AND o.organization_status = 'active'
-         AND o.organization_type = 'college_council'`,
-      [userId]
+         AND o.organization_code IN (${COLLEGE_DEPARTMENT_COUNCIL_CODES.map(() => '?').join(', ')})`,
+      [userId, ...COLLEGE_DEPARTMENT_COUNCIL_CODES]
     );
     const roles = await getRoleList();
     const [permissionRows] = await pool.execute('SELECT permission_key FROM user_permissions WHERE user_id = ? ORDER BY permission_key', [userId]);
@@ -376,12 +378,12 @@ async function updateUserCollegeDepartment(req, res, next) {
     transactionStarted = true;
 
     const [departmentRows] = await connection.execute(
-      `SELECT id FROM organizations
-       WHERE id = ? AND organization_type = 'college_council' AND organization_status = 'active'
+      `SELECT id, organization_code FROM organizations
+       WHERE id = ? AND organization_status = 'active'
        FOR UPDATE`,
       [collegeDepartmentId]
     );
-    if (!departmentRows.length) {
+    if (!departmentRows.length || !isCollegeDepartmentCouncilCode(departmentRows[0].organization_code)) {
       await connection.rollback();
       transactionStarted = false;
       setFlash(req, 'error', 'The selected College Department does not exist or is inactive.');
@@ -1107,7 +1109,7 @@ async function removeUserMembership(req, res, next) {
 
 async function listOrganizations(req, res, next) {
   try {
-    const [rows] = await pool.execute('SELECT id, organization_code, name, organization_type, organization_status FROM organizations ORDER BY name');
+    const [rows] = await pool.execute('SELECT id, organization_code, name, organization_status FROM organizations ORDER BY name');
     res.renderPage('admin/organizations', {
       pageTitle: 'Organization Management',
       organizations: rows,
@@ -1213,7 +1215,12 @@ async function updateOrganization(req, res, next) {
 async function showOrganization(req, res, next) {
   try {
     const orgId = Number(req.params.orgId);
-    const [orgRows] = await pool.execute('SELECT * FROM organizations WHERE id = ? LIMIT 1', [orgId]);
+    const [orgRows] = await pool.execute(
+      `SELECT id, organization_code, name, description, logo_path, cover_path,
+              join_eligibility, join_department_id, organization_status, created_at
+       FROM organizations WHERE id = ? LIMIT 1`,
+      [orgId]
+    );
     const organization = orgRows[0];
     if (!organization) {
       return res.status(404).renderPage('pages/404', { pageTitle: 'Organization Not Found' });
@@ -1227,11 +1234,11 @@ async function showOrganization(req, res, next) {
       const [savedDepartmentRows] = await pool.execute(
         `SELECT id, organization_code, name, organization_status
          FROM organizations
-         WHERE id = ? AND organization_type = 'college_council'
+         WHERE id = ?
          LIMIT 1`,
         [organization.join_department_id]
       );
-      if (savedDepartmentRows.length && getCollegeDepartmentName(savedDepartmentRows[0])) {
+      if (savedDepartmentRows.length && isCollegeDepartmentCouncilCode(savedDepartmentRows[0].organization_code)) {
         collegeDepartments.push({
           id: savedDepartmentRows[0].id,
           organization_code: savedDepartmentRows[0].organization_code,

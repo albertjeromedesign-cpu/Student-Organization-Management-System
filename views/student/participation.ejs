@@ -1,5 +1,5 @@
 <div class="workspace-page">
-  <header class="workspace-page__heading"><div><p class="eyebrow">Your activities</p><h1>My participation</h1><p>Events appear here when you register for a registration-required event or mark a no-registration event as Interested.</p></div><a class="button button--secondary" href="/student/activities">Browse activities</a></header>
+  <header class="workspace-page__heading"><div><p class="eyebrow">Your activities</p><h1>My Events</h1><p>Events appear here when you register for a registration-required event or mark a no-registration event as Interested.</p></div><a class="button button--secondary" href="/student/activities">Browse activities</a></header>
   <% if (participationRecords.length) { %>
     <section class="workspace-grid workspace-grid--single">
       <% participationRecords.forEach(function(record) { %>
@@ -10,5 +10,5 @@
         </article>
       <% }) %>
     </section>
-  <% } else { %><section class="bento-card workspace-empty"><h2>No events in your participation list yet</h2><p>Registered events and no-registration events you mark as Interested will appear here.</p></section><% } %>
+  <% } else { %><section class="bento-card workspace-empty"><h2>No events in My Events yet</h2><p>Registered events and no-registration events you mark as Interested will appear here.</p></section><% } %>
 </div>

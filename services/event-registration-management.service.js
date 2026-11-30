@@ -50,7 +50,8 @@ function registrationConditions(eventId, filters) {
 
 async function findEvent(organizationId, eventId) {
   const [events] = await pool.execute(
-    `SELECT e.id, e.organization_id, e.title, e.summary, e.description, e.location,
+    `SELECT e.id, e.organization_id, e.title,
+            COALESCE(NULLIF(e.description, ''), e.summary) AS description, e.location,
             e.category, e.start_at, e.end_at, e.registration_opens_at,
             e.registration_closes_at, e.capacity, e.waitlist_enabled, e.status
      FROM events e

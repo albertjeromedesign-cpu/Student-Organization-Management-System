@@ -37,7 +37,7 @@ test('user detail renders account status and supported direct permission grants'
     if (sql.includes('FROM organization_members')) return [[], []];
     if (sql.includes('FROM user_permissions WHERE user_id')) return [[], []];
     if (sql.includes('SELECT name, organization_code FROM organizations WHERE id = ?')) return [[{ name: 'CAS Council', organization_code: 'CAS-CSC' }], []];
-    if (sql.includes("organization_type = 'college_council'")) return [[{ id: 6, organization_code: 'CCS-SC', name: 'College of Computer Studies – Student Council (CCS-SC)' }], []];
+    if (sql.includes('organization_code IN') && sql.includes('SELECT id, organization_code, name')) return [[{ id: 6, organization_code: 'CCS-SC', name: 'College of Computer Studies – Student Council (CCS-SC)' }], []];
     if (sql.includes('SELECT DISTINCT o.id')) return [[], []];
     if (sql === 'SELECT id, organization_code, name FROM organizations ORDER BY name') return [[], []];
     if (sql.startsWith('SELECT id, name, description FROM roles WHERE name IN')) {
@@ -96,7 +96,24 @@ test('user detail renders account status and supported direct permission grants'
   const permissionList = html.match(/<fieldset class="admin-permission-list">\s*<legend class="section-heading">Supported permissions<\/legend>[\s\S]*?<\/fieldset>/)[0];
   const displayedPermissions = [...permissionList.matchAll(/name="permissions" value="([^"]+)"/g)]
     .map((match) => match[1]);
-  assert.deepEqual(displayedPermissions, GLOBAL_PERMISSION_KEYS);
+  const organizationPermissions = GLOBAL_PERMISSION_KEYS.filter((permission) => permission.startsWith('organization.'));
+  assert.deepEqual(renderedLocals.allPermissions, GLOBAL_PERMISSION_KEYS);
+  assert.equal(organizationPermissions.length, 13);
+  assert.deepEqual(
+    GLOBAL_PERMISSION_KEYS.filter((permission) => permission.startsWith('system.')),
+    [
+      'system.user_manage',
+      'system.organization_manage',
+      'system.audit_view',
+      'system.permission_manage',
+    ],
+  );
+  assert.deepEqual(displayedPermissions, organizationPermissions);
+  for (const permission of organizationPermissions) {
+    assert.ok(permissionList.includes(`<strong>${PERMISSION_DETAILS[permission].label}</strong>`));
+    assert.ok(permissionList.includes(`<small>${permission} · ${PERMISSION_DETAILS[permission].description}</small>`));
+  }
+  assert.match(permissionList, /value="organization\.event_create" data-requires-permissions="organization\.event_view"/);
 });
 
 test('organization deletion is blocked with a clear message while assigned as a user department', async (t) => {
@@ -126,7 +143,7 @@ test('admin can update a user department only to an active College Council', asy
     beginTransaction: async () => {},
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
-      if (sql.includes("organization_type = 'college_council'")) return [[{ id: 6 }], []];
+      if (sql.includes('SELECT id, organization_code FROM organizations')) return [[{ id: 6, organization_code: 'CCS-SC' }], []];
       if (sql.includes('SELECT id, college_department_id FROM users')) {
         return [[{ id: 42, college_department_id: null }], []];
       }
@@ -169,7 +186,7 @@ test('admin department update rejects inactive or non-council organizations with
   const connection = {
     beginTransaction: async () => {},
     execute: async (sql) => {
-      if (sql.includes("organization_type = 'college_council'")) return [[], []];
+      if (sql.includes('SELECT id, organization_code FROM organizations')) return [[], []];
       if (sql.startsWith('UPDATE users SET college_department_id')) userUpdated = true;
       return [{ affectedRows: 1 }, []];
     },

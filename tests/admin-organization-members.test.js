@@ -610,7 +610,6 @@ test('organization detail renders only account search and position controls in t
       id: 7,
       name: 'Campus Organization',
       organization_code: 'CAMPUS',
-      organization_type: 'student_organization',
       organization_status: 'active',
       join_eligibility: 'all_students',
       description: '',
@@ -678,7 +677,7 @@ test('organization detail loads assigned position titles for the current year ro
   const seenQueries = [];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     seenQueries.push({ sql, params });
-    if (sql.includes('SELECT * FROM organizations WHERE id')) {
+    if (sql.includes('FROM organizations WHERE id = ?')) {
       return [[{
         id: 7,
         name: 'Campus Organization',
@@ -688,7 +687,7 @@ test('organization detail loads assigned position titles for the current year ro
         created_at: new Date(),
       }], []];
     }
-    if (sql.includes("organization_type = 'college_council'")) return [[], []];
+    if (sql.includes('organization_code IN')) return [[], []];
     if (sql.includes('FROM organization_year_catalog oy')) {
       return [[{ id: 12, name: '2025-2026', start_year: 2025, end_year: 2026 }], []];
     }

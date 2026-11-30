@@ -44,7 +44,7 @@
       </button>
 
       <nav id="site-nav" class="site-nav<% if (isHomepage && !locals.currentUser) { %> site-nav--landing-guest<% } %>" aria-label="Primary">
-        <% if (isHomepage) { %>
+        <% if (isHomepage && !isSystemAdmin) { %>
           <% if (!locals.currentUser) { %>
             <div class="site-nav__primary site-nav__primary--guest">
               <ul class="site-nav__list site-nav__list--landing site-nav__list--guest-primary">
@@ -72,7 +72,7 @@
                   <details class="site-nav__group-details">
                     <summary class="site-nav__link site-nav__workspace-trigger">My activity<%- include('nav-icon', { name: 'chevron-down' }) %></summary>
                     <div class="site-nav__workspace-menu site-nav__group-menu" aria-label="My activity">
-                      <a class="site-nav__link" href="/student/participation" data-nav="participation"><%- include('nav-icon', { name: 'check-circle' }) %>My Participation</a>
+                      <a class="site-nav__link" href="/student/participation" data-nav="participation"><%- include('nav-icon', { name: 'check-circle' }) %>My Events</a>
                       <a class="site-nav__link" href="/student/membership-applications" data-nav="membership-applications"><%- include('nav-icon', { name: 'clipboard' }) %>Membership Applications</a>
                     </div>
                   </details>
@@ -92,7 +92,7 @@
             </ul>
           <% } %>
         <% } else { %>
-        <ul class="site-nav__list">
+        <ul class="site-nav__list<% if (isHomepage) { %> site-nav__list--landing<% } %>">
           <% if (!isSystemAdmin) { %>
             <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations"<% if (activeNav === 'organizations') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'organization' }) %>Organizations</a></li>
             <li><a class="site-nav__link" href="/student/activities" data-nav="activities"<% if (activeNav === 'activities') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'calendar' }) %>Events &amp; Activities</a></li>
@@ -124,7 +124,7 @@
                   <details class="site-nav__group-details"<% if (activeNav && ['participation', 'membership-applications'].includes(activeNav)) { %> open<% } %>>
                     <summary class="site-nav__link site-nav__workspace-trigger<% if (activeNav && ['participation', 'membership-applications'].includes(activeNav)) { %> is-active<% } %>">My activity<%- include('nav-icon', { name: 'chevron-down' }) %></summary>
                     <div class="site-nav__workspace-menu site-nav__group-menu" aria-label="My activity">
-                      <a class="site-nav__link" href="/student/participation" data-nav="participation"<% if (activeNav === 'participation') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'check-circle' }) %>My Participation</a>
+                      <a class="site-nav__link" href="/student/participation" data-nav="participation"<% if (activeNav === 'participation') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'check-circle' }) %>My Events</a>
                       <a class="site-nav__link" href="/student/membership-applications" data-nav="membership-applications"<% if (activeNav === 'membership-applications') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'clipboard' }) %>Membership Applications</a>
                     </div>
                   </details>

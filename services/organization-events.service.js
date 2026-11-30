@@ -180,8 +180,7 @@ function assertCompleteEventDetails(values) {
   const missing = [];
   for (const [field, label] of [
     ['title', 'event title'],
-    ['summary', 'summary'],
-    ['description', 'description'],
+    ['description', 'event description'],
     ['location', 'venue'],
   ]) {
     if (typeof values[field] !== 'string' || !values[field].trim()) missing.push(label);
@@ -224,7 +223,8 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
     limitClause = ' LIMIT 500';
   }
   const [rows] = await pool.execute(
-    `SELECT e.id, e.organization_id, e.title, e.summary, e.description,
+    `SELECT e.id, e.organization_id, e.title,
+            COALESCE(NULLIF(e.description, ''), e.summary) AS description,
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
             e.registration_opens_at, e.registration_closes_at, e.capacity, e.waitlist_enabled,
             e.registration_required,
@@ -249,7 +249,8 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
 async function getOrganizationEvent(organizationId, eventId) {
   const safeEventId = positiveId(eventId, 'event');
   const [rows] = await pool.execute(
-    `SELECT e.id, e.organization_id, e.created_by, e.title, e.slug, e.summary, e.description,
+    `SELECT e.id, e.organization_id, e.created_by, e.title, e.slug,
+            COALESCE(NULLIF(e.description, ''), e.summary) AS description,
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
             e.registration_opens_at, e.registration_closes_at, e.capacity, e.waitlist_enabled,
             e.registration_required,
@@ -366,14 +367,14 @@ async function saveOrganizationEvent({
         throw new EventManagementError('Select a document from this organization’s repository before publishing the event.', 400);
       }
       await connection.execute(
-        `UPDATE events SET title = ?, summary = ?, description = ?, location = ?, category = ?,
+        `UPDATE events SET title = ?, description = ?, location = ?, category = ?,
              start_at = ?, end_at = ?, registration_opens_at = ?, registration_closes_at = ?,
              capacity = ?, waitlist_enabled = ?, registration_required = ?,
              poster_path = COALESCE(?, poster_path),
              status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP)
          WHERE id = ? AND organization_id = ? AND deleted_at IS NULL`,
         [
-          values.title || null, values.summary || null, values.description || null, values.location || null, values.category,
+          values.title || null, values.description || null, values.location || null, values.category,
           toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
           values.capacity, values.waitlistEnabled ? 1 : 0, values.registrationRequired ? 1 : 0,
@@ -388,12 +389,12 @@ async function saveOrganizationEvent({
     } else {
       const [result] = await connection.execute(
         `INSERT INTO events
-          (organization_id, created_by, title, slug, summary, description, location, category,
+          (organization_id, created_by, title, slug, description, location, category,
            start_at, end_at, registration_opens_at, registration_closes_at, capacity, waitlist_enabled,
            registration_required, status, poster_path, published_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, CURRENT_TIMESTAMP)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, CURRENT_TIMESTAMP)`,
         [
-          organizationId, actorId, values.title, slugFor(values.title), values.summary, values.description,
+          organizationId, actorId, values.title, slugFor(values.title), values.description,
           values.location, values.category, toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
           values.capacity, values.waitlistEnabled ? 1 : 0, values.registrationRequired ? 1 : 0, posterPath,
@@ -526,13 +527,13 @@ async function saveOrganizationEventDraft({
       previousPosterPath = rows[0].poster_path;
       await connection.execute(
         `UPDATE events
-         SET title = ?, summary = ?, description = ?, location = ?, category = ?,
+         SET title = ?, description = ?, location = ?, category = ?,
              start_at = ?, end_at = ?, registration_opens_at = ?, registration_closes_at = ?,
              capacity = ?, waitlist_enabled = ?, registration_required = ?,
              poster_path = COALESCE(?, poster_path)
          WHERE id = ? AND organization_id = ? AND status = 'draft' AND deleted_at IS NULL`,
          [
-           values.title || null, values.summary || null, values.description || null, values.location || null, values.category,
+           values.title || null, values.description || null, values.location || null, values.category,
           toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
           values.capacity, values.waitlistEnabled ? 1 : 0, values.registrationRequired ? 1 : 0,
@@ -543,12 +544,12 @@ async function saveOrganizationEventDraft({
     } else {
       const [result] = await connection.execute(
         `INSERT INTO events
-          (organization_id, created_by, title, slug, summary, description, location, category,
+          (organization_id, created_by, title, slug, description, location, category,
            start_at, end_at, registration_opens_at, registration_closes_at, capacity,
            waitlist_enabled, registration_required, status, poster_path, published_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL)`,
         [
-          organizationId, actorId, values.title || null, slugFor(values.title || 'event'), values.summary || null,
+          organizationId, actorId, values.title || null, slugFor(values.title || 'event'),
           values.description || null, values.location || null, values.category, toSqlDateTime(values.startAt),
           toSqlDateTime(values.endAt), toSqlDateTime(values.registrationOpensAt),
           toSqlDateTime(values.registrationClosesAt), values.capacity,
@@ -622,8 +623,8 @@ async function deleteOrganizationEvent({ organizationId, eventId, actorId, ipAdd
       [eventId, organizationId]
     );
     if (!rows.length) throw new EventManagementError('Event not found.', 404);
-    if (rows[0].status !== 'draft' || getEventTransition(rows[0].status, 'delete') !== 'deleted') {
-      throw new EventManagementError('Only draft events can be deleted. Cancel legacy unpublished or published events to preserve their history.', 409);
+    if (getEventTransition(rows[0].status, 'delete') !== 'deleted') {
+      throw new EventManagementError('Only draft or cancelled events can be deleted.', 409);
     }
     await connection.execute(
       `UPDATE events SET deleted_at = CURRENT_TIMESTAMP
@@ -662,7 +663,8 @@ async function submitOrganizationEvent({ organizationId, eventId, actorId, ipAdd
     await requireActiveOrganizationMember(connection, organizationId, actorId);
     await requirePermission(connection, actorId, ['organization.event_view', 'organization.event_submit']);
     const [rows] = await connection.execute(
-      `SELECT e.id, e.title, e.summary, e.description, e.location, e.start_at, e.end_at,
+      `SELECT e.id, e.title, COALESCE(NULLIF(e.description, ''), e.summary) AS description,
+              e.location, e.start_at, e.end_at,
               e.status, o.name AS organization_name
        FROM events e INNER JOIN organizations o ON o.id = e.organization_id
        WHERE e.id = ? AND e.organization_id = ? AND e.deleted_at IS NULL FOR UPDATE`,
@@ -672,7 +674,6 @@ async function submitOrganizationEvent({ organizationId, eventId, actorId, ipAdd
     const event = rows[0];
     assertCompleteEventDetails({
       title: event.title,
-      summary: event.summary,
       description: event.description,
       location: event.location,
       startAt: event.start_at,

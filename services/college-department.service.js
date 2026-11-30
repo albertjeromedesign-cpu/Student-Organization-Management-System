@@ -17,6 +17,10 @@ const COLLEGE_DEPARTMENTS_BY_COUNCIL_CODE = Object.freeze({
   'CTDE-CSC': 'College of Technological and Developmental Education',
   'CTHBM-CSC': 'College of Tourism, Hospitality and Business Management',
 });
+const COLLEGE_DEPARTMENT_COUNCIL_CODES = Object.freeze(
+  Object.keys(COLLEGE_DEPARTMENTS_BY_COUNCIL_CODE)
+);
+const COLLEGE_DEPARTMENT_CODE_PLACEHOLDERS = COLLEGE_DEPARTMENT_COUNCIL_CODES.map(() => '?').join(', ');
 
 function getCollegeDepartmentName({ organization_code: organizationCode } = {}) {
   return COLLEGE_DEPARTMENTS_BY_COUNCIL_CODE[organizationCode] || null;
@@ -31,8 +35,10 @@ async function listCollegeDepartments(executor = pool) {
   const [rows] = await executor.execute(
     `SELECT id, organization_code, name
      FROM organizations
-     WHERE organization_type = 'college_council' AND organization_status = 'active'
-     ORDER BY name`
+     WHERE organization_code IN (${COLLEGE_DEPARTMENT_CODE_PLACEHOLDERS})
+       AND organization_status = 'active'
+     ORDER BY name`,
+    COLLEGE_DEPARTMENT_COUNCIL_CODES
   );
   return rows
     .filter((row) => isCollegeDepartmentCouncilCode(row.organization_code))
@@ -78,9 +84,9 @@ async function backfillMissingCollegeDepartments(connection, chooseIndex = rando
          WHERE om.user_id = ?
            AND om.membership_status = 'active'
            AND o.organization_status = 'active'
-           AND o.organization_type = 'college_council'
+           AND o.organization_code IN (${COLLEGE_DEPARTMENT_CODE_PLACEHOLDERS})
          ORDER BY o.id`,
-        [user.id]
+        [user.id, ...COLLEGE_DEPARTMENT_COUNCIL_CODES]
       );
 
       let departmentId = null;
@@ -104,9 +110,10 @@ async function backfillMissingCollegeDepartments(connection, chooseIndex = rando
           `SELECT 1
            FROM organization_members om
            INNER JOIN organizations o ON o.id = om.organization_id
-           WHERE om.user_id = ? AND o.organization_type = 'college_council'
+           WHERE om.user_id = ?
+             AND o.organization_code IN (${COLLEGE_DEPARTMENT_CODE_PLACEHOLDERS})
            LIMIT 1`,
-          [user.id]
+          [user.id, ...COLLEGE_DEPARTMENT_COUNCIL_CODES]
         );
         if (inactiveCouncilRows.length) {
           counts.manualReview += 1;
@@ -156,6 +163,7 @@ async function backfillMissingCollegeDepartments(connection, chooseIndex = rando
 module.exports = {
   InvalidCollegeDepartmentError,
   COLLEGE_DEPARTMENTS_BY_COUNCIL_CODE,
+  COLLEGE_DEPARTMENT_COUNCIL_CODES,
   getCollegeDepartmentName,
   isCollegeDepartmentCouncilCode,
   listCollegeDepartments,

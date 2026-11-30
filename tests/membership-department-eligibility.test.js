@@ -9,10 +9,9 @@ const { submitApplication } = require('../services/membership-application.servic
 
 function createApplicationConnection({
   organizationId = 6,
-  organizationType = 'college_council',
   organizationCode = 'CAS-CSC',
   departmentId = 6,
-  joinEligibility = organizationType === 'college_council' ? 'department_only' : 'all_students',
+  joinEligibility = 'department_only',
   joinDepartmentId = organizationId,
   departments,
   applicationsOpen = 1,
@@ -36,7 +35,7 @@ function createApplicationConnection({
         return [[{
           id: organizationId,
           name: 'Test Organization',
-          organization_code: organizationType === 'college_council' ? organizationCode : 'SSC',
+          organization_code: organizationCode,
           join_eligibility: joinEligibility,
           join_department_id: joinDepartmentId,
           organization_status: 'active',
@@ -141,7 +140,7 @@ test('students from all six departments can apply to SSC regardless of departmen
   t.mock.method(pool, 'getConnection', async () => {
     currentFake = createApplicationConnection({
       organizationId: 1,
-      organizationType: 'central_council',
+      organizationCode: 'SSC',
       departmentId: applications.length + 10,
       joinEligibility: 'all_students',
       joinDepartmentId: null,
@@ -165,7 +164,7 @@ test('students from all six departments can apply to SSC regardless of departmen
 test('All Students organizations accept students from other departments', async (t) => {
   const fake = createApplicationConnection({
     organizationId: 21,
-    organizationType: 'student_organization',
+    organizationCode: 'STUDENT-ORG',
     departmentId: 9,
     joinEligibility: 'all_students',
     joinDepartmentId: null,
@@ -185,7 +184,6 @@ test('organization cards open public pages while application eligibility remains
   const council = {
     id: 6,
     organization_code: 'CAS-CSC',
-    organization_type: 'college_council',
     join_eligibility: 'department_only',
     join_department_id: 6,
     join_department_name: 'College of Arts and Sciences',
@@ -225,7 +223,6 @@ test('organization cards open public pages while application eligibility remains
       ...council,
       id: 1,
       organization_code: 'SSC',
-      organization_type: 'central_council',
       join_eligibility: 'all_students',
       join_department_id: null,
       user_college_department_id: 7,

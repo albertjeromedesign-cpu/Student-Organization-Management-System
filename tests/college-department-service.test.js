@@ -8,15 +8,21 @@ const {
 } = require('../services/college-department.service');
 
 test('department selection loads active College Councils and rejects inactive or nonexistent IDs', async () => {
+  const departmentCodes = ['CAS-CSC', 'CCS-SC', 'CEA-CSC', 'CHS-SC', 'CTDE-CSC', 'CTHBM-CSC'];
   const executor = {
-    execute: async () => [[
-      { id: 3, organization_code: 'CAS-CSC' },
-      { id: 5, organization_code: 'CCS-SC' },
-      { id: 7, organization_code: 'CEA-CSC' },
-      { id: 9, organization_code: 'CHS-SC' },
-      { id: 11, organization_code: 'CTDE-CSC' },
-      { id: 13, organization_code: 'CTHBM-CSC' },
-    ], []],
+    execute: async (sql, params) => {
+      assert.match(sql, /organization_code IN/);
+      assert.match(sql, /organization_status = 'active'/);
+      assert.deepEqual(params, departmentCodes);
+      return [[
+        { id: 3, organization_code: 'CAS-CSC' },
+        { id: 5, organization_code: 'CCS-SC' },
+        { id: 7, organization_code: 'CEA-CSC' },
+        { id: 9, organization_code: 'CHS-SC' },
+        { id: 11, organization_code: 'CTDE-CSC' },
+        { id: 13, organization_code: 'CTHBM-CSC' },
+      ], []];
+    },
   };
   assert.equal(await validateCollegeDepartmentId('5', executor), 5);
   await assert.rejects(validateCollegeDepartmentId('99', executor), InvalidCollegeDepartmentError);
@@ -43,7 +49,7 @@ test('legacy backfill maps council affiliation, randomizes eligible accounts, an
   const connection = {
     beginTransaction: async () => {},
     execute: async (sql, params = []) => {
-      if (sql.includes('SELECT id, organization_code, name') && sql.includes("organization_type = 'college_council'")) {
+      if (sql.includes('SELECT id, organization_code, name') && sql.includes('organization_code IN')) {
         return [[
           { id: 5, organization_code: 'CAS-CSC', name: 'CAS Council' },
           { id: 6, organization_code: 'CCS-SC', name: 'CCS Council' },
@@ -63,7 +69,7 @@ test('legacy backfill maps council affiliation, randomizes eligible accounts, an
         if (params[0] === 5) return [[{ name: 'organization_member' }, { name: 'student' }], []];
         if (params[0] === 6) return [[{ name: 'organization_member' }, { name: 'student' }], []];
       }
-      if (sql.includes("o.organization_type = 'college_council'")) {
+      if (sql.includes('o.organization_code IN')) {
         return params[0] === 5 ? [[{ 1: 1 }], []] : [[], []];
       }
       if (sql.includes("o.organization_code = 'SSC'")) {

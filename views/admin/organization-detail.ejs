@@ -29,7 +29,6 @@
 
     <dl class="detail-grid organization-overview-card__grid">
       <div class="organization-overview-card__item"><dt>Code</dt><dd><%= organization.organization_code %></dd></div>
-      <div class="organization-overview-card__item"><dt>Type</dt><dd><%= organization.organization_type %></dd></div>
       <div class="organization-overview-card__item"><dt>Created</dt><dd><%= new Date(organization.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) %></dd></div>
       <div class="organization-overview-card__description"><dt>Description</dt><dd><%= organization.description || 'No description provided.' %></dd></div>
     </dl>

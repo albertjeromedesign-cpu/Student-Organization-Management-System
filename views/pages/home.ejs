@@ -140,7 +140,7 @@
                 <time datetime="<%= new Date(activity.start_at).toISOString() %>"><%= new Date(activity.start_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) %></time>
               </div>
               <h3><a href="/student/activities/<%= activity.id %>"><%= activity.title %></a></h3>
-              <% if (activity.summary) { %><p><%= activity.summary %></p><% } %>
+              <% if (activity.description) { %><p><%= activity.description.slice(0, 220) %><%= activity.description.length > 220 ? '…' : '' %></p><% } %>
               <% if (activity.location) { %><p class="landing-event-card__location"><%= activity.location %></p><% } %>
               <a class="landing-preview__link" href="/student/activities/<%= activity.id %>">View event <span aria-hidden="true">→</span></a>
             </div>

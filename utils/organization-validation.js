@@ -41,7 +41,6 @@ function parseOptionalCount(value) {
 function validateEvent(input) {
   const values = {
     title: typeof input.title === 'string' ? input.title.trim() : '',
-    summary: typeof input.summary === 'string' ? input.summary.trim() : '',
     description: typeof input.description === 'string' ? input.description.trim() : '',
     proposedLocation: typeof input.proposedLocation === 'string' ? input.proposedLocation.trim() : '',
     category: typeof input.category === 'string' ? input.category.trim() : '',
@@ -58,8 +57,8 @@ function validateEvent(input) {
     errors.category = 'Select a valid predefined event category.';
   }
 
-  for (const [field, max] of [['title', 255], ['summary', 500], ['description', 10000], ['proposedLocation', 255], ['category', 100]]) {
-    if (['title', 'summary', 'description', 'proposedLocation'].includes(field) && !values[field]) {
+  for (const [field, max] of [['title', 255], ['description', 10000], ['proposedLocation', 255], ['category', 100]]) {
+    if (['title', 'description', 'proposedLocation'].includes(field) && !values[field]) {
       errors[field] = 'This field is required.';
     } else if (values[field].length > max) {
       errors[field] = `Must be ${max} characters or fewer.`;

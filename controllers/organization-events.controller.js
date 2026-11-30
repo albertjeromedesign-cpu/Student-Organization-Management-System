@@ -143,7 +143,6 @@ function eventFormValues(event) {
   if (!event) return { category: '', waitlistEnabled: '1', registrationRequired: '1' };
   return {
     title: event.title,
-    summary: event.summary,
     description: event.description,
     proposedLocation: event.location,
     category: event.category,
@@ -181,7 +180,6 @@ function validatedEvent(input) {
     ...result,
     values: {
       title: result.values.title,
-      summary: result.values.summary,
       description: result.values.description,
       location: result.values.proposedLocation,
       category: result.values.category,
@@ -205,7 +203,6 @@ function validatedDraftEvent(input) {
   const result = validatedEvent(draftInput);
   const optionalWhenDraft = [
     ['title', 'title'],
-    ['summary', 'summary'],
     ['description', 'description'],
     ['proposedLocation', 'location'],
     ['proposedStartAt', 'startAt'],
@@ -406,14 +403,14 @@ async function exportRegistrations(req, res, next) {
 }
 
 async function showCalendar(req, res, next) {
-  const requestedMonth = normalizeCalendarMonth(req.query.month);
+  const currentDate = new Date();
+  const requestedMonth = normalizeCalendarMonth(req.query.month, currentDate);
   if (!requestedMonth) {
     setFlash(req, 'error', 'Choose a valid calendar month.');
     return res.redirect(`/organizations/${req.currentOrganization.id}/calendar`);
   }
   try {
     const view = ['month', 'week', 'list'].includes(req.query.view) ? req.query.view : 'month';
-    const currentDate = new Date();
     const todayDate = [
       currentDate.getFullYear(),
       String(currentDate.getMonth() + 1).padStart(2, '0'),
@@ -700,7 +697,7 @@ async function processDeleteEvent(req, res, next) {
         console.error('[event-posters] Failed to remove a deleted draft event poster.', cleanupError);
       }
     }
-    setFlash(req, 'success', 'Draft event deleted.');
+    setFlash(req, 'success', 'Event deleted.');
     const destination = req.body?.returnTo === 'calendar'
       ? 'calendar'
       : req.body?.returnTo === 'drafts'

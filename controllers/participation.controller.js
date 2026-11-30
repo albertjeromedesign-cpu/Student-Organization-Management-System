@@ -7,7 +7,7 @@ async function showParticipation(req, res, next) {
     const participationRecords = await getUserParticipation(req.currentUser.id);
 
     res.renderPage('student/participation', {
-      pageTitle: 'My Participation',
+      pageTitle: 'My Events',
       activeNav: 'participation',
       extraStyles: ['/css/organization.css'],
       participationRecords,

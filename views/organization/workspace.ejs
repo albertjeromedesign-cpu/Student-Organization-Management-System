@@ -38,7 +38,6 @@
               <div class="workspace-schedule-row__content">
                 <div class="workspace-schedule-row__details">
                   <strong class="workspace-schedule-row__title"><%= activity.title %></strong>
-                  <% if (activity.summary) { %><p class="workspace-schedule-row__summary"><%= activity.summary %></p><% } %>
                 </div>
                 <div class="workspace-schedule-row__meta">
                   <time><%= activity.start_at.toLocaleString() %></time>

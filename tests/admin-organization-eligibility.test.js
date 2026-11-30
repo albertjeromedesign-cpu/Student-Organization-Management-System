@@ -61,10 +61,12 @@ test('create form exposes only the requested organization fields and department 
 
 test('creating an All Students organization stores no department restriction', async (t) => {
   let inserted;
+  let insertSql;
   mockDatabase(t, async (sql, params = []) => {
     if (sql.includes('SELECT id FROM organizations WHERE organization_code')) return [[], []];
     if (sql.includes('INSERT INTO organizations')) {
       inserted = params;
+      insertSql = sql;
       return [{ insertId: 90 }, []];
     }
     if (sql.includes('INSERT INTO audit_logs')) return [{ insertId: 1 }, []];
@@ -88,6 +90,7 @@ test('creating an All Students organization stores no department restriction', a
   assert.equal(inserted[3], 'active');
   assert.equal(inserted[4], 'all_students');
   assert.equal(inserted[5], null);
+  assert.doesNotMatch(insertSql, /organization_type/);
 });
 
 test('generated organization codes avoid existing names', async (t) => {
@@ -243,7 +246,6 @@ test('edit form shows the saved eligibility and selected department', async () =
         id: 12,
         name: 'Department Service Group',
         organization_code: 'DEPARTMENT_SERVICE_GROUP',
-        organization_type: 'college_council',
         organization_status: 'active',
         join_eligibility: 'department_only',
         join_department_id: 5,

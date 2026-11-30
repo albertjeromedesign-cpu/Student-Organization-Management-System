@@ -131,9 +131,9 @@ async function getPublishedActivities({
   ];
   const params = [];
 
-  // Keyword search across title, summary, location
+  // Keep legacy summary-only records searchable while treating description as primary.
   if (keyword && typeof keyword === 'string' && keyword.trim()) {
-    conditions.push('(e.title LIKE ? OR e.summary LIKE ? OR e.location LIKE ?)');
+    conditions.push("(e.title LIKE ? OR COALESCE(NULLIF(e.description, ''), e.summary) LIKE ? OR e.location LIKE ?)");
     const searchTerm = `%${keyword.trim()}%`;
     params.push(searchTerm, searchTerm, searchTerm);
   }
@@ -193,7 +193,8 @@ async function getPublishedActivities({
 
   const dataSql = `
     SELECT
-      e.id, e.organization_id, e.title, e.slug, e.summary, e.description,
+      e.id, e.organization_id, e.title, e.slug,
+      COALESCE(NULLIF(e.description, ''), e.summary) AS description,
       e.poster_path, e.location, e.category, e.start_at, e.end_at, e.registration_opens_at,
       e.registration_closes_at, e.capacity, e.waitlist_enabled, e.registration_required,
       e.status, e.published_at,
@@ -290,7 +291,8 @@ async function getActivityById(eventId, { currentUserId = null } = {}) {
 
   const sql = `
     SELECT
-      e.id, e.organization_id, e.title, e.slug, e.summary, e.description,
+      e.id, e.organization_id, e.title, e.slug,
+      COALESCE(NULLIF(e.description, ''), e.summary) AS description,
       e.poster_path, e.location, e.category, e.start_at, e.end_at, e.registration_opens_at,
       e.registration_closes_at, e.capacity, e.waitlist_enabled, e.registration_required,
       e.status, e.published_at,
@@ -380,7 +382,9 @@ async function getFeaturedUpcomingActivities({ limit = 3, currentUserId = null }
 
   const sql = `
     SELECT
-      e.id, e.title, e.slug, e.poster_path, e.summary, e.location, e.category, e.start_at, e.end_at,
+      e.id, e.title, e.slug, e.poster_path,
+      COALESCE(NULLIF(e.description, ''), e.summary) AS description,
+      e.location, e.category, e.start_at, e.end_at,
       e.capacity, e.waitlist_enabled, e.registration_required,
       o.name AS organization_name, o.organization_code, o.logo_path AS organization_logo_path,
       collaborator.id AS collaborator_id,

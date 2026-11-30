@@ -108,6 +108,11 @@ test('organization calendar month navigation reuses an organization-scoped event
   const events = await listOrganizationEvents(7, '2026-06');
   assert.equal(normalizeCalendarMonth('2026-06'), '2026-06');
   assert.equal(normalizeCalendarMonth('2026-13'), null);
+  const localDate = new Date(2025, 6, 15, 12);
+  assert.equal(
+    normalizeCalendarMonth(undefined, localDate),
+    `${localDate.getFullYear()}-${String(localDate.getMonth() + 1).padStart(2, '0')}`,
+  );
   assert.equal(shiftCalendarMonth('2026-06', -1), '2026-05');
   assert.deepEqual(captured.params, [
     7,
@@ -859,7 +864,26 @@ test('workspace navigation and minutes render from the existing organization con
   });
   assert.match(calendar, /Organization Calendar/);
   assert.match(calendar, /Council assembly/);
+  assert.equal((calendar.match(/class="governance-calendar__weekday"/g) || []).length, 7);
+  assert.match(calendar, /organization-calendar__view-switcher/);
+  assert.match(calendar, /organization-calendar__pagination/);
   assert.doesNotMatch(calendar, /class="workspace-nav"/);
+  const emptyCalendar = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'calendar.ejs'),
+    {
+      ...common,
+      events: [],
+      month: '2026-06',
+      view: 'month',
+      previousMonth: '2026-05',
+      nextMonth: '2026-07',
+      canCreateEvent: false,
+      cells: buildCalendarCells('2026-06', []),
+    }
+  );
+  assert.match(emptyCalendar, /class="organization-calendar__empty-state" role="status"/);
+  assert.match(emptyCalendar, /class="nav-icon" viewBox="0 0 24 24"/);
+  assert.match(emptyCalendar, /No events available yet for this month\./);
   const taskCalendarLocals = {
     ...common,
     activeNav: 'workspace-calendar',
@@ -889,13 +913,16 @@ test('workspace navigation and minutes render from the existing organization con
     path.join(root, 'views', 'organization', 'calendar.ejs'),
     taskCalendarLocals
   );
-  assert.match(taskCalendar, /name="type"/);
+  assert.doesNotMatch(taskCalendar, /name="type"|data-calendar-filter|data-calendar-auto-submit|>Display<\/span>|<option[^>]*>All<\/option>|<option[^>]*>Events<\/option>/);
   assert.doesNotMatch(taskCalendar, /Task status|Task priority|Assigned officer|organization-task|My Tasks/);
   assert.doesNotMatch(taskCalendar, /type="month"|Show calendar/);
   assert.match(taskCalendar, /organization-calendar__view-switcher/);
   assert.match(taskCalendar, />Today</);
-  assert.match(taskCalendar, /data-calendar-auto-submit/);
+  assert.match(taskCalendar, /organization-calendar__pagination/);
+  assert.match(taskCalendar, /href="\/organizations\/7\/calendar\?month=2026-05&view=list&week=2026-06-01"/);
   assert.match(taskCalendar, /Council assembly/);
+  assert.match(taskCalendar, /<a class="button button--secondary button--small" href="\/organizations\/7\/events\/8">Details<\/a>/);
+  assert.doesNotMatch(taskCalendar, />Edit Event<\/button>/);
   assert.match(taskCalendar, /Manage Registrations/);
   const taskMonthCalendar = await ejs.renderFile(
     path.join(root, 'views', 'organization', 'calendar.ejs'),
@@ -909,6 +936,25 @@ test('workspace navigation and minutes render from the existing organization con
     }
   );
   assert.match(taskMonthCalendar, /Council assembly/);
+  assert.match(taskMonthCalendar, /<a class="organization-calendar__card-action" href="\/organizations\/7\/events\/8">Details<\/a>/);
+  assert.doesNotMatch(taskMonthCalendar, /href="\/organizations\/7\/events\/8\/registrations">Manage registrations/);
+  const taskWeekCalendar = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'calendar.ejs'),
+    {
+      ...taskCalendarLocals,
+      view: 'week',
+      cells: buildCalendarWeekCells('2026-06-15', [{
+        id: 8,
+        title: 'Council assembly',
+        start_at: new Date('2026-06-15T10:00:00Z'),
+        calendar_date: '2026-06-15',
+        status: 'published',
+        itemType: 'event',
+      }]),
+    }
+  );
+  assert.match(taskWeekCalendar, /<a class="organization-calendar__card-action" href="\/organizations\/7\/events\/8">Details<\/a>/);
+  assert.doesNotMatch(taskWeekCalendar, /href="\/organizations\/7\/events\/8\/registrations">Manage registrations/);
   const eventsOnlyCalendar = await ejs.renderFile(
     path.join(root, 'views', 'organization', 'calendar.ejs'),
     {

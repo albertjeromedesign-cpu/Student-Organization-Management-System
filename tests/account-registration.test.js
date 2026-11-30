@@ -12,8 +12,8 @@ test('password and Google student registrations are active and receive only the 
     beginTransaction: async () => {},
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
-      if (sql.includes('FROM organizations') && sql.includes("organization_type = 'college_council'")) {
-        assert.deepEqual(params, []);
+      if (sql.includes('FROM organizations') && sql.includes('organization_code IN')) {
+        assert.deepEqual(params, ['CAS-CSC', 'CCS-SC', 'CEA-CSC', 'CHS-SC', 'CTDE-CSC', 'CTHBM-CSC']);
         return [[{ id: 6, organization_code: 'CCS-SC', name: 'College of Computer Studies – Student Council (CCS-SC)' }], []];
       }
       if (sql.startsWith('INSERT INTO users')) return [{ insertId: 82 }, []];
@@ -72,7 +72,7 @@ test('registration rolls back and creates no account when the selected College D
     beginTransaction: async () => {},
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
-      if (sql.includes('FROM organizations') && sql.includes("organization_type = 'college_council'")) {
+      if (sql.includes('FROM organizations') && sql.includes('organization_code IN')) {
         return [[], []];
       }
       throw new Error(`Unexpected query after empty department catalog: ${sql}`);

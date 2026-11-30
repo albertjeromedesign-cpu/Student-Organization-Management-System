@@ -28,7 +28,6 @@
         <h1><%= event.title %></h1>
         <span class="public-event-detail__category"><%= event.category || 'General' %></span>
       </div>
-      <% if (event.summary) { %><p class="public-event-detail__summary"><%= event.summary %></p><% } %>
     </div>
     <a class="public-event-detail__back text-link" href="/student/activities">
       <%- include('../partials/nav-icon', { name: 'chevron-left' }) %>
@@ -72,7 +71,7 @@
 
       <section class="public-event-detail__section public-event-detail__activity">
         <h2>Activity Details</h2>
-        <p><%= event.description || event.summary || 'No additional description has been provided.' %></p>
+        <p><%= event.description || 'No additional description has been provided.' %></p>
       </section>
 
       <section class="public-event-detail__organizer" aria-labelledby="event-organizer-heading">

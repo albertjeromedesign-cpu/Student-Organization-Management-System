@@ -265,7 +265,6 @@ test('public organization profile displays branding controls only for the record
         id: 8,
         organization_code: 'TEST_ORG',
         name: 'Test Organization',
-        organization_type: 'college_council',
         description: 'Council',
         organization_status: 'active',
         membership_applications_open: 1,

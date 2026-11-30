@@ -40,7 +40,7 @@ test('workspace upcoming activities query includes row details without changing 
 
   const activitiesQuery = queries.find((sql) => sql.includes('SELECT e.id, e.title'));
   assert.ok(activitiesQuery);
-  assert.match(activitiesQuery, /e\.poster_path,\s*e\.summary,\s*e\.location,\s*e\.start_at/);
+  assert.match(activitiesQuery, /COALESCE\(NULLIF\(e\.description,\s*''\),\s*e\.summary\)\s+AS description,\s*e\.location,\s*e\.start_at/);
   assert.match(activitiesQuery, /e\.status = 'published'/);
   assert.match(activitiesQuery, /e\.end_at >= CURRENT_TIMESTAMP/);
   assert.match(activitiesQuery, /ORDER BY e\.start_at ASC LIMIT 5/);
@@ -55,7 +55,7 @@ test('workspace published schedule card uses responsive horizontal rows', () => 
   assert.match(styles, /\.workspace-page--with-nav \.workspace-schedule-row__content\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*width:\s*100%;[^}]*min-width:\s*0;/);
   assert.match(styles, /@media \(max-width: 1100px\)[\s\S]*?\.workspace-page--with-nav \.workspace-schedule-row\s*\{[^}]*grid-template-columns:\s*72px\s+minmax\(0,\s*1fr\);/);
   assert.match(styles, /@media \(max-width: 540px\)[\s\S]*?\.workspace-page--with-nav \.workspace-schedule-row__thumbnail\s*\{[^}]*width:\s*64px;[^}]*height:\s*48px;/);
-  const summaryRule = styles.match(/\.workspace-page--with-nav \.workspace-schedule-row__summary\s*\{([^}]+)\}/)[1];
-  assert.doesNotMatch(summaryRule, /overflow:\s*hidden|line-clamp/);
-  assert.match(summaryRule, /overflow-wrap:\s*anywhere;[\s\S]*word-break:\s*normal;/);
+  assert.doesNotMatch(template, /workspace-schedule-row__summary|activity\.description/);
+  assert.match(template, /workspace-schedule-row__title"><%= activity\.title %>/);
+  assert.match(template, /workspace-schedule-row__meta[\s\S]*?activity\.start_at\.toLocaleString\(\)[\s\S]*?activity\.location/);
 });

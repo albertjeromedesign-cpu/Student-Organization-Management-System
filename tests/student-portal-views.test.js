@@ -60,7 +60,8 @@ test('student portal views render their populated and empty states', async () =>
   const event = {
     id: 10, organization_id: 4, title: 'Campus workshop', slug: 'campus-workshop',
     poster_path: null,
-    summary: 'A practical workshop.', description: 'Learn by doing.', location: 'Academic Hall',
+    summary: 'Deprecated short event summary.',
+    description: 'Learn by doing.', location: 'Academic Hall',
     category: 'Academic', start_at: date, end_at: new Date('2026-11-10T12:00:00.000Z'),
     capacity: 20, registered_count: 8, organization_name: 'Test Organization',
     status: 'completed',
@@ -119,7 +120,7 @@ test('student portal views render their populated and empty states', async () =>
   for (const [view, locals] of pages) {
     const file = path.join(root, 'views', 'student', `${view}.ejs`);
     const html = await ejs.renderFile(file, locals);
-    assert.match(html, /Test Organization|Campus workshop|Profile updated|No events available yet|No activities found|No applications yet|all caught up|No events in your participation list yet|My profile/);
+    assert.match(html, /Test Organization|Campus workshop|Profile updated|No events available yet|No activities found|No applications yet|all caught up|No events in My Events yet|My profile/);
     if (view === 'activities' && locals.events.length === 0) {
       assert.match(html, /No events available yet/);
     }
@@ -128,6 +129,12 @@ test('student portal views render their populated and empty states', async () =>
     }
     if (view === 'activities' && locals.events.length) {
       assert.match(html, /href="\/student\/activities\/10"/);
+      assert.match(html, /Learn by doing\./);
+      assert.doesNotMatch(html, /Deprecated short event summary\./);
+    }
+    if (view === 'organization-detail') {
+      assert.match(html, /Learn by doing\./);
+      assert.doesNotMatch(html, /Deprecated short event summary\./);
     }
     if (view === 'organization-detail') {
       assert.match(html, /href="\/login\?returnTo=%2Fstudent%2Forganizations%2F4">Follow<\/a>/);
@@ -232,12 +239,13 @@ test('student portal views render their populated and empty states', async () =>
       assert.doesNotMatch(anonymousNoRegistrationHtml, /action="\/student\/activities\/10\/register"/);
     }
     if (view === 'participation') {
+      assert.match(html, /<h1>My Events<\/h1>/);
       if (locals.participationRecords.length) {
         assert.match(html, /<span class="pill">Registered<\/span>/);
         assert.match(html, /<span class="pill">Interested<\/span>/);
         assert.equal((html.match(/<article class="bento-card workspace-panel">/g) || []).length, 2);
       } else {
-        assert.match(html, /No events in your participation list yet/);
+        assert.match(html, /No events in My Events yet/);
       }
       assert.doesNotMatch(html, /attendance|checked in/i);
     }
@@ -286,7 +294,6 @@ test('all public organization profiles use the shared dynamic identity layout', 
         upcomingEvents: [],
         user_membership_status: null,
         user_has_pending_app: false,
-        organization_type: 'student_organization',
       },
       directoryUrl: `/student/organizations/${organization.id}/members`,
       documentCategories,
@@ -448,7 +455,7 @@ test('student dashboard renders live metrics, cards, and navigation destinations
     }],
     featuredActivities: [{
       id: 10, title: 'Campus workshop', poster_path: null, category: 'Academic',
-      summary: 'A practical workshop.', organization_name: 'Test Organization',
+      description: 'A practical workshop description.', organization_name: 'Test Organization',
       location: 'Academic Hall', start_at: new Date('2026-11-10T09:00:00.000Z'),
       availability: { badgeType: 'success', badge: 'Registration Open' },
       user_registration_status: null,

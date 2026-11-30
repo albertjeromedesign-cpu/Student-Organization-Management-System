@@ -144,6 +144,8 @@ This creates the `cspc_orbit` database and initializes the following tables:
 
 Existing databases, whether they have applied some or all of migrations 042–044, should be backed up and then upgraded by manually applying `database/migrations/047_remove_event_feedback_and_evaluation.sql`. It removes only the Event Feedback and Event Evaluation tables; export their records first if they must be retained. Do not edit or rerun the historical migrations. Fresh installs using the schema above do not create these feature tables.
 
+Existing databases upgraded through migration 052 should be backed up and then upgraded by applying `database/migrations/053_remove_organization_type.sql` before deploying the updated application. This migration removes the organization type index and column without deleting organization rows or changing their saved join-eligibility settings. Fresh installs use the schemas above, which omit the retired field.
+
 ### 5. Seed Initial Data (Roles & Development Accounts)
 
 Seed the three system roles, organization records, and the optional bootstrap administrator:

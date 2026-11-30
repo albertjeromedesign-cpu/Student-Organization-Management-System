@@ -1,12 +1,18 @@
 const { pool } = require('../config/database');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
 
+const ORGANIZATION_COLUMNS = `
+  id, organization_code, name, description, contact_email, contact_phone,
+  website_url, address, logo_path, cover_path, membership_applications_open,
+  join_eligibility, join_department_id, organization_status, created_at, updated_at
+`;
+
 /**
  * Finds an organization by its ID.
  */
 async function findOrganizationById(id) {
   const [rows] = await pool.execute(
-    'SELECT * FROM organizations WHERE id = ? LIMIT 1',
+    `SELECT ${ORGANIZATION_COLUMNS} FROM organizations WHERE id = ? LIMIT 1`,
     [id]
   );
   return rows[0] || null;
@@ -17,7 +23,7 @@ async function findOrganizationById(id) {
  */
 async function findOrganizationByCode(code) {
   const [rows] = await pool.execute(
-    'SELECT * FROM organizations WHERE organization_code = ? LIMIT 1',
+    `SELECT ${ORGANIZATION_COLUMNS} FROM organizations WHERE organization_code = ? LIMIT 1`,
     [code]
   );
   return rows[0] || null;
@@ -43,7 +49,7 @@ async function getUserOrganizationMembership(orgId, userId) {
  */
 async function listActiveOrganizations() {
   const [rows] = await pool.execute(
-    "SELECT id, organization_code, organization_type, name, description, logo_path, cover_path, organization_status FROM organizations WHERE organization_status = 'active' ORDER BY name ASC"
+    "SELECT id, organization_code, name, description, logo_path, cover_path, organization_status FROM organizations WHERE organization_status = 'active' ORDER BY name ASC"
   );
   return rows;
 }
@@ -54,7 +60,6 @@ async function listActiveOrganizations() {
  */
 async function getOrganizationsDirectory({
   keyword = '',
-  organizationType = '',
   page = 1,
   limit = 9,
   currentUserId = null,
@@ -65,20 +70,11 @@ async function getOrganizationsDirectory({
 
   const conditions = ["o.organization_status = 'active'"];
   const params = [];
-  const [typeRows] = await pool.execute(
-    "SELECT DISTINCT organization_type FROM organizations WHERE organization_status = 'active' AND organization_type IS NOT NULL ORDER BY organization_type ASC"
-  );
-  const organizationTypes = typeRows.map((row) => row.organization_type);
-  const typeFilter = organizationTypes.includes(organizationType) ? organizationType : '';
 
   if (keyword && typeof keyword === 'string' && keyword.trim()) {
     conditions.push('(o.name LIKE ? OR o.organization_code LIKE ? OR o.description LIKE ?)');
     const searchTerm = `%${keyword.trim()}%`;
     params.push(searchTerm, searchTerm, searchTerm);
-  }
-  if (typeFilter) {
-    conditions.push('o.organization_type = ?');
-    params.push(typeFilter);
   }
 
   const whereClause = conditions.join(' AND ');
@@ -104,7 +100,7 @@ async function getOrganizationsDirectory({
 
   const selectSql = `
     SELECT
-      o.id, o.organization_code, o.name, o.organization_type, o.description, o.logo_path, o.cover_path,
+      o.id, o.organization_code, o.name, o.description, o.logo_path, o.cover_path,
       o.membership_applications_open, o.organization_status, o.created_at,
       (SELECT COUNT(*) FROM organization_members om WHERE om.organization_id = o.id AND om.membership_status = 'active') AS active_members_count,
       ${userSelect}
@@ -125,8 +121,6 @@ async function getOrganizationsDirectory({
     totalCount,
     page: safePage,
     totalPages: Math.ceil(totalCount / safeLimit) || 1,
-    organizationTypes,
-    filters: { organizationType: typeFilter },
   };
 }
 
@@ -159,7 +153,7 @@ async function getOrganizationDetailsById(orgId, { currentUserId = null } = {}) 
 
   const sql = `
     SELECT
-      o.id, o.organization_code, o.name, o.organization_type, o.description, o.logo_path, o.cover_path,
+      o.id, o.organization_code, o.name, o.description, o.logo_path, o.cover_path,
       o.membership_applications_open, ${joinEligibilitySelect},
       o.organization_status, o.created_at,
       (SELECT COUNT(*) FROM organization_members om WHERE om.organization_id = o.id AND om.membership_status = 'active') AS active_members_count,
@@ -176,7 +170,9 @@ async function getOrganizationDetailsById(orgId, { currentUserId = null } = {}) 
 
   // Fetch upcoming published activities hosted by this organization
   const [eventRows] = await pool.execute(
-    `SELECT e.id, e.title, e.slug, e.poster_path, e.summary, e.location, e.category, e.start_at, e.end_at, e.capacity, e.waitlist_enabled
+    `SELECT e.id, e.title, e.slug, e.poster_path,
+            COALESCE(NULLIF(e.description, ''), e.summary) AS description,
+            e.location, e.category, e.start_at, e.end_at, e.capacity, e.waitlist_enabled
      FROM events e
      WHERE e.organization_id = ? AND e.status = 'published' AND e.deleted_at IS NULL
        AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
