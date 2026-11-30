@@ -152,12 +152,8 @@ html[data-theme="dark"] .workspace-hero,
 html[data-theme="dark"] .workspace-nav__card,
 html[data-theme="dark"] .workspace-panel,
 html[data-theme="dark"] .workspace-page--with-nav .bento-card,
-html[data-theme="dark"] .workspace-page--with-nav .workspace-list li.workspace-task-summary,
-html[data-theme="dark"] .workspace-page--with-nav .organization-task-card,
-html[data-theme="dark"] .workspace-page--with-nav .organization-task-dialog,
 html[data-theme="dark"] .workspace-page--with-nav .event-create-dialog,
 html[data-theme="dark"] .confirmation-dialog,
-html[data-theme="dark"] .organization-task-dialog,
 html[data-theme="dark"] .event-create-dialog,
 html[data-theme="dark"] .document-preview-dialog,
 html[data-theme="dark"] .organization-branding,
@@ -196,10 +192,7 @@ html[data-theme="dark"] .activity-item-card,
 html[data-theme="dark"] .featured-card,
 html[data-theme="dark"] .notif-mini-card,
 html[data-theme="dark"] .document-category-card,
-html[data-theme="dark"] .workspace-list li.workspace-task-summary,
-html[data-theme="dark"] .organization-task-card,
-html[data-theme="dark"] .organization-year-admin__row,
-html[data-theme="dark"] .workspace-page--with-nav .workspace-list li.workspace-task-summary {
+html[data-theme="dark"] .organization-year-admin__row {
   border-color: var(--color-border);
   background-color: var(--color-surface-secondary);
   color: var(--color-text);
@@ -282,7 +275,6 @@ html[data-theme="dark"] .site-nav__workspace-menu,
 html[data-theme="dark"] .notification-menu__panel,
 html[data-theme="dark"] .site-nav__group-menu,
 html[data-theme="dark"] .confirmation-dialog__panel,
-html[data-theme="dark"] .organization-task-dialog__content,
 html[data-theme="dark"] .event-create-dialog__content {
   border-color: var(--color-border);
   background: var(--color-surface);
@@ -334,8 +326,7 @@ html[data-theme="dark"] .button[aria-disabled="true"] {
 
 html[data-theme="dark"] .confirmation-dialog,
 html[data-theme="dark"] .branding-crop-dialog,
-html[data-theme="dark"] .event-create-dialog,
-html[data-theme="dark"] .organization-task-dialog {
+html[data-theme="dark"] .event-create-dialog {
   box-shadow: var(--shadow-dialog);
 }
 
@@ -369,12 +360,6 @@ html[data-theme="dark"] td,
 html[data-theme="dark"] .governance-table td,
 html[data-theme="dark"] .workspace-table td {
   border-color: var(--color-border);
-}
-
-html[data-theme="dark"] .workspace-list li.workspace-task-summary,
-html[data-theme="dark"] .workspace-list li.workspace-task-summary.workspace-task-summary--completed {
-  border-color: var(--color-border);
-  background: var(--color-surface-secondary) !important;
 }
 
 html[data-theme="dark"] .organization-document-contents__heading h3,
@@ -419,15 +404,12 @@ html[data-theme="dark"] .organization-document-table__icon {
 html[data-theme="dark"] .organization-document-back,
 html[data-theme="dark"] .organization-document-contents__heading h3,
 html[data-theme="dark"] .event-create-dialog__header h2,
-html[data-theme="dark"] .organization-task-dialog__header h2,
 html[data-theme="dark"] .workspace-page--with-nav .event-create-dialog__header h2 {
   color: var(--color-brand);
 }
 
-html[data-theme="dark"] .workspace-page--with-nav .workspace-list li.workspace-task-summary,
 html[data-theme="dark"] .workspace-page--with-nav .governance-calendar,
-html[data-theme="dark"] .workspace-page--with-nav .event-create-dialog__close,
-html[data-theme="dark"] .workspace-page--with-nav .organization-task-dialog__close {
+html[data-theme="dark"] .workspace-page--with-nav .event-create-dialog__close {
   border-color: var(--color-border);
   background: var(--color-surface-secondary);
   color: var(--color-text);
@@ -446,29 +428,13 @@ html[data-theme="dark"] .workspace-page--with-nav .governance-calendar__item {
   color: var(--color-text);
 }
 
-html[data-theme="dark"] .organization-calendar .governance-calendar__item--task {
-  border-color: var(--color-success);
-  background: var(--color-success-surface);
-}
-
-html[data-theme="dark"] .organization-calendar .governance-calendar__item--overdue {
-  border-color: var(--color-danger);
-  background: var(--color-danger-surface);
-}
-
 html[data-theme="dark"] .organization-calendar .organization-calendar__event-card {
   border-color: var(--color-brand-border);
   background: var(--color-brand-soft);
 }
 
-html[data-theme="dark"] .organization-calendar .organization-calendar__priority--normal {
-  background: var(--color-surface);
-  color: var(--color-text-muted);
-}
-
 html[data-theme="dark"] .workspace-page--with-nav .governance-calendar__item:hover,
-html[data-theme="dark"] .workspace-page--with-nav .event-create-dialog__close:hover,
-html[data-theme="dark"] .workspace-page--with-nav .organization-task-dialog__close:hover {
+html[data-theme="dark"] .workspace-page--with-nav .event-create-dialog__close:hover {
   border-color: var(--color-border-strong);
   background: var(--color-brand-soft);
 }
@@ -521,76 +487,6 @@ html[data-theme="dark"] .status-badge--inactive {
   color: var(--color-neutral-text);
 }
 
-html[data-theme="dark"] .organization-task-card__title h2,
-html[data-theme="dark"] .organization-task-card__metadata strong,
-html[data-theme="dark"] .organization-task-card__metadata,
-html[data-theme="dark"] .organization-task-history__list li,
-html[data-theme="dark"] .organization-task-history__list li > span,
-html[data-theme="dark"] .organization-task-edit summary,
-html[data-theme="dark"] .organization-task-history summary,
-html[data-theme="dark"] .organization-task-history__list a {
-  color: var(--color-text-muted);
-}
-
-html[data-theme="dark"] .organization-task-card__title h2,
-html[data-theme="dark"] .organization-task-card__metadata strong {
-  color: var(--color-text);
-}
-
-html[data-theme="dark"] .organization-task-priority--critical,
-html[data-theme="dark"] .organization-task-overdue {
-  border-color: #86484b;
-  background: #482d33;
-  color: #ffaaaa;
-}
-
-html[data-theme="dark"] .organization-task-priority--high {
-  border-color: #8a5a3d;
-  background: #49372e;
-  color: #f4b98c;
-}
-
-html[data-theme="dark"] .organization-task-priority--normal,
-html[data-theme="dark"] .organization-task-priority--medium,
-html[data-theme="dark"] .organization-task-status--pending {
-  border-color: #806a36;
-  background: #403923;
-  color: #efd27e;
-}
-
-html[data-theme="dark"] .organization-task-priority--low,
-html[data-theme="dark"] .organization-task-status--completed {
-  border-color: #456c57;
-  background: #293e34;
-  color: #a7e4c1;
-}
-
-html[data-theme="dark"] .organization-task-status,
-html[data-theme="dark"] .organization-task-status--todo,
-html[data-theme="dark"] .organization-task-status--cancelled {
-  border-color: var(--color-border);
-  background: #302b36;
-  color: var(--color-text-muted);
-}
-
-html[data-theme="dark"] .organization-task-status--in-progress {
-  border-color: #5c5270;
-  background: #302a3a;
-  color: #d4c2f2;
-}
-
-html[data-theme="dark"] .organization-task-status--revision,
-html[data-theme="dark"] .organization-task-revision {
-  border-color: #855c3c;
-  background: #45362c;
-  color: #f3c08e;
-}
-
-html[data-theme="dark"] .organization-task-card__deadline--overdue,
-html[data-theme="dark"] .organization-task-card__deadline--overdue strong {
-  color: #ffaaaa;
-}
-
 html[data-theme="dark"] .organization-document-empty {
   border-color: var(--color-border-strong);
   background: var(--color-surface-secondary);
@@ -617,9 +513,7 @@ html[data-theme="dark"] .form-alert--danger {
 }
 
 html[data-theme="dark"] .event-create-dialog::backdrop,
-html[data-theme="dark"] .organization-task-dialog::backdrop,
 html[data-theme="dark"] .workspace-page--with-nav .event-create-dialog::backdrop,
-html[data-theme="dark"] .workspace-page--with-nav .organization-task-dialog::backdrop,
 html[data-theme="dark"] .confirmation-dialog::backdrop {
   background: var(--color-overlay);
 }

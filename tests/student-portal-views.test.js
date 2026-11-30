@@ -166,12 +166,9 @@ test('student portal views render their populated and empty states', async () =>
     }
     if (view === 'event-detail') {
       assert.match(html, /class="public-event-detail__layout"/);
-      assert.match(html, /Event Feedback/);
-      assert.match(html, /No feedback has been shared yet/);
-      assert.match(html, /Only registered participants can rate and review this event/);
+      assert.doesNotMatch(html, /event-(?:feedback|evaluation)|evaluation-responses/i);
       assert.match(html, /href="\/student\/organizations\/4"/);
       assert.match(html, /Event Completed/);
-      assert.doesNotMatch(html, /action="[^"]*feedback|\/feedback/);
 
       const populatedEventHtml = await ejs.renderFile(file, {
         ...locals,
@@ -185,44 +182,6 @@ test('student portal views render their populated and empty states', async () =>
       assert.match(populatedEventHtml, /src="\/uploads\/events\/campus-workshop\.png"/);
       assert.match(populatedEventHtml, /src="\/uploads\/organizations\/test-logo\.png"/);
       assert.match(populatedEventHtml, /First paragraph\.\n\nSecond paragraph\./);
-
-      const completedRegisteredHtml = await ejs.renderFile(file, {
-        ...locals,
-        currentUser: { id: 27, roles: ['student'] },
-        event: { ...event, status: 'completed', user_registration_status: 'registered' },
-        eventFeedback: [],
-      });
-      assert.match(completedRegisteredHtml, /data-evaluation-url="\/student\/activities\/10\/evaluation"/);
-      assert.match(completedRegisteredHtml, /data-submit-url="\/student\/activities\/10\/evaluation"/);
-      assert.match(completedRegisteredHtml, /data-csrf-token="test-token"/);
-      assert.match(completedRegisteredHtml, /Loading evaluation form/);
-      assert.match(completedRegisteredHtml, /\/js\/event-evaluation\.js/);
-      assert.doesNotMatch(completedRegisteredHtml, /action="\/student\/activities\/10\/feedback"/);
-
-      const upcomingRegisteredHtml = await ejs.renderFile(file, {
-        ...locals,
-        currentUser: { id: 27, roles: ['student'] },
-        event: { ...event, status: 'published', user_registration_status: 'registered' },
-        eventFeedback: [],
-      });
-      assert.match(upcomingRegisteredHtml, /data-event-evaluation/);
-      assert.doesNotMatch(upcomingRegisteredHtml, /action="\/student\/activities\/10\/feedback"/);
-
-      const ownFeedbackHtml = await ejs.renderFile(file, {
-        ...locals,
-        currentUser: { id: 27, roles: ['student'] },
-        event: { ...event, status: 'completed', user_registration_status: 'registered' },
-        eventFeedback: [{
-          rating: 5,
-          reviewText: 'A helpful workshop.',
-          participantName: 'Test Student',
-          createdAt: date,
-          isOwnFeedback: true,
-        }],
-      });
-      assert.match(ownFeedbackHtml, /data-event-evaluation/);
-      assert.match(ownFeedbackHtml, /A helpful workshop\./);
-      assert.doesNotMatch(ownFeedbackHtml, /action="\/student\/activities\/10\/feedback"/);
 
       assert.match(html, /Sign in to register/);
       assert.doesNotMatch(html, /action="\/student\/activities\/10\/register"/);
@@ -587,7 +546,7 @@ test('SSC users no longer receive overview navigation links', async () => {
   const common = { csrfToken: 'test-token', memberships: [] };
   const sscHtml = await ejs.renderFile(file, {
     ...common,
-    currentUser: { accountStatus: 'active', roles: ['ssc_staff'], permissions: [], memberships: [] },
+    currentUser: { accountStatus: 'active', roles: ['organization_member'], permissions: [], memberships: [] },
     activeNav: null,
   });
   const studentHtml = await ejs.renderFile(file, {
@@ -623,7 +582,6 @@ test('SSC users no longer receive overview navigation links', async () => {
 
   assert.doesNotMatch(sscHtml, /SSC Overview|Governance Overview|href="\/ssc(?:\/|")/);
   assert.doesNotMatch(sscHtml.match(/<nav id="site-nav"[\s\S]*?<\/nav>/)[0], /Assigned Organizations/);
-  assert.doesNotMatch(sscHtml, /Organization Proposals|Activity Approvals|Proposal Calendar/);
   assert.match(sscHtml, /href="\/student\/activities"[^>]*data-nav="activities"/);
   assert.match(sscHtml, /href="\/student\/organizations"[^>]*data-nav="organizations"/);
   assert.match(studentHtml.replace(/<svg\b[\s\S]*?<\/svg>/g, ''), />\s*Events &amp; Activities<\/a>/);
@@ -632,7 +590,7 @@ test('SSC users no longer receive overview navigation links', async () => {
   assert.match(studentHtml, /href="\/organizations\/9\/workspace"/);
   assert.doesNotMatch(studentHtml, /href="\/organizations\/10\/workspace"/);
   assert.match(studentHtml, /m6 9 6 6 6-6/);
-  assert.doesNotMatch(studentHtml, /SSC Dashboard|Organization Proposals/);
+  assert.doesNotMatch(studentHtml, /SSC Dashboard/);
   assert.match(administratorHtml, /User Accounts &amp; Roles/);
   assert.doesNotMatch(administratorHtml.replace(/<svg\b[\s\S]*?<\/svg>/g, ''), /SSC Dashboard|Activity Approvals/);
   assert.doesNotMatch(administratorHtml, /href="\/student\/activities"[^>]*data-nav="activities"/);
@@ -645,7 +603,7 @@ test('SSC users no longer receive overview navigation links', async () => {
   assert.doesNotMatch(sscHtml, /action="\/logout"|Sign Out/);
 });
 
-test('organization and governance navigation render consistent SVG icons', async () => {
+test('organization and shared navigation render consistent SVG icons', async () => {
   const organizationNavigation = await ejs.renderFile(
     path.join(root, 'views', 'organization', 'partials', 'nav.ejs'),
     {
@@ -653,26 +611,25 @@ test('organization and governance navigation render consistent SVG icons', async
       membership: { membership_role: 'president' },
       isPresident: true,
       canManageMembers: false,
-      canViewActivities: false,
       canViewEvents: false,
       canViewDocuments: false,
     }
   );
-  const governanceNavigation = await ejs.renderFile(
+  const sharedNavigation = await ejs.renderFile(
     path.join(root, 'views', 'partials', 'header.ejs'),
     {
       currentUser: {
-        roles: ['ssc_staff'],
-        permissions: ['organization.proposal_review_finance'],
+        roles: ['organization_member'],
+        permissions: [],
         memberships: [],
       },
-      activeNav: 'ssc-proposals',
+      activeNav: 'notifications',
       csrfToken: 'test-token',
     }
   );
 
   assertNavigationLinksHaveIcons(organizationNavigation);
-  assertNavigationLinksHaveIcons(governanceNavigation);
+  assertNavigationLinksHaveIcons(sharedNavigation);
 });
 
 test('notification navigation badge shows unread counts and hides at zero', async () => {
@@ -682,8 +639,8 @@ test('notification navigation badge shows unread counts and hides at zero', asyn
     unreadNotificationCount: 3,
     recentNotifications: [{
       id: 5,
-      title: 'Proposal review requested',
-      message: 'A proposal needs your review.',
+      title: 'Event update',
+      message: 'An organization event has been updated.',
       created_at: new Date('2026-11-10T09:00:00.000Z'),
       read_at: null,
     }],

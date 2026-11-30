@@ -47,6 +47,6 @@ node --test tests/organization-validation.test.js
    - Protected routes: `GET /student/profile` requires authentication and redirects to login; the removed `/account` route returns 404.
    - CSRF enforcement: State-changing requests (`POST /login`, `POST /logout`) lacking valid CSRF tokens are rejected with HTTP 403 Forbidden.
 5. **Organization validation (`tests/organization-validation.test.js`)**:
-   - Proposal field/date validation, registration windows, task allowlists, and SQL date formatting.
+   - Event field/date and registration-window validation, SQL date formatting, organization workspace page rendering, and SSC activities calendar rendering.
 
 Organization database transactions and cross-organization isolation need a configured MySQL test database. The current automated suite uses the local configured database connection and does not create or reset a separate fixture database; apply the migration manually and perform the documented two-organization authorization checks in a dedicated test environment before deployment.

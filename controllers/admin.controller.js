@@ -2,8 +2,12 @@
 const { pool } = require('../config/database');
 const { logAuditEvent } = require('../services/audit.service');
 const { createNotification } = require('../services/notification.service');
-const { isEligibleReviewer, resolveStageReviewer, assignmentScope } = require('../services/proposal-approval.service');
-const { GLOBAL_PERMISSION_KEYS, PERMISSION_DETAILS } = require('../config/permission-keys');
+const {
+  GLOBAL_PERMISSION_KEYS,
+  PERMISSION_DETAILS,
+  PERMISSION_DEPENDENCIES,
+  findPermissionDependencyViolations,
+} = require('../config/permission-keys');
 const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
 const { removeProfilePhoto } = require('../utils/profile-photo');
 const { syncOrganizationMemberRole } = require('../services/system-role.service');
@@ -168,432 +172,16 @@ async function showDashboard(req, res, next) {
     const [[{ count: userCount }]] = await pool.execute('SELECT COUNT(*) AS count FROM users');
     const [[{ count: orgCount }]] = await pool.execute('SELECT COUNT(*) AS count FROM organizations');
     const [[{ count: activeOrg }]] = await pool.execute("SELECT COUNT(*) AS count FROM organizations WHERE organization_status = 'active'");
-    const canReviewEventPublications = (req.currentUser.permissions || []).includes('system.event_publication_review');
     const canViewUserAdministration = hasPermission(req, 'system.user_manage') || hasPermission(req, 'system.permission_manage');
     const canManageOrganizations = hasPermission(req, 'system.organization_manage');
-    let pendingEventPublicationCount = 0;
-    if (canReviewEventPublications) {
-      const [[{ count }]] = await pool.execute(
-        "SELECT COUNT(*) AS count FROM events WHERE status = 'pending_approval' AND deleted_at IS NULL"
-      );
-      pendingEventPublicationCount = count;
-    }
     res.renderPage('admin/dashboard', {
       pageTitle: 'System Administrator Dashboard',
-      stats: { userCount, orgCount, activeOrg, pendingEventPublicationCount },
-      canReviewEventPublications,
+      stats: { userCount, orgCount, activeOrg },
       canViewUserAdministration,
       canManageOrganizations,
     });
   } catch (err) {
     next(err);
-  }
-}
-
-const PROPOSAL_WORKFLOW_CATEGORIES = Object.freeze([
-    'General',
-    'Internal Activity',
-    'External Partnership',
-    'Inter-Organization Activity',
-    'Budget Request',
-  ]);
-
-const PROPOSAL_REVIEW_PERMISSIONS = Object.freeze([
-    'organization.proposal_review',
-    'organization.proposal_review_internal',
-    'organization.proposal_review_external',
-    'organization.proposal_review_finance',
-  ]);
-
-  const PROPOSAL_APPROVAL_PERMISSIONS = Object.freeze([
-    'organization.proposal_approve',
-    'organization.proposal_approve_internal',
-    'organization.proposal_approve_external',
-    'organization.proposal_approve_finance',
-  ]);
-
-  async function showProposalWorkflows(req, res, next) {
-    try {
-      const [rows] = await pool.execute(
-        'SELECT * FROM proposal_category_workflows ORDER BY category'
-      );
-      const [scopeRows] = await pool.execute(
-        'SELECT category, event_scope FROM proposal_category_ssc_scopes ORDER BY category, event_scope'
-      );
-      res.renderPage('admin/proposal-workflows', {
-        pageTitle: 'Proposal Workflow Configuration',
-        workflows: rows,
-        categories: PROPOSAL_WORKFLOW_CATEGORIES,
-        reviewPermissions: PROPOSAL_REVIEW_PERMISSIONS,
-        approvalPermissions: PROPOSAL_APPROVAL_PERMISSIONS,
-        permissionDetails: PERMISSION_DETAILS,
-        sscScopes: scopeRows,
-        eventScopes: ['organization', 'college_wide', 'campus_wide', 'multi_organization'],
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-async function saveProposalWorkflow(req, res, next) {
-    try {
-      const category = typeof req.body.category === 'string' ? req.body.category.trim() : '';
-      const reviewPermission = typeof req.body.reviewPermission === 'string' ? req.body.reviewPermission : '';
-      const approvalPermission = typeof req.body.approvalPermission === 'string' ? req.body.approvalPermission : '';
-      const financeReviewRequired = req.body.financeReviewRequired === '1';
-      const decisionRecordRequired = req.body.decisionRecordRequired === '1';
-      const sasoReviewRequired = req.body.sasoReviewRequired === '1';
-      const sscRequestAuthorityRequired = req.body.sscRequestAuthorityRequired === '1';
-      const rawSscScopes = req.body.sscReviewScopes === undefined
-        ? []
-        : Array.isArray(req.body.sscReviewScopes) ? req.body.sscReviewScopes : [req.body.sscReviewScopes];
-      const eventScopes = new Set(['organization', 'college_wide', 'campus_wide', 'multi_organization']);
-      const sscReviewScopes = [...new Set(rawSscScopes.filter((scope) => eventScopes.has(scope)))];
-      const active = req.body.active === '1';
-
-      if (!PROPOSAL_WORKFLOW_CATEGORIES.includes(category) ||
-        !PROPOSAL_REVIEW_PERMISSIONS.includes(reviewPermission) ||
-        !PROPOSAL_APPROVAL_PERMISSIONS.includes(approvalPermission)) {
-        setFlash(req, 'error', 'Choose a supported proposal category, reviewer, and final approver permission.');
-        return res.redirect('/admin/proposal-workflows');
-      }
-
-      const connection = await pool.getConnection();
-      try {
-        await connection.beginTransaction();
-        await connection.execute(
-          `INSERT INTO proposal_category_workflows
-             (category, review_permission_key, final_approval_permission_key,
-              finance_review_required, decision_record_required, saso_review_required,
-              ssc_request_authority_required, is_active, updated_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON DUPLICATE KEY UPDATE review_permission_key = VALUES(review_permission_key),
-             final_approval_permission_key = VALUES(final_approval_permission_key),
-             finance_review_required = VALUES(finance_review_required),
-             decision_record_required = VALUES(decision_record_required),
-             saso_review_required = VALUES(saso_review_required),
-             ssc_request_authority_required = VALUES(ssc_request_authority_required),
-             is_active = VALUES(is_active), updated_by = VALUES(updated_by)`,
-          [category, reviewPermission, approvalPermission, financeReviewRequired ? 1 : 0,
-            decisionRecordRequired ? 1 : 0, sasoReviewRequired ? 1 : 0,
-            sscRequestAuthorityRequired ? 1 : 0, active ? 1 : 0, req.currentUser.id]
-        );
-        await connection.execute('DELETE FROM proposal_category_ssc_scopes WHERE category = ?', [category]);
-        if (sscReviewScopes.length) {
-          await connection.execute(
-            `INSERT INTO proposal_category_ssc_scopes (category, event_scope, updated_by)
-             VALUES ${sscReviewScopes.map(() => '(?, ?, ?)').join(', ')}`,
-            sscReviewScopes.flatMap((scope) => [category, scope, req.currentUser.id])
-          );
-        }
-        await logAuditEvent({
-          actorUserId: req.currentUser.id,
-          action: 'admin.proposal_workflow.updated',
-          targetType: 'proposal_category',
-          targetId: category,
-          details: { category, reviewPermission, approvalPermission, financeReviewRequired, decisionRecordRequired, sasoReviewRequired, sscRequestAuthorityRequired, sscReviewScopes, active },
-          ipAddress: req.ip,
-          connection,
-        });
-        await connection.commit();
-      } catch (error) {
-        await connection.rollback();
-        throw error;
-      } finally {
-        connection.release();
-      }
-      setFlash(req, 'success', `Workflow for ${category} saved.`);
-      return res.redirect('/admin/proposal-workflows');
-    } catch (error) {
-      return next(error);
-  }
-}
-
-const PROPOSAL_STAGE_KEYS = ['council_head', 'council_adviser', 'ssc', 'saso', 'ssc_policy'];
-const PROPOSAL_STAGE_LABELS = {
-  council_head: 'College Council Head',
-  council_adviser: 'College Council Adviser',
-  ssc: 'Supreme Student Council reviewer',
-  saso: 'SASO reviewer',
-  ssc_policy: 'SSC review policy authority',
-};
-
-function userCanFillStageSlot(user, stage, organizationId, slot) {
-  const memberships = user.memberships.filter((membership) => Number(membership.organization_id) === Number(organizationId));
-  const hasActiveSscMembership = user.memberships.some((membership) =>
-    membership.organization_code === 'SSC' &&
-    membership.membership_status === 'active' &&
-    membership.organization_status === 'active'
-  );
-  if (stage === 'council_head') {
-    if (slot === 'primary') return memberships.some((membership) => membership.membership_role === 'president');
-    return user.permissions.includes('organization.proposal_head_review') &&
-      memberships.some((membership) => ['officer', 'president', 'vice_president'].includes(membership.membership_role));
-  }
-  if (stage === 'council_adviser') {
-    if (slot === 'primary') return memberships.some((membership) => membership.membership_role === 'adviser');
-    return user.permissions.includes('organization.proposal_adviser_review') &&
-      memberships.some((membership) => ['adviser', 'officer', 'president', 'vice_president'].includes(membership.membership_role));
-  }
-  if (stage === 'ssc') {
-    return user.permissions.includes('organization.proposal_ssc_stage_review') &&
-      hasActiveSscMembership && user.governanceScopes.length > 0;
-  }
-  if (stage === 'ssc_policy') {
-    return user.permissions.includes('organization.proposal_ssc_policy_review') &&
-      hasActiveSscMembership;
-  }
-  return stage === 'saso' && user.permissions.includes('organization.proposal_saso_review');
-}
-
-async function showProposalStageAssignments(req, res, next) {
-  try {
-    const [organizations] = await pool.execute(
-      `SELECT id, organization_code, name FROM organizations
-       WHERE organization_status = 'active' AND organization_type IN ('college_council', 'campus_council')
-       ORDER BY name`
-    );
-    const [sscRows] = await pool.execute(
-      `SELECT id FROM organizations WHERE organization_code = 'SSC' AND organization_status = 'active' LIMIT 1`
-    );
-    const sscOrganizationId = sscRows[0] ? Number(sscRows[0].id) : 0;
-    const [users] = await pool.execute(
-      `SELECT id, first_name, last_name, email FROM users
-       WHERE account_status = 'active' ORDER BY last_name, first_name`
-    );
-    const [membershipRows] = await pool.execute(
-      `SELECT om.organization_id, om.user_id, om.membership_role,
-              om.membership_status, o.organization_code, o.organization_status
-       FROM organization_members om
-       INNER JOIN organizations o ON o.id = om.organization_id AND o.organization_status = 'active'
-       WHERE om.membership_status = 'active'`
-    );
-    const [roleRows] = await pool.execute(
-      `SELECT ur.user_id, r.name FROM user_roles ur
-       INNER JOIN roles r ON r.id = ur.role_id`
-    );
-    const [permissionRows] = await pool.execute(
-      'SELECT user_id, permission_key FROM user_permissions'
-    );
-    const [scopeRows] = await pool.execute(
-      `SELECT s.user_id, s.organization_id
-       FROM ssc_governance_scopes s
-       INNER JOIN organizations o ON o.id = s.organization_id AND o.organization_status = 'active'
-       WHERE s.scope_status = 'active'`
-    );
-    const [assignmentRows] = await pool.execute('SELECT * FROM proposal_stage_assignments');
-    const membershipByUser = new Map();
-    for (const row of membershipRows) {
-      if (!membershipByUser.has(Number(row.user_id))) membershipByUser.set(Number(row.user_id), []);
-      membershipByUser.get(Number(row.user_id)).push(row);
-    }
-    const rolesByUser = new Map();
-    for (const row of roleRows) {
-      if (!rolesByUser.has(Number(row.user_id))) rolesByUser.set(Number(row.user_id), []);
-      rolesByUser.get(Number(row.user_id)).push(row.name);
-    }
-    const permissionsByUser = new Map();
-    for (const row of permissionRows) {
-      if (!permissionsByUser.has(Number(row.user_id))) permissionsByUser.set(Number(row.user_id), []);
-      permissionsByUser.get(Number(row.user_id)).push(row.permission_key);
-    }
-    const scopesByUser = new Map();
-    for (const row of scopeRows) {
-      if (!scopesByUser.has(Number(row.user_id))) scopesByUser.set(Number(row.user_id), []);
-      scopesByUser.get(Number(row.user_id)).push(Number(row.organization_id));
-    }
-    const reviewerUsers = users.map((user) => ({
-      ...user,
-      memberships: membershipByUser.get(Number(user.id)) || [],
-      roles: rolesByUser.get(Number(user.id)) || [],
-      permissions: permissionsByUser.get(Number(user.id)) || [],
-      governanceScopes: scopesByUser.get(Number(user.id)) || [],
-      label: `${user.first_name} ${user.last_name} · ${user.email}`,
-    }));
-    const assignments = new Map(assignmentRows.map((row) => [row.assignment_scope, row]));
-    const assignmentGroups = [
-      { stage: 'ssc', organization: null, organizationId: sscOrganizationId, scope: 'global:ssc', label: 'SSC proposals and configured SSC reviews' },
-      { stage: 'saso', organization: null, organizationId: sscOrganizationId, scope: 'global:saso', label: 'All proposals routed to SASO' },
-      { stage: 'ssc_policy', organization: null, organizationId: sscOrganizationId, scope: 'global:ssc_policy', label: 'SSC review policy decisions requested by SASO' },
-      ...organizations.flatMap((organization) => ['council_head', 'council_adviser'].map((stage) => ({
-        stage,
-        organization,
-        organizationId: Number(organization.id),
-        scope: `organization:${organization.id}:${stage}`,
-        label: `${organization.name} · ${PROPOSAL_STAGE_LABELS[stage]}`,
-      }))),
-    ].map((group) => ({
-      ...group,
-      assignment: assignments.get(group.scope) || {},
-      options: reviewerUsers.map((user) => ({
-        ...user,
-        primaryEligible: userCanFillStageSlot(user, group.stage, group.organizationId, 'primary'),
-        alternateEligible: userCanFillStageSlot(user, group.stage, group.organizationId, 'alternate'),
-      })).filter((user) => user.primaryEligible || user.alternateEligible),
-    }));
-    const [pendingRows] = await pool.execute(
-      `SELECT p.id, p.organization_id, p.created_by, p.title, p.status, p.current_review_stage,
-              o.name AS organization_name
-       FROM event_proposals p
-       INNER JOIN organizations o ON o.id = p.organization_id
-       WHERE p.deleted_at IS NULL
-         AND p.status IN ('pending_head_review', 'pending_adviser_review', 'pending_ssc_review', 'pending_saso_review', 'pending_policy_review')
-       ORDER BY p.submitted_at ASC`
-    );
-    const unassignedProposals = [];
-    for (const proposal of pendingRows) {
-      const reviewer = await resolveStageReviewer(
-        pool, proposal.current_review_stage, proposal.organization_id, proposal.created_by
-      );
-      if (!reviewer.userId) unassignedProposals.push(proposal);
-    }
-    return res.renderPage('admin/proposal-stage-assignments', {
-      pageTitle: 'Proposal Reviewer Assignments',
-      assignmentGroups,
-      stageLabels: PROPOSAL_STAGE_LABELS,
-      unassignedProposals,
-    });
-  } catch (error) {
-    return next(error);
-  }
-}
-
-async function saveProposalStageAssignment(req, res, next) {
-  const destination = '/admin/proposal-reviewers';
-  try {
-    const stage = typeof req.body.stageKey === 'string' ? req.body.stageKey : '';
-    const organizationId = req.body.organizationId ? Number(req.body.organizationId) : null;
-    if (!PROPOSAL_STAGE_KEYS.includes(stage) ||
-      (['council_head', 'council_adviser'].includes(stage) &&
-        (!Number.isSafeInteger(organizationId) || organizationId <= 0)) ||
-      (!['council_head', 'council_adviser'].includes(stage) && organizationId !== null)) {
-      setFlash(req, 'error', 'Choose a valid proposal reviewer stage and organization scope.');
-      return res.redirect(destination);
-    }
-    const scope = assignmentScope(stage, organizationId);
-    const [organizationRows] = await pool.execute(
-      `SELECT id FROM organizations
-       WHERE id = ? AND organization_status = 'active'
-         AND organization_type IN ('college_council', 'campus_council') LIMIT 1`,
-      [organizationId || 0]
-    );
-    let eligibilityOrganizationId = organizationId;
-    if (['council_head', 'council_adviser'].includes(stage) && !organizationRows.length) {
-      setFlash(req, 'error', 'Reviewer assignments are limited to active college or campus councils.');
-      return res.redirect(destination);
-    }
-    if (stage === 'ssc' || stage === 'saso' || stage === 'ssc_policy') {
-      const [sscRows] = await pool.execute(
-        `SELECT id FROM organizations WHERE organization_code = 'SSC' AND organization_status = 'active' LIMIT 1`
-      );
-      if (!sscRows.length) throw new Error('The active Supreme Student Council organization is not configured.');
-      eligibilityOrganizationId = Number(sscRows[0].id);
-    }
-    const parseOptionalUserId = (value) => {
-      if (!value) return null;
-      const id = Number(value);
-      return Number.isSafeInteger(id) && id > 0 ? id : undefined;
-    };
-    const primaryUserId = parseOptionalUserId(req.body.primaryUserId);
-    const alternateUserId = parseOptionalUserId(req.body.alternateUserId);
-    if (primaryUserId === undefined || alternateUserId === undefined ||
-      (primaryUserId && alternateUserId && primaryUserId === alternateUserId)) {
-      setFlash(req, 'error', 'Choose distinct valid primary and alternate reviewers.');
-      return res.redirect(destination);
-    }
-    if (primaryUserId && !(await isEligibleReviewer(pool, primaryUserId, stage, eligibilityOrganizationId, 'primary', 0))) {
-      setFlash(req, 'error', `The selected primary reviewer is not eligible for ${PROPOSAL_STAGE_LABELS[stage]}.`);
-      return res.redirect(destination);
-    }
-    if (alternateUserId && !(await isEligibleReviewer(pool, alternateUserId, stage, eligibilityOrganizationId, 'alternate', 0))) {
-      setFlash(req, 'error', `The selected alternate reviewer lacks the required active role or explicit permission for ${PROPOSAL_STAGE_LABELS[stage]}.`);
-      return res.redirect(destination);
-    }
-
-    const connection = await pool.getConnection();
-    try {
-      await connection.beginTransaction();
-      const [oldRows] = await connection.execute(
-        'SELECT primary_user_id, alternate_user_id FROM proposal_stage_assignments WHERE assignment_scope = ? FOR UPDATE',
-        [scope]
-      );
-      await connection.execute(
-        `INSERT INTO proposal_stage_assignments
-         (assignment_scope, organization_id, stage_key, primary_user_id, alternate_user_id, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE primary_user_id = VALUES(primary_user_id),
-           alternate_user_id = VALUES(alternate_user_id), updated_by = VALUES(updated_by)`,
-        [scope, organizationId, stage, primaryUserId, alternateUserId, req.currentUser.id]
-      );
-      const predicates = [
-        'p.current_review_stage = ?',
-        "p.status IN ('pending_head_review', 'pending_adviser_review', 'pending_ssc_review', 'pending_saso_review', 'pending_policy_review')",
-      ];
-      const params = [stage];
-      if (organizationId) {
-        predicates.push('p.organization_id = ?');
-        params.push(organizationId);
-      }
-      const [pending] = await connection.execute(
-        `SELECT p.id, p.organization_id, p.created_by, p.title, p.status
-         FROM event_proposals p
-         WHERE p.deleted_at IS NULL AND ${predicates.join(' AND ')}
-         FOR UPDATE`,
-        params
-      );
-      const oldAssignment = oldRows[0] || {};
-      for (const proposal of pending) {
-        const changeDescription = `Reviewer assignment changed by System Administrator (primary ${oldAssignment.primary_user_id || 'none'} → ${primaryUserId || 'none'}; alternate ${oldAssignment.alternate_user_id || 'none'} → ${alternateUserId || 'none'}).`;
-        await connection.execute(
-          `INSERT INTO proposal_review_history
-           (proposal_id, organization_id, actor_user_id, action, stage_key, actor_role, comment, previous_status, new_status)
-           VALUES (?, ?, ?, 'reviewer_reassigned', ?, 'system_admin', ?, ?, ?)`,
-          [proposal.id, proposal.organization_id, req.currentUser.id, stage, changeDescription, proposal.status, proposal.status]
-        );
-        const reviewer = await resolveStageReviewer(connection, stage, proposal.organization_id, proposal.created_by);
-        if (reviewer.userId) {
-          await createNotification({
-            userId: reviewer.userId,
-            type: 'proposal_reviewer_reassigned',
-            title: 'Proposal review assigned to you',
-            message: `"${proposal.title}" is waiting for your ${PROPOSAL_STAGE_LABELS[stage]} review.`,
-            targetType: 'organization',
-            targetId: proposal.organization_id,
-            destinationPath: `/proposal-review/${proposal.id}`,
-            connection,
-          });
-        }
-        await createNotification({
-          userId: proposal.created_by,
-          type: 'proposal_reviewer_reassigned',
-          title: 'Proposal reviewer assignment updated',
-          message: `The reviewer assignment for "${proposal.title}" was updated.`,
-          targetType: 'organization',
-          targetId: proposal.organization_id,
-          destinationPath: `/organizations/${proposal.organization_id}/proposals/${proposal.id}`,
-          connection,
-        });
-      }
-      await logAuditEvent({
-        actorUserId: req.currentUser.id,
-        action: 'admin.proposal_reviewer_assignment.updated',
-        targetType: 'proposal_stage_assignment',
-        targetId: scope,
-        details: { scope, stage, organizationId, primaryUserId, alternateUserId },
-        ipAddress: req.ip,
-        connection,
-      });
-      await connection.commit();
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
-    }
-    setFlash(req, 'success', `Reviewer assignment saved for ${PROPOSAL_STAGE_LABELS[stage]}.`);
-    return res.redirect(destination);
-  } catch (error) {
-    return next(error);
   }
 }
 
@@ -692,7 +280,7 @@ async function showUser(req, res, next) {
 
     res.renderPage('admin/user-detail', {
       pageTitle: `${user.email} | User Detail`,
-      extraScripts: ['/js/admin-user-delete.js'],
+      extraScripts: ['/js/admin-user-delete.js', '/js/admin-user-permissions.js'],
       user,
       accountStatuses: VALID_ACCOUNT_STATUSES,
       collegeDepartments: collegeDepartmentRows,
@@ -701,6 +289,7 @@ async function showUser(req, res, next) {
       allOrganizations: orgRows,
       allPermissions: GLOBAL_PERMISSION_KEYS,
       permissionDetails: PERMISSION_DETAILS,
+      permissionDependencies: PERMISSION_DEPENDENCIES,
       userPermissions: permissionRows.map((row) => row.permission_key),
       canManageUsers: hasPermission(req, 'system.user_manage'),
       canManagePermissions: hasPermission(req, 'system.permission_manage'),
@@ -895,19 +484,9 @@ async function deleteUser(req, res, next) {
     );
     await connection.execute('UPDATE audit_logs SET actor_user_id = NULL WHERE actor_user_id = ?', [userId]);
     await connection.execute('UPDATE event_review_history SET actor_user_id = NULL WHERE actor_user_id = ?', [userId]);
-    await connection.execute('UPDATE proposal_review_history SET actor_user_id = NULL WHERE actor_user_id = ?', [userId]);
     await connection.execute('UPDATE events SET created_by = NULL WHERE created_by = ?', [userId]);
-    await connection.execute('UPDATE event_proposals SET created_by = NULL WHERE created_by = ?', [userId]);
     await connection.execute('UPDATE organization_documents SET uploaded_by = NULL WHERE uploaded_by = ?', [userId]);
-    await connection.execute('UPDATE organization_tasks SET created_by = NULL WHERE created_by = ?', [userId]);
     await connection.execute('UPDATE organization_meeting_minutes SET created_by = NULL WHERE created_by = ?', [userId]);
-    await connection.execute('UPDATE proposal_category_workflows SET updated_by = NULL WHERE updated_by = ?', [userId]);
-    await connection.execute('UPDATE proposal_category_ssc_scopes SET updated_by = NULL WHERE updated_by = ?', [userId]);
-    await connection.execute('UPDATE proposal_stage_assignments SET primary_user_id = NULL WHERE primary_user_id = ?', [userId]);
-    await connection.execute('UPDATE proposal_stage_assignments SET alternate_user_id = NULL WHERE alternate_user_id = ?', [userId]);
-    await connection.execute('UPDATE proposal_stage_assignments SET updated_by = NULL WHERE updated_by = ?', [userId]);
-    await connection.execute('UPDATE proposal_compliance_items SET submitted_by = NULL WHERE submitted_by = ?', [userId]);
-    await connection.execute('UPDATE proposal_compliance_items SET reviewed_by = NULL WHERE reviewed_by = ?', [userId]);
     await connection.execute('UPDATE event_approved_proposal_documents SET linked_by = NULL WHERE linked_by = ?', [userId]);
     await connection.execute(
       `UPDATE membership_applications
@@ -923,7 +502,6 @@ async function deleteUser(req, res, next) {
     await connection.execute('UPDATE organization_year_members SET user_id = NULL WHERE user_id = ?', [userId]);
     await connection.execute('DELETE FROM notifications WHERE user_id = ?', [userId]);
     await connection.execute('DELETE FROM organization_members WHERE user_id = ?', [userId]);
-    await connection.execute('DELETE FROM ssc_governance_scopes WHERE user_id = ?', [userId]);
     await connection.execute('UPDATE user_roles SET assigned_by = NULL WHERE assigned_by = ?', [userId]);
     await connection.execute('UPDATE user_permissions SET granted_by = NULL WHERE granted_by = ?', [userId]);
     await connection.execute('DELETE FROM user_permissions WHERE user_id = ?', [userId]);
@@ -1265,6 +843,12 @@ async function updateUserPermissions(req, res, next) {
       return res.redirect(`/admin/users/${userId}`);
     }
     const valid = [...new Set(selectedPermissions)];
+    const dependencyViolations = findPermissionDependencyViolations(valid);
+    if (dependencyViolations.length) {
+      const { permission, dependency } = dependencyViolations[0];
+      setFlash(req, 'error', `${permission} requires ${dependency}. Select both permissions explicitly.`);
+      return res.redirect(`/admin/users/${userId}`);
+    }
 
     connection = await pool.getConnection();
     await connection.beginTransaction();

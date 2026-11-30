@@ -116,7 +116,7 @@ test('database pool configuration', async (t) => {
     });
   });
 
-  await t.test('development MySQL pool remains non-TLS by default with a connection limit of five', () => {
+  await t.test('development MySQL pool uses the selected database and remains non-TLS by default', () => {
     const options = capturePoolOptions({
       NODE_ENV: 'development',
       DB_CONNECTION_LIMIT: undefined,
@@ -124,6 +124,7 @@ test('database pool configuration', async (t) => {
       DB_SSL_CA: undefined,
     });
 
+    assert.equal(options.database, 'orbit_test');
     assert.equal(options.ssl, undefined);
     assert.equal(options.connectionLimit, 5);
   });

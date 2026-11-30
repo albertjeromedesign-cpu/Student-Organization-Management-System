@@ -94,8 +94,6 @@ async function processOpenNotification(req, res, next) {
         destination = `/student/activities/${targetId}`;
       } else if (notification.target_type === 'organization') {
         destination = `/student/organizations/${targetId}`;
-      } else if (notification.target_type === 'event_proposal') {
-        destination = '/notifications';
       } else if (
         notification.target_type === 'user' &&
         targetId === String(req.currentUser.id)
@@ -112,10 +110,6 @@ async function processOpenNotification(req, res, next) {
       destination.includes('\\') || /[\u0000-\u001f\u007f]/.test(destination)) {
       destination = '/notifications';
     }
-    if (destination === '/proposal-review' || destination.startsWith('/proposal-review/')) {
-      destination = '/notifications';
-    }
-
     return res.redirect(destination);
   } catch (error) {
     return next(error);

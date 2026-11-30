@@ -44,14 +44,14 @@ test('multipart upload CSRF exceptions are limited to active upload routes', () 
   });
   assert.equal(unrelatedAdminUploadError.code, 'EBADCSRFTOKEN');
 
-  let removedPlanningError;
+  let documentCsrfError;
   csrfProtection({
     ...uploadRequest,
-    path: '/organizations/1/proposals',
+    path: '/organizations/1/nonexistent',
   }, {}, (error) => {
-    removedPlanningError = error;
+    documentCsrfError = error;
   });
-  assert.equal(removedPlanningError.code, 'EBADCSRFTOKEN');
+  assert.equal(documentCsrfError.code, 'EBADCSRFTOKEN');
 
   const archiveRequest = {
     method: 'POST',

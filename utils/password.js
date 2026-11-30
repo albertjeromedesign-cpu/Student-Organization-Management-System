@@ -43,8 +43,8 @@ function validatePasswordPolicy(password) {
 /**
  * Hashes a plaintext password using bcrypt.
  */
-async function hashPassword(plainPassword) {
-  return bcrypt.hash(plainPassword, BCRYPT_ROUNDS);
+async function hashPassword(plainPassword, salt = BCRYPT_ROUNDS) {
+  return bcrypt.hash(plainPassword, salt);
 }
 
 /**

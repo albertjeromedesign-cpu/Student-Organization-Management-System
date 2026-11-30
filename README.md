@@ -24,7 +24,7 @@ Phase 2 builds upon the Phase 1 web foundation to introduce persistent identity,
 - **Profile Page (`/student/profile`)**: Authenticated users can review and update their personal profile details.
 - **Persistent Notifications (`/student/notifications`)**: Notifications retain their MySQL `read_at` status as history, show a per-user unread badge in the navigation, and refresh the badge while the user is active. Opening or marking a notification read updates only the authenticated user's record.
 
-The repository currently includes the Phase 1–5 foundation, staged event-proposal approvals, document-backed event publication, and organization workspaces. QR attendance, expenses, officer transitions, and health monitoring remain later milestones.
+The repository includes organization workspaces, document-backed direct event publication, and the student activity feed. Proposal approval and review workflows have been discontinued. Migration 049 removes their database structures and records; `event_approved_proposal_documents` remains active for event supporting-document validation.
 
 ## Browser Components
 
@@ -138,38 +138,11 @@ This creates the `cspc_orbit` database and initializes the following tables:
 - `audit_logs`
 - `events`
 - `event_registrations`
-- `event_feedback`
-- `event_evaluation_forms`
-- `event_evaluation_form_versions`
-- `event_evaluation_questions`
-- `event_evaluation_question_options`
-- `event_evaluation_answers`
-- `event_evaluation_answer_options`
 - `membership_applications`
 - `notifications`
 - `event_attendance`
 
-For an existing database, apply the event-feedback migration after the earlier migrations:
-
-```powershell
-Get-Content .\database\migrations\042_event_feedback.sql | mysql -u root -p
-```
-
-It creates the public feedback table with a unique event/user constraint. Feedback submissions are restricted to users with a registered status after the event status becomes `completed`.
-
-For an existing database, apply the dynamic event-evaluation migration after migration 042:
-
-```powershell
-Get-Content .\database\migrations\043_event_evaluations.sql | mysql -u root -p
-```
-
-The migration extends `event_feedback` as the submission record, preserves its existing ratings, comments, and timestamps, and adds versioned forms and answers. The new form-version references remain nullable during the application compatibility rollout. Fresh installations receive the same tables from `database/schema.sql`.
-
-Apply the form/question details migration after migration 043 so existing installations can store versioned form titles, descriptions, and question descriptions:
-
-```powershell
-Get-Content .\database\migrations\044_event_evaluation_details.sql | mysql -u root -p
-```
+Existing databases, whether they have applied some or all of migrations 042–044, should be backed up and then upgraded by manually applying `database/migrations/047_remove_event_feedback_and_evaluation.sql`. It removes only the Event Feedback and Event Evaluation tables; export their records first if they must be retained. Do not edit or rerun the historical migrations. Fresh installs using the schema above do not create these feature tables.
 
 ### 5. Seed Initial Data (Roles & Development Accounts)
 
@@ -266,7 +239,7 @@ Event records are created through the organization event workflow and read from 
 
 The organization workspace uses active `organization_members` records for authorization. The `organization_member` system role is synchronized from active membership; organization positions remain organization-specific and are not system roles.
 
-Apply the Phase 4 forward-only, repeatable migration to an existing database (run from the project root):
+For an existing database that has not yet applied the initial workspace migration, apply it only as part of the normal ordered upgrade process (run from the project root):
 
 ```bash
 # macOS, Linux, or Command Prompt
@@ -276,7 +249,9 @@ mysql -u root -p < database/migrations/004_organization_workspace.sql
 Get-Content .\database\migrations\004_organization_workspace.sql | mysql -u root -p
 ```
 
-The migration adds `event_proposals`, `proposal_review_history`, `organization_tasks`, and `organization_documents`, and records `004_organization_workspace` in `schema_migrations`. It preserves historical Task records and does not alter or delete Phase 1–3 rows. New installations can use `database/schema.sql`, which includes these historical tables.
+Migration `004_organization_workspace.sql` is historical and added `event_proposals`, `proposal_review_history`, `organization_tasks`, and `organization_documents`. Organization Tasks has since been permanently retired. Migration `051_remove_organization_tasks.sql` removes its attachment, history, and task tables from existing databases in child-first order. New installations use `database/schema.sql`, where those tables are absent while historical migration markers remain.
+
+Do not manually rerun migration `004_organization_workspace.sql` or the historical task migrations `014_preserve_user_authored_records.sql`, `023_organization_task_events.sql`, `024_organization_task_assigner.sql`, `025_organization_task_verification.sql`, `029_organization_task_completion_history.sql`, and `030_organization_task_reviewer_priority.sql`, especially after migration 051 has been applied; doing so may recreate or alter retired task tables.
 
 For databases created before categorized public organization documents were introduced, apply the additive category migration after Phase 4:
 
@@ -306,71 +281,13 @@ The default file limit is 10 MiB (maximum configurable 50 MiB). Organization doc
 
 For local feature checks, seed development data (`npm run db:seed`) after configuring one active academic year for every council. Demo officers receive active memberships and canonical system roles, but no individual organization permissions are granted by this seed. Use the application's authorized organization workflows to change real memberships or leadership assignments; do not manually promote demo accounts in a shared database.
 
-Proposal, member, and document actions are available under `/organizations/:organizationId/`. Membership review, position assignment, and deactivating a member are president-only because this phase does not yet provide a separate delegated-review permission. Proposal submission starts that proposal's configured review stages; proposal review does **not** itself publish an event.
-
-### Phase 5: SSC Governance and Proposal Review
-
-Apply the repeatable Phase 5 migration **after** Phase 4:
-
-```bash
-# macOS, Linux, or Command Prompt
-mysql -u root -p < database/migrations/005_ssc_governance.sql
-
-# Windows PowerShell
-Get-Content .\database\migrations\005_ssc_governance.sql | mysql -u root -p
-```
-
-The migration adds configured academic periods, explicit reviewer-to-organization governance scopes, proposal compliance records, and proposal academic-period references. It does not publish approved proposals or create events. New installations can use `database/schema.sql`.
-
-SSC-stage reviewers require an active SSC membership, the specific stage permission, and an active row in `ssc_governance_scopes`. System administrators are not automatically proposal reviewers. An authorized administrator must apply institutional appointment, permission, and scope decisions. For example, after the reviewer has been appointed and granted the required permission, an authorized DBA can scope the reviewer to a specific organization:
-
-```sql
-INSERT INTO ssc_governance_scopes (user_id, organization_id, granted_by)
-SELECT reviewer.id, organization.id, grantor.id
-FROM users reviewer
-JOIN organization_members ssc_membership
-  ON ssc_membership.user_id = reviewer.id
- AND ssc_membership.membership_status = 'active'
-JOIN organizations ssc
-  ON ssc.id = ssc_membership.organization_id
- AND ssc.organization_code = 'SSC'
- AND ssc.organization_status = 'active'
-JOIN organizations o ON o.organization_code = 'CAS-CSC'
-JOIN users grantor ON grantor.email = 'authorized.admin@cspc.edu.ph'
-WHERE reviewer.email = 'appointed.reviewer@cspc.edu.ph'
-ON DUPLICATE KEY UPDATE scope_status = 'active', granted_by = VALUES(granted_by);
-```
-
-Replace the example organization and addresses with institutionally approved values; do not grant a global role or scope solely for testing against real accounts. Scope rows are organization-specific and can be deactivated by an authorized DBA by setting `scope_status = 'inactive'`.
-
-Configure real academic-period dates only after confirmation from CSPC. Proposals are assigned to a period automatically on submission only when their complete activity dates fall within exactly one configured period; otherwise, they appear as unassigned. Overlapping period configuration is rejected at proposal submission. Replace every placeholder below with verified values before running the statement:
-
-```sql
-INSERT INTO academic_periods (name, start_date, end_date, status)
-VALUES ('<confirmed period name>', '<confirmed start date>', '<confirmed end date>', 'active');
-```
-
-The initial compliance template requires an activity program or schedule. An organization leader must submit an existing, non-archived organization-visible document from the Phase 4 document repository; the currently assigned stage reviewer can then accept it or request changes. Final approval is blocked until each active required pre-event item is accepted. Configure additional institutional requirements only after the Phase 9 administration workflow is implemented.
-
-New submissions use the staged flow documented below. Existing proposal records and their review history remain in the database; staged reviews use `/proposal-review`. All review actions are transactionally retained in `proposal_review_history`, audited, and notified to the submitter and organization leadership. A reviewer cannot decide a proposal they created. Approval does not publish an event; the separate authorized event-publication action remains distinct. Schedule overlaps are advisory and compare actual intervals; they never automatically reject a proposal.
-
-Staged proposal reviews use `/proposal-review`. Access and linked-document downloads are checked on every request. Reviewer access to an organization document is limited to a document explicitly linked as submitted compliance evidence; the SSC workspace does not expose the organization's general document list.
-
-### Configurable proposal routing and role matrix
-
-For an existing database, apply migration 010 after migrations 005–009:
-
-```powershell
-Get-Content .\database\migrations\010_configurable_proposal_workflows.sql | mysql -u root -p
-```
-
-The migration adds a separate proposal-routing category, category-to-reviewer configuration, finance/secretary workflow stages, and the permission-management grant for existing system administrators. New databases receive the same objects through `database/schema.sql`. Set the routing category separately from the student-facing activity category when creating a proposal. Administrators can configure supported routing categories and final-approver permissions at `/admin/proposal-workflows`; each assigned user must also have the corresponding permission and an active SSC organization scope. The detailed default action matrix, conditions, unsupported areas, and policy caveats are in [docs/role-permission-matrix.md](./docs/role-permission-matrix.md).
+Membership review, position assignment, and deactivating a member are president-only. Proposals are documents managed through Organization Documents; there is no separate proposal submission, review, approval, compliance, or decision workflow.
 
 ### Permissioned Event Management
 
-Apply `database/migrations/008_permissioned_event_workflow.sql` after migrations 004–007 for existing databases. New databases include the same event workflow columns and history table in `database/schema.sql`. The Organization Calendar remains available to authorized organization officers and members. Only an active member whose database-recorded position in the current organization is Public Relations Officer can create, edit, or publish events. Event creation from the calendar opens a modal with the event fields, an optional poster, and a required Approved Document selected from that organization's Organization Documents. The document is stored using the organization document storage conventions and must pass its file-type and content validation. Historical events that are already pending administrator review retain their existing review handling; pending or published events can be cancelled with registrant notifications. Event actions are written to `event_review_history` and `audit_logs`.
+Apply `database/migrations/008_permissioned_event_workflow.sql` after migrations 004–007 for existing databases. New databases include the event workflow history table and direct-publishing status values in `database/schema.sql`. The Organization Calendar remains available to authorized organization officers and members. Event creation, editing, and deletion retain their existing Public Relations Officer eligibility and explicit grants. Direct publication requires active organization membership plus the `organization.event_view` and `organization.event_submit` grants; it is not restricted to the Public Relations Officer position. Event creation from the calendar opens a modal with the event fields, an optional poster, and a required Approved Document selected from that organization's Organization Documents. The document is stored using the organization document storage conventions and must pass its file-type and content validation. Published and cancelled events use their direct lifecycle states and can be cancelled with registrant notifications. Event actions are written to `event_review_history` and `audit_logs`.
 
-System administrators assign capabilities on the user's **Additional permissions** panel (`/admin/users/:userId`). Event permissions include `organization.event_create`, `organization.event_edit`, `organization.event_delete`, and `organization.event_cancel`. Only an active member whose database-recorded position is Public Relations Officer in the event-owning organization can create, edit, publish, or delete draft events; the matching account-level permission is also required and cannot replace this organization-specific position check. Apply `database/migrations/032_public_relations_officer_event_deletion.sql` to existing databases to grant the delete permission to active Public Relations Officers and remove it from accounts without that position. Event publication requires a valid Approved Event Document from the same organization's Organization Documents. Existing event records and review history are retained; no event or proposal tables or records are removed. Proposal review remains a separate workflow. Event permissions do not replace active organization membership. Event deletion is soft-deletion to retain database references safely; existing submitted records must be cancelled instead.
+System administrators assign capabilities on the user's **Additional permissions** panel (`/admin/users/:userId`). Event permissions include `organization.event_create`, `organization.event_edit`, `organization.event_delete`, `organization.event_submit`, and `organization.event_cancel`. Active Public Relations Officer eligibility remains separate for creation, editing, and draft deletion. Direct publication uses the President-managed explicit event-submit grant plus active organization membership and does not require a Public Relations Officer position. Event publication requires a valid Approved Event Document from the same organization's Organization Documents. Existing event records and event review history are retained. `event_approved_proposal_documents` remains the active link used to validate event supporting documents. Event permissions do not replace active organization membership. Event deletion is soft-deletion to retain database references safely; existing submitted records must be cancelled instead.
 
 To support deleting a user who has event registrations on an existing database, apply the repeatable migration:
 
@@ -402,8 +319,6 @@ mysql -u root -p < database/migrations/009_user_permissions.sql
 Get-Content .\database\migrations\009_user_permissions.sql | mysql -u root -p
 ```
 
-Proposal date/time persistence and display currently follow the existing MySQL `DATETIME` and server-local rendering conventions. A verified institutional timezone/display setting is not yet configurable and must be addressed in the later administration milestone before production use.
-
 ### Event Posters
 
 Apply the repeatable poster migration to existing installations after the organization-workspace and governance migrations:
@@ -416,25 +331,15 @@ mysql -u root -p < database/migrations/007_event_posters.sql
 Get-Content .\database\migrations\007_event_posters.sql | mysql -u root -p
 ```
 
-New installations include the nullable `poster_path` columns in `database/schema.sql`. Event posters are optional JPG, PNG, or WebP landscape 16:9 images (maximum 5 MB), stored under `public/uploads/events` with generated names; event edits retain their existing poster when no replacement is uploaded. Public event listings use the same stored path when an eligible event has one, or show the shared placeholder. The assigned Public Relations Officer can publish an event with a valid Approved Event Document from the same organization's Organization Documents.
+New installations include the nullable `poster_path` columns in `database/schema.sql`. Event posters are optional JPG, PNG, or WebP landscape 16:9 images (maximum 5 MB), stored under `public/uploads/events` with generated names; event edits retain their existing poster when no replacement is uploaded. Public event listings use the same stored path when an eligible event has one, or show the shared placeholder. Any active organization member with `organization.event_view` and `organization.event_submit` can publish an event directly with a valid Approved Event Document from the same organization's Organization Documents.
 
-### Staged Event Proposal Approvals
+Historical migrations 005, 010, and 013 remain unchanged. Existing installations should apply migrations 047 and 048 first, then back up the database and manually apply the Phase 2.2 cleanup migration:
 
-Apply the additive staged-approval migration to an existing installation after migration 012:
-
-```bash
-# macOS, Linux, or Command Prompt
-mysql -u root -p < database/migrations/013_staged_event_proposal_approvals.sql
-
-# Windows PowerShell
-Get-Content .\database\migrations\013_staged_event_proposal_approvals.sql | mysql -u root -p
+```powershell
+Get-Content .\database\migrations\049_remove_proposal_workflow_schema.sql | mysql -u root -p cspc_orbit
 ```
 
-New installations include these columns and tables in `database/schema.sql`. College-council proposals route through the assigned council president and adviser, then SASO; they include an SSC stage only when the applicable proposal scope is configured to require one or an authorized review decision explicitly requests it. SSC review is **not** automatically required for every college-council proposal. Central-council proposals likewise use only their configured SSC and SASO stages; organization type alone does not add SSC review.
-
-Use **Admin → Proposal Workflows** to configure SSC-required proposal scopes, whether central-council proposals require SASO review, and whether a designated policy authority must decide a SASO request for SSC review. Use **Admin → Proposal Reviewer Assignments** to assign each council head/adviser, global SSC and SASO reviewers, and (when configured) the policy authority. Head/adviser primary reviewers must have the matching active council position; alternates need the corresponding explicit alternate permission. SSC reviewers need the SSC role and SSC-stage permission. SASO reviewers and policy authorities need their specific permission. System Administrator status alone does not grant event publication or proposal-review authority. Grant a narrowly scoped permission from the user account page before assigning the account.
-
-Proposals remain pending and notify administrators if no eligible reviewer is available at a required stage. Reviewer decisions, assignment changes, returns, and resubmissions are retained in proposal history. SASO can return a proposal with the required reason **“SSC Approval Required”**; when the category requires an authority decision, that request is held for the designated authority rather than being decided by SASO. A return resumes at its recorded stage without erasing earlier approvals. Proposal approval does not publish an event. Event publication is separate and requires a validated Approved Event Document; supporting-proposal and proposal-stage approvals remain confined to the proposal workflow.
+The migration permanently removes proposal workflow records and their exclusive tables, removes `events.proposal_id`, and retires direct `organization.proposal*` grants. Export proposal history before applying if it must be retained. It preserves events, organization documents, event registrations, and the `event_approved_proposal_documents` event/document relationships. Do not edit or rerun historical migrations.
 
 ### Preserving records when deleting user accounts
 
@@ -450,7 +355,7 @@ Get-Content .\database\migrations\014_preserve_user_authored_records.sql | mysql
 Get-Content .\database\migrations\021_preserve_deleted_user_history.sql | mysql -u root -p
 ```
 
-The user management page requires `system.user_manage` and the `system_admin` role for deletion. The current administrator, configured bootstrap administrator, and last required System Administrator are protected. Deletion clears the user's sessions and personal notifications, removes registrations, memberships, permission grants, and role assignments, while preserving audit/review history, membership applications, and verified attendance with the deleted user's identity anonymized. Pending applications are marked withdrawn before anonymization. Author references on proposals, documents, tasks, and other retained records are also cleared. New installations include the nullable historical user references in `database/schema.sql`.
+The user management page requires `system.user_manage` and the `system_admin` role for deletion. The current administrator, configured bootstrap administrator, and last required System Administrator are protected. Deletion clears the user's sessions and personal notifications, removes registrations, memberships, permission grants, and role assignments, while preserving audit/review history, membership applications, and verified attendance with the deleted user's identity anonymized. Pending applications are marked withdrawn before anonymization. Author references on retained Organization Documents, Meeting Minutes, events, and event supporting-document records are cleared as applicable. New installations include the nullable historical user references in `database/schema.sql`.
 
 ### Organization Branding
 
@@ -506,7 +411,7 @@ mysql -u root -p < database/migrations/016_functional_notifications.sql
 Get-Content .\database\migrations\016_functional_notifications.sql | mysql -u root -p
 ```
 
-It adds optional, unique deduplication keys and validated local destinations, plus an index for each user's unread notifications; existing notification rows are retained. New installations include these fields in `database/schema.sql`. The authenticated notification bell is shared across student, SSC, college-council, SASO/reviewer, and system-administrator accounts. Its dropdown is refreshed from the signed-in user's own notifications, while every open/read operation remains authenticated and recipient-scoped. Membership applications notify only the active, permitted council president; event registration activity is sent only to active organization members with event-view permission; proposal reviewer and organization notifications link to their respective permission-checked destinations. The previous `/student/notifications*` URLs remain available for compatibility.
+It adds optional, unique deduplication keys and validated local destinations, plus an index for each user's unread notifications; existing notification rows are retained. New installations include these fields in `database/schema.sql`. The authenticated notification bell is shared across student, SSC, college-council, and system-administrator accounts. Its dropdown is refreshed from the signed-in user's own notifications, while every open/read operation remains authenticated and recipient-scoped. Membership applications notify only the active, permitted council president; event registration activity is sent only to active organization members with event-view permission. The previous `/student/notifications*` URLs remain available for compatibility.
 
 ### Later Milestones
 
@@ -562,8 +467,7 @@ The test suite covers:
 - Global role guards (`requireRole`)
 - Organization-scoped authorization (`requireOrganizationMembership`)
 - Phase 4 organization workspace validation and page rendering
-- Phase 5 proposal state transitions, schedule interval conflicts, governance page rendering, and authenticated route protection
-- Staged proposal route rules, event-scope validation, approval-stage views, and assigned-review queue protection
+- Proposal review routes and organization proposal detail are unavailable; migration 049 removes the retired proposal workflow tables
 - Multipart upload CSRF deferral, while preserving CSRF rejection on other POST routes
 - HTTP regression, custom 404, CSRF rejection, and health checks
 
@@ -618,10 +522,8 @@ The test suite covers:
 ### Protected Routes
 
 - `GET /student/profile` — View and update the authenticated user's profile
-- `GET /proposal-review` — Assigned staged-proposal review queue (requires an active matching assignment and stage permission)
-- `GET /admin/proposal-reviewers` — Reviewer and alternate assignments plus pending proposals without an eligible reviewer (System Administrator with `system.permission_manage`)
 - `POST /logout` — Ends session and clears authentication cookie (requires authentication and CSRF token)
-- `/organizations/:organizationId/...` — Phase 4 workspace and organization-leader compliance submission
+- `/organizations/:organizationId/...` — Organization workspace, documents, and event management
 
 ### Development Demonstration Routes (`NODE_ENV != 'production'`)
 

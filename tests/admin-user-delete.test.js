@@ -459,16 +459,23 @@ test('user detail view lays out account editing and permissions responsively', a
 
   assert.match(html, /class="page-header admin-page-header"/);
   assert.match(html, /Taylor Student/);
+  assert.match(html, /@taylor · taylor@example\.test · ID 42/);
   assert.match(html, /href="\/admin\/users">Back to User Management/);
   assert.match(html, /class="admin-user-detail-grid"/);
   assert.match(html, /Account Status/);
-  assert.match(html, /Global Roles/);
+  assert.match(html, /System Roles/);
   assert.match(html, /College Department/);
   assert.match(html, /Direct Permission Grants/);
   assert.match(html, /Danger Zone/);
-  assert.match(styles, /\.admin-user-detail-grid\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.ok(html.indexOf('Account Status') < html.indexOf('Direct Permission Grants'));
+  assert.ok(html.indexOf('Direct Permission Grants') < html.indexOf('Danger Zone'));
+  assert.match(styles, /\.admin-user-detail-grid\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*minmax\(260px,\s*0\.78fr\)\s+minmax\(0,\s*1\.5fr\)/);
   assert.match(styles, /\.admin-user-detail-grid > \.bento-card--danger\s*\{\s*grid-column:\s*1\s*\/\s*-1;/);
-  assert.match(styles, /@media \(max-width: 760px\)[\s\S]*?\.admin-user-detail-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(styles, /@media \(max-width: 900px\)[\s\S]*?\.admin-user-detail-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(styles, /form\[data-permission-assignment-form\] \.admin-permission-list\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(styles, /form\[data-permission-assignment-form\] \.admin-permission-list > legend\s*\{\s*grid-column:\s*1\s*\/\s*-1;/);
+  assert.match(styles, /\.page-admin-user-detail \.stack > \.button\s*\{\s*width:\s*100%;/);
+  assert.match(styles, /@media \(max-width: 640px\)[\s\S]*?\.page-admin-user-detail form\[data-permission-assignment-form\] \.admin-permission-list\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
 });
 
 test('confirmed deletion shows loading state and blocks duplicate submissions', async () => {

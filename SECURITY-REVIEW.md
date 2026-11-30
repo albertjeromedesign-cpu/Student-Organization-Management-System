@@ -1,4 +1,6 @@
-# SSC Roles and Authorization Review
+# Historical SSC Roles and Authorization Review
+
+> **Historical report:** This review predates Phase 2.1, which removed the proposal approval/review application workflow. Its proposal reviewer permissions, routes, assignments, compliance checks, and policy recommendations below are not current application behavior. Historical database structures and records were not changed in that phase. Re-verify any other authorization observations against the current source before relying on them.
 
 ## Scope and disposition
 

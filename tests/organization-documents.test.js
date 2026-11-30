@@ -14,15 +14,17 @@ const {
   DOCUMENT_CATEGORIES,
   getDocumentUploadCategories,
   getPublicOrganizationDocument,
-  isDocumentUploadPositionAllowed,
   listPublicOrganizationDocuments,
   storeDocument,
+  archiveDocument,
 } = require("../services/organization-workspace.service");
 const {
   requireDocumentView,
+  showDocuments,
   openDocument,
   downloadDocument,
 } = require("../controllers/organization-workspace.controller");
+const requireUserPermission = require("../middleware/require-user-permission");
 const studentRoutes = require("../routes/student.routes");
 const { csrfProtection } = require("../middleware/csrf");
 const {
@@ -36,7 +38,7 @@ const {
 
 const root = path.join(__dirname, "..");
 
-function uploadConnection(positionTitle, calls) {
+function uploadConnection(positionTitle, calls, permissionsGranted = true) {
   return {
     beginTransaction: async () => {},
     commit: async () => {},
@@ -47,6 +49,12 @@ function uploadConnection(positionTitle, calls) {
       if (sql.includes("FROM organization_members om")) {
         return [[{ position_title: positionTitle }]];
       }
+      if (sql.includes("FROM user_permissions")) {
+        const hasPermission = Array.isArray(permissionsGranted)
+          ? permissionsGranted.includes(params[1])
+          : permissionsGranted;
+        return [hasPermission ? [{ id: 1 }] : []];
+      }
       if (sql.startsWith("INSERT INTO organization_documents"))
         return [{ insertId: 31 }];
       if (sql.includes("INSERT INTO audit_logs")) return [{ affectedRows: 1 }];
@@ -55,77 +63,47 @@ function uploadConnection(positionTitle, calls) {
   };
 }
 
-test("document categories expose uploads only to their designated recorded positions", () => {
-  const categoryOptions = (positionTitle) =>
-    getDocumentUploadCategories(positionTitle).map(
-      ({ value, authorizedPositions }) => ({ value, authorizedPositions }),
-    );
-
-  assert.deepEqual(categoryOptions("Secretary"), [
-    { value: "secretary_files", authorizedPositions: ["Secretary"] },
-  ]);
-  assert.deepEqual(categoryOptions("Executive Secretary"), [
-    {
-      value: "treasurer_files",
-      authorizedPositions: ["Executive Secretary", "Chief Finance Officer"],
-    },
-  ]);
-  assert.deepEqual(categoryOptions("Chief Finance Officer"), [
-    {
-      value: "treasurer_files",
-      authorizedPositions: ["Executive Secretary", "Chief Finance Officer"],
-    },
-  ]);
-  assert.deepEqual(categoryOptions("Vice President for Internal Affairs"), [
-    {
-      value: "legislative_files",
-      authorizedPositions: ["VP for Internal Affairs"],
-    },
-  ]);
-  assert.deepEqual(categoryOptions("VP for Internal Affairs"), [
-    {
-      value: "legislative_files",
-      authorizedPositions: ["VP for Internal Affairs"],
-    },
-  ]);
-  assert.deepEqual(categoryOptions("Treasurer"), []);
-  assert.equal(
-    isDocumentUploadPositionAllowed("Secretary", "treasurer_files"),
-    false,
-  );
-  assert.equal(
-    isDocumentUploadPositionAllowed("Treasurer", "secretary_files"),
-    false,
-  );
-  assert.equal(
-    isDocumentUploadPositionAllowed("Secretary", "legislative_files"),
-    false,
-  );
-  assert.equal(
-    isDocumentUploadPositionAllowed("Treasurer", "treasurer_files"),
-    false,
-  );
-  assert.equal(
-    isDocumentUploadPositionAllowed("Executive Secretary", "secretary_files"),
-    false,
-  );
-  assert.equal(
-    isDocumentUploadPositionAllowed(
-      "Chief Finance Officer",
-      "legislative_files",
-    ),
-    false,
-  );
-  assert.equal(
-    isDocumentUploadPositionAllowed(
-      "VP for Internal Affairs",
-      "secretary_files",
-    ),
-    false,
+test("document upload permission exposes every existing category", () => {
+  assert.deepEqual(
+    getDocumentUploadCategories().map(({ value, label }) => ({ value, label })),
+    DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),
   );
 });
 
-test("document uploads persist category as organization-visible and reject unauthorized positions", async (t) => {
+test("document archiving no longer checks retired proposal compliance while preserving event links", async (t) => {
+  const statements = [];
+  const connection = {
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    execute: async (sql) => {
+      statements.push(sql);
+      if (sql.includes("FROM organization_members om")) {
+        return [[{ membership_role: "president", membership_status: "active" }]];
+      }
+      if (sql.includes("FROM user_permissions")) return [[{ id: 1 }]];
+      if (sql.includes("FROM organization_documents")) return [[{ id: 31 }]];
+      if (sql.includes("FROM event_approved_proposal_documents")) return [[]];
+      if (sql.startsWith("UPDATE organization_documents")) return [{ affectedRows: 1 }];
+      return [[]];
+    },
+  };
+  t.mock.method(pool, "getConnection", async () => connection);
+
+  await archiveDocument({
+    organizationId: 7,
+    documentId: 31,
+    actorId: 40,
+    ipAddress: "127.0.0.1",
+  });
+
+  assert.ok(statements.some((sql) => sql.includes("UPDATE organization_documents")));
+  assert.ok(statements.some((sql) => sql.includes("FROM event_approved_proposal_documents")));
+  assert.ok(statements.every((sql) => !sql.includes("proposal_compliance_items")));
+});
+
+test("any active member with both explicit grants can upload to every existing category", async (t) => {
   const config = loadConfig();
   const uploadDirectory = path.join(config.documents.storagePath, ".uploads");
   await fs.mkdir(uploadDirectory, { recursive: true });
@@ -140,26 +118,23 @@ test("document uploads persist category as organization-visible and reject unaut
     );
   });
 
-  const allowedAssignments = [
-    ["Executive Secretary", "treasurer_files"],
-    ["Chief Finance Officer", "treasurer_files"],
-    ["VP for Internal Affairs", "legislative_files"],
-    ["Secretary", "secretary_files"],
-  ];
-  let currentPositionTitle = "";
   let currentCalls = [];
+  let currentPosition = null;
+  let permissionsGranted = true;
   t.mock.method(pool, "getConnection", async () =>
-    uploadConnection(currentPositionTitle, currentCalls),
+    uploadConnection(currentPosition, currentCalls, permissionsGranted),
   );
-  for (const [
-    index,
-    [positionTitle, category],
-  ] of allowedAssignments.entries()) {
+  const permittedUploads = [
+    { category: "treasurer_files", position: null },
+    { category: "legislative_files", position: "Auditor" },
+    { category: "secretary_files", position: "President" },
+  ];
+  for (const [index, { category, position }] of permittedUploads.entries()) {
+    currentPosition = position;
     const sourcePath = path.join(uploadDirectory, randomUUID());
     createdPaths.push(sourcePath);
     const pdf = Buffer.from("%PDF-1.7 test");
     await fs.writeFile(sourcePath, pdf);
-    currentPositionTitle = positionTitle;
     currentCalls = [];
     const documentId = await storeDocument({
       organizationId: 7,
@@ -192,6 +167,12 @@ test("document uploads persist category as organization-visible and reject unaut
     assert.equal(insert.params[1], 40 + index);
     assert.equal(insert.params[6], category);
     assert.equal(insert.params[7], "Public category file");
+    assert.deepEqual(
+      currentCalls
+        .filter(({ sql }) => sql.includes("FROM user_permissions"))
+        .map(({ params }) => params[1]),
+      ["organization.document_view", "organization.document_upload"],
+    );
     assert.match(
       insert.sql,
       /VALUES \(\?, \?, \?, \?, \?, \?, 'organization', \?, \?\)/,
@@ -199,20 +180,15 @@ test("document uploads persist category as organization-visible and reject unaut
     storedPaths.push(path.join(config.documents.storagePath, insert.params[3]));
   }
 
-  const deniedAssignments = [
-    ["Secretary", "treasurer_files"],
-    ["Treasurer", "secretary_files"],
-    ["Secretary", "legislative_files"],
-    ["Treasurer", "treasurer_files"],
-    ["Executive Secretary", "secretary_files"],
-    ["Chief Finance Officer", "legislative_files"],
-    ["VP for Internal Affairs", "secretary_files"],
-  ];
-  for (const [positionTitle, category] of deniedAssignments) {
+  for (const grants of [
+    ["organization.document_view"],
+    ["organization.document_upload"],
+  ]) {
     const deniedPath = path.join(uploadDirectory, randomUUID());
     createdPaths.push(deniedPath);
-    await fs.writeFile(deniedPath, "%PDF-1.7 denied");
-    currentPositionTitle = positionTitle;
+    await fs.writeFile(deniedPath, Buffer.from("%PDF-1.7 denied"));
+    permissionsGranted = grants;
+    currentPosition = "Treasurer";
     currentCalls = [];
     await assert.rejects(
       storeDocument({
@@ -220,29 +196,26 @@ test("document uploads persist category as organization-visible and reject unaut
         actorId: 99,
         file: {
           path: deniedPath,
-          originalname: "wrong-category.pdf",
+          originalname: "ungranted.pdf",
           mimetype: "application/pdf",
           size: 16,
         },
-        values: { category, positionTitle: "Secretary" },
+        values: { category: "secretary_files" },
       }),
       (error) => error.status === 403,
-      `${positionTitle} should not upload to ${category}`,
     );
-    assert.equal(
-      currentCalls.some(({ sql }) =>
-        sql.startsWith("INSERT INTO organization_documents"),
-      ),
-      false,
-    );
+    assert.equal(currentCalls.some(({ sql }) => sql.startsWith("INSERT INTO organization_documents")), false);
   }
 });
 
-test("multipart document uploads enforce recorded positions and persist browseable category files", async (t) => {
+test("multipart uploads allow every category for any active member with both grants", async (t) => {
   const config = loadConfig();
   const uploadDirectory = path.join(config.documents.storagePath, ".uploads");
   await fs.mkdir(uploadDirectory, { recursive: true });
-  let currentPosition = "";
+  let currentPosition = "Treasurer";
+  let currentMembershipRole = "member";
+  let assignedPermissions = ["organization.document_view", "organization.document_upload"];
+  let permissionsGranted = true;
   let nextDocumentId = 1;
   const insertedDocuments = new Map();
   const storedPaths = [];
@@ -260,6 +233,8 @@ test("multipart document uploads enforce recorded positions and persist browseab
     execute: async (sql, params = []) => {
       if (sql.includes("FROM organization_members om"))
         return [[{ position_title: currentPosition }]];
+      if (sql.includes("FROM user_permissions"))
+        return [permissionsGranted ? [{ id: 1 }] : []];
       if (sql.startsWith("INSERT INTO organization_documents")) {
         const id = nextDocumentId++;
         insertedDocuments.set(id, {
@@ -323,11 +298,11 @@ test("multipart document uploads enforce recorded positions and persist browseab
       id: 77,
       accountStatus: "active",
       roles: ["student"],
-      permissions: [],
+      get permissions() { return assignedPermissions; },
     };
     req.currentOrganization = { id: 7, name: "Test Organization" };
     req.currentMembership = {
-      membership_role: "officer",
+      membership_role: req.get("x-membership-role") || currentMembershipRole,
       position_title: req.get("x-position-title") || currentPosition,
     };
     res.renderPage = (view, locals) =>
@@ -336,7 +311,12 @@ test("multipart document uploads enforce recorded positions and persist browseab
   });
   app.use(csrfProtection);
   app.get("/token", (req, res) => res.json({ token: req.csrfToken() }));
-  app.post("/organizations/:organizationId/documents", uploadDocument);
+  app.post(
+    "/organizations/:organizationId/documents",
+    requireDocumentView,
+    requireUserPermission("organization.document_upload"),
+    uploadDocument,
+  );
   app.use("/student", studentRoutes);
   app.use((error, req, res, next) =>
     res.status(error.status || 500).json({ message: error.message }),
@@ -346,16 +326,18 @@ test("multipart document uploads enforce recorded positions and persist browseab
   const {
     body: { token },
   } = await browser.get("/token");
-  const authorizedUploads = [
-    ["Executive Secretary", "treasurer_files"],
-    ["VP for Internal Affairs", "legislative_files"],
-    ["Secretary", "secretary_files"],
+  const permittedUploads = [
+    { category: "treasurer_files", position: "Treasurer", membershipRole: "member" },
+    { category: "legislative_files", position: "Auditor", membershipRole: "president" },
+    { category: "secretary_files", position: "President", membershipRole: "officer" },
   ];
-  for (const [positionTitle, category] of authorizedUploads) {
-    currentPosition = positionTitle;
+  for (const { category, position, membershipRole } of permittedUploads) {
+    currentPosition = position;
+    currentMembershipRole = membershipRole;
     const response = await browser
       .post("/organizations/7/documents")
-      .set("x-position-title", positionTitle)
+      .set("x-position-title", position)
+      .set("x-membership-role", membershipRole)
       .field("_csrf", token)
       .field("category", category)
       .attach("document", Buffer.from("%PDF-1.7 category upload"), {
@@ -365,7 +347,7 @@ test("multipart document uploads enforce recorded positions and persist browseab
     assert.equal(
       response.status,
       302,
-      `${positionTitle} should upload to ${category}`,
+      `${membershipRole} with recorded position "${position}" should upload to ${category}`,
     );
     const document = insertedDocuments.get(nextDocumentId - 1);
     assert.equal(document.organization_id, 7);
@@ -382,20 +364,27 @@ test("multipart document uploads enforce recorded positions and persist browseab
     );
   }
 
-  currentPosition = "Treasurer";
   const beforeDeniedUploadCount = insertedDocuments.size;
-  const deniedResponse = await browser
-    .post("/organizations/7/documents")
-    .set("x-position-title", "Treasurer")
-    .field("_csrf", token)
-    .field("category", "secretary_files")
-    .field("positionTitle", "Secretary")
-    .attach("document", Buffer.from("%PDF-1.7 spoofed position"), {
-      filename: "spoofed.pdf",
-      contentType: "application/pdf",
-    });
-  assert.equal(deniedResponse.status, 403);
-  assert.equal(insertedDocuments.size, beforeDeniedUploadCount);
+  for (const permissions of [
+    ["organization.document_view"],
+    ["organization.document_upload"],
+  ]) {
+    assignedPermissions = permissions;
+    currentPosition = "Treasurer";
+    currentMembershipRole = "president";
+    const deniedResponse = await browser
+      .post("/organizations/7/documents")
+      .set("x-position-title", "Treasurer")
+      .set("x-membership-role", "president")
+      .field("_csrf", token)
+      .field("category", "secretary_files")
+      .attach("document", Buffer.from("%PDF-1.7 missing permission"), {
+        filename: "missing-permission.pdf",
+        contentType: "application/pdf",
+      });
+    assert.equal(deniedResponse.status, 403);
+    assert.equal(insertedDocuments.size, beforeDeniedUploadCount);
+  }
 
   assert.equal(
     insertedDocuments.size,
@@ -978,14 +967,8 @@ test("organization document search combines category, file type, and upload date
   );
 });
 
-test("organization document access is officer-scoped and upload controls show only the assigned category", async () => {
-  for (const membershipRole of [
-    "officer",
-    "president",
-    "vice_president",
-    "secretary",
-    "treasurer",
-  ]) {
+test("document upload controls require both grants and expose all categories independent of position", async () => {
+  for (const membershipRole of ["officer", "president", "member"]) {
     let nextError;
     requireDocumentView(
       {
@@ -993,153 +976,47 @@ test("organization document access is officer-scoped and upload controls show on
         currentUser: { permissions: [] },
       },
       {},
-      (error) => {
-        nextError = error;
-      },
+      (error) => { nextError = error; },
     );
-    assert.equal(
-      nextError,
-      undefined,
-      `${membershipRole} should be able to view organization documents`,
-    );
+    assert.equal(nextError.status, 403);
   }
-  let memberError;
+  let allowed = false;
   requireDocumentView(
     {
       currentMembership: { membership_role: "member" },
-      currentUser: { permissions: [] },
+      currentUser: { permissions: ["organization.document_view"] },
     },
     {},
-    (error) => {
-      memberError = error;
-    },
+    (error) => { allowed = !error; },
   );
-  assert.equal(memberError.status, 403);
+  assert.equal(allowed, true);
 
   const common = {
-    organization: {
-      id: 7,
-      name: "College Council",
-      organization_code: "CSC",
-      organization_status: "active",
-    },
-    membership: { membership_role: "officer" },
+    organization: { id: 7, name: "College Council", organization_code: "CSC", organization_status: "active" },
+    membership: { membership_role: "member", position_title: "Treasurer" },
     currentUser: { id: 40, roles: [], permissions: [] },
     activeNav: "workspace-documents",
     canManageBranding: false,
     canManageDocuments: false,
     canUploadDocuments: true,
-    documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({
-      value,
-      label,
-    })),
+    documentUploadCategories: getDocumentUploadCategories(),
+    documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),
     maxFileBytes: 10485760,
     csrfToken: "test-token",
+    documents: [],
   };
   const uploadHtml = await ejs.renderFile(
     path.join(root, "views", "organization", "documents.ejs"),
-    {
-      ...common,
-      documentUploadCategories: getDocumentUploadCategories("Secretary"),
-      documents: [],
-    },
-  );
-  assert.match(uploadHtml, /name="category"/);
-  assert.match(uploadHtml, /value="secretary_files"[^>]*>Secretary Files/);
-  const uploadCategorySelect =
-    uploadHtml.match(/<select id="document-category"[\s\S]*?<\/select>/)?.[0] ||
-    "";
-  assert.doesNotMatch(
-    uploadCategorySelect,
-    /value="treasurer_files"|value="legislative_files"/,
+    common,
   );
   assert.match(uploadHtml, /name="category" required/);
-  assert.doesNotMatch(
-    uploadHtml,
-    /name="positionTitle"/,
-    "No client-selected position field should be submitted",
-  );
-  assert.match(
-    uploadHtml,
-    /checked against your recorded organization position/,
-  );
-  for (const [positionTitle, allowedCategory] of [
-    ["Executive Secretary", "treasurer_files"],
-    ["Chief Finance Officer", "treasurer_files"],
-    ["VP for Internal Affairs", "legislative_files"],
-    ["Secretary", "secretary_files"],
-  ]) {
-    const positionHtml = await ejs.renderFile(
-      path.join(root, "views", "organization", "documents.ejs"),
-      {
-        ...common,
-        documentUploadCategories: getDocumentUploadCategories(positionTitle),
-        documents: [],
-      },
-    );
-    assert.match(positionHtml, new RegExp(`value="${allowedCategory}"`));
-    const positionCategorySelect =
-      positionHtml.match(
-        /<select id="document-category"[\s\S]*?<\/select>/,
-      )?.[0] || "";
-    for (const category of [
-      "treasurer_files",
-      "legislative_files",
-      "secretary_files",
-    ]) {
-      if (category !== allowedCategory) {
-        assert.doesNotMatch(
-          positionCategorySelect,
-          new RegExp(`value="${category}"`),
-        );
-      }
-    }
+  const uploadCategorySelect = uploadHtml.match(/<select id="document-category"[\s\S]*?<\/select>/)[0];
+  for (const { value, label } of DOCUMENT_CATEGORIES) {
+    assert.match(uploadCategorySelect, new RegExp(`<option value="${value}">${label}</option>`));
   }
-  assert.match(uploadHtml, /id="document-authorized-positions"/);
-  const uploadScript = await fs.readFile(
-    path.join(root, "public", "js", "organization-document-upload.js"),
-    "utf8",
-  );
-  assert.match(uploadScript, /dataset\.authorizedPositions/);
-  assert.match(uploadScript, /positionsSelect\.append\(option\)/);
-  const listeners = {};
-  const positionOptions = [];
-  const categorySelect = {
-    selectedOptions: [],
-    addEventListener: (eventName, listener) => {
-      listeners[eventName] = listener;
-    },
-  };
-  const positionsSelect = {
-    replaceChildren: () => {
-      positionOptions.length = 0;
-    },
-    append: (option) => positionOptions.push(option),
-  };
-  vm.runInNewContext(uploadScript, {
-    document: {
-      querySelector: (selector) =>
-        selector === "#document-category" ? categorySelect : positionsSelect,
-      createElement: () => ({}),
-    },
-  });
-  for (const [category, authorizedPositions] of [
-    ["treasurer_files", ["Executive Secretary", "Chief Finance Officer"]],
-    ["legislative_files", ["VP for Internal Affairs"]],
-    ["secretary_files", ["Secretary"]],
-  ]) {
-    categorySelect.selectedOptions = [
-      {
-        value: category,
-        dataset: { authorizedPositions: JSON.stringify(authorizedPositions) },
-      },
-    ];
-    listeners.change();
-    assert.deepEqual(
-      positionOptions.map(({ textContent }) => textContent),
-      authorizedPositions,
-    );
-  }
+  assert.match(uploadHtml, /Upload requires both View Documents and Upload Documents permissions/);
+  assert.match(uploadHtml, /Choose any existing category/);
+  assert.doesNotMatch(uploadCategorySelect, /authorized-positions|positionTitle/i);
 
   const readOnlyHtml = await ejs.renderFile(
     path.join(root, "views", "organization", "documents.ejs"),
@@ -1147,22 +1024,83 @@ test("organization document access is officer-scoped and upload controls show on
       ...common,
       canUploadDocuments: false,
       documentUploadCategories: [],
-      documents: [
-        {
-          id: 31,
-          category: "secretary_files",
-          original_filename: "minutes.pdf",
-          mime_type: "application/pdf",
-          file_size: 1024,
-          visibility: "organization",
-          uploader_name: "Secretary",
-        },
-      ],
+      documents: [{
+        id: 31,
+        category: "secretary_files",
+        original_filename: "minutes.pdf",
+        mime_type: "application/pdf",
+        file_size: 1024,
+        visibility: "organization",
+        uploader_name: "Secretary",
+      }],
     },
   );
   assert.match(readOnlyHtml, /minutes\.pdf/);
   assert.match(readOnlyHtml, /Download/);
   assert.doesNotMatch(readOnlyHtml, /Upload file|Archive/);
+});
+
+test("documents page exposes every upload category to active members with both grants regardless of position", async (t) => {
+  t.mock.method(pool, "execute", async () => [[]]);
+
+  async function renderDocuments(positionTitle, membershipRole, permissions) {
+    let rendered;
+    let nextError;
+    await showDocuments(
+      {
+        currentOrganization: { id: 7, name: "Test Organization" },
+        currentMembership: { membership_role: membershipRole, position_title: positionTitle },
+        currentUser: { id: 40, roles: [], permissions },
+        originalUrl: "/organizations/7/documents",
+      },
+      {
+        renderPage: (view, locals) => {
+          rendered = { view, locals };
+        },
+      },
+      (error) => {
+        nextError = error;
+      },
+    );
+    assert.equal(nextError, undefined);
+    return rendered;
+  }
+
+  const permissions = ["organization.document_view", "organization.document_upload"];
+  const activeMemberships = [
+    ["Treasurer", "member"],
+    ["Auditor", "officer"],
+    ["President", "president"],
+    [null, "member"],
+  ];
+  let financeOfficerPage;
+  for (const [positionTitle, membershipRole] of activeMemberships) {
+    const page = await renderDocuments(positionTitle, membershipRole, permissions);
+    assert.equal(page.locals.canUploadDocuments, true);
+    assert.deepEqual(
+      page.locals.documentUploadCategories.map(({ value }) => value),
+      DOCUMENT_CATEGORIES.map(({ value }) => value),
+    );
+    if (positionTitle === "Treasurer") financeOfficerPage = page;
+  }
+
+  const uploadHtml = await ejs.renderFile(
+    path.join(root, "views", "organization", "documents.ejs"),
+    { ...financeOfficerPage.locals, csrfToken: "test-token" },
+  );
+  const uploadCategorySelect = uploadHtml.match(/<select id="document-category"[\s\S]*?<\/select>/)[0];
+  for (const { value } of DOCUMENT_CATEGORIES) {
+    assert.match(uploadCategorySelect, new RegExp(`<option value="${value}"`));
+  }
+
+  for (const grants of [
+    ["organization.document_view"],
+    ["organization.document_upload"],
+  ]) {
+    const page = await renderDocuments("Treasurer", "president", grants);
+    assert.equal(page.locals.canUploadDocuments, false);
+    assert.deepEqual(page.locals.documentUploadCategories, []);
+  }
 });
 
 test("non-member student can open and download a document but cross-organization access is denied", async (t) => {
@@ -1398,7 +1336,7 @@ test("organization document open and download routes enforce role and organizati
   t.mock.method(pool, "execute", async (sql, params = []) => {
     queries.push({ sql, params });
     if (sql.includes("FROM organization_documents")) {
-      if (Number(params[0]) !== 45 || Number(params[1]) !== 7) return [[]];
+      if (Number(params[0]) !== 45 || Number(params[1]) !== 7 || Number(params[2]) !== 1) return [[]];
       return [
         [
           {
@@ -1415,9 +1353,14 @@ test("organization document open and download routes enforce role and organizati
 
   const app = express();
   app.use((req, res, next) => {
-    req.currentUser = { id: 54, permissions: [] };
+    req.currentUser = {
+      id: 54,
+      permissions: req.get("x-disable-document-view")
+        ? []
+        : ["organization.document_view"],
+    };
     req.currentMembership = {
-      membership_role: req.headers["x-membership-role"] || "treasurer",
+      membership_role: req.headers["x-membership-role"] || "officer",
     };
     res.renderPage = (view, locals) =>
       res.status(res.statusCode).json({ view, locals });
@@ -1457,15 +1400,21 @@ test("organization document open and download routes enforce role and organizati
   assert.deepEqual(downloadResponse.body, content);
 
   const queryCount = queries.length;
+  const missingPermission = await request(app)
+    .get("/organizations/7/documents/45")
+    .set("x-disable-document-view", "true");
+  assert.equal(missingPermission.status, 403);
+  assert.equal(queries.length, queryCount);
+
   const unauthorized = await request(app)
     .get("/organizations/7/documents/45")
     .set("x-membership-role", "member");
-  assert.equal(unauthorized.status, 403);
-  assert.equal(queries.length, queryCount);
+  assert.equal(unauthorized.status, 404);
+  assert.equal(queries.length, queryCount + 1);
 
   const otherOrganization = await request(app).get(
     "/organizations/8/documents/45",
   );
   assert.equal(otherOrganization.status, 404);
-  assert.deepEqual(queries.at(-1).params, [45, 8, 0]);
+  assert.deepEqual(queries.at(-1).params, [45, 8, 1]);
 });

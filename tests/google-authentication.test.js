@@ -332,7 +332,7 @@ test("Google registration profile completion writes a department only for eligib
       sql.includes("FROM organizations") &&
       sql.includes("organization_type = 'college_council'")
     ) {
-      return [[{ id: 4, name: "College Council" }], []];
+      return [[{ id: 4, organization_code: "CCS-SC", name: "College Council" }], []];
     }
     return [{ affectedRows: 1 }, []];
   });

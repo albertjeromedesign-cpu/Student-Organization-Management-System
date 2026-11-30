@@ -46,6 +46,21 @@ async function requireOrganizationActor(connection, organizationId, actorId) {
   }
 }
 
+async function requireActiveOrganizationMember(connection, organizationId, actorId) {
+  const [rows] = await connection.execute(
+    `SELECT om.membership_role
+     FROM organization_members om
+     INNER JOIN users u ON u.id = om.user_id
+     INNER JOIN organizations o ON o.id = om.organization_id
+     WHERE om.organization_id = ? AND om.user_id = ?
+       AND om.membership_status = 'active' AND u.account_status = 'active'
+       AND o.organization_status = 'active'
+     LIMIT 1`,
+    [organizationId, actorId]
+  );
+  if (!rows.length) throw new EventManagementError('Active organization membership is required.', 403);
+}
+
 async function requireOrganizationPublicRelationsOfficer(connection, organizationId, actorId, action) {
   const [rows] = await connection.execute(
     `SELECT om.position_title
@@ -65,11 +80,13 @@ async function requireOrganizationPublicRelationsOfficer(connection, organizatio
 
 async function requirePermission(connection, userId, permissionKey) {
   const keys = Array.isArray(permissionKey) ? permissionKey : [permissionKey];
-  const [rows] = await connection.execute(
-    `SELECT id FROM user_permissions WHERE user_id = ? AND permission_key IN (${keys.map(() => '?').join(',')}) LIMIT 1 FOR UPDATE`,
-    [userId, ...keys]
-  );
-  if (!rows.length) throw new EventManagementError('Your account does not have permission to perform this action.', 403);
+  for (const key of keys) {
+    const [rows] = await connection.execute(
+      'SELECT id FROM user_permissions WHERE user_id = ? AND permission_key = ? LIMIT 1 FOR UPDATE',
+      [userId, key]
+    );
+    if (!rows.length) throw new EventManagementError('Your account does not have permission to perform this action.', 403);
+  }
 }
 
 async function recordEventHistory(connection, {
@@ -212,7 +229,7 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
             e.registration_opens_at, e.registration_closes_at, e.capacity, e.waitlist_enabled,
             e.registration_required,
             e.status, e.updated_at,
-            e.publication_approved_at, event_document.document_id AS approved_proposal_document_id,
+            event_document.document_id AS approved_proposal_document_id,
             approved_document.original_filename AS approved_proposal_document_name,
             DATE_FORMAT(e.start_at, '%Y-%m-%d') AS calendar_date,
             DATE_FORMAT(e.end_at, '%Y-%m-%d') AS calendar_end_date,
@@ -236,7 +253,7 @@ async function getOrganizationEvent(organizationId, eventId) {
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
             e.registration_opens_at, e.registration_closes_at, e.capacity, e.waitlist_enabled,
             e.registration_required,
-            e.status, e.published_at, e.publication_approved_at, e.created_at, e.updated_at,
+            e.status, e.published_at, e.created_at, e.updated_at,
             CONCAT(u.first_name, ' ', u.last_name) AS creator_name,
             event_document.document_id AS approved_proposal_document_id,
             approved_document.original_filename AS approved_proposal_document_name,
@@ -263,19 +280,6 @@ async function getOrganizationEvent(organizationId, eventId) {
     [safeEventId, organizationId]
   );
   return { event: rows[0], collaborators, history };
-}
-
-async function getAvailableProposalDocuments(organizationId, membershipRole) {
-  const canSeeLeadershipDocuments = LEADERSHIP_ROLES.includes(membershipRole);
-  const [rows] = await pool.execute(
-    `SELECT d.id, d.original_filename, d.mime_type, d.file_size, d.visibility
-     FROM organization_documents d
-     WHERE d.organization_id = ? AND d.archived_at IS NULL
-       AND (d.visibility = 'organization' OR ? = 1)
-     ORDER BY d.updated_at DESC LIMIT 100`,
-    [organizationId, canSeeLeadershipDocuments ? 1 : 0]
-  );
-  return rows;
 }
 
 async function getEligibleEventDocuments(organizationId) {
@@ -305,6 +309,10 @@ async function saveOrganizationEvent({
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
+    await requirePermission(connection, actorId, [
+      'organization.event_view',
+      eventId ? 'organization.event_edit' : 'organization.event_create',
+    ]);
     await requireOrganizationPublicRelationsOfficer(
       connection,
       organizationId,
@@ -362,8 +370,7 @@ async function saveOrganizationEvent({
              start_at = ?, end_at = ?, registration_opens_at = ?, registration_closes_at = ?,
              capacity = ?, waitlist_enabled = ?, registration_required = ?,
              poster_path = COALESCE(?, poster_path),
-             status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP),
-             publication_approved_at = CURRENT_TIMESTAMP
+             status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP)
          WHERE id = ? AND organization_id = ? AND deleted_at IS NULL`,
         [
           values.title || null, values.summary || null, values.description || null, values.location || null, values.category,
@@ -383,8 +390,8 @@ async function saveOrganizationEvent({
         `INSERT INTO events
           (organization_id, created_by, title, slug, summary, description, location, category,
            start_at, end_at, registration_opens_at, registration_closes_at, capacity, waitlist_enabled,
-           registration_required, status, poster_path, published_at, publication_approved_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+           registration_required, status, poster_path, published_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, CURRENT_TIMESTAMP)`,
         [
           organizationId, actorId, values.title, slugFor(values.title), values.summary, values.description,
           values.location, values.category, toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
@@ -439,7 +446,7 @@ async function saveOrganizationEvent({
       );
     }
     await recordEventHistory(connection, {
-      eventId: savedEventId, organizationId, actorId, action: 'published_by_public_relations_officer',
+      eventId: savedEventId, organizationId, actorId, action: 'published',
       previousStatus, newStatus: 'published',
       comment: `Approved Event Document #${currentDocumentId} attached.`,
     });
@@ -482,6 +489,10 @@ async function saveOrganizationEventDraft({
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
+    await requirePermission(connection, actorId, [
+      'organization.event_view',
+      eventId ? 'organization.event_edit' : 'organization.event_create',
+    ]);
     await requireOrganizationPublicRelationsOfficer(
       connection,
       organizationId,
@@ -534,8 +545,8 @@ async function saveOrganizationEventDraft({
         `INSERT INTO events
           (organization_id, created_by, title, slug, summary, description, location, category,
            start_at, end_at, registration_opens_at, registration_closes_at, capacity,
-           waitlist_enabled, registration_required, status, poster_path, published_at, publication_approved_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL, NULL)`,
+           waitlist_enabled, registration_required, status, poster_path, published_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL)`,
         [
           organizationId, actorId, values.title || null, slugFor(values.title || 'event'), values.summary || null,
           values.description || null, values.location || null, values.category, toSqlDateTime(values.startAt),
@@ -604,7 +615,7 @@ async function deleteOrganizationEvent({ organizationId, eventId, actorId, ipAdd
       actorId,
       'delete draft events'
     );
-    await requirePermission(connection, actorId, 'organization.event_delete');
+    await requirePermission(connection, actorId, ['organization.event_view', 'organization.event_delete']);
     const [rows] = await connection.execute(
       `SELECT id, status FROM events
        WHERE id = ? AND organization_id = ? AND deleted_at IS NULL FOR UPDATE`,
@@ -643,191 +654,13 @@ async function getDocumentPath(storedFilename, originalFilename) {
   }
 }
 
-async function assertPublicationReviewer(executor, actorId, lock = false) {
-  const [rows] = await executor.execute(
-    `SELECT u.id
-     FROM users u
-     INNER JOIN user_roles ur ON ur.user_id = u.id
-     INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'system_admin'
-     INNER JOIN user_permissions up
-       ON up.user_id = u.id AND up.permission_key = 'system.event_publication_review'
-     WHERE u.id = ? AND u.account_status = 'active'
-     LIMIT 1 ${lock ? 'FOR UPDATE' : ''}`,
-    [actorId]
-  );
-  if (!rows.length) {
-    throw new EventManagementError('An active System Administrator with explicit event-publication review permission is required.', 403);
-  }
-}
-
-async function getEventPublicationQueue(actorId) {
-  await assertPublicationReviewer(pool, actorId);
-  const [rows] = await pool.execute(
-    `SELECT e.id, e.organization_id, e.title, e.summary, e.location, e.start_at, e.end_at,
-            e.updated_at, o.name AS organization_name,
-            d.original_filename AS approved_proposal_document_name,
-            (SELECT MAX(h.created_at) FROM event_review_history h
-             WHERE h.event_id = e.id AND h.action = 'submitted_for_publication') AS submitted_at
-     FROM events e
-     INNER JOIN organizations o ON o.id = e.organization_id
-     LEFT JOIN event_approved_proposal_documents event_document
-       ON event_document.event_id = e.id AND event_document.organization_id = e.organization_id
-     LEFT JOIN organization_documents d
-       ON d.id = event_document.document_id AND d.organization_id = event_document.organization_id
-      AND d.archived_at IS NULL
-     WHERE e.status = 'pending_approval' AND e.deleted_at IS NULL
-     ORDER BY submitted_at ASC, e.updated_at ASC, e.id ASC`
-  );
-  return rows;
-}
-
-async function getEventPublicationReview(actorId, eventId) {
-  await assertPublicationReviewer(pool, actorId);
-  eventId = positiveId(eventId, 'event');
-  const [rows] = await pool.execute(
-    `SELECT e.*, o.name AS organization_name, o.organization_code,
-            CONCAT(u.first_name, ' ', u.last_name) AS creator_name,
-            d.id AS approved_proposal_document_id, d.original_filename AS approved_proposal_document_name,
-            d.stored_filename AS approved_proposal_document_stored_filename,
-            d.mime_type AS approved_proposal_document_mime_type, d.file_size AS approved_proposal_document_file_size
-     FROM events e
-     INNER JOIN organizations o ON o.id = e.organization_id
-     LEFT JOIN users u ON u.id = e.created_by
-     LEFT JOIN event_approved_proposal_documents event_document
-       ON event_document.event_id = e.id AND event_document.organization_id = e.organization_id
-     LEFT JOIN organization_documents d
-       ON d.id = event_document.document_id AND d.organization_id = event_document.organization_id
-      AND d.archived_at IS NULL
-     WHERE e.id = ? AND e.status = 'pending_approval' AND e.deleted_at IS NULL
-     LIMIT 1`,
-    [eventId]
-  );
-  if (!rows.length) throw new EventManagementError('Pending event publication request not found.', 404);
-  const event = rows[0];
-  let documentAvailable = false;
-  if (
-    event.approved_proposal_document_id &&
-    ['application/pdf', 'image/png', 'image/jpeg'].includes(event.approved_proposal_document_mime_type) &&
-    event.approved_proposal_document_stored_filename
-  ) {
-    try {
-      await fs.access(await getDocumentPath(
-        event.approved_proposal_document_stored_filename,
-        event.approved_proposal_document_name
-      ));
-      documentAvailable = true;
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-  }
-  const [history] = await pool.execute(
-    `SELECT h.action, h.comment, h.previous_status, h.new_status, h.created_at,
-            CONCAT(actor.first_name, ' ', actor.last_name) AS actor_name
-     FROM event_review_history h
-     LEFT JOIN users actor ON actor.id = h.actor_user_id
-     WHERE h.event_id = ? AND h.organization_id = ?
-     ORDER BY h.created_at DESC LIMIT 50`,
-    [eventId, rows[0].organization_id]
-  );
-  return {
-    event: { ...event, approved_proposal_document_available: documentAvailable },
-    history,
-  };
-}
-
-async function getEventPublicationDocument(actorId, eventId) {
-  await assertPublicationReviewer(pool, actorId);
-  eventId = positiveId(eventId, 'event');
-  const [rows] = await pool.execute(
-    `SELECT d.original_filename, d.stored_filename, d.mime_type
-     FROM events e
-     INNER JOIN event_approved_proposal_documents event_document
-       ON event_document.event_id = e.id AND event_document.organization_id = e.organization_id
-     INNER JOIN organization_documents d
-       ON d.id = event_document.document_id AND d.organization_id = event_document.organization_id
-     WHERE e.id = ? AND e.status = 'pending_approval' AND e.deleted_at IS NULL
-       AND d.archived_at IS NULL
-     LIMIT 1`,
-    [eventId]
-  );
-  if (!rows.length) throw new EventManagementError('The pending event Approved Document was not found.', 404);
-  const filePath = await getDocumentPath(rows[0].stored_filename, rows[0].original_filename);
-  try {
-    await fs.access(filePath);
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      throw new EventManagementError('The linked Approved Event Document is unavailable.', 404);
-    }
-    throw error;
-  }
-  return { ...rows[0], filePath };
-}
-
-async function notifyPublicationReviewers(connection, event, eventId) {
-  const [reviewers] = await connection.execute(
-    `SELECT DISTINCT u.id
-     FROM users u
-     INNER JOIN user_roles ur ON ur.user_id = u.id
-     INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'system_admin'
-     INNER JOIN user_permissions up
-       ON up.user_id = u.id AND up.permission_key = 'system.event_publication_review'
-     WHERE u.account_status = 'active'`
-  );
-  for (const reviewer of reviewers) {
-    await createNotification({
-      userId: reviewer.id,
-      type: 'event_publication_submitted',
-      title: 'Event publication review requested',
-      message: `"${event.title}" from ${event.organization_name} is awaiting publication review.`,
-      targetType: 'event',
-      targetId: eventId,
-      destinationPath: `/admin/event-publications/${eventId}`,
-      dedupeKey: `event:${eventId}:publication-submitted:${event.historyId}:${reviewer.id}`,
-      connection,
-    });
-  }
-}
-
-async function notifyOrganizationReviewResult(connection, event, eventId, action, comment) {
-  const [users] = await connection.execute(
-    `SELECT DISTINCT u.id
-     FROM users u
-     LEFT JOIN organization_members om
-       ON om.user_id = u.id AND om.organization_id = ? AND om.membership_status = 'active'
-     LEFT JOIN user_permissions up
-       ON up.user_id = u.id AND up.permission_key IN ('organization.event_edit', 'organization.event_submit')
-     WHERE u.account_status = 'active'
-       AND (u.id = ? OR (om.id IS NOT NULL AND up.id IS NOT NULL))`,
-    [event.organization_id, event.created_by]
-  );
-  for (const user of users) {
-    await createNotification({
-      userId: user.id,
-      type: `event_publication_${action}`,
-      title: action === 'approved' ? 'Event publication approved' : 'Event returned for corrections',
-      message: action === 'approved'
-        ? `"${event.title}" has been approved and is now visible to students.`
-        : `"${event.title}" was returned for corrections: ${comment}`,
-      targetType: 'event',
-      targetId: eventId,
-      destinationPath: `/organizations/${event.organization_id}/events/${eventId}`,
-      dedupeKey: `event:${eventId}:publication-${action}:${event.historyId}:${user.id}`,
-      connection,
-    });
-  }
-}
-
 async function submitOrganizationEvent({ organizationId, eventId, actorId, ipAddress }) {
   eventId = positiveId(eventId, 'event');
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    await requireOrganizationPublicRelationsOfficer(
-      connection,
-      organizationId,
-      actorId,
-      'publish events'
-    );
+    await requireActiveOrganizationMember(connection, organizationId, actorId);
+    await requirePermission(connection, actorId, ['organization.event_view', 'organization.event_submit']);
     const [rows] = await connection.execute(
       `SELECT e.id, e.title, e.summary, e.description, e.location, e.start_at, e.end_at,
               e.status, o.name AS organization_name
@@ -847,7 +680,7 @@ async function submitOrganizationEvent({ organizationId, eventId, actorId, ipAdd
     });
     const newStatus = getEventTransition(event.status, 'submit');
     if (newStatus !== 'published') {
-      throw new EventManagementError('Only a draft or returned event can be published this way.', 409);
+      throw new EventManagementError('Only a draft event can be published directly.', 409);
     }
     const [documents] = await connection.execute(
       `SELECT d.id, d.stored_filename, d.original_filename, d.mime_type
@@ -882,13 +715,12 @@ async function submitOrganizationEvent({ organizationId, eventId, actorId, ipAdd
       throw error;
     }
     await connection.execute(
-      `UPDATE events SET status = 'published', published_at = CURRENT_TIMESTAMP,
-           publication_approved_at = CURRENT_TIMESTAMP
+      `UPDATE events SET status = 'published', published_at = CURRENT_TIMESTAMP
        WHERE id = ? AND organization_id = ? AND deleted_at IS NULL`,
       [eventId, organizationId]
     );
     const [historyResult] = await recordEventHistory(connection, {
-      eventId, organizationId, actorId, action: 'published_by_public_relations_officer',
+      eventId, organizationId, actorId, action: 'published',
       previousStatus: event.status, newStatus, comment: `Approved Event Document #${documents[0].id} attached.`,
     });
     event.historyId = historyResult.insertId;
@@ -916,122 +748,13 @@ async function submitOrganizationEvent({ organizationId, eventId, actorId, ipAdd
   }
 }
 
-async function transitionEventPublication({ eventId, actorId, action, comment, ipAddress }) {
-  eventId = positiveId(eventId, 'event');
-  if (!['approve', 'return'].includes(action)) {
-    throw new EventManagementError('Choose an approve or return action.');
-  }
-  const normalizedComment = typeof comment === 'string' ? comment.trim() : '';
-  if (action === 'return' && (!normalizedComment || normalizedComment.length > 1000)) {
-    throw new EventManagementError('Provide a return reason of no more than 1,000 characters.');
-  }
-  if (normalizedComment.length > 1000) {
-    throw new EventManagementError('Review notes must be no more than 1,000 characters.');
-  }
-
-  const connection = await pool.getConnection();
-  try {
-    await connection.beginTransaction();
-    await assertPublicationReviewer(connection, actorId, true);
-    const [rows] = await connection.execute(
-      `SELECT e.id, e.organization_id, e.title, e.summary, e.description, e.location,
-              e.start_at, e.end_at, e.status, e.created_by,
-              o.name AS organization_name, d.id AS document_id,
-              d.stored_filename, d.original_filename, d.mime_type
-       FROM events e
-       INNER JOIN organizations o ON o.id = e.organization_id
-       LEFT JOIN event_approved_proposal_documents event_document
-         ON event_document.event_id = e.id AND event_document.organization_id = e.organization_id
-       LEFT JOIN organization_documents d
-         ON d.id = event_document.document_id AND d.organization_id = event_document.organization_id
-        AND d.archived_at IS NULL
-       WHERE e.id = ? AND e.status = 'pending_approval' AND e.deleted_at IS NULL
-       FOR UPDATE`,
-      [eventId]
-    );
-    if (!rows.length) throw new EventManagementError('Pending event publication request not found.', 404);
-    const event = rows[0];
-    const newStatus = getEventTransition(event.status, action);
-    if (!newStatus) throw new EventManagementError('This event cannot transition to the requested status.', 409);
-    if (action === 'approve') {
-      assertCompleteEventDetails({
-        title: event.title,
-        summary: event.summary,
-        description: event.description,
-        location: event.location,
-        startAt: event.start_at,
-        endAt: event.end_at,
-      });
-      if (!event.document_id || !event.stored_filename || !['application/pdf', 'image/png', 'image/jpeg'].includes(event.mime_type)) {
-        throw new EventManagementError('A valid Approved Event Document is required before this event can be approved.', 409);
-      }
-      try {
-        await fs.access(await getDocumentPath(event.stored_filename, event.original_filename));
-      } catch (error) {
-        if (error.code === 'ENOENT') {
-          throw new EventManagementError('The linked Approved Event Document file is missing; the organization must upload it again.', 409);
-        }
-        throw error;
-      }
-    }
-    if (action === 'approve') {
-      await connection.execute(
-        `UPDATE events SET status = 'published', published_at = CURRENT_TIMESTAMP,
-             publication_approved_at = CURRENT_TIMESTAMP
-         WHERE id = ? AND status = 'pending_approval' AND deleted_at IS NULL`,
-        [eventId]
-      );
-    } else {
-      await connection.execute(
-        `UPDATE events SET status = 'rejected', publication_approved_at = NULL
-         WHERE id = ? AND status = 'pending_approval' AND deleted_at IS NULL`,
-        [eventId]
-      );
-    }
-    const historyAction = action === 'approve' ? 'publication_approved' : 'publication_returned';
-    const [historyResult] = await recordEventHistory(connection, {
-      eventId, organizationId: event.organization_id, actorId, action: historyAction,
-      previousStatus: event.status, newStatus, comment: normalizedComment || null,
-    });
-    event.historyId = historyResult.insertId;
-    await notifyOrganizationReviewResult(connection, event, eventId, action === 'approve' ? 'approved' : 'returned', normalizedComment);
-    if (action === 'approve') {
-      await notifyOrganizationFollowers({
-        organizationId: event.organization_id,
-        contentType: 'event',
-        contentId: eventId,
-        contentTitle: event.title,
-        destinationPath: `/student/activities/${eventId}`,
-        connection,
-      });
-    }
-    await logAuditEvent({
-      actorUserId: actorId,
-      action: `admin.event_publication.${action === 'approve' ? 'approved' : 'returned'}`,
-      targetType: 'event', targetId: eventId,
-      details: {
-        organizationId: event.organization_id, previousStatus: event.status,
-        newStatus, comment: normalizedComment || null,
-      },
-      ipAddress, connection,
-    });
-    await connection.commit();
-    return { eventId, status: newStatus };
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
-  }
-}
-
 async function cancelOrganizationEvent({ organizationId, eventId, actorId, ipAddress }) {
   eventId = positiveId(eventId, 'event');
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
     await requireOrganizationActor(connection, organizationId, actorId);
-    await requirePermission(connection, actorId, 'organization.event_cancel');
+    await requirePermission(connection, actorId, ['organization.event_view', 'organization.event_cancel']);
     const [rows] = await connection.execute(
       `SELECT id, title, status FROM events
        WHERE id = ? AND organization_id = ? AND deleted_at IS NULL FOR UPDATE`,
@@ -1087,15 +810,10 @@ module.exports = {
   listOrganizationEvents,
   getOrganizationEvent,
   getEventCollaborators,
-  getAvailableProposalDocuments,
   getEligibleEventDocuments,
   saveOrganizationEvent,
   saveOrganizationEventDraft,
   deleteOrganizationEvent,
   submitOrganizationEvent,
-  getEventPublicationQueue,
-  getEventPublicationReview,
-  getEventPublicationDocument,
-  transitionEventPublication,
   cancelOrganizationEvent,
 };

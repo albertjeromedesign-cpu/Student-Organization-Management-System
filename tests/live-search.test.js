@@ -10,6 +10,7 @@ test('shared live search debounces combined filters and intercepts pagination', 
   const timers = [];
   const requests = [];
   const historyUpdates = [];
+  const pageSizeInput = { value: '12' };
   const input = {
     name: 'keyword',
     value: 'council',
@@ -40,7 +41,7 @@ test('shared live search debounces combined filters and intercepts pagination', 
     replaceWith(replacement) { currentTarget = replacement; },
   };
   const form = {
-    action: 'https://example.test/organizations/7/members',
+    action: 'https://example.test/organizations/7/events/19/registrations',
     dataset: { liveSearchTarget: '#results' },
     addEventListener(type, callback) {
       formHandlers[type] = callback;
@@ -51,7 +52,7 @@ test('shared live search debounces combined filters and intercepts pagination', 
       return [];
     },
     querySelector(selector) {
-      if (selector === '[data-adaptive-page-size-input]') return { value: '12' };
+      if (selector === '[data-adaptive-page-size-input]') return pageSizeInput;
       if (selector === '[data-live-search-status]') return { textContent: '' };
       return null;
     },
@@ -79,14 +80,21 @@ test('shared live search debounces combined filters and intercepts pagination', 
     },
     addEventListener() {},
     history: {
-      replaceState(_state, _title, url) { historyUpdates.push({ type: 'replace', url }); },
-      pushState(_state, _title, url) { historyUpdates.push({ type: 'push', url }); },
+      replaceState(_state, _title, url) {
+        historyUpdates.push({ type: 'replace', url });
+        window.location.href = String(url);
+      },
+      pushState(_state, _title, url) {
+        historyUpdates.push({ type: 'push', url });
+        window.location.href = String(url);
+      },
     },
   };
   class FormDataMock {
     forEach(callback) {
       callback(input.value, input.name);
       callback(filter.value, filter.name);
+      callback(pageSizeInput.value, 'pageSize');
     }
   }
   class DOMParserMock {
@@ -130,7 +138,7 @@ test('shared live search debounces combined filters and intercepts pagination', 
   assert.equal(historyUpdates.at(-1).type, 'replace');
 
   const pageLink = {
-    href: 'https://example.test/organizations/7/members?page=2&keyword=council&status=active',
+    href: 'https://example.test/organizations/7/events/19/registrations?page=2&keyword=council&status=active',
     closest(selector) { return selector === 'a[data-live-search-page]' ? this : null; },
   };
   const clickEvent = {
@@ -145,4 +153,38 @@ test('shared live search debounces combined filters and intercepts pagination', 
   assert.equal(requests[1].searchParams.get('page'), '2');
   assert.equal(requests[1].searchParams.get('pageSize'), '12');
   assert.equal(historyUpdates.at(-1).type, 'push');
+
+  form.dataset.adaptivePaginationUrl = 'https://example.test/organizations/7/events/19/registrations?page=2&keyword=council&status=active&pageSize=12';
+  let submitPrevented = false;
+  formHandlers.submit({
+    preventDefault() { submitPrevented = true; },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(submitPrevented, true);
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].searchParams.get('page'), '2');
+  assert.equal(requests[2].searchParams.get('pageSize'), '12');
+  assert.equal(historyUpdates.at(-1).type, 'replace');
+  assert.equal(form.dataset.adaptivePaginationUrl, undefined);
+
+  const previousLink = {
+    href: 'https://example.test/organizations/7/events/19/registrations?page=1&keyword=council&status=active',
+    closest(selector) { return selector === 'a[data-live-search-page]' ? this : null; },
+  };
+  documentHandlers.click.forEach((handler) => handler({
+    target: previousLink,
+    preventDefault() {},
+  }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(requests.length, 4);
+  assert.equal(requests[3].searchParams.get('page'), '1');
+  assert.equal(historyUpdates.at(-1).type, 'push');
+
+  input.value = 'updated council';
+  formHandlers.input({ target: input });
+  await timers.at(-1).callback();
+  assert.equal(requests.length, 5);
+  assert.equal(requests[4].searchParams.get('page'), null);
+  assert.equal(requests[4].searchParams.get('keyword'), 'updated council');
+  assert.equal(historyUpdates.at(-1).type, 'replace');
 });

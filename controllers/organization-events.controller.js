@@ -6,7 +6,7 @@ const { randomUUID } = require('crypto');
 const { loadConfig } = require('../config/env');
 const { multipartCsrfProtection } = require('../middleware/csrf');
 const {
-  validateProposal,
+  validateEvent,
   EVENT_CATEGORIES,
   normalizeEventCategory,
 } = require('../utils/organization-validation');
@@ -28,7 +28,6 @@ const {
   shiftCalendarMonth,
   startOfCalendarWeek,
 } = require('../utils/calendar');
-const { isMinutesUploadPosition } = require('../services/organization-workspace-modules.service');
 const { listActiveOrganizations } = require('../services/organization.service');
 const {
   getEventRegistrationPage,
@@ -84,8 +83,15 @@ function baseLocals(req) {
   const permissions = new Set(req.currentUser.permissions || []);
   const membershipRole = req.currentMembership.membership_role;
   const positionTitle = req.currentMembership.position_title;
-  const hasMeetingOfficerAccess = ['officer', 'president'].includes(membershipRole)
-    || (typeof positionTitle === 'string' && positionTitle.trim().length > 0);
+  const canViewEvents = permissions.has('organization.event_view');
+  const canCreateEvent = canViewEvents
+    && permissions.has('organization.event_create')
+    && isPublicRelationsOfficer(positionTitle);
+  const canEditEvent = canViewEvents
+    && permissions.has('organization.event_edit')
+    && isPublicRelationsOfficer(positionTitle);
+  const canViewDocuments = permissions.has('organization.document_view');
+  const canViewMinutes = permissions.has('organization.minutes_view');
   return {
     organization: req.currentOrganization,
     membership: req.currentMembership,
@@ -94,27 +100,22 @@ function baseLocals(req) {
     activeNav: resolveActiveNav(req.originalUrl),
     extraStyles: ['/css/organization.css'],
     canManageMembers: membershipRole === 'president' && permissions.has('organization.membership_manage'),
-    canViewActivities: permissions.has('organization.activity_view'),
-    canViewEvents: permissions.has('organization.event_view'),
+    canViewEvents,
     canManageRegistrations: permissions.has('organization.event_view'),
-    canViewDocuments: ['officer', 'president', 'vice_president', 'secretary', 'treasurer'].includes(membershipRole)
-      || permissions.has('organization.document_view'),
-    canManageDocuments: ['officer', 'president'].includes(membershipRole) && permissions.has('organization.document_manage'),
-    canViewMinutes: hasMeetingOfficerAccess || permissions.has('organization.minutes_view'),
-    canManageMinutes: isMinutesUploadPosition(positionTitle) || permissions.has('organization.minutes_manage'),
-    canCreateEvent: isPublicRelationsOfficer(positionTitle),
-    canEditEvent: isPublicRelationsOfficer(positionTitle),
-    canManageEvaluationResponses: canManageEvaluationResponses(req),
-    canDeleteEvent: isPublicRelationsOfficer(positionTitle)
+    canViewDocuments,
+    canManageDocuments: ['officer', 'president'].includes(membershipRole)
+      && canViewDocuments && permissions.has('organization.document_manage'),
+    canViewMinutes,
+    canManageMinutes: canViewMinutes && permissions.has('organization.minutes_manage'),
+    canCreateEvent,
+    canEditEvent,
+    canDeleteEvent: canViewEvents && isPublicRelationsOfficer(positionTitle)
       && permissions.has('organization.event_delete'),
-    canSubmitEvent: isPublicRelationsOfficer(positionTitle),
-    canCancelEvent: permissions.has('organization.event_cancel'),
+    canSubmitEvent: canViewEvents && permissions.has('organization.event_submit'),
+    canCancelEvent: canViewEvents
+      && permissions.has('organization.event_cancel')
+      && ['officer', 'president'].includes(membershipRole),
   };
-}
-
-function canManageEvaluationResponses(req) {
-  return isPublicRelationsOfficer(req.currentMembership?.position_title)
-    && (req.currentUser?.permissions || []).includes('organization.event_edit');
 }
 
 function setFlash(req, type, message) {
@@ -157,17 +158,8 @@ function eventFormValues(event) {
   };
 }
 
-function validationValues(input) {
-  return {
-    ...input,
-    expectedParticipants: '',
-    objectives: '',
-    requirements: '',
-  };
-}
-
 function validatedEvent(input) {
-  const result = validateProposal(validationValues(input));
+  const result = validateEvent(input);
   const registrationRequired = input.registrationRequired === undefined
     ? '1'
     : input.registrationRequired;
@@ -275,15 +267,18 @@ function withEventUploads(handler) {
             ? 'The event poster exceeds its file size limit.'
             : 'Choose only one event poster.';
         }
-        if (uploadError instanceof EventManagementError || uploadError instanceof multer.MulterError) {
-          return renderEventUploadError(req, res, uploadError, next);
-        }
-        return next(uploadError);
       }
       multipartCsrfProtection(req, res, async (csrfError) => {
         if (csrfError) {
           await Promise.all(Object.values(uploadedFiles(req)).filter(Boolean).map((file) => removeTemporaryUpload(file.path)));
           return next(csrfError);
+        }
+        res.locals.csrfToken = req.csrfToken();
+        if (uploadError) {
+          if (uploadError instanceof EventManagementError || uploadError instanceof multer.MulterError) {
+            return renderEventUploadError(req, res, uploadError, next);
+          }
+          return next(uploadError);
         }
         return Promise.resolve(handler(req, res, next)).catch(next);
       });
@@ -293,7 +288,8 @@ function withEventUploads(handler) {
 
 async function showEvents(req, res, next) {
   try {
-    const canEditEvents = isPublicRelationsOfficer(req.currentMembership.position_title);
+    const locals = baseLocals(req);
+    const canEditEvents = locals.canCreateEvent || locals.canEditEvent;
     const eventPage = req.query.section === 'drafts' ? 'drafts' : 'all';
     const [listedEvents, eligibleEventDocuments, activeOrganizations] = await Promise.all([
       listOrganizationEvents(
@@ -304,7 +300,6 @@ async function showEvents(req, res, next) {
       canEditEvents ? getEligibleEventDocuments(req.currentOrganization.id) : [],
       listActiveOrganizations(),
     ]);
-    const locals = baseLocals(req);
     const events = listedEvents.map((event) => ({
       ...event,
       formValues: eventFormValues(event),
@@ -437,7 +432,9 @@ async function showCalendar(req, res, next) {
     )).flat();
     const events = [...new Map(rawEvents.map((event) => [String(event.id), event])).values()]
       .map((event) => ({ ...event, formValues: eventFormValues(event) }));
-    const eligibleEventDocuments = isPublicRelationsOfficer(req.currentMembership.position_title)
+    const locals = baseLocals(req);
+    const canEditEvents = locals.canCreateEvent || locals.canEditEvent;
+    const eligibleEventDocuments = canEditEvents
       ? await getEligibleEventDocuments(req.currentOrganization.id)
       : [];
     const monthStart = `${month}-01`;
@@ -465,7 +462,6 @@ async function showCalendar(req, res, next) {
     const calendarCells = view === 'week'
       ? buildCalendarWeekCells(weekStart, calendarItems)
       : buildCalendarCells(month, calendarItems);
-    const locals = baseLocals(req);
     return res.renderPage('organization/calendar', {
       ...locals,
       events,
@@ -541,12 +537,12 @@ async function renderEventDetail(req, res, result, {
   errors = {},
   openEditModal = false,
 } = {}) {
-  const canEditEvents = isPublicRelationsOfficer(req.currentMembership.position_title);
+  const locals = baseLocals(req);
+  const canEditEvents = locals.canCreateEvent || locals.canEditEvent;
   const eligibleEventDocuments = canEditEvents
     ? await getEligibleEventDocuments(req.currentOrganization.id)
     : [];
   const activeOrganizations = await listActiveOrganizations();
-  const locals = baseLocals(req);
   return res.status(status).renderPage('organization/event-detail', {
     ...locals,
     ...result,
@@ -561,9 +557,6 @@ async function renderEventDetail(req, res, result, {
     extraScripts: [
       ...(canEditEvents
         ? ['/js/calendar-event-modal.js', '/js/event-poster-preview.js', '/js/event-document-selector.js', '/js/event-collaboration.js']
-        : []),
-      ...(locals.canManageEvaluationResponses && result.event.status === 'completed'
-        ? ['/js/event-evaluation-responses.js']
         : []),
     ],
     pageTitle: `${result.event.title || 'Untitled draft'} | ${req.currentOrganization.name}`,
@@ -750,7 +743,6 @@ async function processCancelEvent(req, res, next) {
 }
 
 module.exports = {
-  canManageEvaluationResponses,
   showEvents,
   showRegistrations,
   exportRegistrations,

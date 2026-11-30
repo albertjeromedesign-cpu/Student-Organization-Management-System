@@ -85,13 +85,15 @@
         </div>
       </header>
       <% if (canManagePermissions) { %>
-        <form action="/admin/users/<%= user.id %>/permissions" method="POST" class="stack">
+        <form action="/admin/users/<%= user.id %>/permissions" method="POST" class="stack" data-permission-assignment-form>
           <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+          <p class="form-alert form-alert--danger" role="alert" data-permission-dependency-error hidden></p>
           <fieldset class="admin-permission-list">
             <legend class="section-heading">Supported permissions</legend>
             <% allPermissions.forEach(function(permission) { %>
+              <% const dependencies = (locals.permissionDependencies || {})[permission] || []; %>
               <label class="admin-permission-list__item">
-                <input type="checkbox" name="permissions" value="<%= permission %>" <%= userPermissions.includes(permission) ? 'checked' : '' %>>
+                <input type="checkbox" name="permissions" value="<%= permission %>" data-requires-permissions="<%= dependencies.join(',') %>" <%= userPermissions.includes(permission) ? 'checked' : '' %>>
                 <span>
                   <strong><%= permissionDetails[permission].label %></strong>
                   <small><%= permission %> · <%= permissionDetails[permission].description %></small>

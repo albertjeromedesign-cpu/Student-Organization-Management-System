@@ -19,8 +19,6 @@
   const registrationProgress = capacity > 0
     ? Math.min(100, Math.round((registeredCount / capacity) * 100))
     : 0;
-  const feedbackEntries = Array.isArray(locals.eventFeedback) ? locals.eventFeedback : [];
-  const userFeedback = feedbackEntries.find((feedback) => feedback.isOwnFeedback) || null;
 %>
 <div class="workspace-page public-event-detail">
   <header class="public-event-detail__header">
@@ -93,59 +91,6 @@
         <span class="status-badge status-badge--<%= eventStatus.badge %>"><%= eventStatus.label %></span>
       </section>
 
-      <section id="event-feedback" class="public-event-detail__feedback bento-card" aria-labelledby="event-feedback-heading">
-        <div class="public-event-detail__feedback-header">
-          <div>
-            <h2 id="event-feedback-heading">Event Feedback</h2>
-            <p>Registered participants can share their experience with this activity.</p>
-          </div>
-        </div>
-
-        <% if (locals.currentUser) { %>
-          <div
-            class="public-event-detail__evaluation"
-            data-event-evaluation
-            data-evaluation-url="/student/activities/<%= event.id %>/evaluation"
-            data-submit-url="/student/activities/<%= event.id %>/evaluation"
-            data-csrf-token="<%= csrfToken %>"
-          >
-            <p class="public-event-detail__evaluation-status" role="status" aria-live="polite" data-evaluation-status>
-              Loading evaluation form…
-            </p>
-            <noscript>
-              <p class="public-event-detail__feedback-notice">Enable JavaScript to load and submit the event evaluation.</p>
-            </noscript>
-          </div>
-        <% } else { %>
-          <p class="public-event-detail__feedback-notice">Only registered participants can rate and review this event.</p>
-          <a class="text-link" href="/login?returnTo=<%= encodeURIComponent(`/student/activities/${event.id}#event-feedback`) %>">Sign in to continue</a>
-        <% } %>
-
-        <% if (feedbackEntries.length) { %>
-          <ol class="public-event-detail__feedback-list">
-            <% feedbackEntries.forEach(function(feedback) { %>
-              <li class="public-event-detail__feedback-entry">
-                <header class="public-event-detail__feedback-entry-header">
-                  <div>
-                    <strong><%= feedback.participantName %></strong>
-                    <% if (feedback.isOwnFeedback) { %><span class="caption">Your feedback</span><% } %>
-                  </div>
-                  <div class="public-event-detail__feedback-rating" aria-label="<%= feedback.rating %> out of 5 stars">
-                    <span aria-hidden="true"><%= '★'.repeat(feedback.rating) %><%= '☆'.repeat(5 - feedback.rating) %></span>
-                  </div>
-                  <time class="caption" datetime="<%= new Date(feedback.createdAt).toISOString() %>"><%= new Date(feedback.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) %></time>
-                </header>
-                <p><%= feedback.reviewText %></p>
-              </li>
-            <% }) %>
-          </ol>
-        <% } else { %>
-          <div class="public-event-detail__feedback-empty">
-            <p>No feedback has been shared yet.</p>
-            <span>Participant feedback will appear here after it is submitted.</span>
-          </div>
-        <% } %>
-      </section>
     </div>
 
     <aside class="public-event-detail__registration bento-card" aria-labelledby="event-registration-heading">
@@ -264,5 +209,4 @@
     </aside>
   </div>
 </div>
-<script src="/js/event-evaluation.js" defer></script>
 <script src="/js/event-interest.js" defer></script>

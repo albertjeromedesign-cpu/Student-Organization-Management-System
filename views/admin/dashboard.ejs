@@ -3,18 +3,19 @@
     <div>
       <p class="eyebrow">System Administrator</p>
       <h1 class="page-title">Dashboard</h1>
+      <p>Manage system resources, organizations, and administrative settings.</p>
     </div>
   </header>
 
-  <section class="panel">
+  <section class="panel page-admin-dashboard__snapshot" aria-labelledby="admin-dashboard-snapshot-heading">
     <div class="section-heading-row">
       <div>
         <p class="eyebrow">Overview</p>
-        <h2 class="card-title">System snapshot</h2>
+        <h2 class="card-title" id="admin-dashboard-snapshot-heading">System snapshot</h2>
       </div>
     </div>
 
-    <div class="detail-grid">
+    <dl class="detail-grid">
       <div data-magic-bento-card>
         <dt>Total users</dt>
         <dd><%= stats.userCount %></dd>
@@ -27,8 +28,16 @@
         <dt>Active organizations</dt>
         <dd><%= stats.activeOrg %></dd>
       </div>
-    </div>
+    </dl>
+  </section>
 
+  <section class="panel page-admin-dashboard__quick-actions" aria-labelledby="admin-dashboard-actions-heading">
+    <div class="section-heading-row">
+      <div>
+        <p class="eyebrow">Quick Actions</p>
+        <h2 class="card-title" id="admin-dashboard-actions-heading">Manage system resources</h2>
+      </div>
+    </div>
     <div class="form-actions form-actions--admin-overview">
       <% if (canViewUserAdministration) { %>
         <a href="/admin/users" class="button button--primary">User Management</a>

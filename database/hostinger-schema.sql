@@ -246,31 +246,6 @@ CREATE TABLE IF NOT EXISTS `user_permissions` (
   CONSTRAINT `fk_user_permissions_grantor` FOREIGN KEY (`granted_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `proposal_category_workflows` (
-  `category` VARCHAR(100) NOT NULL PRIMARY KEY,
-  `review_permission_key` VARCHAR(100) NOT NULL,
-  `final_approval_permission_key` VARCHAR(100) NOT NULL DEFAULT 'organization.proposal_approve',
-  `finance_review_required` TINYINT(1) NOT NULL DEFAULT 0,
-  `decision_record_required` TINYINT(1) NOT NULL DEFAULT 0,
-  `saso_review_required` TINYINT(1) NOT NULL DEFAULT 1,
-  `ssc_request_authority_required` TINYINT(1) NOT NULL DEFAULT 0,
-  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
-  `updated_by` BIGINT NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX `idx_proposal_workflow_permission` (`review_permission_key`, `is_active`),
-  CONSTRAINT `fk_proposal_workflow_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-INSERT IGNORE INTO `proposal_category_workflows`
-  (`category`, `review_permission_key`, `finance_review_required`, `decision_record_required`)
-VALUES
-  ('General', 'organization.proposal_review', 0, 1),
-  ('Internal Activity', 'organization.proposal_review_internal', 0, 1),
-  ('External Partnership', 'organization.proposal_review_external', 0, 1),
-  ('Inter-Organization Activity', 'organization.proposal_review_external', 0, 1),
-  ('Budget Request', 'organization.proposal_review_finance', 1, 1);
-
 -- 7. Audit logs table (security and authorization events)
 CREATE TABLE IF NOT EXISTS `audit_logs` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -318,7 +293,6 @@ CREATE TABLE IF NOT EXISTS `organization_meeting_minutes` (
 CREATE TABLE IF NOT EXISTS `events` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
   `organization_id` INT NOT NULL,
-  `proposal_id` BIGINT NULL,
   `created_by` BIGINT NULL,
   `deleted_at` TIMESTAMP NULL DEFAULT NULL,
   `title` VARCHAR(255) NULL,
@@ -335,9 +309,8 @@ CREATE TABLE IF NOT EXISTS `events` (
   `capacity` INT NULL DEFAULT NULL,
   `waitlist_enabled` TINYINT(1) NOT NULL DEFAULT 1,
   `registration_required` TINYINT(1) NOT NULL DEFAULT 1,
-  `status` ENUM('draft', 'pending_approval', 'published', 'rejected', 'cancelled', 'completed') NOT NULL DEFAULT 'draft',
+  `status` ENUM('draft', 'published', 'cancelled', 'completed') NOT NULL DEFAULT 'draft',
   `published_at` TIMESTAMP NULL DEFAULT NULL,
-  `publication_approved_at` TIMESTAMP NULL DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX `idx_events_status` (`status`),
@@ -345,7 +318,6 @@ CREATE TABLE IF NOT EXISTS `events` (
   INDEX `idx_events_start_at` (`start_at`),
   INDEX `idx_events_org` (`organization_id`),
   UNIQUE KEY `uq_events_id_org` (`id`, `organization_id`),
-  INDEX `idx_events_proposal_id` (`proposal_id`),
   INDEX `idx_events_category` (`category`),
   INDEX `idx_events_slug` (`slug`),
   CONSTRAINT `fk_events_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
@@ -361,106 +333,6 @@ CREATE TABLE IF NOT EXISTS `event_collaborators` (
   INDEX `idx_event_collaborators_org` (`organization_id`, `event_id`),
   CONSTRAINT `fk_event_collaborators_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_event_collaborators_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `event_evaluation_forms` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `event_id` BIGINT NOT NULL,
-  `created_by` BIGINT NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY `uq_event_evaluation_form_event` (`event_id`),
-  UNIQUE KEY `uq_event_evaluation_form_event_id` (`event_id`, `id`),
-  CONSTRAINT `fk_event_evaluation_forms_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_event_evaluation_forms_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `event_evaluation_form_versions` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `form_id` BIGINT NOT NULL,
-  `version_number` INT UNSIGNED NOT NULL,
-  `title` VARCHAR(255) NOT NULL DEFAULT 'Event Evaluation',
-  `description` TEXT NULL,
-  `status` ENUM('draft', 'published') NOT NULL DEFAULT 'draft',
-  `created_by` BIGINT NULL,
-  `published_by` BIGINT NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `published_at` TIMESTAMP NULL DEFAULT NULL,
-  UNIQUE KEY `uq_event_evaluation_form_version_number` (`form_id`, `version_number`),
-  UNIQUE KEY `uq_event_evaluation_form_version_id` (`form_id`, `id`),
-  INDEX `idx_event_evaluation_form_version_status` (`form_id`, `status`, `version_number`),
-  CONSTRAINT `chk_event_evaluation_form_version_number` CHECK (`version_number` > 0),
-  CONSTRAINT `chk_event_evaluation_form_version_published` CHECK (
-    (`status` = 'draft' AND `published_at` IS NULL)
-    OR (`status` = 'published' AND `published_at` IS NOT NULL)
-  ),
-  CONSTRAINT `fk_event_evaluation_form_versions_form` FOREIGN KEY (`form_id`) REFERENCES `event_evaluation_forms` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_event_evaluation_form_versions_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_event_evaluation_form_versions_publisher` FOREIGN KEY (`published_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `event_evaluation_questions` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `form_version_id` BIGINT NOT NULL,
-  `legacy_field` ENUM('overall_rating', 'written_comment') NULL,
-  `question_type` ENUM(
-    'star_rating',
-    'linear_scale',
-    'multiple_choice',
-    'checkboxes',
-    'short_answer',
-    'paragraph',
-    'yes_no',
-    'dropdown'
-  ) NOT NULL,
-  `question_text` TEXT NOT NULL,
-  `question_description` TEXT NULL,
-  `is_required` TINYINT(1) NOT NULL DEFAULT 0,
-  `sort_order` INT UNSIGNED NOT NULL,
-  `scale_min` INT NULL,
-  `scale_max` INT NULL,
-  `scale_min_label` VARCHAR(100) NULL,
-  `scale_max_label` VARCHAR(100) NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY `uq_event_evaluation_question_order` (`form_version_id`, `sort_order`),
-  UNIQUE KEY `uq_event_evaluation_question_version_id` (`form_version_id`, `id`),
-  UNIQUE KEY `uq_event_evaluation_question_legacy_field` (`form_version_id`, `legacy_field`),
-  INDEX `idx_event_evaluation_questions_version` (`form_version_id`),
-  CONSTRAINT `chk_event_evaluation_question_required` CHECK (`is_required` IN (0, 1)),
-  CONSTRAINT `chk_event_evaluation_question_scale` CHECK (
-    (
-      `question_type` IN ('star_rating', 'linear_scale')
-      AND `scale_min` IS NOT NULL
-      AND `scale_max` IS NOT NULL
-      AND `scale_max` > `scale_min`
-    )
-    OR (
-      `question_type` NOT IN ('star_rating', 'linear_scale')
-      AND `scale_min` IS NULL
-      AND `scale_max` IS NULL
-      AND `scale_min_label` IS NULL
-      AND `scale_max_label` IS NULL
-    )
-  ),
-  CONSTRAINT `chk_event_evaluation_question_legacy_field` CHECK (
-    `legacy_field` IS NULL
-    OR (`legacy_field` = 'overall_rating' AND `question_type` = 'star_rating')
-    OR (`legacy_field` = 'written_comment' AND `question_type` = 'paragraph')
-  ),
-  CONSTRAINT `fk_event_evaluation_questions_version` FOREIGN KEY (`form_version_id`) REFERENCES `event_evaluation_form_versions` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `event_evaluation_question_options` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `question_id` BIGINT NOT NULL,
-  `option_value` VARCHAR(255) NOT NULL,
-  `option_label` VARCHAR(255) NOT NULL,
-  `sort_order` INT UNSIGNED NOT NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY `uq_event_evaluation_question_option_value` (`question_id`, `option_value`),
-  UNIQUE KEY `uq_event_evaluation_question_option_order` (`question_id`, `sort_order`),
-  UNIQUE KEY `uq_event_evaluation_question_option_id` (`question_id`, `id`),
-  CONSTRAINT `fk_event_evaluation_question_options_question` FOREIGN KEY (`question_id`) REFERENCES `event_evaluation_questions` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `event_review_history` (
@@ -508,71 +380,6 @@ CREATE TABLE IF NOT EXISTS `event_interests` (
   INDEX `idx_event_interests_user` (`user_id`),
   CONSTRAINT `fk_event_interests_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_event_interests_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- 9a. Public feedback submitted by registered participants after an event completes.
-CREATE TABLE IF NOT EXISTS `event_feedback` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `event_id` BIGINT NOT NULL,
-  `user_id` BIGINT NOT NULL,
-  `evaluation_form_id` BIGINT NULL,
-  `evaluation_form_version_id` BIGINT NULL,
-  `rating` TINYINT UNSIGNED NOT NULL,
-  `review_text` TEXT NOT NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY `uq_event_feedback_event_user` (`event_id`, `user_id`),
-  UNIQUE KEY `uq_event_feedback_id_version` (`id`, `evaluation_form_version_id`),
-  INDEX `idx_event_feedback_event_created` (`event_id`, `created_at`),
-  INDEX `idx_event_feedback_form_version` (`evaluation_form_id`, `evaluation_form_version_id`),
-  CONSTRAINT `chk_event_feedback_rating` CHECK (`rating` BETWEEN 1 AND 5),
-  CONSTRAINT `chk_event_feedback_evaluation_reference` CHECK (
-    (`evaluation_form_id` IS NULL AND `evaluation_form_version_id` IS NULL)
-    OR (`evaluation_form_id` IS NOT NULL AND `evaluation_form_version_id` IS NOT NULL)
-  ),
-  CONSTRAINT `fk_event_feedback_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_event_feedback_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_event_feedback_evaluation_form` FOREIGN KEY (`event_id`, `evaluation_form_id`) REFERENCES `event_evaluation_forms` (`event_id`, `id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_event_feedback_evaluation_version` FOREIGN KEY (`evaluation_form_id`, `evaluation_form_version_id`) REFERENCES `event_evaluation_form_versions` (`form_id`, `id`) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `event_evaluation_answers` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `feedback_id` BIGINT NOT NULL,
-  `form_version_id` BIGINT NOT NULL,
-  `question_id` BIGINT NOT NULL,
-  `answer_text` TEXT NULL,
-  `answer_number` DECIMAL(10, 2) NULL,
-  `answer_boolean` TINYINT(1) NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY `uq_event_evaluation_answer_feedback_question` (`feedback_id`, `question_id`),
-  UNIQUE KEY `uq_event_evaluation_answer_id_question` (`id`, `question_id`),
-  INDEX `idx_event_evaluation_answers_question` (`question_id`),
-  CONSTRAINT `chk_event_evaluation_answer_boolean` CHECK (`answer_boolean` IS NULL OR `answer_boolean` IN (0, 1)),
-  CONSTRAINT `chk_event_evaluation_answer_single_value` CHECK (
-    (`answer_text` IS NULL OR `answer_number` IS NULL)
-    AND (`answer_text` IS NULL OR `answer_boolean` IS NULL)
-    AND (`answer_number` IS NULL OR `answer_boolean` IS NULL)
-  ),
-  CONSTRAINT `fk_event_evaluation_answers_feedback_version`
-    FOREIGN KEY (`feedback_id`, `form_version_id`)
-    REFERENCES `event_feedback` (`id`, `evaluation_form_version_id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_event_evaluation_answers_question_version`
-    FOREIGN KEY (`form_version_id`, `question_id`)
-    REFERENCES `event_evaluation_questions` (`form_version_id`, `id`) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `event_evaluation_answer_options` (
-  `answer_id` BIGINT NOT NULL,
-  `question_id` BIGINT NOT NULL,
-  `option_id` BIGINT NOT NULL,
-  PRIMARY KEY (`answer_id`, `option_id`),
-  INDEX `idx_event_evaluation_answer_options_question` (`question_id`, `option_id`),
-  CONSTRAINT `fk_event_evaluation_answer_options_answer`
-    FOREIGN KEY (`answer_id`, `question_id`)
-    REFERENCES `event_evaluation_answers` (`id`, `question_id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_event_evaluation_answer_options_option`
-    FOREIGN KEY (`question_id`, `option_id`)
-    REFERENCES `event_evaluation_question_options` (`question_id`, `id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 10. Membership applications table (requests to join organizations)
@@ -646,217 +453,6 @@ CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `applied_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Phase 5: Governance periods and explicitly scoped SSC review access.
-CREATE TABLE IF NOT EXISTS `academic_periods` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `name` VARCHAR(100) NOT NULL UNIQUE,
-  `start_date` DATE NOT NULL,
-  `end_date` DATE NOT NULL,
-  `status` ENUM('planned', 'active', 'closed') NOT NULL DEFAULT 'planned',
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX `idx_academic_period_dates` (`start_date`, `end_date`, `status`),
-  CONSTRAINT `chk_academic_period_dates` CHECK (`end_date` >= `start_date`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `ssc_governance_scopes` (
-  `user_id` BIGINT NOT NULL,
-  `organization_id` INT NOT NULL,
-  `scope_status` ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
-  `granted_by` BIGINT NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`user_id`, `organization_id`),
-  INDEX `idx_ssc_scopes_org_status` (`organization_id`, `scope_status`),
-  CONSTRAINT `fk_ssc_scope_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_ssc_scope_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_ssc_scope_grantor` FOREIGN KEY (`granted_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `activity_compliance_requirements` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `name` VARCHAR(150) NOT NULL,
-  `description` VARCHAR(1000) NOT NULL,
-  `requirement_type` ENUM('pre_event', 'post_event') NOT NULL DEFAULT 'pre_event',
-  `is_required` TINYINT(1) NOT NULL DEFAULT 1,
-  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY `uq_compliance_requirement_name` (`name`, `requirement_type`),
-  INDEX `idx_compliance_requirement_active` (`requirement_type`, `is_active`, `is_required`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `event_proposals` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `organization_id` INT NOT NULL,
-  `academic_period_id` BIGINT NULL,
-  `created_by` BIGINT NULL,
-  `title` VARCHAR(255) NOT NULL,
-  `summary` VARCHAR(500) NOT NULL,
-  `description` TEXT NOT NULL,
-  `proposed_location` VARCHAR(255) NOT NULL,
-  `category` VARCHAR(100) NOT NULL DEFAULT 'General',
-  `workflow_category` VARCHAR(100) NOT NULL DEFAULT 'General',
-  `event_scope` VARCHAR(40) NOT NULL DEFAULT 'organization',
-  `proposed_start_at` DATETIME NOT NULL,
-  `proposed_end_at` DATETIME NOT NULL,
-  `registration_opens_at` DATETIME NULL,
-  `registration_closes_at` DATETIME NULL,
-  `capacity` INT UNSIGNED NULL,
-  `expected_participants` INT UNSIGNED NULL,
-  `proposed_budget` DECIMAL(12,2) NULL,
-  `objectives` TEXT NULL,
-  `requirements` TEXT NULL,
-  `responsible_officers` TEXT NULL,
-  `poster_path` VARCHAR(500) NULL,
-  `deleted_at` DATETIME NULL,
-  `status` ENUM('draft', 'submitted', 'under_review', 'revision_requested', 'pending_head_review', 'pending_adviser_review', 'pending_ssc_review', 'pending_saso_review', 'pending_policy_review', 'approved', 'rejected', 'cancelled') NOT NULL DEFAULT 'draft',
-  `current_review_stage` VARCHAR(32) NULL,
-  `ssc_approval_required` TINYINT(1) NOT NULL DEFAULT 0,
-  `saso_approval_required` TINYINT(1) NOT NULL DEFAULT 1,
-  `submitted_at` DATETIME NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX `idx_proposals_org_status` (`organization_id`, `status`, `updated_at`),
-  INDEX `idx_proposals_review_queue` (`status`, `current_review_stage`, `submitted_at`),
-  INDEX `idx_proposals_period_status` (`academic_period_id`, `status`),
-  INDEX `idx_proposals_creator` (`created_by`),
-  CONSTRAINT `fk_proposals_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_proposals_academic_period` FOREIGN KEY (`academic_period_id`) REFERENCES `academic_periods` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_proposals_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-SET @has_events_proposal_fk = (
-  SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
-  WHERE CONSTRAINT_SCHEMA = DATABASE()
-    AND TABLE_NAME = 'events'
-    AND CONSTRAINT_NAME = 'fk_events_proposal'
-    AND CONSTRAINT_TYPE = 'FOREIGN KEY'
-);
-SET @ddl = IF(@has_events_proposal_fk = 0,
-  'ALTER TABLE `events` ADD CONSTRAINT `fk_events_proposal` FOREIGN KEY (`proposal_id`) REFERENCES `event_proposals` (`id`) ON DELETE SET NULL',
-  'SELECT 1');
-PREPARE events_proposal_fk_stmt FROM @ddl;
-EXECUTE events_proposal_fk_stmt;
-DEALLOCATE PREPARE events_proposal_fk_stmt;
-
-CREATE TABLE IF NOT EXISTS `proposal_review_history` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `proposal_id` BIGINT NOT NULL,
-  `organization_id` INT NOT NULL,
-  `actor_user_id` BIGINT NULL,
-  `action` VARCHAR(50) NOT NULL,
-  `stage_key` VARCHAR(32) NULL,
-  `actor_role` VARCHAR(80) NULL,
-  `comment` TEXT NULL,
-  `previous_status` VARCHAR(40) NULL,
-  `new_status` VARCHAR(40) NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX `idx_proposal_history_org` (`organization_id`, `proposal_id`, `created_at`),
-  CONSTRAINT `fk_proposal_history_proposal` FOREIGN KEY (`proposal_id`) REFERENCES `event_proposals` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_proposal_history_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_proposal_history_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `proposal_category_ssc_scopes` (
-  `category` VARCHAR(100) NOT NULL,
-  `event_scope` VARCHAR(40) NOT NULL,
-  `updated_by` BIGINT NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`category`, `event_scope`),
-  CONSTRAINT `fk_proposal_ssc_scope_category` FOREIGN KEY (`category`) REFERENCES `proposal_category_workflows` (`category`) ON DELETE CASCADE,
-  CONSTRAINT `fk_proposal_ssc_scope_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `proposal_stage_assignments` (
-  `assignment_scope` VARCHAR(120) NOT NULL PRIMARY KEY,
-  `organization_id` INT NULL,
-  `stage_key` ENUM('council_head', 'council_adviser', 'ssc', 'saso', 'ssc_policy') NOT NULL,
-  `primary_user_id` BIGINT NULL,
-  `alternate_user_id` BIGINT NULL,
-  `updated_by` BIGINT NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX `idx_proposal_stage_org` (`organization_id`, `stage_key`),
-  CONSTRAINT `fk_proposal_stage_assignment_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_proposal_stage_primary` FOREIGN KEY (`primary_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_proposal_stage_alternate` FOREIGN KEY (`alternate_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_proposal_stage_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `event_proposal_participants` (
-  `proposal_id` BIGINT NOT NULL,
-  `organization_id` INT NOT NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`proposal_id`, `organization_id`),
-  CONSTRAINT `fk_proposal_participants_proposal` FOREIGN KEY (`proposal_id`) REFERENCES `event_proposals` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_proposal_participants_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `organization_tasks` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `organization_id` INT NOT NULL,
-  `title` VARCHAR(255) NOT NULL,
-  `description` TEXT NULL,
-  `assigned_to` BIGINT NULL,
-  `created_by` BIGINT NULL,
-  `assigned_by` BIGINT NULL,
-  `reviewer_id` BIGINT NULL,
-  `event_id` BIGINT NULL,
-  `due_at` DATETIME NULL,
-  `priority` ENUM('low', 'normal', 'high', 'urgent') NOT NULL DEFAULT 'normal',
-  `status` ENUM('todo', 'in_progress', 'pending_verification', 'verified_complete', 'needs_more_work', 'completed', 'cancelled') NOT NULL DEFAULT 'todo',
-  `completed_at` DATETIME NULL,
-  `verified_by` BIGINT NULL,
-  `verified_at` DATETIME NULL,
-  `revision_reason` VARCHAR(2000) NULL,
-  `revision_file_required` TINYINT(1) NOT NULL DEFAULT 0,
-  `submission_version` INT UNSIGNED NOT NULL DEFAULT 0,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX `idx_org_tasks_org_status` (`organization_id`, `status`, `due_at`),
-  INDEX `idx_org_tasks_assignee` (`organization_id`, `assigned_to`, `status`),
-  INDEX `idx_org_tasks_event` (`event_id`, `organization_id`),
-  CONSTRAINT `fk_org_tasks_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_org_tasks_assignee` FOREIGN KEY (`assigned_to`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_org_tasks_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_org_tasks_assigned_by` FOREIGN KEY (`assigned_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_org_tasks_reviewer` FOREIGN KEY (`reviewer_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_org_tasks_verified_by` FOREIGN KEY (`verified_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_org_tasks_event_org` FOREIGN KEY (`event_id`, `organization_id`) REFERENCES `events` (`id`, `organization_id`) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `organization_task_history` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `organization_id` INT NOT NULL,
-  `task_id` BIGINT NOT NULL,
-  `actor_user_id` BIGINT NULL,
-  `event_type` VARCHAR(32) NOT NULL,
-  `submission_version` INT UNSIGNED NULL,
-  `note` TEXT NULL,
-  `revision_reason` VARCHAR(2000) NULL,
-  `previous_status` VARCHAR(32) NULL,
-  `new_status` VARCHAR(32) NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX `idx_task_history_task_created` (`task_id`, `created_at`, `id`),
-  INDEX `idx_task_history_org` (`organization_id`, `task_id`),
-  CONSTRAINT `fk_task_history_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_task_history_task` FOREIGN KEY (`task_id`) REFERENCES `organization_tasks` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_task_history_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `organization_task_attachments` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `history_id` BIGINT NOT NULL,
-  `stored_filename` VARCHAR(255) NOT NULL UNIQUE,
-  `original_filename` VARCHAR(255) NOT NULL,
-  `mime_type` VARCHAR(100) NOT NULL,
-  `file_size` INT UNSIGNED NOT NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX `idx_task_attachments_history` (`history_id`),
-  CONSTRAINT `fk_task_attachments_history` FOREIGN KEY (`history_id`) REFERENCES `organization_task_history` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 CREATE TABLE IF NOT EXISTS `organization_documents` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
   `organization_id` INT NOT NULL,
@@ -878,31 +474,6 @@ CREATE TABLE IF NOT EXISTS `organization_documents` (
   CONSTRAINT `fk_org_documents_uploader` FOREIGN KEY (`uploaded_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `proposal_compliance_items` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `proposal_id` BIGINT NOT NULL,
-  `organization_id` INT NOT NULL,
-  `requirement_id` BIGINT NOT NULL,
-  `document_id` BIGINT NULL,
-  `status` ENUM('not_submitted', 'submitted', 'accepted', 'revision_requested') NOT NULL DEFAULT 'not_submitted',
-  `organization_note` VARCHAR(1000) NULL,
-  `review_note` VARCHAR(1000) NULL,
-  `submitted_by` BIGINT NULL,
-  `submitted_at` DATETIME NULL,
-  `reviewed_by` BIGINT NULL,
-  `reviewed_at` DATETIME NULL,
-  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY `uq_proposal_compliance_requirement` (`proposal_id`, `requirement_id`),
-  INDEX `idx_proposal_compliance_scope` (`organization_id`, `status`, `proposal_id`),
-  CONSTRAINT `fk_proposal_compliance_proposal` FOREIGN KEY (`proposal_id`) REFERENCES `event_proposals` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_proposal_compliance_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_proposal_compliance_requirement` FOREIGN KEY (`requirement_id`) REFERENCES `activity_compliance_requirements` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_proposal_compliance_document` FOREIGN KEY (`document_id`) REFERENCES `organization_documents` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_proposal_compliance_submitter` FOREIGN KEY (`submitted_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_proposal_compliance_reviewer` FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 CREATE TABLE IF NOT EXISTS `event_approved_proposal_documents` (
   `event_id` BIGINT NOT NULL PRIMARY KEY,
   `organization_id` INT NOT NULL,
@@ -920,11 +491,6 @@ CREATE TABLE IF NOT EXISTS `event_approved_proposal_documents` (
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('004_organization_workspace');
-
-INSERT IGNORE INTO `activity_compliance_requirements`
-  (`name`, `description`, `requirement_type`, `is_required`, `is_active`)
-VALUES
-  ('Activity program or schedule', 'Submit an organization-visible PDF or image of the proposed activity program or schedule for the assigned approval-stage review.', 'pre_event', 1, 1);
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('005_ssc_governance');
@@ -948,10 +514,19 @@ INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('042_event_feedback');
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
-VALUES ('043_event_evaluations');
-
-INSERT IGNORE INTO `schema_migrations` (`migration_key`)
-VALUES ('044_event_evaluation_details');
-
-INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('045_event_interest_and_registration_requirement');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('047_remove_event_feedback_and_evaluation');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('048_remove_event_publication_review');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('049_remove_proposal_workflow_schema');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('050_remove_activity_planning_permissions');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('051_remove_organization_tasks');

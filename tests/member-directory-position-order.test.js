@@ -3,11 +3,10 @@ const test = require('node:test');
 const { pool } = require('../config/database');
 const { getMembers, getPublicOrganizationMembers } = require('../services/organization-workspace.service');
 
-test('member directory applies SSC and college position hierarchies before pagination', async (t) => {
-  const queries = [];
+test('member directory applies SSC and college position hierarchies to all matching members', async (t) => {
+  let memberQuery;
   t.mock.method(pool, 'execute', async (sql, params) => {
-    queries.push({ sql, params });
-    if (sql.includes('COUNT(*) AS total')) return [[{ total: 2 }]];
+    memberQuery = { sql, params };
     return [[
       {
         membership_id: 1,
@@ -28,15 +27,12 @@ test('member directory applies SSC and college position hierarchies before pagin
     ]];
   });
 
-  const result = await getMembers(7, { page: '2', keyword: 'Lee' });
-  const countQuery = queries[0];
-  const memberQuery = queries[1];
+  const result = await getMembers(7, { keyword: 'Lee' });
 
-  assert.equal(result.page, 2);
   assert.equal(result.keyword, 'Lee');
   assert.deepEqual(result.members.map(({ position_title }) => position_title), ['Governor', 'Member']);
-  assert.deepEqual(countQuery.params, [7, '%Lee%', '%Lee%', '%Lee%']);
-  assert.deepEqual(memberQuery.params, [7, '%Lee%', '%Lee%', '%Lee%', 20, 20]);
+  assert.equal(result.totalCount, 2);
+  assert.deepEqual(memberQuery.params, [7, '%Lee%', '%Lee%', '%Lee%']);
   assert.match(memberQuery.sql, /INNER JOIN organizations o ON o\.id = om\.organization_id/);
   assert.match(memberQuery.sql, /CASE o\.organization_code WHEN 'SSC' THEN CASE LOWER/);
   for (const [title, priority] of [
@@ -57,8 +53,10 @@ test('member directory applies SSC and college position hierarchies before pagin
   }
   assert.match(
     memberQuery.sql,
-    /ORDER BY position_priority,\s*CASE WHEN position_priority = 100 THEN LOWER\(TRIM\(COALESCE\(om\.position_title, ''\)\)\) ELSE '' END,\s*LOWER\(u\.last_name\), LOWER\(u\.first_name\), om\.user_id, om\.id\s*LIMIT \? OFFSET \?/
+    /ORDER BY position_priority,\s*CASE WHEN position_priority = 100 THEN LOWER\(TRIM\(COALESCE\(om\.position_title, ''\)\)\) ELSE '' END,\s*LOWER\(u\.last_name\), LOWER\(u\.first_name\), om\.user_id, om\.id\s*$/
   );
+  assert.match(memberQuery.sql, /WHERE om\.organization_id = \?/);
+  assert.doesNotMatch(memberQuery.sql, /LIMIT|OFFSET/);
 });
 
 test('member directory preserves exact stored titles and uses name tie-breakers', async (t) => {
@@ -86,19 +84,19 @@ test('member directory preserves exact stored titles and uses name tie-breakers'
 
 test('member directory combines validated role and status filters with its search query', async (t) => {
   const queries = [];
+  const matchingMembers = Array.from({ length: 12 }, (_, index) => ({
+    membership_id: index + 1,
+    user_id: index + 18,
+    membership_role: 'officer',
+    position_title: 'Treasurer',
+    membership_status: 'active',
+    first_name: 'Sam',
+    last_name: `Student${index + 1}`,
+    position_priority: 5,
+  }));
   t.mock.method(pool, 'execute', async (sql, params) => {
     queries.push({ sql, params });
-    if (sql.includes('COUNT(*) AS total')) return [[{ total: 1 }]];
-    return [[{
-      membership_id: 8,
-      user_id: 18,
-      membership_role: 'officer',
-      position_title: 'Treasurer',
-      membership_status: 'active',
-      first_name: 'Sam',
-      last_name: 'Student',
-      position_priority: 5,
-    }]];
+    return [matchingMembers];
   });
 
   const result = await getMembers(7, {
@@ -107,11 +105,13 @@ test('member directory combines validated role and status filters with its searc
     membershipStatus: 'active',
   });
   const expectedParams = [7, '%Sam%', '%Sam%', '%Sam%', 'officer', 'active'];
-  assert.equal(result.totalCount, 1);
+  assert.equal(result.members.length, 12);
+  assert.equal(result.totalCount, 12);
   assert.deepEqual(result.filters, { membershipRole: 'officer', membershipStatus: 'active' });
+  assert.equal(queries.length, 1);
   assert.deepEqual(queries[0].params, expectedParams);
   assert.match(queries[0].sql, /om\.membership_role = \? AND om\.membership_status = \?/);
-  assert.deepEqual(queries[1].params, [...expectedParams, 20, 0]);
+  assert.doesNotMatch(queries[0].sql, /LIMIT|OFFSET/);
 });
 
 test('public members directory filters inactive records and sorts positions before members', async (t) => {

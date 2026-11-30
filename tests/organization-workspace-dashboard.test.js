@@ -18,6 +18,7 @@ test('SSC and College Council dashboards run the same queries within their own o
     await getDashboard(organizationId, 'president', 55, [
       'organization.membership_manage',
       'organization.document_view',
+      'organization.event_view',
     ]);
   }
 

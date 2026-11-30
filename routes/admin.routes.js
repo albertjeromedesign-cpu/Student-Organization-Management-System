@@ -5,7 +5,6 @@ const requireRole = require('../middleware/require-role');
 const requireUserPermission = require('../middleware/require-user-permission');
 const controller = require('../controllers/admin.controller');
 const brandingController = require('../controllers/organization-branding.controller');
-const eventPublicationsController = require('../controllers/admin-event-publications.controller');
 const organizationDirectoriesController = require('../controllers/admin-organization-directories.controller');
 
 const router = express.Router();
@@ -35,12 +34,6 @@ const canManageUsers = requireUserPermission('system.user_manage');
 const canManageOrganizations = requireUserPermission('system.organization_manage');
 
 router.get('/', controller.showDashboard);
-router.get('/event-publications', requireUserPermission('system.event_publication_review'), eventPublicationsController.showQueue);
-router.get('/event-publications/:eventId', requireUserPermission('system.event_publication_review'), eventPublicationsController.showReview);
-router.get('/event-publications/:eventId/proposal-document', requireUserPermission('system.event_publication_review'), eventPublicationsController.openProposalDocument);
-router.get('/event-publications/:eventId/proposal-document/download', requireUserPermission('system.event_publication_review'), eventPublicationsController.downloadProposalDocument);
-router.post('/event-publications/:eventId/approve', requireUserPermission('system.event_publication_review'), eventPublicationsController.approveEvent);
-router.post('/event-publications/:eventId/return', requireUserPermission('system.event_publication_review'), eventPublicationsController.returnEvent);
 router.get('/users', canViewUsers, controller.listUsers);
 router.get('/users/:userId', canViewUsers, controller.showUser);
 router.post('/users/:userId/delete', canManageUsers, controller.deleteUser);

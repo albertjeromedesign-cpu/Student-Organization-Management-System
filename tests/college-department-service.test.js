@@ -38,7 +38,7 @@ test('department selection loads active College Councils and rejects inactive or
   ]);
 });
 
-test('legacy backfill maps council affiliation, randomizes students and SSC accounts, and preserves ambiguous/protected accounts for review', async () => {
+test('legacy backfill maps council affiliation, randomizes eligible accounts, and preserves ambiguous/protected accounts for review', async () => {
   const updates = [];
   const connection = {
     beginTransaction: async () => {},
@@ -66,7 +66,6 @@ test('legacy backfill maps council affiliation, randomizes students and SSC acco
       if (sql.includes("o.organization_type = 'college_council'")) {
         return params[0] === 5 ? [[{ 1: 1 }], []] : [[], []];
       }
-      if (sql.includes("permission_key = 'organization.proposal_saso_review'")) return [[], []];
       if (sql.includes("o.organization_code = 'SSC'")) {
         return params[0] === 6 ? [[{ 1: 1 }], []] : [[], []];
       }

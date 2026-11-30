@@ -2,7 +2,6 @@ const {
   getPublishedActivities,
   getActivityById,
 } = require('../services/activity.service');
-const { listEventFeedback } = require('../services/event-feedback.service');
 
 async function listActivities(req, res, next) {
   try {
@@ -56,14 +55,11 @@ async function showActivityDetail(req, res, next) {
       });
     }
 
-    const eventFeedback = await listEventFeedback(event.id, req.currentUser?.id || null);
-
     res.renderPage('student/event-detail', {
       pageTitle: `${event.title}`,
       activeNav: 'activities',
       extraStyles: ['/css/event-detail.css'],
       event,
-      eventFeedback,
     });
   } catch (error) {
     next(error);

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 const { calculatePageSize } = require('../public/js/adaptive-table-pagination');
 
 test('adaptive table page size reflects viewport space and measured row heights', () => {
@@ -47,12 +48,318 @@ test('adaptive table page size uses a safe row-height estimate and caps very lar
   }), 200);
 });
 
+test('adaptive page size honors a table-specific minimum of five', () => {
+  const narrowViewportSize = calculatePageSize({
+    viewportHeight: 360,
+    containerTop: 220,
+    headerHeight: 48,
+    rowHeights: Array(20).fill(48),
+    minPageSize: 5,
+  });
+  const spaciousViewportSize = calculatePageSize({
+    viewportHeight: 1000,
+    containerTop: 100,
+    headerHeight: 48,
+    rowHeights: Array(20).fill(48),
+    minPageSize: 5,
+  });
+
+  assert.equal(narrowViewportSize, 5);
+  assert.ok(spaciousViewportSize >= 5);
+});
+
+function initializeClientPagination({ minPageSize, rowCount, viewportHeight, tableLabel }) {
+  let domContentLoaded;
+  let pager;
+  const rows = Array.from({ length: rowCount }, () => ({
+    hidden: false,
+    style: { display: '' },
+    classList: { contains: () => false },
+    hasAttribute: () => false,
+    getBoundingClientRect: () => ({ height: 48 }),
+  }));
+  const container = {
+    getBoundingClientRect: () => ({ top: 220, width: 900 }),
+    insertAdjacentElement(position, element) {
+      assert.equal(position, 'afterend');
+      pager = element;
+    },
+  };
+  const table = {
+    dataset: { adaptiveMinPageSize: String(minPageSize) },
+    tBodies: [{ rows }],
+    tHead: { getBoundingClientRect: () => ({ height: 48 }) },
+    getAttribute: () => tableLabel,
+    closest(selector) {
+      return selector === '.table-scroll, .workspace-table-wrap, .governance-table-wrap, .registration-table-wrap'
+        ? container
+        : null;
+    },
+    querySelector: () => null,
+  };
+  const document = {
+    body: {},
+    addEventListener(type, callback) {
+      if (type === 'DOMContentLoaded') domContentLoaded = callback;
+    },
+    createElement(tag) {
+      return {
+        tag,
+        children: [],
+        listeners: {},
+        setAttribute() {},
+        append(...children) {
+          this.children.push(...children);
+        },
+        addEventListener(type, callback) {
+          this.listeners[type] = callback;
+        },
+      };
+    },
+    querySelectorAll(selector) {
+      return selector === 'table:not([data-adaptive-pagination="off"])' ? [table] : [];
+    },
+  };
+  class MutationObserverMock {
+    observe() {}
+    disconnect() {}
+  }
+  const window = {
+    document,
+    innerHeight: viewportHeight,
+    addEventListener() {},
+  };
+
+  vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'adaptive-table-pagination.js'), 'utf8'),
+    { window, MutationObserver: MutationObserverMock, module: { exports: {} }, console },
+  );
+  domContentLoaded();
+
+  return { rows, pager };
+}
+
+test('admin organization table displays five rows on a viewport that would otherwise fit fewer', () => {
+  const { rows, pager } = initializeClientPagination({
+    minPageSize: 5,
+    rowCount: 7,
+    viewportHeight: 360,
+    tableLabel: 'Organization Management',
+  });
+  const [, status, next] = pager.children;
+  assert.equal(status.textContent, 'Showing 1-5 of 7');
+  assert.deepEqual(rows.map(({ style }) => style.display), ['', '', '', '', '', 'none', 'none']);
+  next.listeners.click();
+  assert.equal(status.textContent, 'Showing 6-7 of 7');
+});
+
+test('admin user table displays at least ten rows on a short viewport and all rows when fewer exist', () => {
+  const { rows, pager } = initializeClientPagination({
+    minPageSize: 10,
+    rowCount: 12,
+    viewportHeight: 360,
+    tableLabel: 'User Management',
+  });
+  const [, status, next] = pager.children;
+  assert.equal(status.textContent, 'Showing 1-10 of 12');
+  assert.deepEqual(
+    rows.map(({ style }) => style.display),
+    ['', '', '', '', '', '', '', '', '', '', 'none', 'none'],
+  );
+  next.listeners.click();
+  assert.equal(status.textContent, 'Showing 11-12 of 12');
+
+  const fewerUsers = initializeClientPagination({
+    minPageSize: 10,
+    rowCount: 5,
+    viewportHeight: 360,
+    tableLabel: 'User Management',
+  });
+  assert.equal(fewerUsers.pager.children[1].textContent, 'Showing 1-5 of 5');
+  assert.equal(fewerUsers.pager.hidden, true);
+  assert.deepEqual(fewerUsers.rows.map(({ style }) => style.display), Array(5).fill(''));
+});
+
+test('server pagination stays stable across row replacements and remaps on viewport resize', () => {
+  const submissions = [];
+  const resizeObservers = [];
+  const mutationObservers = [];
+  let pageSizeInput = null;
+  let currentTable;
+  let currentWrapper;
+  let domContentLoaded;
+  let resizeHandler;
+  const resultsRegion = {
+    id: 'results',
+    querySelector: () => null,
+  };
+  const form = {
+    dataset: { liveSearchTarget: '#results' },
+    querySelector(selector) {
+      return selector === '[data-adaptive-page-size-input]' ? pageSizeInput : null;
+    },
+    append(input) {
+      pageSizeInput = input;
+    },
+    requestSubmit() {
+      submissions.push({
+        url: this.dataset.adaptivePaginationUrl,
+        pageSize: pageSizeInput.value,
+      });
+    },
+  };
+  const document = {
+    body: {},
+    addEventListener(type, callback) {
+      if (type === 'DOMContentLoaded') domContentLoaded = callback;
+    },
+    createElement() {
+      return { dataset: {}, value: '' };
+    },
+    querySelectorAll(selector) {
+      if (selector === '[data-live-search-form]') return [form];
+      if (selector === 'table:not([data-adaptive-pagination="off"])') return [currentTable];
+      return [];
+    },
+  };
+  const window = {
+    document,
+    innerWidth: 1200,
+    innerHeight: 1000,
+    location: { href: 'https://example.test/organizations/7/events/19/registrations?page=4&pageSize=16' },
+    addEventListener(type, callback) {
+      if (type === 'resize') resizeHandler = callback;
+    },
+    ResizeObserver: class {
+      constructor(callback) {
+        this.callback = callback;
+        resizeObservers.push(this);
+      }
+
+      observe(target) {
+        this.target = target;
+      }
+
+      unobserve() {}
+    },
+  };
+  class MutationObserverMock {
+    constructor(callback) {
+      this.callback = callback;
+      mutationObservers.push(this);
+    }
+
+    observe(target) {
+      this.target = target;
+    }
+
+    disconnect() {}
+  }
+  function makeTable(rowHeights, pageSize) {
+    currentWrapper = {
+      dataset: { pageSize: String(pageSize) },
+      getBoundingClientRect: () => ({
+        top: 100,
+        width: 900,
+        height: rowHeights.reduce((sum, height) => sum + height, 48),
+      }),
+    };
+    currentTable = {
+      isConnected: true,
+      tBodies: [{
+        rows: rowHeights.map((height) => ({
+          hidden: false,
+          style: { display: '' },
+          classList: { contains: () => false },
+          hasAttribute: () => false,
+          getBoundingClientRect: () => ({ height }),
+        })),
+      }],
+      tHead: { getBoundingClientRect: () => ({ height: 48 }) },
+      getAttribute: () => null,
+      querySelector: () => null,
+      closest(selector) {
+        if (selector === '[data-adaptive-pagination="server"]') return currentWrapper;
+        if (selector === '[data-live-search-results]') return resultsRegion;
+        return null;
+      },
+    };
+  }
+  function replaceTable(rowHeights) {
+    currentTable.isConnected = false;
+    makeTable(rowHeights, pageSizeInput.value);
+    const addedNode = {
+      nodeType: 1,
+      matches: () => false,
+      querySelectorAll: () => [currentTable],
+    };
+    const observer = mutationObservers.find(({ target }) => target === document.body);
+    observer.callback([{ addedNodes: [addedNode] }]);
+  }
+
+  makeTable(Array(16).fill(48), 16);
+  vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'adaptive-table-pagination.js'), 'utf8'),
+    { window, MutationObserver: MutationObserverMock, URL, module: { exports: {} }, console },
+  );
+  domContentLoaded();
+  assert.equal(pageSizeInput.value, '16');
+  assert.equal(submissions.length, 0);
+
+  const replacementHeights = [
+    Array(16).fill(80),
+    Array.from({ length: 16 }, (_, index) => index % 2 ? 40 : 90),
+    Array(16).fill(48),
+  ];
+  assert.notEqual(
+    calculatePageSize({
+      viewportHeight: 1000,
+      containerTop: 100,
+      headerHeight: 48,
+      rowHeights: replacementHeights[0],
+    }),
+    16,
+  );
+  for (const heights of replacementHeights) {
+    replaceTable(heights);
+    resizeObservers[0].callback([{ target: currentWrapper }]);
+  }
+
+  assert.equal(pageSizeInput.value, '16');
+  assert.equal(submissions.length, 0);
+  assert.equal(new URL(window.location.href).searchParams.get('page'), '4');
+
+  window.innerHeight = 640;
+  resizeHandler();
+  assert.equal(submissions.length, 1);
+  const adaptiveUrl = new URL(submissions[0].url);
+  const newPageSize = Number(adaptiveUrl.searchParams.get('pageSize'));
+  const newPage = Number(adaptiveUrl.searchParams.get('page'));
+  const previousOffset = (4 - 1) * 16;
+  const newOffset = (newPage - 1) * newPageSize;
+  assert.equal(newPageSize, 8);
+  assert.equal(newPage, 7);
+  assert.ok(newOffset <= previousOffset && previousOffset < newOffset + newPageSize);
+
+  resizeObservers[0].callback([{ target: currentWrapper }]);
+  assert.equal(submissions.length, 1);
+});
+
 test('shared page shell loads adaptive pagination after live search and includes shared controls', () => {
   const root = path.join(__dirname, '..');
   const layout = fs.readFileSync(path.join(root, 'views', 'layouts', 'main.ejs'), 'utf8');
   const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
+  const adaptivePagination = fs.readFileSync(path.join(root, 'public', 'js', 'adaptive-table-pagination.js'), 'utf8');
+  const adminOrganizations = fs.readFileSync(path.join(root, 'views', 'admin', 'organizations.ejs'), 'utf8');
+  const adminUsers = fs.readFileSync(path.join(root, 'views', 'admin', 'users.ejs'), 'utf8');
 
   assert.match(layout, /src="\/js\/live-search\.js" defer><\/script>[\s\S]*src="\/js\/adaptive-table-pagination\.js" defer/);
   assert.match(styles, /\.adaptive-table-pagination\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*space-between;/);
   assert.match(styles, /\.adaptive-table-pagination__status\s*\{[^}]*text-align:\s*center;/);
+  assert.match(adminOrganizations, /<table class="data-table" data-adaptive-min-page-size="5">/);
+  assert.match(adminUsers, /<table class="data-table" data-adaptive-min-page-size="10">/);
+  assert.match(adaptivePagination, /minPageSize:\s*table\.dataset\?\.adaptiveMinPageSize/);
+  assert.match(adaptivePagination, /if \(sizeInput\.value === nextSize\) return;/);
+  assert.match(adaptivePagination, /form\.dataset\.adaptivePaginationLayout === layoutSignature/);
+  assert.match(adaptivePagination, /form\.dataset\.adaptivePaginationUrl = pageUrl\.toString\(\);[\s\S]*?form\.requestSubmit\(\)/);
 });

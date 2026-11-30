@@ -3,7 +3,11 @@ const assert = require('node:assert/strict');
 const ejs = require('ejs');
 const path = require('path');
 const { pool } = require('../config/database');
-const { GLOBAL_PERMISSION_KEYS } = require('../config/permission-keys');
+const {
+  GLOBAL_PERMISSION_KEYS,
+  PERMISSION_DEPENDENCIES,
+  findPermissionDependencyViolations,
+} = require('../config/permission-keys');
 const requireUserPermission = require('../middleware/require-user-permission');
 const { canEditEvent, getEventTransition } = require('../utils/event-workflow');
 
@@ -14,17 +18,34 @@ test('event action permissions are independently configurable', () => {
     'organization.event_delete',
     'organization.event_submit',
     'organization.event_cancel',
-    'system.event_publication_review',
+  ]) {
+    assert.ok(GLOBAL_PERMISSION_KEYS.includes(permission), `${permission} should be assignable by an administrator`);
+  }
+  for (const permission of [
+    'organization.activity_view',
     'organization.activity_create',
     'organization.activity_edit',
     'organization.activity_delete',
     'organization.activity_submit',
     'organization.activity_cancel',
   ]) {
-    assert.ok(GLOBAL_PERMISSION_KEYS.includes(permission), `${permission} should be assignable by an administrator`);
+    assert.ok(!GLOBAL_PERMISSION_KEYS.includes(permission), `${permission} should no longer be supported`);
   }
   assert.ok(!GLOBAL_PERMISSION_KEYS.includes('organization.event_publish'));
   assert.ok(!GLOBAL_PERMISSION_KEYS.some((permission) => permission.startsWith('organization.proposal_')));
+});
+
+test('action grants require explicit module-view grants in the permission catalog', () => {
+  assert.ok(GLOBAL_PERMISSION_KEYS.includes('organization.document_upload'));
+  assert.deepEqual(PERMISSION_DEPENDENCIES['organization.document_upload'], ['organization.document_view']);
+  assert.deepEqual(
+    findPermissionDependencyViolations(['organization.document_upload']),
+    [{ permission: 'organization.document_upload', dependency: 'organization.document_view' }],
+  );
+  assert.deepEqual(
+    findPermissionDependencyViolations(['organization.document_upload', 'organization.document_view']),
+    [],
+  );
 });
 
 test('permission middleware requires the exact assigned key', async () => {
@@ -56,20 +77,11 @@ test('permission middleware requires the exact assigned key', async () => {
 
 test('event publication is immediate for organization publishing actions', () => {
   assert.equal(getEventTransition('draft', 'submit'), 'published');
-  assert.equal(getEventTransition('rejected', 'submit'), 'published');
-  assert.equal(getEventTransition('pending_approval', 'approve'), 'published');
-  assert.equal(getEventTransition('pending_approval', 'return'), 'rejected');
-  assert.equal(getEventTransition('pending_approval', 'publish'), null);
-  assert.equal(getEventTransition('pending_approval', 'reject'), null);
   assert.equal(getEventTransition('published', 'cancel'), 'cancelled');
-  assert.equal(getEventTransition('draft', 'approve'), null);
   assert.equal(getEventTransition('published', 'submit'), null);
-  assert.equal(getEventTransition('rejected', 'delete'), null);
   assert.equal(getEventTransition('published', 'delete'), null);
   assert.equal(getEventTransition('completed', 'cancel'), null);
   assert.equal(canEditEvent('draft'), true);
-  assert.equal(canEditEvent('rejected'), true);
-  assert.equal(canEditEvent('pending_approval'), false);
   assert.equal(canEditEvent('published'), true);
 });
 
@@ -109,7 +121,6 @@ test('All Events includes every status while Drafts shows only saved drafts', as
         id: 32,
         title: 'Already published event',
         status: 'published',
-        publication_approved_at: new Date('2026-11-18T08:00:00.000Z'),
         start_at: null,
       },
     ],

@@ -1206,16 +1206,6 @@ main > [class^="page-student-"] > * {
   scrollbar-width: thin;
 }
 
-.page-admin-event-publication-detail .workspace-grid {
-  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 0.8fr);
-}
-
-@media (max-width: 760px) {
-  .page-admin-event-publication-detail .workspace-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .page-admin-users .admin-filters {
   display: grid;
 }
@@ -1233,7 +1223,7 @@ main > [class^="page-student-"] > * {
 
 .admin-user-detail-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(260px, 0.78fr) minmax(0, 1.5fr);
   align-items: start;
   gap: var(--gap);
 }
@@ -1242,7 +1232,7 @@ main > [class^="page-student-"] > * {
   grid-column: 1 / -1;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .admin-user-detail-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1264,10 +1254,6 @@ main > [class^="page-admin-"] {
 .page-admin-organization-create,
 .page-admin-users,
 .page-admin-user-detail,
-.page-admin-event-publications,
-.page-admin-event-publication-detail,
-.page-admin-proposal-workflows,
-.page-admin-proposal-reviewers,
 .page-admin-organization-years,
 .page-admin-organization-year {
   min-width: 0;
@@ -1343,17 +1329,30 @@ main > [class^="page-admin-"] {
   margin-bottom: var(--gap);
 }
 
+.page-admin-dashboard > .admin-page-header {
+  padding-bottom: var(--gap);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.page-admin-dashboard .admin-page-header p:not(.eyebrow) {
+  margin: 0;
+}
+
 .page-admin-dashboard .detail-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  align-items: stretch;
+  gap: 16px;
+  margin: 0;
 }
 
 .page-admin-dashboard .detail-grid > div {
   display: grid;
-  gap: 8px;
+  align-content: center;
+  gap: 10px;
   min-width: 0;
-  padding: 18px;
+  min-height: 132px;
+  padding: 20px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-inner);
   background: var(--color-surface-secondary);
@@ -1366,6 +1365,11 @@ main > [class^="page-admin-"] {
   font-weight: 600;
 }
 
+.page-admin-dashboard .detail-grid dt,
+.page-admin-dashboard .detail-grid dd {
+  margin: 0;
+}
+
 .page-admin-dashboard .detail-grid dd {
   color: var(--color-text);
   font-size: clamp(1.55rem, 2.4vw, 2rem);
@@ -1375,11 +1379,22 @@ main > [class^="page-admin-"] {
 }
 
 .page-admin-dashboard .form-actions--admin-overview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 12px;
+  margin: 0;
+}
+
+.page-admin-dashboard .form-actions--admin-overview > .button {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: var(--gap);
+  justify-content: center;
+  min-width: 0;
+  min-height: 52px;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .page-admin-organization-detail .detail-grid {
@@ -1409,6 +1424,16 @@ main > [class^="page-admin-"] {
   padding: 18px;
 }
 
+.page-admin-users .admin-page-header {
+  align-items: center;
+  padding-bottom: var(--gap);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.page-admin-users .admin-page-header p:not(.eyebrow) {
+  margin: 0;
+}
+
 .page-admin-users .admin-filters {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1416,11 +1441,21 @@ main > [class^="page-admin-"] {
   min-width: 0;
 }
 
+.page-admin-users .system-search-controls__row {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) max-content;
+  align-items: center;
+  gap: 12px;
+}
+
+.page-admin-users .system-search-input {
+  width: 100%;
+  max-width: 420px;
+}
+
 .page-admin-users .table-scroll,
 .page-admin-organizations .table-scroll,
-.page-admin-organization-detail .table-scroll,
-.page-admin-event-publications .governance-table-wrap,
-.page-admin-proposal-reviewers .governance-table-wrap {
+.page-admin-organization-detail .table-scroll {
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
@@ -1434,7 +1469,82 @@ main > [class^="page-admin-"] {
 }
 
 .page-admin-users .data-table {
-  min-width: 940px;
+  min-width: 1080px;
+  table-layout: fixed;
+}
+
+.page-admin-users .data-table th:nth-child(1),
+.page-admin-users .data-table td:nth-child(1) {
+  width: 24%;
+}
+
+.page-admin-users .data-table th:nth-child(2),
+.page-admin-users .data-table td:nth-child(2) {
+  width: 25%;
+}
+
+.page-admin-users .data-table th:nth-child(3),
+.page-admin-users .data-table td:nth-child(3) {
+  width: 15%;
+}
+
+.page-admin-users .data-table th:nth-child(4),
+.page-admin-users .data-table td:nth-child(4) {
+  width: 8%;
+  white-space: nowrap;
+}
+
+.page-admin-users .data-table th:nth-child(5),
+.page-admin-users .data-table td:nth-child(5) {
+  width: 11%;
+  white-space: nowrap;
+}
+
+.page-admin-users .data-table th:nth-child(6),
+.page-admin-users .data-table td:nth-child(6) {
+  width: 17%;
+}
+
+.page-admin-users .data-table th,
+.page-admin-users .data-table td {
+  padding: 10px 12px;
+  line-height: 1.4;
+}
+
+.page-admin-users .data-table td:first-child strong {
+  display: block;
+}
+
+.page-admin-users .data-table td:last-child .inline-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.page-admin-users .data-table td:last-child .inline-form {
+  margin: 0;
+}
+
+.page-admin-users .data-table td:last-child .button {
+  white-space: nowrap;
+}
+
+.page-admin-users .adaptive-table-pagination {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.page-admin-users .adaptive-table-pagination > :first-child {
+  justify-self: start;
+}
+
+.page-admin-users .adaptive-table-pagination__status {
+  justify-self: center;
+}
+
+.page-admin-users .adaptive-table-pagination > :last-child {
+  justify-self: end;
 }
 
 .page-admin-users .data-table th,
@@ -1513,29 +1623,11 @@ main > [class^="page-admin-"] {
 }
 
 .page-admin-organization-create .stacked-form,
-.page-admin-organization-detail .stacked-form,
-.page-admin-proposal-workflows .stacked-form,
-.page-admin-proposal-reviewers .stacked-form {
+.page-admin-organization-detail .stacked-form {
   display: grid;
   align-content: start;
   gap: 16px;
   min-width: 0;
-}
-
-.page-admin-proposal-workflows .panel > .stacked-form,
-.page-admin-proposal-reviewers .panel > .stacked-form {
-  padding: var(--card-padding);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-inner);
-  background: var(--color-surface-secondary);
-}
-
-.page-admin-proposal-workflows .panel > hr,
-.page-admin-proposal-reviewers .panel > hr {
-  height: 1px;
-  margin: var(--gap) 0;
-  border: 0;
-  background: var(--color-border);
 }
 
 .page-admin-organization-create .inline-form-grid,
@@ -1596,15 +1688,33 @@ main > [class^="page-admin-"] {
 }
 
 .page-admin-user-detail__identity {
+  max-width: 100%;
+  margin: 0;
   color: var(--color-text-muted);
   font-size: var(--text-small);
   overflow-wrap: anywhere;
+}
+
+.page-admin-user-detail > .admin-page-header {
+  align-items: center;
+  padding-bottom: var(--gap);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.page-admin-user-detail > .admin-page-header > div:first-child {
+  flex: 1 1 auto;
+}
+
+.page-admin-user-detail > .admin-page-header > .button {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .page-admin-user-detail .bento-card {
   display: grid;
   align-content: start;
   gap: var(--gap);
+  min-width: 0;
 }
 
 .page-admin-user-detail .stack,
@@ -1613,6 +1723,17 @@ main > [class^="page-admin-"] {
   align-content: start;
   gap: 12px;
   min-width: 0;
+}
+
+.page-admin-user-detail > .admin-user-detail-grid > .bento-card:first-child > .stack--tight {
+  gap: 8px;
+  padding-bottom: var(--gap);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.page-admin-user-detail > .admin-user-detail-grid > .bento-card:first-child > .stack--tight:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .page-admin-user-detail .admin-user-detail__status-form {
@@ -1632,6 +1753,15 @@ main > [class^="page-admin-"] {
   padding: 9px 11px;
 }
 
+.page-admin-user-detail .admin-user-detail__status-form > .button {
+  min-height: 42px;
+  white-space: nowrap;
+}
+
+.page-admin-user-detail .stack > .button {
+  width: 100%;
+}
+
 .page-admin-user-detail .admin-permission-list {
   display: grid;
   gap: 8px;
@@ -1648,6 +1778,14 @@ main > [class^="page-admin-"] {
   color: var(--color-text);
   font-size: var(--text-small);
   font-weight: 650;
+}
+
+.page-admin-user-detail form[data-permission-assignment-form] .admin-permission-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.page-admin-user-detail form[data-permission-assignment-form] .admin-permission-list > legend {
+  grid-column: 1 / -1;
 }
 
 .page-admin-user-detail .admin-permission-list__item {
@@ -1680,67 +1818,18 @@ main > [class^="page-admin-"] {
 }
 
 .page-admin-user-detail .admin-permission-list__item small {
+  display: block;
   color: var(--color-text-muted);
   font-size: var(--text-caption);
   line-height: 1.45;
 }
 
-.page-admin-event-publication-detail .workspace-grid {
-  align-items: start;
-  gap: var(--gap);
-}
-
-.page-admin-event-publication-detail .workspace-panel > .card-title {
-  margin-bottom: var(--gap);
-}
-
-.page-admin-event-publication-detail .workspace-form {
-  display: grid;
+.page-admin-user-detail .bento-card--danger {
   gap: 12px;
-  margin-top: var(--gap);
 }
 
-.page-admin-event-publication-detail .workspace-form__grid {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.page-admin-event-publications .governance-table,
-.page-admin-proposal-reviewers .governance-table {
-  min-width: 760px;
-}
-
-.page-admin-event-publications .governance-table th,
-.page-admin-event-publications .governance-table td,
-.page-admin-proposal-reviewers .governance-table th,
-.page-admin-proposal-reviewers .governance-table td {
-  vertical-align: middle;
-}
-
-.page-admin-event-publications .governance-table tbody tr:hover,
-.page-admin-proposal-reviewers .governance-table tbody tr:hover {
-  background: var(--color-table-row-hover);
-}
-
-.page-admin-event-publication-detail .workspace-history {
-  display: grid;
-  gap: 10px;
-}
-
-.page-admin-event-publication-detail .workspace-history li {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-inner);
-  background: var(--color-surface-secondary);
-}
-
-.page-admin-event-publication-detail .workspace-history li > span,
-.page-admin-event-publication-detail .workspace-history li > p {
-  color: var(--color-text-muted);
-  font-size: var(--text-small);
-  overflow-wrap: anywhere;
+.page-admin-user-detail .bento-card--danger form {
+  margin: 0;
 }
 
 /* Hero showcase styling is isolated in hero-showcase.css. */
@@ -2047,5 +2136,25 @@ main > [class^="page-admin-"] {
 
   .landing-community {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-admin-users .system-search-controls__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-admin-users .system-search-input {
+    max-width: none;
+  }
+
+  .page-admin-users .system-search-filter {
+    justify-self: start;
+  }
+
+  .page-admin-user-detail form[data-permission-assignment-form] .admin-permission-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-admin-user-detail form[data-permission-assignment-form] .admin-permission-list > legend {
+    grid-column: auto;
   }
 }

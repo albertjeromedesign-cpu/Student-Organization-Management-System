@@ -9,7 +9,6 @@ function resolveActiveNav(pathname) {
   if (path === '/') return 'home';
   if (path === '/login') return 'signin';
   if (path === '/register') return 'register';
-  if (isPathWithin(path, '/admin/event-publications')) return 'admin-event-publications';
   if (
     isPathWithin(path, '/admin/organization-academic-years')
     || /^\/admin\/organizations\/\d+\/academic-years(?:\/|$)/.test(path)

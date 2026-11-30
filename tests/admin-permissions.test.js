@@ -1,7 +1,10 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 const { pool } = require('../config/database');
-const { PERMISSION_DETAILS } = require('../config/permission-keys');
+const { GLOBAL_PERMISSION_KEYS, PERMISSION_DETAILS } = require('../config/permission-keys');
 const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
 const {
   deleteUser,
@@ -14,7 +17,7 @@ const {
   updateUserStatus,
 } = require('../controllers/admin.controller');
 
-test('user detail controller supplies shared account statuses and renders the current status selected', async (t) => {
+test('user detail renders account status and supported direct permission grants', async (t) => {
   const roleQueries = [];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     if (sql.startsWith('SELECT * FROM users')) {
@@ -77,18 +80,23 @@ test('user detail controller supplies shared account statuses and renders the cu
     ...renderedLocals,
     currentUser: { id: 1 },
     csrfToken: 'test-token',
-    allPermissions: [],
+    allPermissions: GLOBAL_PERMISSION_KEYS,
     collegeDepartments: [{ id: 6, name: 'School of Education' }],
     hasAmbiguousCollegeDepartment: false,
     permissionDetails: PERMISSION_DETAILS,
     userPermissions: [],
     canManageUsers: true,
-    canManagePermissions: false,
+    canManagePermissions: true,
   });
   assert.match(html, /<option value="active" >Active<\/option>/);
   assert.match(html, /<option value="pending" selected>Pending<\/option>/);
   assert.match(html, /<option value="suspended" >Suspended<\/option>/);
   assert.match(html, /action="\/admin\/users\/42\/status" method="POST"/);
+
+  const permissionList = html.match(/<fieldset class="admin-permission-list">\s*<legend class="section-heading">Supported permissions<\/legend>[\s\S]*?<\/fieldset>/)[0];
+  const displayedPermissions = [...permissionList.matchAll(/name="permissions" value="([^"]+)"/g)]
+    .map((match) => match[1]);
+  assert.deepEqual(displayedPermissions, GLOBAL_PERMISSION_KEYS);
 });
 
 test('organization deletion is blocked with a clear message while assigned as a user department', async (t) => {
@@ -351,10 +359,10 @@ test('user deletion removes personal links and preserves attributable historical
     assert.ok(!statements.some((sql) => sql.includes('DELETE FROM event_attendance')));
     assert.ok(statements.some((sql) => sql.includes('UPDATE user_roles SET assigned_by = NULL')));
     assert.ok(statements.some((sql) => sql.includes('UPDATE user_permissions SET granted_by = NULL')));
-    assert.ok(statements.some((sql) => sql.includes('UPDATE proposal_category_workflows')));
-    assert.ok(statements.some((sql) => sql.includes('UPDATE event_proposals SET created_by = NULL')));
+    assert.ok(statements.some((sql) => sql.includes('UPDATE event_approved_proposal_documents SET linked_by = NULL')));
+    assert.ok(statements.every((sql) => !/proposal_review_history|event_proposals|proposal_category_|proposal_stage_assignments|proposal_compliance_items|ssc_governance_scopes/.test(sql)));
     assert.ok(statements.some((sql) => sql.includes('UPDATE organization_documents SET uploaded_by = NULL')));
-    assert.ok(statements.some((sql) => sql.includes('UPDATE organization_tasks SET created_by = NULL')));
+    assert.ok(statements.every((sql) => !/organization_tasks|organization_task_history|organization_task_attachments/.test(sql)));
     assert.ok(statements.every((sql) => !/proposal_workflows\b/.test(sql)));
     assert.ok(statements.every((sql) => !/organization_workspaces\b/.test(sql)));
     assert.ok(
@@ -536,7 +544,13 @@ test('permission replacement rolls back if inserting the selected permissions fa
   try {
     await updateUserPermissions({
       params: { userId: '42' },
-      body: { permissions: ['system.event_publication_review'] },
+      body: {
+        permissions: [
+          'system.permission_manage',
+          'organization.document_view',
+          'organization.document_upload',
+        ],
+      },
       currentUser: { id: 1 },
       session: {},
     }, { redirect: () => assert.fail('failed permission save must not redirect as successful') }, (error) => {
@@ -551,6 +565,73 @@ test('permission replacement rolls back if inserting the selected permissions fa
   } finally {
     pool.getConnection = originalGetConnection;
   }
+});
+
+test('permission editor rejects action grants without explicitly selected view dependencies', async () => {
+  const originalGetConnection = pool.getConnection;
+  let connectionRequested = false;
+  let redirect;
+  pool.getConnection = async () => {
+    connectionRequested = true;
+    throw new Error('incomplete permission selection must be rejected before persistence');
+  };
+
+  try {
+    await updateUserPermissions({
+      params: { userId: '42' },
+      body: { permissions: ['organization.document_upload'] },
+      currentUser: { id: 1 },
+      session: {},
+    }, { redirect: (path) => { redirect = path; } }, (error) => {
+      assert.ifError(error);
+    });
+
+    assert.equal(connectionRequested, false);
+    assert.equal(redirect, '/admin/users/42');
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
+test('permission editor warns on missing dependencies without silently enabling them', () => {
+  const actionPermission = {
+    checked: true,
+    value: 'organization.document_upload',
+    dataset: { requiresPermissions: 'organization.document_view' },
+  };
+  const viewPermission = {
+    checked: false,
+    value: 'organization.document_view',
+    dataset: { requiresPermissions: '' },
+  };
+  const checkboxes = [actionPermission, viewPermission];
+  const listeners = {};
+  const errorMessage = { textContent: '', hidden: true, focus() {} };
+  const form = {
+    querySelector: () => errorMessage,
+    querySelectorAll: () => checkboxes,
+    addEventListener: (name, listener) => { listeners[name] = listener; },
+  };
+  const script = fs.readFileSync(
+    path.join(__dirname, '..', 'public', 'js', 'admin-user-permissions.js'),
+    'utf8',
+  );
+  vm.runInNewContext(script, {
+    document: { querySelector: () => form },
+  });
+
+  let prevented = false;
+  listeners.submit({ preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(viewPermission.checked, false);
+  assert.match(errorMessage.textContent, /organization\.document_upload requires organization\.document_view/);
+
+  viewPermission.checked = true;
+  listeners.change();
+  prevented = false;
+  listeners.submit({ preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, false);
+  assert.equal(errorMessage.hidden, true);
 });
 
 test('permission replacement commits its delete, inserts, baseline grants, and audit together', async () => {
@@ -581,7 +662,13 @@ test('permission replacement commits its delete, inserts, baseline grants, and a
   try {
     await updateUserPermissions({
       params: { userId: '42' },
-      body: { permissions: ['system.event_publication_review'] },
+      body: {
+        permissions: [
+          'system.permission_manage',
+          'organization.document_view',
+          'organization.document_upload',
+        ],
+      },
       currentUser: { id: 1 },
       session: {},
     }, { redirect: (path) => { redirect = path; } }, (error) => {
@@ -591,7 +678,12 @@ test('permission replacement commits its delete, inserts, baseline grants, and a
     assert.equal(forwardedError, undefined);
     assert.equal(redirect, '/admin/users/42');
     assert.ok(statements.some(({ sql }) => sql.startsWith('DELETE FROM user_permissions')));
-    assert.ok(statements.some(({ sql }) => sql.startsWith('INSERT INTO user_permissions')));
+    const insert = statements.find(({ sql }) => sql.startsWith('INSERT INTO user_permissions'));
+    assert.ok(insert);
+    assert.deepEqual(
+      insert.params.filter((_, index) => index % 3 === 1),
+      ['system.permission_manage', 'organization.document_view', 'organization.document_upload'],
+    );
     assert.equal(statements.some(({ sql }) => sql.includes('system.user_manage') && sql.startsWith('INSERT INTO user_permissions')), false);
     assert.ok(statements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')));
     assert.equal(committed, true);

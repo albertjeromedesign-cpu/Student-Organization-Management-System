@@ -90,22 +90,22 @@
       <div class="section-heading-row">
         <div><p class="eyebrow">Academic year catalog</p><h2 class="card-title">Add a school year</h2></div>
       </div>
-      <form class="stacked-form" method="POST" action="/admin/organization-academic-years">
+      <form class="stacked-form organization-year-admin__academic-year-form" method="POST" action="/admin/organization-academic-years">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="organizationId" value="<%= selectedOrganizationId %>">
         <div class="inline-form-grid organization-year-admin__academic-year-form-fields">
           <label class="field"><span>Starting year</span><input type="number" name="startYear" min="1900" max="2200" required></label>
           <label class="field"><span>Ending year</span><input type="number" name="endYear" min="1901" max="2201" required></label>
-          <label class="field"><span>Position source</span>
+          <label class="field organization-year-admin__position-source"><span>Position source</span>
             <select name="previousAcademicYearId">
               <option value="">Organization default template<%= positionTemplates.some(function(position) { return Number(position.is_active) === 1; }) ? '' : ' (no active positions)' %></option>
               <% previousAcademicYears.forEach(function(year) { %>
                 <option value="<%= year.id %>"><%= year.name %> (<%= Number(year.is_active) === 1 ? 'Active' : 'Archived' %>)</option>
               <% }) %>
             </select>
+            <small class="organization-year-admin__field-help">The default template is preselected. You can choose a prior year instead. Only active position names and hierarchy are copied; officer and member assignments remain blank.</small>
           </label>
         </div>
-        <p class="muted-text">The default template is preselected. You can choose a prior year instead. Only active position names and hierarchy are copied; officer and member assignments remain blank.</p>
         <div class="organization-year-admin__form-actions"><button class="button button--primary" type="submit">Create school year with these positions</button></div>
       </form>
     </section>

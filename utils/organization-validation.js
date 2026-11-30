@@ -1,12 +1,3 @@
-const PROPOSAL_STATUSES = new Set(['draft', 'submitted', 'under_review', 'revision_requested', 'approved', 'rejected', 'cancelled']);
-const PROPOSAL_WORKFLOW_CATEGORIES = new Set([
-  'General',
-  'Internal Activity',
-  'External Partnership',
-  'Inter-Organization Activity',
-  'Budget Request',
-]);
-const PROPOSAL_EVENT_SCOPES = new Set(['organization', 'college_wide', 'campus_wide', 'multi_organization']);
 const EVENT_CATEGORIES = Object.freeze([
   'Academic',
   'Sports',
@@ -47,54 +38,27 @@ function parseOptionalCount(value) {
   return Number.isSafeInteger(number) && number <= 1000000 ? number : undefined;
 }
 
-function validateProposal(input) {
-  const rawParticipantIds = input.participantOrganizationIds === undefined
-    ? []
-    : Array.isArray(input.participantOrganizationIds)
-      ? input.participantOrganizationIds
-      : [input.participantOrganizationIds];
-  const participantOrganizationIds = [...new Set(rawParticipantIds.map((value) => String(value).trim()))];
+function validateEvent(input) {
   const values = {
     title: typeof input.title === 'string' ? input.title.trim() : '',
     summary: typeof input.summary === 'string' ? input.summary.trim() : '',
     description: typeof input.description === 'string' ? input.description.trim() : '',
     proposedLocation: typeof input.proposedLocation === 'string' ? input.proposedLocation.trim() : '',
     category: typeof input.category === 'string' ? input.category.trim() : '',
-    workflowCategory: typeof input.workflowCategory === 'string' ? input.workflowCategory.trim() || 'General' : 'General',
-    eventScope: typeof input.eventScope === 'string' ? input.eventScope : 'organization',
     proposedStartAt: typeof input.proposedStartAt === 'string' ? input.proposedStartAt : '',
     proposedEndAt: typeof input.proposedEndAt === 'string' ? input.proposedEndAt : '',
     registrationOpensAt: typeof input.registrationOpensAt === 'string' ? input.registrationOpensAt : '',
     registrationClosesAt: typeof input.registrationClosesAt === 'string' ? input.registrationClosesAt : '',
     capacity: parseOptionalCount(input.capacity),
-    expectedParticipants: parseOptionalCount(input.expectedParticipants),
-    proposedBudget: typeof input.proposedBudget === 'string' ? input.proposedBudget.trim() : '',
-    participantOrganizationIds,
-    objectives: typeof input.objectives === 'string' ? input.objectives.trim() : '',
-    requirements: typeof input.requirements === 'string' ? input.requirements.trim() : '',
-    responsibleOfficers: typeof input.responsibleOfficers === 'string' ? input.responsibleOfficers.trim() : '',
   };
   const errors = {};
-  if (!PROPOSAL_WORKFLOW_CATEGORIES.has(values.workflowCategory)) {
-    errors.workflowCategory = 'Choose a supported proposal review category.';
-  }
-  if (!PROPOSAL_EVENT_SCOPES.has(values.eventScope)) errors.eventScope = 'Choose a supported event scope.';
-  if (participantOrganizationIds.some((id) => !/^[1-9]\d*$/.test(id))) {
-    errors.participantOrganizationIds = 'Choose valid participating organizations.';
-  }
-  if (values.eventScope === 'multi_organization' && !participantOrganizationIds.length) {
-    errors.participantOrganizationIds = 'Choose at least one participating organization for a multi-organization event.';
-  }
-  if (values.eventScope !== 'multi_organization' && participantOrganizationIds.length) {
-    values.eventScope = 'multi_organization';
-  }
   if (!values.category) {
     errors.category = 'Select an event category.';
   } else if (!normalizeEventCategory(values.category)) {
     errors.category = 'Select a valid predefined event category.';
   }
 
-  for (const [field, max] of [['title', 255], ['summary', 500], ['description', 10000], ['proposedLocation', 255], ['category', 100], ['objectives', 10000], ['requirements', 10000], ['responsibleOfficers', 2000]]) {
+  for (const [field, max] of [['title', 255], ['summary', 500], ['description', 10000], ['proposedLocation', 255], ['category', 100]]) {
     if (['title', 'summary', 'description', 'proposedLocation'].includes(field) && !values[field]) {
       errors[field] = 'This field is required.';
     } else if (values[field].length > max) {
@@ -139,14 +103,6 @@ function validateProposal(input) {
     errors.registrationOpensAt = 'Registration cannot open after the proposed start.';
   }
   if (values.capacity === undefined) errors.capacity = 'Enter a whole number from 0 to 1,000,000, or leave it blank.';
-  if (values.expectedParticipants === undefined) {
-    errors.expectedParticipants = 'Enter a whole number from 0 to 1,000,000, or leave it blank.';
-  }
-  if (values.proposedBudget && (!/^\d{1,1}(?:\d{0,11})?(?:\.\d{1,2})?$/.test(values.proposedBudget) ||
-    !Number.isFinite(Number(values.proposedBudget)) || Number(values.proposedBudget) > 9999999999.99)) {
-    errors.proposedBudget = 'Enter a non-negative budget with up to two decimal places.';
-  }
-
   return { values, errors, isValid: Object.keys(errors).length === 0 };
 }
 
@@ -155,13 +111,10 @@ function toSqlDateTime(value) {
 }
 
 module.exports = {
-  PROPOSAL_STATUSES,
-  PROPOSAL_WORKFLOW_CATEGORIES,
-  PROPOSAL_EVENT_SCOPES,
   EVENT_CATEGORIES,
   EVENT_CATEGORY_SET,
   normalizeEventCategory,
   isValidDateTime,
-  validateProposal,
+  validateEvent,
   toSqlDateTime,
 };

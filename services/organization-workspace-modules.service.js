@@ -9,27 +9,17 @@ const { resolveStoredDocumentPath } = require('../utils/document-files');
 
 const MINUTES_MANAGE = 'organization.minutes_manage';
 const MINUTES_VIEW = 'organization.minutes_view';
-const MINUTES_UPLOAD_POSITIONS = new Set([
-  'secretary',
-  'executive secretary',
-  'vice president for internal affairs',
-  'vp for internal affairs',
-]);
-
-function isMinutesUploadPosition(positionTitle) {
-  if (typeof positionTitle !== 'string') return false;
-  const normalizedPosition = positionTitle.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  return MINUTES_UPLOAD_POSITIONS.has(normalizedPosition);
-}
 
 async function requireMeetingMinutesAccess(executor, organizationId, actorId, access, lock = false) {
-  const permissionKey = access === 'manage' ? MINUTES_MANAGE : MINUTES_VIEW;
   const [rows] = await executor.execute(
-    `SELECT om.membership_role, om.position_title,
+    `SELECT EXISTS (
+              SELECT 1 FROM user_permissions up
+              WHERE up.user_id = om.user_id AND up.permission_key = ?
+            ) AS can_view,
             EXISTS (
               SELECT 1 FROM user_permissions up
               WHERE up.user_id = om.user_id AND up.permission_key = ?
-            ) AS has_permission
+            ) AS can_manage
      FROM organization_members om
      INNER JOIN users u ON u.id = om.user_id
      INNER JOIN organizations o ON o.id = om.organization_id
@@ -37,30 +27,29 @@ async function requireMeetingMinutesAccess(executor, organizationId, actorId, ac
        AND om.membership_status = 'active' AND u.account_status = 'active'
        AND o.organization_status = 'active'
      ${lock ? 'FOR UPDATE' : ''}`,
-    [permissionKey, organizationId, actorId]
+    [MINUTES_VIEW, MINUTES_MANAGE, organizationId, actorId]
   );
   const row = rows[0];
-  const isOfficer = row && ['officer', 'president'].includes(row.membership_role);
-  const hasOfficerPosition = isOfficer
-    || (typeof row?.position_title === 'string' && row.position_title.trim().length > 0);
-  const hasExplicitPermission = row && Number(row.has_permission) === 1;
-  const canManage = row && (
-    isMinutesUploadPosition(row.position_title)
-    || hasExplicitPermission
-  );
-  const canView = row && (hasOfficerPosition || hasExplicitPermission);
-  if (!row || (access === 'manage' ? !canManage : !canView)) {
+  const canView = row && Number(row.can_view) === 1;
+  const canManage = row
+    && canView
+    && Number(row.can_manage) === 1;
+  const allowed = access === 'manage' ? canView && canManage : canView;
+  if (!row || !allowed) {
     await logAuditEvent({
       actorUserId: actorId,
       action: 'auth.organization_permission_denied',
       targetType: 'organization',
       targetId: organizationId,
-      details: { organizationId, permission: permissionKey, positionTitle: row?.position_title || null },
+      details: {
+        organizationId,
+        permissions: access === 'manage' ? [MINUTES_VIEW, MINUTES_MANAGE] : [MINUTES_VIEW],
+      },
     });
     throw new WorkspaceError(
       access === 'manage'
-        ? 'Only the Secretary, Executive Secretary, VP for Internal Affairs, or a member with explicit meeting-minutes management permission can upload minutes.'
-        : 'An active organization officer or explicit meeting-minutes permission is required.',
+        ? 'View and manage meeting-minutes permissions are required to upload minutes.'
+        : 'View organization meeting minutes permission is required.',
       403
     );
   }
@@ -234,6 +223,5 @@ module.exports = {
   createMeetingMinutes,
   verifyMeetingMinutesManage,
   getMeetingMinutesDocument,
-  isMinutesUploadPosition,
   validateMeetingMinutesUpload,
 };

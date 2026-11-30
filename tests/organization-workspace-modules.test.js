@@ -24,11 +24,14 @@ const {
   createMeetingMinutes,
   verifyMeetingMinutesManage,
   getMeetingMinutesDocument,
-  isMinutesUploadPosition,
   validateMeetingMinutesUpload,
 } = require('../services/organization-workspace-modules.service');
 const { loadConfig } = require('../config/env');
-const { GLOBAL_PERMISSION_KEYS, PERMISSION_DETAILS } = require('../config/permission-keys');
+const {
+  GLOBAL_PERMISSION_KEYS,
+  PERMISSION_DETAILS,
+  PERMISSION_DEPENDENCIES,
+} = require('../config/permission-keys');
 const root = path.join(__dirname, '..');
 
 const sourceMinutes = {
@@ -47,6 +50,8 @@ function mockConnection(t, {
   minutes = sourceMinutes,
   positionTitle = 'Secretary',
   membershipRole = 'officer',
+  canView = true,
+  canManage = true,
 } = {}) {
   const calls = [];
   const steps = [];
@@ -59,7 +64,8 @@ function mockConnection(t, {
           id: 1,
           membership_role: membershipRole,
           position_title: positionTitle,
-          has_permission: 0,
+          can_view: Number(canView),
+          can_manage: Number(canManage),
         }] : []];
       }
       if (sql.includes('FROM organization_meeting_minutes')) return [minutes ? [minutes] : []];
@@ -148,6 +154,7 @@ test('System Admin permission assignment page exposes minutes grants but no remo
     allRoles: [{ id: 1, name: 'student', description: 'Standard student account.' }],
     allPermissions: GLOBAL_PERMISSION_KEYS,
     permissionDetails: PERMISSION_DETAILS,
+    permissionDependencies: PERMISSION_DEPENDENCIES,
     userPermissions: ['organization.minutes_view'],
     csrfToken: 'test-csrf',
     canManageUsers: true,
@@ -157,8 +164,10 @@ test('System Admin permission assignment page exposes minutes grants but no remo
   assert.match(html, /name="roles" value="student"/);
   assert.match(html, /name="_csrf" value="test-csrf"/);
   assert.match(html, /status-badge--active">Active/);
-  assert.match(html, /name="permissions" value="organization\.minutes_view" checked/);
+  assert.match(html, /name="permissions" value="organization\.minutes_view"[^>]*checked/);
   assert.match(html, /name="permissions" value="organization\.minutes_manage"/);
+  assert.match(html, /value="organization\.minutes_manage" data-requires-permissions="organization\.minutes_view"/);
+  assert.match(html, /value="organization\.document_upload" data-requires-permissions="organization\.document_view"/);
   assert.doesNotMatch(html, /settings_manage|Organization Settings/);
 });
 
@@ -225,15 +234,15 @@ test('an organization officer uploads official minutes with file metadata and au
   await fs.access(path.join(config.documents.storagePath, storedDocumentPath));
 });
 
-test('Secretary, Executive Secretary, and VP for Internal Affairs can upload official minutes', async (t) => {
+test('active organization members with both permissions can upload minutes regardless of position', async (t) => {
   const config = loadConfig();
   const uploadDirectory = path.join(config.documents.storagePath, '.uploads');
   await fs.mkdir(uploadDirectory, { recursive: true });
-  const positions = [
-    'Secretary',
-    'Executive Secretary',
-    'Vice President for Internal Affairs',
-    'VP for Internal Affairs',
+  const memberships = [
+    { positionTitle: 'Public Relations Officer', membershipRole: 'member' },
+    { positionTitle: 'Treasurer', membershipRole: 'member' },
+    { positionTitle: 'Auditor', membershipRole: 'officer' },
+    { positionTitle: null, membershipRole: 'member' },
   ];
   const sourcePaths = [];
   const storedPaths = [];
@@ -242,13 +251,15 @@ test('Secretary, Executive Secretary, and VP for Internal Affairs can upload off
     await Promise.all(storedPaths.map((filename) => fs.rm(path.join(config.documents.storagePath, filename), { force: true })));
   });
 
-  for (const [index, positionTitle] of positions.entries()) {
-    assert.equal(isMinutesUploadPosition(positionTitle), true);
+  for (const [index, membership] of memberships.entries()) {
     const sourcePath = path.join(uploadDirectory, randomUUID());
     sourcePaths.push(sourcePath);
     const pdfContent = Buffer.from('%PDF-1.7 authorized upload');
     await fs.writeFile(sourcePath, pdfContent);
-    const { calls } = mockConnection(t, { positionTitle });
+    const { calls } = mockConnection(t, {
+      positionTitle: membership.positionTitle,
+      membershipRole: membership.membershipRole,
+    });
 
     await createMeetingMinutes({
       organizationId: 7,
@@ -262,40 +273,70 @@ test('Secretary, Executive Secretary, and VP for Internal Affairs can upload off
       },
     });
     const insert = calls.find(({ sql }) => sql.startsWith('INSERT INTO organization_meeting_minutes'));
-    assert.ok(insert, `${positionTitle} should persist the meeting record`);
+    assert.ok(insert, `${membership.positionTitle || membership.membershipRole} should persist the meeting record`);
     storedPaths.push(insert.params[4]);
   }
 });
 
-test('other officer positions cannot upload unless explicitly granted minutes management permission', async (t) => {
+test('minutes upload requires both view and manage permissions', async (t) => {
   const capturedQueries = [];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     capturedQueries.push({ sql, params });
     return [[{
       membership_role: 'officer',
       position_title: 'Treasurer',
-      has_permission: 0,
+      can_view: 1,
+      can_manage: 0,
     }]];
   });
 
-  assert.equal(isMinutesUploadPosition('Treasurer'), false);
   await assert.rejects(
     verifyMeetingMinutesManage(7, 88),
-    (error) => error.status === 403 && /Only the Secretary/.test(error.message)
+    (error) => error.status === 403 && /View and manage/.test(error.message)
   );
-  assert.match(capturedQueries[0].sql, /om\.position_title/);
+  assert.match(capturedQueries[0].sql, /up\.permission_key = \?/);
   assert.match(capturedQueries[0].sql, /om\.membership_status = 'active'/);
-  assert.deepEqual(capturedQueries[0].params, ['organization.minutes_manage', 7, 88]);
+  assert.deepEqual(capturedQueries[0].params, [
+    'organization.minutes_view',
+    'organization.minutes_manage',
+    7,
+    88,
+  ]);
+  assert.doesNotMatch(capturedQueries[0].sql, /om\.position_title/);
 });
 
-test('explicit minutes management permission still authorizes an otherwise ineligible position', async (t) => {
-  t.mock.method(pool, 'execute', async () => [[{
-    membership_role: 'officer',
-    position_title: 'Treasurer',
-    has_permission: 1,
-  }]]);
+test('minutes upload is allowed for an otherwise ineligible position with both permissions', async (t) => {
+  const capturedQueries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    capturedQueries.push({ sql, params });
+    return [[{
+      position_title: 'Treasurer',
+      can_view: 1,
+      can_manage: 1,
+    }]];
+  });
 
   await assert.doesNotReject(verifyMeetingMinutesManage(7, 88));
+  assert.deepEqual(capturedQueries[0].params, [
+    'organization.minutes_view',
+    'organization.minutes_manage',
+    7,
+    88,
+  ]);
+});
+
+test('upload is denied when view permission is disabled even if manage permission is enabled', async (t) => {
+  t.mock.method(pool, 'execute', async () => [[{
+    membership_role: 'president',
+    position_title: 'Treasurer',
+    can_view: 0,
+    can_manage: 1,
+  }]]);
+
+  await assert.rejects(
+    verifyMeetingMinutesManage(7, 88),
+    (error) => error.status === 403,
+  );
 });
 
 test('other recorded organization positions can view shared minutes without upload access', async (t) => {
@@ -304,7 +345,8 @@ test('other recorded organization positions can view shared minutes without uplo
       return [[{
         membership_role: 'member',
         position_title: 'Auditor',
-        has_permission: 0,
+        can_view: 1,
+        can_manage: 0,
       }]];
     }
     if (sql.includes('FROM organization_meeting_minutes m')) return [[sourceMinutes]];
@@ -321,7 +363,7 @@ test('officers in the same organization can list, open, and download shared meet
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     queries.push({ sql, params });
     if (sql.includes('FROM organization_members om')) {
-      return [[{ membership_role: 'officer', has_permission: 0 }]];
+      return [[{ can_view: 1, can_manage: 0 }]];
     }
     if (sql.includes('FROM organization_meeting_minutes m')) return [[{
       ...sourceMinutes, document_path: 'minutes.pdf', original_filename: 'official-minutes.pdf',
@@ -346,7 +388,7 @@ test('officers in the same organization can list, open, and download shared meet
   assert.equal(firstOfficerMinutes.minutes.title, 'Monthly meeting');
   assert.equal(secondOfficerDocument.original_filename, 'official-minutes.pdf');
   assert.ok(queries.filter(({ sql }) => sql.includes('FROM organization_meeting_minutes m')).every(({ params }) => params.at(-1) === 7));
-  assert.ok(queries.some(({ sql }) => /membership_role/.test(sql)));
+  assert.ok(queries.some(({ sql }) => /om\.membership_status = 'active'/.test(sql)));
   assert.ok(queries.some(({ sql }) => /EXISTS\s*\([\s\S]*user_permissions/.test(sql)));
 });
 
@@ -385,9 +427,8 @@ test('the meeting document route serves the same organization file to two office
     if (sql.includes('FROM organization_members om')) {
       const userId = Number(params[2]);
       return [[{
-        membership_role: userId === 77 ? 'member' : 'officer',
-        position_title: userId === 77 ? 'Auditor' : 'Officer',
-        has_permission: 0,
+        can_view: 1,
+        can_manage: 0,
       }]];
     }
     if (sql.includes('FROM organization_meeting_minutes m')) {
@@ -415,7 +456,12 @@ test('the meeting document route serves the same organization file to two office
 
   const app = express();
   app.use((req, res, next) => {
-    req.currentUser = { id: currentUserId, accountStatus: 'active', roles: [], permissions: [] };
+    req.currentUser = {
+      id: currentUserId,
+      accountStatus: 'active',
+      roles: [],
+      permissions: currentUserId === 88 ? [] : ['organization.minutes_view'],
+    };
     req.session = {};
     res.renderPage = (view, locals) => res.status(res.statusCode).json({ view, locals });
     next();
@@ -449,8 +495,8 @@ test('an officer from another organization and a regular student cannot access m
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     queries.push({ sql, params });
     if (sql.includes('FROM organization_members om')) {
-      return Number(params[2]) === 99
-        ? [[{ membership_role: 'member', has_permission: 0 }]]
+      return Number(params[3]) === 99
+        ? [[{ can_view: 0, can_manage: 0 }]]
         : [[]];
     }
     if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
@@ -468,7 +514,7 @@ test('an explicitly authorized non-officer can access minutes through the existi
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     if (sql.includes('FROM organization_members om')) {
       accessQuery = { sql, params };
-      return [[{ membership_role: 'member', has_permission: 1 }]];
+      return [[{ can_view: 1, can_manage: 0 }]];
     }
     if (sql.includes('FROM organization_meeting_minutes m')) return [[sourceMinutes]];
     return [[]];
@@ -477,12 +523,17 @@ test('an explicitly authorized non-officer can access minutes through the existi
   const record = await getMeetingMinutes(7, 99, 31);
 
   assert.equal(record.minutes.id, 31);
-  assert.deepEqual(accessQuery.params, ['organization.minutes_view', 7, 99]);
+  assert.deepEqual(accessQuery.params, [
+    'organization.minutes_view',
+    'organization.minutes_manage',
+    7,
+    99,
+  ]);
   assert.match(accessQuery.sql, /om\.membership_status = 'active'/);
   assert.match(accessQuery.sql, /u\.account_status = 'active'/);
 });
 
-test('minutes upload denies non-officers without explicit permission before inserting', async (t) => {
+test('minutes upload denies users without active organization membership before inserting', async (t) => {
   const config = loadConfig();
   const uploadDirectory = path.join(config.documents.storagePath, '.uploads');
   await fs.mkdir(uploadDirectory, { recursive: true });
@@ -685,10 +736,11 @@ test('direct HTTP requests cannot bypass minutes or branding permission checks',
   assert.ok(accessChecks.length >= 5);
 });
 
-test('minutes upload page uses organization-scoped officer access without manual edit routes', async (t) => {
+test('minutes upload page and route authorization depend on permissions, not position titles', async (t) => {
   const queries = [];
   let positionTitle = 'Secretary';
   let membershipRole = 'officer';
+  let assignedPermissions = ['organization.minutes_view', 'organization.minutes_manage'];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     queries.push({ sql, params });
     if (sql.includes('SELECT * FROM organizations WHERE id')) {
@@ -704,13 +756,17 @@ test('minutes upload page uses organization-scoped officer access without manual
       }]];
     }
     if (sql.includes('FROM organization_members om')) {
-      return [[{ membership_role: membershipRole, position_title: positionTitle, has_permission: 0 }]];
+      return [[{
+        position_title: positionTitle,
+        can_view: Number(assignedPermissions.includes('organization.minutes_view')),
+        can_manage: Number(assignedPermissions.includes('organization.minutes_manage')),
+      }]];
     }
     return [[]];
   });
   const app = express();
   app.use((req, res, next) => {
-    req.currentUser = { id: 54, accountStatus: 'active', roles: [], permissions: [] };
+    req.currentUser = { id: 54, accountStatus: 'active', roles: [], permissions: assignedPermissions };
     req.session = {};
     res.renderPage = (view, locals) => res.status(res.statusCode).json({ view, locals });
     next();
@@ -722,21 +778,36 @@ test('minutes upload page uses organization-scoped officer access without manual
   assert.equal(page.status, 200);
   assert.equal(page.body.view, 'organization/minutes-form');
   assert.equal(page.body.locals.canManageMinutes, true);
-  assert.ok(queries.some(({ sql }) => sql.includes('membership_role')));
+  assert.ok(queries.some(({ sql }) => sql.includes("om.membership_status = 'active'")));
 
-  positionTitle = 'Auditor';
+  positionTitle = 'Public Relations Officer';
+  membershipRole = 'officer';
+  assignedPermissions = ['organization.minutes_view', 'organization.minutes_manage'];
+  const otherPositionPage = await request(app).get('/organizations/7/minutes');
+  assert.equal(otherPositionPage.status, 200);
+  assert.equal(otherPositionPage.body.locals.canManageMinutes, true);
+  const otherPositionForm = await request(app).get('/organizations/7/minutes/new');
+  assert.equal(otherPositionForm.status, 200);
+  assert.equal(otherPositionForm.body.view, 'organization/minutes-form');
+
+  positionTitle = 'Treasurer';
   membershipRole = 'member';
+  assignedPermissions = ['organization.minutes_view'];
   const otherOfficerNewPage = await request(app).get('/organizations/7/minutes/new');
   assert.equal(otherOfficerNewPage.status, 403);
-  const otherOfficerListPage = await request(app).get('/organizations/7/minutes');
-  assert.equal(otherOfficerListPage.status, 200);
-  assert.equal(otherOfficerListPage.body.locals.canViewMinutes, true);
-  assert.equal(otherOfficerListPage.body.locals.canManageMinutes, false);
   const directUpload = await request(app)
     .post('/organizations/7/minutes')
     .field('title', 'Unauthorized upload')
     .field('meetingDate', '2026-06-15');
   assert.equal(directUpload.status, 403);
+
+  assignedPermissions = ['organization.minutes_manage'];
+  assert.equal((await request(app).get('/organizations/7/minutes')).status, 403);
+  assert.equal((await request(app).get('/organizations/7/minutes/new')).status, 403);
+  assert.equal(
+    (await request(app).post('/organizations/7/minutes').field('title', 'Unauthorized upload').field('meetingDate', '2026-06-15')).status,
+    403,
+  );
 
   assert.equal((await request(app).get('/organizations/7/minutes/31/edit')).status, 404);
   assert.equal((await request(app).post('/organizations/7/minutes/31/update')).status, 404);
@@ -749,7 +820,6 @@ test('workspace navigation and minutes render from the existing organization con
     membership: { membership_role: 'officer' },
     currentUser: { id: 54, roles: [], permissions: ['organization.minutes_view', 'organization.minutes_manage'] },
     canViewEvents: true,
-    canViewActivities: true,
     canViewDocuments: true,
     canViewMinutes: true,
     canManageMinutes: true,
@@ -879,6 +949,7 @@ test('workspace navigation and minutes render from the existing organization con
     }],
   });
   assert.match(meetings, /Uploaded by|Minutes Uploader/);
+  assert.match(meetings, /Upload official minutes/);
   assert.match(meetings, /Open document/);
   assert.match(meetings, /Download document/);
   assert.match(meetings, /data-meeting-minutes-search/);
@@ -904,6 +975,46 @@ test('workspace navigation and minutes render from the existing organization con
   assert.match(uploadForm, /name="minutesDocument" type="file"/);
   assert.match(uploadForm, /accept="\.pdf,\.docx/);
   assert.doesNotMatch(uploadForm, /textarea|participants|correctionReason|name="content"/i);
+});
+
+test('workspace navigation hides permission-gated modules even for organization leaders', async () => {
+  const nav = path.join(root, 'views', 'organization', 'partials', 'nav.ejs');
+  const organization = { id: 7 };
+  const membership = { membership_role: 'president' };
+  const hiddenHtml = await ejs.renderFile(nav, {
+    organization,
+    membership,
+    activeNav: null,
+    locals: {
+      canViewEvents: false,
+      canViewDocuments: false,
+      canViewMinutes: false,
+      canManageMinutes: true,
+      canManageMembers: false,
+      organizationWorkspaceContext: { draftCount: 0 },
+    },
+  });
+  assert.match(hiddenHtml, /Dashboard/);
+  assert.match(hiddenHtml, /Org\. Directory/);
+  assert.doesNotMatch(hiddenHtml, /All Events|Calendar|Resources|Minutes|Drafts/);
+
+  const visibleHtml = await ejs.renderFile(nav, {
+    organization,
+    membership,
+    activeNav: null,
+    locals: {
+      canViewEvents: true,
+      canViewDocuments: true,
+      canViewMinutes: true,
+      canManageMinutes: false,
+      canManageMembers: false,
+      organizationWorkspaceContext: { draftCount: 0 },
+    },
+  });
+  assert.match(visibleHtml, /All Events/);
+  assert.match(visibleHtml, /Calendar/);
+  assert.match(visibleHtml, /Resources/);
+  assert.match(visibleHtml, /Minutes/);
 });
 
 test('meeting minutes live search debounces and restores records when cleared', async () => {

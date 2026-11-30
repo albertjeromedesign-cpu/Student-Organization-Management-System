@@ -121,13 +121,16 @@ test('only predefined scopes are accepted', async (t) => {
     () => storage.getStream('unknown', 'file.txt'),
     () => storage.exists('unknown', 'file.txt'),
     () => storage.delete('unknown', 'file.txt'),
+    () => storage.put('task-attachments', 'file.txt', sourcePath, 'text/plain'),
+    () => storage.getStream('task-attachments', 'file.txt'),
+    () => storage.exists('task-attachments', 'file.txt'),
+    () => storage.delete('task-attachments', 'file.txt'),
   ]) {
     await assert.rejects(operation, { code: 'ERR_FILE_STORAGE_INVALID_SCOPE' });
   }
   assert.deepEqual(PRIVATE_SCOPES, [
     'organization-documents',
     'minutes',
-    'task-attachments',
     'profile-photos',
   ]);
   assert.deepEqual(PUBLIC_SCOPES, ['organizations', 'events']);
@@ -332,7 +335,6 @@ test('R2 backend maps every scope to its configured private or public bucket', a
   assert.deepEqual(
     commands.map((command) => command.input.Bucket),
     [
-      R2_CONFIG.privateBucket,
       R2_CONFIG.privateBucket,
       R2_CONFIG.privateBucket,
       R2_CONFIG.privateBucket,

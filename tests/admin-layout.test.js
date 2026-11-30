@@ -13,10 +13,6 @@ test('all administrator pages use their dedicated page layout classes', () => {
     'organization-create.ejs': 'page-admin-organization-create',
     'users.ejs': 'page-admin-users',
     'user-detail.ejs': 'page-admin-user-detail',
-    'event-publications.ejs': 'page-admin-event-publications',
-    'event-publication-detail.ejs': 'page-admin-event-publication-detail',
-    'proposal-workflows.ejs': 'page-admin-proposal-workflows',
-    'proposal-stage-assignments.ejs': 'page-admin-proposal-reviewers',
     'organization-academic-years.ejs': 'page-admin-organization-years',
     'organization-academic-year-detail.ejs': 'page-admin-organization-year',
   };
@@ -36,15 +32,54 @@ test('administrator pages share scoped header, content rhythm, and responsive tr
   assert.match(responsiveCss, /@media \(max-width: 760px\) \{[\s\S]*?\.admin-page-header \{\s*flex-direction: column;/);
 });
 
-test('administrator tables remain contained and event review columns adapt to narrow screens', () => {
+test('system administrator dashboard separates snapshot and quick actions into responsive grids', () => {
+  const dashboard = fs.readFileSync(path.join(root, 'views', 'admin', 'dashboard.ejs'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
+  const responsiveCss = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
+
+  assert.match(dashboard, /<p class="eyebrow">System Administrator<\/p>[\s\S]*?<h1 class="page-title">Dashboard<\/h1>[\s\S]*?Manage system resources, organizations, and administrative settings\./);
+  assert.match(dashboard, /page-admin-dashboard__snapshot[\s\S]*?System snapshot[\s\S]*?Total users[\s\S]*?Total organizations[\s\S]*?Active organizations/);
+  assert.match(dashboard, /page-admin-dashboard__quick-actions[\s\S]*?Quick Actions[\s\S]*?Manage system resources/);
+  for (const [label, href] of [
+    ['User Management', '/admin/users'],
+    ['Organization Management', '/admin/organizations'],
+    ['Organization Positions &amp; Academic Years', '/admin/organization-academic-years'],
+  ]) {
+    assert.match(dashboard, new RegExp(`href="${href}"[^>]*>${label}`));
+  }
+  assert.match(css, /\.page-admin-dashboard \.detail-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(css, /\.page-admin-dashboard \.form-actions--admin-overview\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(responsiveCss, /@media \(max-width: 900px\)[\s\S]*?\.page-admin-dashboard \.form-actions--admin-overview\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(responsiveCss, /@media \(max-width: 560px\)[\s\S]*?\.page-admin-dashboard \.form-actions--admin-overview\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+});
+
+test('administrator tables remain contained and organization tables adapt to narrow screens', () => {
   const css = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
   assert.match(css, /main > \[class\^="page-admin-"\] > \* \{\s*min-width: 0;/);
   assert.match(css, /\.page-admin-organization-years \.table-scroll,[\s\S]*?overflow-x: auto;/);
-  assert.match(css, /\.page-admin-event-publication-detail \.workspace-grid \{\s*grid-template-columns: minmax\(0, 1\.6fr\) minmax\(280px, 0\.8fr\);/);
-  assert.match(css, /@media \(max-width: 760px\) \{\s*\.page-admin-event-publication-detail \.workspace-grid \{\s*grid-template-columns: minmax\(0, 1fr\);/);
 
   const organizationCss = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
   assert.match(organizationCss, /@media \(max-width: 760px\)[\s\S]*?\.workspace-grid,[\s\S]*?grid-template-columns: minmax\(0, 1fr\);/);
+});
+
+test('User Management layout prioritizes readable columns and keeps controls responsive', () => {
+  const users = fs.readFileSync(path.join(root, 'views', 'admin', 'users.ejs'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
+
+  assert.match(users, /<h1 class="page-title">User Management<\/h1>[\s\S]*?Manage system users, their roles, and access permissions\./);
+  assert.match(users, /data-adaptive-min-page-size="10"/);
+  assert.match(css, /\.page-admin-users \.data-table\s*\{\s*min-width:\s*1080px;\s*table-layout:\s*fixed;/);
+  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(1\),\s*\.page-admin-users \.data-table td:nth-child\(1\)\s*\{\s*width:\s*24%;/);
+  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(2\),\s*\.page-admin-users \.data-table td:nth-child\(2\)\s*\{\s*width:\s*25%;/);
+  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(3\),\s*\.page-admin-users \.data-table td:nth-child\(3\)\s*\{\s*width:\s*15%;/);
+  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(4\),\s*\.page-admin-users \.data-table td:nth-child\(4\)\s*\{\s*width:\s*8%;\s*white-space:\s*nowrap;/);
+  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(5\),\s*\.page-admin-users \.data-table td:nth-child\(5\)\s*\{\s*width:\s*11%;\s*white-space:\s*nowrap;/);
+  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(6\),\s*\.page-admin-users \.data-table td:nth-child\(6\)\s*\{\s*width:\s*17%;/);
+  assert.match(css, /\.page-admin-users \.data-table td:last-child \.inline-actions\s*\{\s*display:\s*flex;[\s\S]*?gap:\s*8px;/);
+  assert.match(css, /\.page-admin-users \.table-scroll,[\s\S]*?overflow-x:\s*auto;/);
+  assert.match(css, /\.page-admin-users \.adaptive-table-pagination\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*minmax\(0,\s*1fr\) auto minmax\(0,\s*1fr\);/);
+  assert.match(css, /\.page-admin-users \.adaptive-table-pagination__status\s*\{\s*justify-self:\s*center;/);
+  assert.match(css, /@media \(max-width: 640px\)[\s\S]*?\.page-admin-users \.system-search-controls__row\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
 });
 
 test('organization year management forms, tables, and action groups stay aligned responsively', () => {
@@ -56,8 +91,18 @@ test('organization year management forms, tables, and action groups stay aligned
   assert.match(catalog, /organization-year-admin__academic-year-form-fields/);
   assert.match(catalog, /organization-year-admin__row-actions/);
   assert.match(catalog, /organization-year-admin__academic-years-table/);
+  assert.match(catalog, /class="stacked-form organization-year-admin__academic-year-form"/);
+  assert.match(catalog, /<label class="field organization-year-admin__position-source">[\s\S]*?<small class="organization-year-admin__field-help">The default template is preselected\.[\s\S]*?assignments remain blank\.<\/small>/);
   assert.match(yearDetail, /organization-year-admin__row-actions/);
   assert.match(organizationCss, /\.page-admin-organization-years \.table-scroll,[\s\S]*?overflow-x:\s*auto/);
+  assert.match(organizationCss, /\.page-admin-organization-years > \.admin-page-header\s*\{[^}]*align-items:\s*center;[\s\S]*?border-bottom:\s*1px solid var\(--color-border\);/);
+  assert.match(organizationCss, /\.organization-year-admin__organization-form\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto;[\s\S]*?align-items:\s*end/);
+  assert.match(organizationCss, /\.organization-year-admin__new-position\s*\{[^}]*display:\s*grid;[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/);
+  assert.match(organizationCss, /\.organization-year-admin__academic-year-form-fields\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);[\s\S]*?align-items:\s*start/);
+  assert.match(organizationCss, /\.page-admin-organization-years[\s\S]*?\.organization-year-admin__academic-years-table[\s\S]*?\.data-table\s*\{\s*min-width:\s*1080px;\s*table-layout:\s*fixed;/);
+  assert.match(organizationCss, /\.organization-year-admin__year-form\s*\{[^}]*flex-wrap:\s*nowrap/);
+  assert.match(organizationCss, /\.organization-year-admin__year-actions\s*\{[^}]*flex-wrap:\s*nowrap/);
+  assert.match(organizationCss, /@media \(max-width: 760px\)[\s\S]*?\.page-admin-organization-years > \.admin-page-header\s*\{\s*align-items:\s*flex-start/);
   assert.match(organizationCss, /\.page-admin-organization-year \.data-table\s*\{\s*min-width:\s*900px/);
   assert.match(organizationCss, /\.organization-year-admin__academic-years-table \.data-table td,[\s\S]*?\.organization-year-admin__template-table \.data-table td\s*\{\s*vertical-align:\s*middle/);
   assert.match(organizationCss, /\.organization-year-admin__academic-years-table\s+\.organization-year-admin__year-actions\s*\{\s*align-items:\s*center/);
@@ -67,6 +112,7 @@ test('organization year management forms, tables, and action groups stay aligned
   assert.match(organizationCss, /\.organization-year-admin__row-actions\s*\{[\s\S]*?align-items:\s*center/);
   assert.match(organizationCss, /@media \(max-width: 900px\)[\s\S]*?organization-year-admin__academic-year-form-fields/);
   assert.match(organizationCss, /@media \(max-width: 600px\)[\s\S]*?organization-year-admin__row-actions/);
+  assert.match(organizationCss, /@media \(max-width: 600px\)[\s\S]*?\.organization-year-admin__new-position\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
   assert.doesNotMatch(organizationCss, /@media \(max-width: 600px\)[\s\S]*?\.organization-year-admin__year-actions > \.button\s*\{\s*flex:\s*1 1 100%/);
 });
 

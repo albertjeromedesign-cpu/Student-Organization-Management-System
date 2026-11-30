@@ -23,13 +23,11 @@
     </form>
     <div id="organization-member-results" data-live-search-results>
     <div class="organization-members__section-heading">
-      <div>
-        <p class="caption"><%= members.length %> shown on this page</p>
-      </div>
+      <p class="caption">Showing all matching members</p>
       <span class="pill organization-members__count"><%= totalCount %> matching <%= totalCount === 1 ? 'member' : 'members' %></span>
     </div>
     <% if (members.length) { %>
-      <div class="workspace-table-wrap organization-members__table-wrap" data-adaptive-pagination="server" data-page-size="<%= pageSize || 20 %>">
+      <div class="workspace-table-wrap organization-members__table-wrap">
         <table class="workspace-table organization-members__table">
           <thead>
             <tr>
@@ -72,17 +70,6 @@
           </tbody>
         </table>
       </div>
-      <% if (totalPages > 1) { %>
-        <nav class="workspace-pagination organization-members__pagination" aria-label="Member directory pages">
-          <% if (page > 1) { %>
-            <a class="button button--secondary button--small organization-members__page-link" data-live-search-page href="?page=<%= page - 1 %>&amp;keyword=<%= encodeURIComponent(keyword) %>&amp;membershipRole=<%= encodeURIComponent(memberFilters.membershipRole) %>&amp;membershipStatus=<%= encodeURIComponent(memberFilters.membershipStatus) %>" aria-label="Previous page"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %><span>Previous</span></a>
-          <% } %>
-          <span class="organization-members__page-count" aria-current="page">Page <%= page %> of <%= totalPages %></span>
-          <% if (page < totalPages) { %>
-            <a class="button button--secondary button--small organization-members__page-link" data-live-search-page href="?page=<%= page + 1 %>&amp;keyword=<%= encodeURIComponent(keyword) %>&amp;membershipRole=<%= encodeURIComponent(memberFilters.membershipRole) %>&amp;membershipStatus=<%= encodeURIComponent(memberFilters.membershipStatus) %>" aria-label="Next page"><span>Next</span><%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a>
-          <% } %>
-        </nav>
-      <% } %>
     <% } else { %>
       <div class="workspace-empty organization-members__empty">
         <p><%= keyword || memberFilters.membershipRole || memberFilters.membershipStatus ? 'No members matched your search or filters.' : 'No organization members are available.' %></p>

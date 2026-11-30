@@ -13,13 +13,11 @@ const { csrfProtection, attachCsrfToken } = require('../middleware/csrf');
 const {
   EventManagementError,
   getEligibleEventDocuments,
-  getEventPublicationReview,
   deleteOrganizationEvent,
   listOrganizationEvents,
   saveOrganizationEvent,
   saveOrganizationEventDraft,
   submitOrganizationEvent,
-  transitionEventPublication,
 } = require('../services/organization-events.service');
 const {
   getActivityById,
@@ -76,7 +74,9 @@ function createConnection({
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
       if (sql.includes('FROM organization_members om')) return [membershipRows];
-      if (sql.includes('SELECT id FROM user_permissions')) return [permissionRows];
+      if (sql.includes('SELECT id FROM user_permissions')) {
+        return [typeof permissionRows === 'function' ? permissionRows(params[1]) : permissionRows];
+      }
       if (sql.includes('SELECT id FROM organization_documents')) return [selectedDocumentRows];
       if (sql.includes("r.name = 'system_admin'")) return [reviewerRows];
       if (sql.includes('SELECT e.id, e.title, e.summary, e.description, e.location')) {
@@ -159,10 +159,10 @@ const validEventValues = {
   waitlistEnabled: true,
 };
 
-test('only the active organization Public Relations Officer can create and edit events without extra account permissions', async (t) => {
+test('event creation and editing require their action grant, view grant, and active Public Relations Officer position', async (t) => {
   for (const [action, eventId] of [['create', null], ['edit', 21]]) {
     await t.test(`${action} is allowed for the assigned position across organization IDs`, async (subtest) => {
-      const { connection, statements } = createConnection({ permissionRows: [] });
+      const { connection, statements } = createConnection();
       mockConnection(subtest, connection);
 
       const result = await saveOrganizationEvent({
@@ -186,17 +186,75 @@ test('only the active organization Public Relations Officer can create and edit 
         const insert = statements.find(({ sql }) => sql.includes('INSERT INTO events'));
         assert.ok(!insert.sql.includes('proposal_id'));
       }
-      assert.ok(!statements.some(({ sql, params }) =>
-        sql.includes('permission_key IN') && params.some((key) =>
-          ['organization.event_create', 'organization.event_edit'].includes(key)
-        )
-      ));
+      const grantedKeys = statements
+        .filter(({ sql }) => sql.includes('SELECT id FROM user_permissions'))
+        .map(({ params }) => params[1]);
+      assert.deepEqual(grantedKeys, [
+        'organization.event_view',
+        action === 'create' ? 'organization.event_create' : 'organization.event_edit',
+      ]);
     });
   }
 });
 
-test('saving an event draft does not require a supporting document or publish the event', async (t) => {
+test('event actions are denied when the action grant is present but event view is missing', async (t) => {
   const { connection, statements } = createConnection({ permissionRows: [] });
+  mockConnection(t, connection, false);
+
+  await assert.rejects(
+    saveOrganizationEvent({
+      organizationId: 7,
+      actorId: 33,
+      values: validEventValues,
+    }),
+    (error) => error instanceof EventManagementError && error.status === 403,
+  );
+  assert.ok(!statements.some(({ sql }) => sql.includes('INSERT INTO events')));
+  assert.deepEqual(
+    statements.filter(({ sql }) => sql.includes('SELECT id FROM user_permissions')).map(({ params }) => params[1]),
+    ['organization.event_view'],
+  );
+});
+
+test('event creation, editing, and deletion require their own action grants beyond event view', async (t) => {
+  const permissions = (key) => key === 'organization.event_view' ? [{ id: 1 }] : [];
+  const create = createConnection({ permissionRows: permissions });
+  mockConnection(t, create.connection, false);
+  await assert.rejects(
+    saveOrganizationEvent({ organizationId: 7, actorId: 33, values: validEventValues }),
+    (error) => error instanceof EventManagementError && error.status === 403,
+  );
+  assert.deepEqual(
+    create.statements.filter(({ sql }) => sql.includes('SELECT id FROM user_permissions')).map(({ params }) => params[1]),
+    ['organization.event_view', 'organization.event_create'],
+  );
+
+  const edit = createConnection({
+    permissionRows: permissions,
+    draftRows: [{ id: 21, status: 'draft', poster_path: null }],
+  });
+  mockConnection(t, edit.connection, false);
+  await assert.rejects(
+    saveOrganizationEvent({ organizationId: 7, eventId: 21, actorId: 33, values: validEventValues }),
+    (error) => error instanceof EventManagementError && error.status === 403,
+  );
+  assert.deepEqual(
+    edit.statements.filter(({ sql }) => sql.includes('SELECT id FROM user_permissions')).map(({ params }) => params[1]),
+    ['organization.event_view', 'organization.event_edit'],
+  );
+  assert.ok(!edit.statements.some(({ sql }) => sql.includes('UPDATE events')));
+
+  const deletion = createConnection({ permissionRows: permissions });
+  mockConnection(t, deletion.connection, false);
+  await assert.rejects(
+    deleteOrganizationEvent({ organizationId: 7, eventId: 21, actorId: 33 }),
+    (error) => error instanceof EventManagementError && error.status === 403,
+  );
+  assert.ok(!deletion.statements.some(({ sql }) => sql.includes('UPDATE events SET deleted_at')));
+});
+
+test('saving an event draft does not require a supporting document or publish the event', async (t) => {
+  const { connection, statements } = createConnection();
   mockConnection(t, connection, false);
 
   const result = await saveOrganizationEventDraft({
@@ -209,7 +267,7 @@ test('saving an event draft does not require a supporting document or publish th
   assert.equal(result.eventId, 901);
   const insert = statements.find(({ sql }) => sql.includes('INSERT INTO events'));
   assert.ok(insert.sql.includes("'draft'"));
-  assert.ok(insert.sql.includes('NULL, NULL'));
+  assert.ok(insert.sql.includes("'draft', ?, NULL"));
   assert.ok(!statements.some(({ sql }) => sql.includes('INSERT INTO event_approved_proposal_documents')));
   assert.ok(!statements.some(({ sql }) => sql.includes('publication_approved_at = CURRENT_TIMESTAMP')));
   assert.ok(!statements.some(({ sql }) => sql.includes('FROM organization_follows f')));
@@ -232,7 +290,7 @@ test('empty and partial drafts persist without applying publish-required fields'
     }, ['Planning session', null, 'Initial notes', null, null, null]],
   ]) {
     await t.test(`${name} draft is stored as draft data`, async (subtest) => {
-      const { connection, statements } = createConnection({ permissionRows: [] });
+      const { connection, statements } = createConnection();
       mockConnection(subtest, connection, false);
       await saveOrganizationEventDraft({ organizationId: 7, actorId: 33, values });
       const insert = statements.find(({ sql }) => sql.includes('INSERT INTO events'));
@@ -267,7 +325,7 @@ test('publishing rejects incomplete event details before changing event status',
 });
 
 test('saving a draft preserves a selected repository document reference', async (t) => {
-  const { connection, statements } = createConnection({ permissionRows: [] });
+  const { connection, statements } = createConnection();
   mockConnection(t, connection, false);
 
   await saveOrganizationEventDraft({
@@ -284,7 +342,7 @@ test('saving a draft preserves a selected repository document reference', async 
 });
 
 test('editing a draft without choosing a replacement retains its existing document relationship', async (t) => {
-  const { connection, statements } = createConnection({ permissionRows: [], draftRows: [{ id: 21, status: 'draft', poster_path: null }] });
+  const { connection, statements } = createConnection({ draftRows: [{ id: 21, status: 'draft', poster_path: null }] });
   mockConnection(t, connection, false);
   await saveOrganizationEventDraft({
     organizationId: 7,
@@ -325,7 +383,7 @@ test('only an active Public Relations Officer can save drafts and only draft sta
   assert.ok(!unauthorized.statements.some(({ sql }) => sql.includes('UPDATE events')));
 
   const published = createConnection({
-    permissionRows: [],
+    permissionRows: [{ id: 1 }],
     draftRows: [{ id: 21, status: 'published', poster_path: null }],
   });
   mockConnection(t, published.connection, false);
@@ -463,7 +521,7 @@ test('event creation requires an existing document from the current organization
 
 test('event creation publishes with an approved organization document and has no proposal linkage', async (t) => {
   const { connection, statements } = createConnection({
-    permissionRows: [],
+    permissionRows: [{ id: 1 }],
     followerRows: [{ user_id: 71, organization_name: 'Council' }],
   });
   mockConnection(t, connection);
@@ -493,7 +551,7 @@ test('event creation publishes with an approved organization document and has no
 
 test('editing an already published event does not notify its followers again', async (t) => {
   const { connection, statements } = createConnection({
-    permissionRows: [],
+    permissionRows: [{ id: 1 }],
     draftRows: [{ id: 21, status: 'published', poster_path: null }],
     followerRows: [{ user_id: 71, organization_name: 'Council' }],
   });
@@ -541,7 +599,7 @@ test('event submission requires an approved event document and does not read pro
 });
 
 test('an existing same-organization repository document can be linked to an event', async (t) => {
-  const { connection, statements } = createConnection({ permissionRows: [] });
+  const { connection, statements } = createConnection();
   mockConnection(t, connection);
 
   const result = await saveOrganizationEvent({
@@ -561,7 +619,7 @@ test('an existing same-organization repository document can be linked to an even
 });
 
 test('server rejects cross-organization document IDs before creating an event', async (t) => {
-  const { connection, statements } = createConnection({ permissionRows: [], selectedDocumentRows: [] });
+  const { connection, statements } = createConnection({ selectedDocumentRows: [] });
   mockConnection(t, connection, false);
 
   await assert.rejects(
@@ -671,12 +729,12 @@ test('public activity listing and detail queries exclude drafts at the database 
 });
 
 test('event form uses required predefined category options and rejects custom category values in validation', async () => {
-  const { validateProposal } = require('../utils/organization-validation');
+  const { validateEvent } = require('../utils/organization-validation');
   const categories = ['Academic','Sports','Cultural','Social','Leadership','Community Service','Organizational','Others'];
   for (const category of categories) {
     assert.ok(categories.includes(category));
   }
-  const missing = validateProposal({
+  const missing = validateEvent({
     title: 'Forum', summary: 'Summary', description: 'Description',
     proposedLocation: 'Hall', category: '',
     proposedStartAt: '2026-11-10T09:00', proposedEndAt: '2026-11-10T10:00',
@@ -841,12 +899,13 @@ test('event direct URLs deny other officers while members with event-view access
   app.use(express.urlencoded({ extended: false }));
   app.use(session({ secret: 'test-only-session-secret', resave: false, saveUninitialized: true }));
   app.use(renderPage);
+  let assignedPermissions = ['organization.event_view', 'organization.event_delete'];
   app.use((req, res, next) => {
     req.currentUser = {
       id: 33,
       accountStatus: 'active',
       roles: [],
-      permissions: ['organization.event_view', 'organization.event_delete'],
+      permissions: assignedPermissions,
     };
     next();
   });
@@ -857,6 +916,10 @@ test('event direct URLs deny other officers while members with event-view access
   app.use((error, req, res, next) => res.status(error.status || 500).json({ message: error.message }));
 
   const client = request.agent(app);
+  assignedPermissions = [];
+  const deniedCalendar = await client.get('/organizations/7/calendar').set('Accept', 'application/json');
+  assert.equal(deniedCalendar.status, 403);
+  assignedPermissions = ['organization.event_view', 'organization.event_delete'];
   const calendar = await client.get('/organizations/7/calendar').set('Accept', 'text/html');
   assert.equal(calendar.status, 200);
   assert.match(calendar.text, /Organization Calendar/);
@@ -888,6 +951,18 @@ test('event direct URLs deny other officers while members with event-view access
   const editDraft = await client.get('/organizations/7/events/21/edit').set('Accept', 'application/json');
   assert.equal(editDraft.status, 403);
   const csrfToken = await client.get('/__test-token').then(({ text }) => text);
+  const missingCsrfToken = await client
+    .post('/organizations/7/events/21/submit')
+    .set('Accept', 'application/json')
+    .type('form')
+    .send({});
+  assert.equal(missingCsrfToken.status, 403);
+  const invalidCsrfToken = await client
+    .post('/organizations/7/events/21/submit')
+    .set('Accept', 'application/json')
+    .type('form')
+    .send({ _csrf: 'invalid-token' });
+  assert.equal(invalidCsrfToken.status, 403);
   const submitRequest = await client
     .post('/organizations/7/events/21/submit')
     .set('Accept', 'application/json')
@@ -924,6 +999,13 @@ test('event direct URLs deny other officers while members with event-view access
 
   membershipRole = 'officer';
   positionTitle = 'Public Relations Officer';
+  assignedPermissions = [
+    'organization.event_view',
+    'organization.event_create',
+    'organization.event_edit',
+    'organization.event_delete',
+    'organization.event_submit',
+  ];
   const proCalendar = await client.get('/organizations/7/calendar?month=2026-11').set('Accept', 'text/html');
   assert.equal(proCalendar.status, 200);
   assert.match(proCalendar.text, />Create Event</);
@@ -960,6 +1042,28 @@ test('event direct URLs deny other officers while members with event-view access
   assert.match(proEventDetails.text, /novalidate/);
   assert.doesNotMatch(proEventDetails.text, /href="\/organizations\/7\/events\/21\/edit"/);
   assert.match(proEventDetails.text, /action="\/organizations\/7\/events\/21\/update"/);
+  const modalFormToken = proEventDetails.text.match(
+    /<form[^>]*data-event-edit-form[^>]*>[\s\S]*?name="_csrf" value="([^"]+)"/
+  )[1];
+  const multipartInvalidPublish = await client
+    .post('/organizations/7/events/21/update')
+    .set('Accept', 'text/html')
+    .field('_csrf', modalFormToken)
+    .field('eventAction', 'publish');
+  assert.equal(multipartInvalidPublish.status, 400);
+  const reRenderedModal = multipartInvalidPublish.text.match(
+    /<form[^>]*data-event-edit-form[^>]*>[\s\S]*?<\/form>/
+  )[0];
+  const refreshedModalToken = reRenderedModal.match(/name="_csrf" value="([^"]+)"/)[1];
+  assert.ok(refreshedModalToken);
+  const multipartPublishRetry = await client
+    .post('/organizations/7/events/21/update')
+    .set('Accept', 'text/html')
+    .field('_csrf', refreshedModalToken)
+    .field('eventAction', 'publish');
+  assert.equal(multipartPublishRetry.status, 400);
+  assert.match(multipartPublishRetry.text, /This field is required/);
+
   const invalidModalPublish = await client
     .post('/organizations/7/events/21/update')
     .set('Accept', 'text/html')
@@ -981,7 +1085,7 @@ test('event direct URLs deny other officers while members with event-view access
   assert.equal(directDocumentUpload.status, 400);
   assert.doesNotMatch(directDocumentUpload.text, /name="approvedEventDocument"/);
 
-  const { connection: createConnectionForRequest, statements: createStatements } = createConnection({ permissionRows: [] });
+  const { connection: createConnectionForRequest, statements: createStatements } = createConnection();
   t.mock.method(pool, 'getConnection', async () => createConnectionForRequest);
   t.mock.method(fs, 'readFile', async () => Buffer.from('%PDF-1.7\nApproved document'));
   t.mock.method(fs, 'rename', async () => {});
@@ -1018,7 +1122,6 @@ test('event direct URLs deny other officers while members with event-view access
     registrationOpensAt: '',
     registrationClosesAt: '',
     capacity: '',
-    expectedParticipants: '',
     waitlistEnabled: '1',
     registrationRequired: '0',
     approvedEventDocumentId: '52',
@@ -1031,17 +1134,16 @@ test('event direct URLs deny other officers while members with event-view access
   });
   assert.equal(proSaveDraft.status, 302, proSaveDraft.text);
   assert.ok(createStatements.some(({ sql }) =>
-    sql.includes("VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL, NULL)")
+    sql.includes("'draft', ?, NULL)")
   ));
   assert.ok(!createStatements.some(({ sql }) =>
-    sql.includes("status, poster_path, published_at, publication_approved_at")
-      && sql.includes("'published'")
+    sql.includes("publication_approved_at") && sql.includes("'published'")
   ));
 
   const proCreate = await submitEventForm(client, '/organizations/7/events', eventFormBody);
   assert.equal(proCreate.status, 302, proCreate.text);
   assert.ok(createStatements.some(({ sql }) => sql.includes('INSERT INTO events')));
-  assert.ok(createStatements.some(({ sql }) => sql.includes("status, poster_path, published_at, publication_approved_at")));
+  assert.ok(createStatements.some(({ sql }) => sql.includes("status, poster_path, published_at")));
   assert.ok(!createStatements.some(({ sql }) => sql.includes("INSERT INTO organization_documents")));
   assert.ok(createStatements.some(({ sql }) => sql.includes("INSERT INTO event_approved_proposal_documents")));
   const createInsert = createStatements.find(({ sql }) =>
@@ -1079,7 +1181,7 @@ test('event direct URLs deny other officers while members with event-view access
 });
 
 test('organization event submission requires a same-organization active Approved Event Document', async (t) => {
-  const { connection, statements } = createConnection({ permissionRows: [] });
+  const { connection, statements } = createConnection();
   mockConnection(t, connection);
 
   const result = await submitOrganizationEvent({
@@ -1091,7 +1193,7 @@ test('organization event submission requires a same-organization active Approved
 
   test('repository documents remain publishable without redundant proposal-compliance status checks', async (t) => {
     const { connection, statements } = createConnection({
-      permissionRows: [],
+      permissionRows: [{ id: 1 }],
       eventRows: [{ id: 21, title: 'Student Forum', status: 'draft', organization_name: 'Council' }],
       documentRows: [{
         id: 52,
@@ -1123,21 +1225,21 @@ test('organization event submission requires a same-organization active Approved
     sql.includes("UPDATE events SET status = 'published'") && params.includes(21)
   ));
   assert.ok(statements.some(({ sql, params }) =>
-    sql.includes('INSERT INTO event_review_history') && params.includes('published_by_public_relations_officer')
+    sql.includes('INSERT INTO event_review_history') && params.includes(    'published')
   ));
   assert.ok(statements.some(({ sql, params }) =>
     sql.includes('INSERT INTO audit_logs') && params.includes('organization.event.published')
   ));
 });
 
-test('returned events can be resubmitted for publication review', async (t) => {
-  const returnedEvent = {
+test('draft events publish directly without a review status', async (t) => {
+  const draftEvent = {
     id: 21,
     title: 'Student Forum',
-    status: 'rejected',
+    status: 'draft',
     organization_name: 'Council',
   };
-  const { connection } = createConnection({ eventRows: [returnedEvent] });
+  const { connection } = createConnection({ eventRows: [draftEvent] });
   mockConnection(t, connection);
 
   assert.deepEqual(
@@ -1146,9 +1248,8 @@ test('returned events can be resubmitted for publication review', async (t) => {
   );
 });
 
-test('only the active Public Relations Officer in the event-owning organization can submit publication', async (t) => {
+test('direct publication uses organization membership and explicit publish grants', async (t) => {
   const deniedCases = [
-    { title: 'Secretary position', membershipRows: [{ membership_role: 'officer', position_title: 'Secretary' }] },
     { title: 'missing organization membership', membershipRows: [] },
   ];
   for (const { title, membershipRows } of deniedCases) {
@@ -1165,7 +1266,7 @@ test('only the active Public Relations Officer in the event-owning organization 
   }
 });
 
-test('direct event publication requests enforce the recorded organization position', async (t) => {
+test('direct event publication requests require active membership and explicit grants', async (t) => {
   const statements = [];
   const membershipChecks = [];
   const positionsByOrganization = new Map([
@@ -1179,9 +1280,10 @@ test('direct event publication requests enforce the recorded organization positi
     release: () => {},
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
+      if (sql.includes('SELECT id FROM user_permissions')) return [[{ id: 1 }]];
       if (sql.includes('FROM organization_members om')) {
         const positionTitle = positionsByOrganization.get(Number(params[0]));
-        return positionTitle ? [[{ position_title: positionTitle }]] : [[]];
+        return positionTitle ? [[{ membership_role: 'officer', position_title: positionTitle }]] : [[]];
       }
       if (sql.includes('SELECT e.id, e.title, e.summary, e.description, e.location')) {
         return [[{
@@ -1244,7 +1346,12 @@ test('direct event publication requests enforce the recorded organization positi
     cookie: { maxAge: 60 * 60 * 1000 },
   }));
   app.use((req, res, next) => {
-    req.currentUser = { id: 33, accountStatus: 'active', roles: [], permissions: [] };
+    req.currentUser = {
+      id: 33,
+      accountStatus: 'active',
+      roles: [],
+      permissions: ['organization.event_view', 'organization.event_submit'],
+    };
     next();
   });
   app.use(csrfProtection);
@@ -1255,26 +1362,17 @@ test('direct event publication requests enforce the recorded organization positi
 
   const browser = request.agent(app);
   const csrfToken = (await browser.get('/__csrf').expect(200)).body.token;
-  const denied = await browser
+  positionsByOrganization.set(7, 'Secretary');
+  const permittedSecretary = await browser
     .post('/organizations/7/events/21/submit')
     .set('Accept', 'application/json')
     .type('form')
-    .send({ _csrf: csrfToken, position_title: 'Public Relations Officer', organizationId: 7 });
-  assert.equal(denied.status, 403);
-  assert.match(denied.body.message, /Public Relations Officer/);
-  assert.ok(!statements.some(({ sql }) => sql.includes("UPDATE events SET status = 'published'")));
-
-  positionsByOrganization.set(7, 'Public Relations Officer');
-  const permitted = await browser
-    .post('/organizations/7/events/21/submit')
-    .set('Accept', 'application/json')
-    .type('form')
-    .send({ _csrf: csrfToken, position_title: 'Secretary', organizationId: 8 });
-  assert.equal(permitted.status, 302);
+    .send({ _csrf: csrfToken, position_title: 'Secretary', organizationId: 7 });
+  assert.equal(permittedSecretary.status, 302);
   const publishedUpdate = statements.find(({ sql }) => sql.includes("UPDATE events SET status = 'published'"));
   assert.deepEqual(publishedUpdate.params, [21, 7]);
 
-  positionsByOrganization.set(8, 'Secretary');
+  positionsByOrganization.delete(8);
   const crossOrganization = await browser
     .post('/organizations/8/events/21/submit')
     .set('Accept', 'application/json')
@@ -1325,203 +1423,6 @@ test('submission rejects a missing document file and events outside the organiza
   );
   assert.ok(!outsideOrganization.statements.some(({ sql }) =>
     sql.includes('FROM event_approved_proposal_documents')
-  ));
-});
-
-test('publication review is restricted to active System Administrators with explicit permission', async (t) => {
-  const { connection, statements } = createConnection({ reviewerRows: [] });
-  mockConnection(t, connection);
-
-  await assert.rejects(
-    transitionEventPublication({ eventId: 21, actorId: 33, action: 'approve' }),
-    (error) => error instanceof EventManagementError && error.status === 403
-  );
-  assert.ok(!statements.some(({ sql }) =>
-    sql.includes('SELECT e.id, e.organization_id, e.title, e.status, e.created_by')
-  ));
-  const permissionQuery = statements.find(({ sql }) => sql.includes("r.name = 'system_admin'"));
-  assert.ok(permissionQuery.sql.includes("u.account_status = 'active'"));
-  assert.ok(permissionQuery.sql.includes("up.permission_key = 'system.event_publication_review'"));
-});
-
-test('publication review marks inaccessible or unsupported proposal documents unavailable', async (t) => {
-  const event = {
-    id: 21,
-    organization_id: 7,
-    title: 'Student Forum',
-    status: 'pending_approval',
-    organization_name: 'Council',
-    approved_proposal_document_id: 52,
-    approved_proposal_document_stored_filename: 'proposal.pdf',
-    approved_proposal_document_mime_type: 'application/pdf',
-    approved_proposal_document_file_size: 1024,
-  };
-  t.mock.method(pool, 'execute', async (sql) => {
-    if (sql.includes("r.name = 'system_admin'")) return [[{ id: 33 }]];
-    if (sql.includes('FROM events e')) return [[event]];
-    if (sql.includes('FROM event_review_history')) return [[]];
-    throw new Error(`Unexpected publication review query: ${sql}`);
-  });
-  t.mock.method(fs, 'access', async () => {
-    throw Object.assign(new Error('file not found'), { code: 'ENOENT' });
-  });
-
-  const result = await getEventPublicationReview(33, 21);
-  assert.equal(result.event.approved_proposal_document_available, false);
-  assert.deepEqual(result.history, []);
-});
-
-test('publication review disables approval and explains when its supporting document is unavailable', async () => {
-  const date = new Date('2026-11-10T09:00:00.000Z');
-  const html = await ejs.renderFile(
-    path.join(__dirname, '..', 'views', 'admin', 'event-publication-detail.ejs'),
-    {
-      csrfToken: 'test-token',
-      event: {
-        id: 21,
-        organization_name: 'Council',
-        organization_code: 'COUNCIL',
-        title: 'Student Forum',
-        summary: 'A student forum.',
-        description: 'A detailed forum description.',
-        location: 'Academic Hall',
-        category: 'Academic',
-        start_at: date,
-        end_at: date,
-        registration_opens_at: null,
-        registration_closes_at: null,
-        capacity: null,
-        waitlist_enabled: false,
-        creator_name: 'Reviewer',
-        approved_proposal_document_id: null,
-        approved_proposal_document_available: false,
-      },
-      history: [],
-      flash: null,
-    }
-  );
-
-  assert.match(html, /Approve publication<\/button>/);
-  assert.match(html, /<button[^>]*disabled[^>]*>Approve publication<\/button>/);
-  assert.match(html, /Approval is unavailable until the organization provides an accessible PDF, PNG, or JPEG Approved Event Document/);
-});
-
-test('authorized System Administrators can approve and return publication requests with history without proposal approval', async (t) => {
-  const approved = createConnection({
-    followerRows: [{ user_id: 71, organization_name: 'Council' }],
-  });
-  mockConnection(t, approved.connection);
-  assert.deepEqual(
-    await transitionEventPublication({
-      eventId: 21,
-      actorId: 33,
-      action: 'approve',
-      ipAddress: '127.0.0.1',
-    }),
-    { eventId: 21, status: 'published' }
-  );
-  assert.ok(approved.statements.some(({ sql }) =>
-    sql.includes("UPDATE events SET status = 'published'")
-  ));
-  assert.ok(approved.statements.some(({ sql, params }) =>
-    sql.includes('INSERT INTO event_review_history') && params.includes('publication_approved')
-  ));
-  assert.ok(approved.statements.some(({ sql, params }) =>
-    sql.includes('INSERT INTO notifications') && params.includes('event_publication_approved')
-  ));
-  assert.ok(approved.statements.some(({ sql, params }) =>
-    sql.includes('INSERT INTO notifications') && params.includes('organization_event_published')
-  ));
-
-  const followerQueryCount = approved.statements.filter(({ sql }) =>
-    sql.includes('FROM organization_follows f')
-  ).length;
-  const returned = approved;
-  await assert.rejects(
-    transitionEventPublication({
-      eventId: 21,
-      actorId: 33,
-      action: 'return',
-    }),
-    (error) => error instanceof EventManagementError && error.status === 400
-  );
-  assert.deepEqual(
-    await transitionEventPublication({
-      eventId: 21,
-      actorId: 33,
-      action: 'return',
-      comment: 'Please correct the event date.',
-    }),
-    { eventId: 21, status: 'rejected' }
-  );
-  assert.ok(returned.statements.some(({ sql }) =>
-    sql.includes("UPDATE events SET status = 'rejected'")
-  ));
-  assert.ok(returned.statements.some(({ sql, params }) =>
-    sql.includes('INSERT INTO event_review_history') && params.includes('publication_returned')
-  ));
-  assert.ok(returned.statements.some(({ sql, params }) =>
-    sql.includes('INSERT INTO notifications') && params.includes('event_publication_returned')
-  ));
-  assert.equal(returned.statements.filter(({ sql }) =>
-    sql.includes('FROM organization_follows f')
-  ).length, followerQueryCount);
-});
-
-test('an administrator can return a pending event even when its document is missing', async (t) => {
-  const { connection, statements } = createConnection({
-    reviewEventRows: [{
-      id: 21,
-      organization_id: 7,
-      title: 'Student Forum',
-      status: 'pending_approval',
-      created_by: 33,
-      organization_name: 'Council',
-      document_id: null,
-      stored_filename: null,
-      mime_type: null,
-    }],
-  });
-  mockConnection(t, connection, false);
-  t.mock.method(fs, 'access', async () => {
-    throw new Error('The file should not be accessed for return decisions.');
-  });
-
-  assert.deepEqual(
-    await transitionEventPublication({
-      eventId: 21,
-      actorId: 33,
-      action: 'return',
-      comment: 'Attach the missing approved proposal.',
-    }),
-    { eventId: 21, status: 'rejected' }
-  );
-  assert.ok(statements.some(({ sql }) => sql.includes("UPDATE events SET status = 'rejected'")));
-  assert.ok(!statements.some(({ sql }) => sql.includes("UPDATE events SET status = 'published'")));
-});
-
-test('events without a valid linked document cannot be approved', async (t) => {
-  const { connection, statements } = createConnection({
-    reviewEventRows: [{
-      id: 21,
-      organization_id: 7,
-      title: 'Student Forum',
-      status: 'pending_approval',
-      created_by: 33,
-      organization_name: 'Council',
-      document_id: null,
-      stored_filename: null,
-      mime_type: null,
-    }],
-  });
-  mockConnection(t, connection);
-
-  await assert.rejects(
-    transitionEventPublication({ eventId: 21, actorId: 33, action: 'approve' }),
-    (error) => error instanceof EventManagementError && error.status === 409
-  );
-  assert.ok(!statements.some(({ sql }) =>
-    sql.includes("UPDATE events SET status = 'published'")
   ));
 });
 

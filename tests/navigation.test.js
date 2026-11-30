@@ -25,14 +25,8 @@ test('navigation active states follow routes for all portal roles', () => {
     ['/admin/organizations/create', 'admin-organizations'],
     ['/admin/organizations/4', 'admin-organizations'],
     ['/admin/users/4', 'admin-users'],
-    ['/admin/proposal-workflows', null],
-    ['/admin/proposal-reviewers', null],
-    ['/proposal-review', null],
-    ['/proposal-review/12', null],
     ['/ssc', null],
     ['/ssc/dashboard', null],
-    ['/ssc/governance', null],
-    ['/ssc/governance/proposals/7', null],
     ['/ssc/calendar', null],
     ['/student/dashboard', 'dashboard'],
     ['/student/activities/2', 'activities'],
@@ -57,7 +51,6 @@ test('navigation active states follow routes for all portal roles', () => {
     ['/organizations/9/workspace', 'workspace-workspace'],
     ['/organizations/9/members', 'workspace-members'],
     ['/organizations/9/applications', 'workspace-applications'],
-    ['/organizations/9/proposals/7', null],
     ['/organizations/9/events/3/edit', 'workspace-events'],
     ['/organizations/9/documents/3/download', 'workspace-documents'],
   ];
@@ -103,11 +96,11 @@ test('shared system type branding stays compact and on one line responsively', a
   assert.ok(head.indexOf('/js/theme-init.js') < head.indexOf('/css/components.css'));
 });
 
-test('organization planning management routes are removed while retained record details remain available', async () => {
+test('organization proposal detail route has been removed', async () => {
   const proposalRoutes = organizationWorkspaceRouter.stack
     .filter((layer) => layer.route && String(layer.route.path).includes('proposals'))
     .map((layer) => layer.route.path);
-  assert.deepEqual(proposalRoutes, ['/:organizationId/proposals/:proposalId']);
+  assert.deepEqual(proposalRoutes, []);
 });
 
 test('primary navigation exposes role-appropriate destinations and route state', async () => {
@@ -115,7 +108,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   const adminHtml = await ejs.renderFile(file, {
     currentUser: {
       roles: ['system_admin'],
-      permissions: ['system.permission_manage', 'system.event_publication_review'],
+      permissions: ['system.user_manage', 'system.permission_manage'],
       memberships: [],
     },
     activeNav: resolveActiveNav('/admin'),
@@ -150,14 +143,14 @@ test('primary navigation exposes role-appropriate destinations and route state',
         logo_path: '/uploads/organizations/council-logo.png',
       }],
     },
-    activeNav: resolveActiveNav('/organizations/9/proposals/7'),
-    currentPath: '/organizations/9/proposals/7',
+    activeNav: resolveActiveNav('/student/activities'),
+    currentPath: '/student/activities',
     csrfToken: 'test-token',
   });
   const sscHtml = await ejs.renderFile(file, {
     currentUser: {
       accountStatus: 'active',
-      roles: ['ssc_staff'],
+      roles: ['organization_member'],
       permissions: ['organization.event_review'],
       memberships: [],
     },
@@ -168,7 +161,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   const sscWorkspaceRouteHtml = await ejs.renderFile(file, {
     currentUser: {
       accountStatus: 'active',
-      roles: ['ssc_staff'],
+      roles: ['organization_member'],
       permissions: [],
       memberships: [
         {
@@ -199,7 +192,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   const sscStudentWorkspaceHtml = await ejs.renderFile(file, {
     currentUser: {
       accountStatus: 'active',
-      roles: ['student', 'ssc_staff'],
+      roles: ['student', 'organization_member'],
       permissions: [],
       memberships: [{
         organization_id: 4,
@@ -238,7 +231,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
     currentUser: {
       accountStatus: 'active',
       roles: ['college_council'],
-      permissions: ['organization.activity_view'],
+      permissions: [],
       memberships: [{
         organization_id: 9, membership_role: 'officer', organization_name: 'College Student Council',
         membership_status: 'active', organization_status: 'active',
@@ -249,20 +242,9 @@ test('primary navigation exposes role-appropriate destinations and route state',
     csrfToken: 'test-token',
   });
   const sasoHtml = await ejs.renderFile(file, {
-    currentUser: { accountStatus: 'active', roles: ['saso_reviewer'], permissions: ['organization.proposal_saso_review'], memberships: [] },
+    currentUser: { accountStatus: 'active', roles: ['organization_member'], permissions: [], memberships: [] },
     activeNav: null,
     currentPath: '/student/profile',
-    csrfToken: 'test-token',
-  });
-  const adviserHtml = await ejs.renderFile(file, {
-    currentUser: {
-      accountStatus: 'active',
-      roles: ['college_council'],
-      permissions: ['organization.proposal_adviser_review'],
-      memberships: [],
-    },
-    activeNav: 'proposal-review',
-    currentPath: '/proposal-review',
     csrfToken: 'test-token',
   });
   const guestHtml = await ejs.renderFile(file, {
@@ -365,7 +347,6 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.doesNotMatch(adminHtml, /data-nav="organizations"|data-nav="activities"|data-nav="transparency"|data-nav="notifications"/);
   assert.match(adminHtml, /href="\/account\/profile"[^>]*data-nav="profile"/);
   assert.match(adminHtml, /action="\/logout" method="POST"/);
-  assert.match(adminHtml, /Administration/);
   assert.match(adminHtml, /href="\/admin\/users"/);
   assert.doesNotMatch(adminHtml, /Event Publication Review|admin-event-publications|href="\/admin\/event-publications"/);
   assert.doesNotMatch(adminHtml, /href="\/admin\/organizations"/);
@@ -426,7 +407,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.ok(guestHtml.indexOf('data-nav="register"') > guestHtml.indexOf('data-nav="signin"'));
   assert.match(governorHtml, /data-unread-count-url="\/notifications\/unread-count"/);
   assert.match(governorHtml, /href="\/organizations\/9\/workspace"/);
-  assert.doesNotMatch(governorHtml, /href="\/organizations\/9\/(members|applications|proposals|events|tasks|documents)/);
+  assert.doesNotMatch(governorHtml, /href="\/organizations\/9\/(members|applications|events|tasks|documents)/);
   const multipleMembershipsHtml = await ejs.renderFile(file, {
     currentUser: {
       accountStatus: 'active',
@@ -509,9 +490,6 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(singleMembershipHtml, /Only Council/);
   assert.doesNotMatch(unauthorizedWorkspaceHtml, /site-nav__organization-link|First Council/);
   assert.match(sasoHtml, /data-unread-count-url="\/notifications\/unread-count"/);
-  assert.doesNotMatch(sasoHtml, /href="\/proposal-review"/);
-  assert.doesNotMatch(adviserHtml, /href="\/proposal-review"/);
-  assert.doesNotMatch(sscHtml, /href="\/ssc\/governance"/);
 });
 
 test('organization workspaces and application pages omit the global footer while public pages retain it', async () => {
@@ -680,7 +658,7 @@ test('organization profiles render the full primary navbar for SSC and college c
   const currentUser = {
     id: 50,
     accountStatus: 'active',
-    roles: ['ssc_staff'],
+    roles: ['organization_member'],
     permissions: [],
     memberships: [
       {
@@ -747,7 +725,6 @@ test('organization workspace navigation groups only working pages and highlights
     membership: { membership_role: 'president' },
     activeNav: 'workspace-events',
     canManageMembers: true,
-    canViewActivities: true,
     canViewEvents: true,
     canCreateEvent: true,
     canViewDocuments: true,
@@ -808,8 +785,8 @@ test('organization workspace navigation groups only working pages and highlights
     activeNav: 'workspace-workspace',
     currentUser: {
       id: 44,
-      roles: ['supreme_student_council', 'ssc_staff'],
-      permissions: ['organization.proposal_view', 'organization.proposal_ssc_stage_review'],
+      roles: ['organization_member'],
+      permissions: [],
     },
   });
   assert.doesNotMatch(sscHtml, /site-nav__organization-avatar|data-organization-avatar/);
@@ -832,7 +809,7 @@ test('an authenticated SSC-only account can use the existing student portal rout
   t.mock.method(pool, 'execute', async () => [[{ unread: 2 }]]);
   const testApp = express();
   testApp.use((req, res, next) => {
-    req.currentUser = { id: 54, accountStatus: 'active', roles: ['ssc_staff'], permissions: [] };
+    req.currentUser = { id: 54, accountStatus: 'active', roles: ['organization_member'], permissions: [] };
     next();
   });
   testApp.use('/student', studentRouter);
@@ -859,7 +836,7 @@ test('SSC and College Council share all permission-eligible workspace navigation
     organization: { id: 9, name: 'College Council', organization_code: 'CCS-SC' },
     currentUser: {
       id: 44,
-      roles: ['college_council'],
+      roles: ['organization_member'],
       permissions: [],
     },
   });
@@ -868,7 +845,7 @@ test('SSC and College Council share all permission-eligible workspace navigation
     organization: { id: 4, name: 'Supreme Student Council', organization_code: 'SSC' },
     currentUser: {
       id: 55,
-      roles: ['supreme_student_council', 'ssc_admin'],
+      roles: ['organization_member'],
       permissions: [],
     },
   });
@@ -887,9 +864,8 @@ test('profile editing and sign out remain available without account overview nav
   const profileFile = path.join(root, 'views', 'student', 'profile.ejs');
   const roles = [
     { roles: ['student'] },
-    { roles: ['ssc_staff'] },
-    { roles: ['college_council'] },
-    { roles: ['saso_reviewer'] },
+    { roles: ['organization_member'] },
+    { roles: ['student', 'organization_member'] },
     { roles: ['system_admin'] },
   ];
 
@@ -997,7 +973,6 @@ test('organization workspace navigation marks exactly the current page', async (
       membership: { membership_role: 'president' },
       activeNav: resolveActiveNav('/organizations/9/events/3/edit'),
       canManageMembers: true,
-      canViewActivities: true,
       canViewEvents: true,
       canViewDocuments: true,
     }

@@ -105,7 +105,7 @@ test('organization image storage uses generated paths and cleanup rejects unsafe
   }
 });
 
-test('branding authorization requires the recorded Public Relations Officer position', async () => {
+test('branding authorization requires both its permission and the recorded Public Relations Officer position', async () => {
   const originalExecute = pool.execute;
   pool.execute = async () => [[], []];
   const invoke = async (request) => {
@@ -124,14 +124,14 @@ test('branding authorization requires the recorded Public Relations Officer posi
       (await invoke(makeRequest({
         role: 'officer',
         positionTitle: 'Public Relations Officer',
-      }))).continued,
-      true,
+      }))).forwardedError.status,
+      403,
     );
     assert.equal(
       (await invoke(makeRequest({
         role: 'officer',
         positionTitle: 'public-relations-officer',
-        permissions: ['organization.document_manage'],
+        permissions: ['organization.branding_manage'],
       }))).continued,
       true,
     );
@@ -164,6 +164,9 @@ test('branding updates commit before safely removing the replaced image', async 
     beginTransaction: async () => steps.push('begin'),
     execute: async (sql, params) => {
       steps.push(sql.startsWith('SELECT') ? 'select' : 'update');
+      if (sql.includes('FROM organization_members om')) {
+        return [[{ position_title: 'Public Relations Officer', has_permission: 1 }], []];
+      }
       return sql.startsWith('SELECT') ? [[{ logo_path: previousPath }], []] : [{ affectedRows: 1 }];
     },
     commit: async () => steps.push('commit'),
@@ -180,8 +183,9 @@ test('branding updates commit before safely removing the replaced image', async 
       imagePath: `/uploads/organizations/${require('node:crypto').randomUUID()}.png`,
       actorId: 50,
       ipAddress: '127.0.0.1',
+      permissions: ['organization.branding_manage'],
     });
-    assert.deepEqual(steps, ['begin', 'select', 'update', 'commit', 'release']);
+    assert.deepEqual(steps, ['begin', 'select', 'select', 'update', 'commit', 'release']);
     await assert.rejects(fs.access(previousFile), { code: 'ENOENT' });
   } finally {
     pool.execute = originalExecute;
@@ -323,7 +327,7 @@ test('multipart branding upload validates CSRF, updates only its organization im
     role: 'officer',
     positionTitle: 'Public Relations Officer',
     accountStatus: 'active',
-    permissions: [],
+    permissions: ['organization.branding_manage'],
   };
   await fs.mkdir(ORGANIZATION_BRANDING_DIRECTORY, { recursive: true });
   await fs.writeFile(oldLogoFile, 'previous logo');
@@ -349,6 +353,12 @@ test('multipart branding upload validates CSRF, updates only its organization im
     beginTransaction: async () => {},
     execute: async (sql, params) => {
       const column = sql.includes('logo_path') ? 'logo_path' : 'cover_path';
+      if (sql.includes('FROM organization_members om')) {
+        return [[{
+          position_title: actor.positionTitle,
+          has_permission: Number(actor.permissions.includes('organization.branding_manage')),
+        }], []];
+      }
       if (sql.startsWith('SELECT')) return [[{ [column]: values[column] }], []];
       values[column] = params[0];
       return [{ affectedRows: 1 }];
@@ -419,6 +429,19 @@ test('multipart branding upload validates CSRF, updates only its organization im
       positionTitle: 'PRO',
       accountStatus: 'active',
       permissions: [],
+    };
+    const deniedPath = values.logo_path;
+    await browser
+      .post('/organizations/8/branding/logo')
+      .field('_csrf', csrf.token)
+      .attach('image', makePng(180, 100), { filename: 'ungranted.png', contentType: 'image/png' })
+      .expect(403);
+    assert.equal(values.logo_path, deniedPath);
+
+    actor = {
+      ...actor,
+      id: 54,
+      permissions: ['organization.branding_manage'],
     };
     for (const asset of ['logo', 'cover']) {
       const valueKey = asset === 'logo' ? 'logo_path' : 'cover_path';

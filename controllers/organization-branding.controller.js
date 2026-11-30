@@ -137,7 +137,9 @@ function uploadBranding(req, res, next) {
 }
 
 async function requireBrandingPermission(req, res, next) {
-  if (isPublicRelationsOfficer(req.currentMembership?.position_title)) {
+  const hasPermission = (req.currentUser?.permissions || []).includes('organization.branding_manage');
+  const hasPosition = isPublicRelationsOfficer(req.currentMembership?.position_title);
+  if (hasPermission && hasPosition) {
     return next();
   }
 
@@ -149,12 +151,13 @@ async function requireBrandingPermission(req, res, next) {
     details: {
       permission: 'organization.branding_manage',
       requiredPosition: 'Public Relations Officer',
+      hasPermission,
       actualPosition: req.currentMembership?.position_title || null,
       requestedPath: req.originalUrl,
     },
     ipAddress: req.ip,
   });
-  const error = new Error('Only the organization’s Public Relations Officer can manage its branding.');
+  const error = new Error('Branding permission and the active Public Relations Officer position are both required.');
   error.status = 403;
   return next(error);
 }

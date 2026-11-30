@@ -127,7 +127,9 @@ document.addEventListener('DOMContentLoaded', () => {
     searches.set(form, { timer: null, controller: null });
     form.addEventListener('submit', (event) => {
       event.preventDefault();
-      updateResults(form);
+      const adaptivePageUrl = form.dataset.adaptivePaginationUrl;
+      delete form.dataset.adaptivePaginationUrl;
+      updateResults(form, adaptivePageUrl ? { pageUrl: adaptivePageUrl } : {});
     });
     form.addEventListener('input', (event) => {
       if (event.target.matches('[data-live-search-input]')) scheduleUpdate(form);

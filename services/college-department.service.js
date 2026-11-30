@@ -112,14 +112,7 @@ async function backfillMissingCollegeDepartments(connection, chooseIndex = rando
           counts.manualReview += 1;
           continue;
         }
-        const [sasoPermissionRows] = await connection.execute(
-          `SELECT 1
-           FROM user_permissions
-           WHERE user_id = ? AND permission_key = 'organization.proposal_saso_review'
-           LIMIT 1`,
-          [user.id]
-        );
-        const protectedAccount = roles.has('system_admin') || sasoPermissionRows.length > 0;
+        const protectedAccount = roles.has('system_admin');
         const [sscMembershipRows] = await connection.execute(
           `SELECT 1
            FROM organization_members om

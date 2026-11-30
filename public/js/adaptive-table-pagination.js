@@ -8,6 +8,7 @@
     containerTop,
     headerHeight,
     rowHeights,
+    minPageSize = 1,
     reservedHeight = RESERVED_HEIGHT,
   }) {
     const availableHeight = Math.max(
@@ -36,7 +37,11 @@
       rows += Math.floor((availableHeight - usedHeight) / averageHeight);
     }
 
-    return Math.min(MAX_PAGE_SIZE, Math.max(1, rows));
+    const requestedMinimum = Number(minPageSize);
+    const safeMinimum = Number.isSafeInteger(requestedMinimum) && requestedMinimum > 0
+      ? Math.min(MAX_PAGE_SIZE, requestedMinimum)
+      : 1;
+    return Math.min(MAX_PAGE_SIZE, Math.max(safeMinimum, rows));
   }
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -112,7 +117,20 @@
       containerTop: tableRect.top,
       headerHeight,
       rowHeights: measureRows(rows),
+      minPageSize: table.dataset?.adaptiveMinPageSize,
     });
+  }
+
+  function getServerLayoutSignature(table, container) {
+    const containerRect = container.getBoundingClientRect();
+    const headerHeight = table.tHead?.getBoundingClientRect().height || 0;
+    return [
+      Number(global.innerWidth) || 0,
+      Number(global.innerHeight) || 0,
+      Math.round(Number(containerRect.top) || 0),
+      Math.round(Number(containerRect.width) || 0),
+      Math.round(Number(headerHeight) || 0),
+    ].join(':');
   }
 
   function createPager(table) {
@@ -216,13 +234,36 @@
     sizeInput.value = String(wrapper.dataset.pageSize || sizeInput.value || '');
 
     function updateSize() {
+      const layoutSignature = getServerLayoutSignature(table, wrapper);
+      if (form.dataset.adaptivePaginationLayout === layoutSignature) return;
+      form.dataset.adaptivePaginationLayout = layoutSignature;
+
       const rows = tableRows(table);
       const nextSize = String(getPageSize(table, wrapper, rows));
       if (sizeInput.value === nextSize) return;
+
+      const previousSize = Math.max(
+        1,
+        Number.parseInt(sizeInput.value, 10)
+          || Number.parseInt(wrapper.dataset.pageSize, 10)
+          || Number(nextSize),
+      );
+      const pageUrl = new URL(global.location.href);
+      const currentPage = Math.max(1, Number.parseInt(pageUrl.searchParams.get('page'), 10) || 1);
+      const currentOffset = (currentPage - 1) * previousSize;
+      const nextPage = Math.floor(currentOffset / Number(nextSize)) + 1;
+      pageUrl.searchParams.set('page', String(nextPage));
+      pageUrl.searchParams.set('pageSize', nextSize);
+
       sizeInput.value = nextSize;
       wrapper.dataset.pageSize = nextSize;
-      if (typeof form.requestSubmit === 'function') form.requestSubmit();
-      else form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      form.dataset.adaptivePaginationUrl = pageUrl.toString();
+      try {
+        if (typeof form.requestSubmit === 'function') form.requestSubmit();
+        else form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      } finally {
+        delete form.dataset.adaptivePaginationUrl;
+      }
     }
 
     watchTable(table, wrapper, updateSize);

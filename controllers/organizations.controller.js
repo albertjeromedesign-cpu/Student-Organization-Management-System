@@ -87,6 +87,7 @@ async function showOrganizationDetail(req, res, next) {
       documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),
       documents,
       canManageBranding: organization.user_membership_status === 'active' &&
+        (req.currentUser?.permissions || []).includes('organization.branding_manage') &&
         isPublicRelationsOfficer(organization.user_position_title),
       brandingAction: `/organizations/${organization.id}/branding`,
       brandingReturnTo: `/student/organizations/${organization.id}`,

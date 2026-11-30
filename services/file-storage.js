@@ -14,7 +14,6 @@ const { loadConfig } = require('../config/env');
 const PRIVATE_SCOPES = Object.freeze([
   'organization-documents',
   'minutes',
-  'task-attachments',
   'profile-photos',
 ]);
 const PUBLIC_SCOPES = Object.freeze(['organizations', 'events']);
@@ -71,7 +70,6 @@ function createFilesystemStorage({
   const scopeDirectories = Object.freeze({
     'organization-documents': { base: privateRoot, directory: privateRoot },
     minutes: { base: privateRoot, directory: privateRoot },
-    'task-attachments': { base: privateRoot, directory: privateRoot },
     'profile-photos': { base: privateRoot, directory: path.join(privateRoot, 'profile-photos') },
     organizations: { base: resolvedPublicRoot, directory: path.join(resolvedPublicRoot, 'organizations') },
     events: { base: resolvedPublicRoot, directory: path.join(resolvedPublicRoot, 'events') },

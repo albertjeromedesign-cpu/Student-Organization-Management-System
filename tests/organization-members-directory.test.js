@@ -8,25 +8,32 @@ const { getMembers } = require('../services/organization-workspace.service');
 
 const root = path.join(__dirname, '..');
 
-test('organization member page size follows the adaptive request', async (t) => {
-  const queries = [];
+test('organization member directory returns every matching member and ignores stale pagination parameters', async (t) => {
+  let memberQuery;
+  const members = Array.from({ length: 25 }, (_, index) => ({
+    membership_id: index + 1,
+    user_id: index + 101,
+    membership_role: 'member',
+    membership_status: 'active',
+    first_name: `Member${index + 1}`,
+    last_name: 'Organization',
+  }));
   t.mock.method(pool, 'execute', async (sql, params = []) => {
-    queries.push({ sql, params });
-    if (sql.includes('SELECT COUNT(*) AS total')) return [[{ total: 45 }]];
-    if (sql.includes('SELECT om.id AS membership_id')) return [[]];
-    return [[]];
+    memberQuery = { sql, params };
+    return [members];
   });
 
   const result = await getMembers(7, { page: '2', pageSize: '12' });
-  const memberQuery = queries.find(({ sql }) => sql.includes('SELECT om.id AS membership_id'));
 
-  assert.equal(result.page, 2);
-  assert.equal(result.pageSize, 12);
-  assert.equal(result.totalPages, 4);
-  assert.deepEqual(memberQuery.params.slice(-2), [12, 12]);
+  assert.equal(result.members.length, 25);
+  assert.equal(result.totalCount, 25);
+  assert.equal(result.members[24].first_name, 'Member25');
+  assert.deepEqual(memberQuery.params, [7]);
+  assert.match(memberQuery.sql, /WHERE om\.organization_id = \?/);
+  assert.doesNotMatch(memberQuery.sql, /LIMIT|OFFSET/);
 });
 
-function directoryLocals({ members, keyword = '', page = 1, totalPages = 1, totalCount = members.length }) {
+function directoryLocals({ members, keyword = '', totalCount = members.length }) {
   return {
     organization: { id: 7, name: 'College Student Council', organization_code: 'CSC' },
     membership: { membership_role: 'president', position_title: 'President' },
@@ -41,14 +48,11 @@ function directoryLocals({ members, keyword = '', page = 1, totalPages = 1, tota
     members,
     keyword,
     filters: { membershipRole: '', membershipStatus: '' },
-    page,
-    pageSize: 20,
-    totalPages,
     totalCount,
   };
 }
 
-test('organization member directory renders search, statuses, permitted actions, and keyword-preserving pagination', async () => {
+test('organization member directory renders search, statuses, permitted actions, and all-match count without pagination', async () => {
   const html = await ejs.renderFile(
     path.join(root, 'views', 'organization', 'members.ejs'),
     directoryLocals({
@@ -77,25 +81,44 @@ test('organization member directory renders search, statuses, permitted actions,
         },
       ],
       keyword: 'Alex',
-      page: 2,
-      totalPages: 3,
-      totalCount: 27,
+      totalCount: 2,
     })
   );
 
   assert.match(html, /class="workspace-page workspace-page--with-nav"/);
   assert.match(html, /action="\/organizations\/7\/members" method="GET"/);
   assert.match(html, /id="member-search" type="search" name="keyword" value="Alex"/);
-  assert.match(html, /27 matching members/);
-  assert.match(html, /data-adaptive-pagination="server" data-page-size="20"/);
+  assert.match(html, /2 matching members/);
+  assert.match(html, /Showing all matching members/);
   assert.match(html, /status-badge--active">active/);
   assert.match(html, /status-badge--inactive">inactive/);
   assert.match(html, /\/members\/13\/role/);
   assert.match(html, /\/members\/13\/status/);
   assert.doesNotMatch(html, /No permitted action/);
-  assert.match(html, /href="\?page=1&amp;keyword=Alex&amp;membershipRole=&amp;membershipStatus="/);
-  assert.match(html, /href="\?page=3&amp;keyword=Alex&amp;membershipRole=&amp;membershipStatus="/);
-  assert.match(html, /aria-current="page"/);
+  assert.doesNotMatch(html, /data-adaptive-pagination|data-page-size|data-live-search-page|workspace-pagination|organization-members__pagination|Page \d+ of/);
+});
+
+test('organization member directory displays more than ten matching members in one result set', async () => {
+  const members = Array.from({ length: 25 }, (_, index) => ({
+    membership_id: index + 1,
+    user_id: index + 101,
+    first_name: `Member${index + 1}`,
+    middle_name: null,
+    last_name: 'Organization',
+    position_title: 'Member',
+    membership_role: 'member',
+    membership_status: 'active',
+    joined_at: null,
+  }));
+  const html = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'members.ejs'),
+    directoryLocals({ members })
+  );
+
+  assert.equal((html.match(/<tr>/g) || []).length, 26);
+  assert.match(html, /Member25/);
+  assert.match(html, /25 matching members/);
+  assert.doesNotMatch(html, /data-adaptive-pagination|data-page-size|data-live-search-page|workspace-pagination|organization-members__pagination|Page \d+ of/);
 });
 
 test('organization member directory shows a clear empty search state without management controls', async () => {

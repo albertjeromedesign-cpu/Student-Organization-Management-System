@@ -76,6 +76,38 @@ test('Application public endpoints (Degraded Mode & Public Routes)', async (t) =
     assert.strictEqual(res.status, 404);
     assert.match(res.text, /Page not found/);
   });
+
+  await t.test('Event Feedback and Event Evaluation routes are no longer available', async () => {
+    const endpoints = [
+      ['post', '/student/activities/99/feedback'],
+      ['get', '/student/activities/99/evaluation'],
+      ['post', '/student/activities/99/evaluation'],
+      ['get', '/organizations/8/events/24/evaluation'],
+      ['get', '/organizations/8/events/24/evaluation/versions'],
+      ['get', '/organizations/8/events/24/evaluation/responses'],
+      ['post', '/organizations/8/events/24/evaluation/draft'],
+      ['post', '/organizations/8/events/24/evaluation/publish'],
+    ];
+
+    for (const [method, route] of endpoints) {
+      const res = await agent[method](route);
+      assert.strictEqual(res.status, 404, `${method.toUpperCase()} ${route}`);
+    }
+  });
+
+  await t.test('obsolete event publication review routes are no longer available', async () => {
+    const endpoints = [
+      '/admin/event-publications',
+      '/admin/event-publications/99',
+      '/admin/event-publications/99/approve',
+      '/admin/event-publications/99/return',
+    ];
+    for (const route of endpoints) {
+      const method = route.endsWith('/approve') || route.endsWith('/return') ? 'post' : 'get';
+      const res = await agent[method](route);
+      assert.strictEqual(res.status, 404, `${method.toUpperCase()} ${route}`);
+    }
+  });
 });
 
 test('Authentication routes & CSRF protection', async (t) => {
@@ -142,7 +174,6 @@ test('Authentication routes & CSRF protection', async (t) => {
     for (const destination of [
       '/logout',
       '/student/profile',
-      '/student/activities/99/feedback',
       '/admin/users',
     ]) {
       const res = await agent.post(destination).send({});

@@ -18,6 +18,30 @@ async function updateOrganizationImage({ organizationId, asset, imagePath, actor
   let previousPath;
   try {
     await connection.beginTransaction();
+    const [accessRows] = await connection.execute(
+      `SELECT om.position_title,
+              EXISTS (
+                SELECT 1 FROM user_permissions up
+                WHERE up.user_id = om.user_id AND up.permission_key = 'organization.branding_manage'
+              ) AS has_permission
+       FROM organization_members om
+       INNER JOIN users u ON u.id = om.user_id
+       INNER JOIN organizations o ON o.id = om.organization_id
+       WHERE om.organization_id = ? AND om.user_id = ?
+         AND om.membership_status = 'active' AND u.account_status = 'active'
+         AND o.organization_status = 'active'
+       FOR UPDATE`,
+      [organizationId, actorId]
+    );
+    if (
+      !accessRows.length
+      || Number(accessRows[0].has_permission) !== 1
+      || !isPublicRelationsOfficer(accessRows[0].position_title)
+    ) {
+      const error = new Error('Branding permission and the active Public Relations Officer position are both required.');
+      error.status = 403;
+      throw error;
+    }
     const [rows] = await connection.execute(
       `SELECT ${column} FROM organizations WHERE id = ? FOR UPDATE`,
       [organizationId]

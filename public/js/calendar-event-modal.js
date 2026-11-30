@@ -19,13 +19,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const saveDraftButton = editForm.querySelector('[data-save-event-draft]');
     const publishLabel = editForm.querySelector('[data-publish-event-label]');
     if (saveDraftButton) saveDraftButton.hidden = eventStatus !== 'draft';
-    if (publishLabel) {
-      publishLabel.textContent = eventStatus === 'published'
-        ? 'Save and publish changes'
-        : eventStatus === 'rejected'
-          ? 'Resubmit for publication'
-          : 'Publish event';
-    }
+    if (publishLabel) publishLabel.textContent = 'Publish event';
   }
 
   editOpenButtons.forEach((button) => {

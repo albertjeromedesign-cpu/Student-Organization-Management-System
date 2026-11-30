@@ -319,13 +319,6 @@ async function cleanupDemoData() {
         obsoleteOrgIds
       );
 
-      // Governance scopes referencing obsolete orgs
-      const [deletedScopes] = await connection.execute(
-        `DELETE FROM ssc_governance_scopes WHERE organization_id IN (${orgPlaceholders})`,
-        obsoleteOrgIds
-      );
-      console.log(`[cleanup] Deleted ${deletedScopes.affectedRows} governance scopes referencing obsolete organizations.`);
-
       // Delete the obsolete organizations
       const [deletedOrgs] = await connection.execute(
         `DELETE FROM organizations WHERE id IN (${orgPlaceholders})`,

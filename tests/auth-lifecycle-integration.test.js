@@ -33,22 +33,18 @@ test("post-login routing returns to safe requested destinations and uses role de
     },
   ];
   assert.equal(
-    resolvePostLoginRedirect("", ["ssc_staff"], sscMembership),
+    resolvePostLoginRedirect("", ["student", "organization_member"], sscMembership),
     "/organizations/4/workspace",
   );
   assert.equal(
-    resolvePostLoginRedirect("", ["ssc_admin"], sscMembership),
+    resolvePostLoginRedirect("", ["organization_member"], sscMembership),
     "/organizations/4/workspace",
   );
-  assert.equal(
-    resolvePostLoginRedirect("", ["supreme_student_council"], sscMembership),
-    "/organizations/4/workspace",
-  );
-  assert.equal(resolvePostLoginRedirect("", ["ssc_staff"]), "/");
+  assert.equal(resolvePostLoginRedirect("", ["student"]), "/student/dashboard");
   assert.equal(
     resolvePostLoginRedirect(
       "",
-      ["ssc_staff"],
+      ["student", "organization_member"],
       [
         {
           organization_id: 9,
@@ -59,17 +55,22 @@ test("post-login routing returns to safe requested destinations and uses role de
         },
       ],
     ),
-    "/",
+    "/organizations/9/workspace",
   );
   assert.equal(
-    resolvePostLoginRedirect("/ssc/dashboard", ["ssc_staff"], sscMembership),
+    resolvePostLoginRedirect("/ssc/dashboard", ["organization_member"], sscMembership),
     "/organizations/4/workspace",
   );
   assert.equal(
     resolvePostLoginRedirect(
       "",
-      ["college_council"],
-      [{ organization_id: 12, membership_status: "active" }],
+      ["organization_member"],
+      [{
+        organization_id: 12,
+        membership_role: "officer",
+        membership_status: "active",
+        organization_status: "active",
+      }],
     ),
     "/organizations/12/workspace",
   );
@@ -85,7 +86,7 @@ test("post-login routing returns to safe requested destinations and uses role de
   assert.equal(
     resolvePostLoginRedirect(
       "/student/profile",
-      ["college_council"],
+      ["organization_member"],
       [
         {
           organization_id: 12,
@@ -302,7 +303,7 @@ test("successful logins honor safe return destinations and use role destinations
       },
       {
         label: "organization member",
-        roles: ["organization_officer"],
+        roles: ["student", "organization_member"],
         memberships: [
           {
             organization_id: 12,

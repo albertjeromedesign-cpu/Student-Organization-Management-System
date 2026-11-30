@@ -176,12 +176,10 @@ test('high-impact application flows use the shared confirmation API', () => {
     'admin/organizations.ejs',
     'admin/user-detail.ejs',
     'admin/users.ejs',
-    'governance/proposal-detail.ejs',
     'organization/event-detail.ejs',
     'organization/event-form.ejs',
     'organization/partials/event-edit-modal.ejs',
     'organization/events.ejs',
-    'proposal-review/detail.ejs',
     'student/event-detail.ejs',
   ];
 

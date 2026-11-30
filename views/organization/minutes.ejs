@@ -58,7 +58,7 @@
   <% } else { %>
     <section class="bento-card workspace-empty">
       <h2>No meeting minutes uploaded</h2>
-      <p>Official meeting minutes will appear here after an officer uploads them.</p>
+      <p>Official meeting minutes will appear here after an authorized member uploads them.</p>
       <% if (canManageMinutes) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/minutes/new">Upload first minutes</a><% } %>
     </section>
   <% } %>

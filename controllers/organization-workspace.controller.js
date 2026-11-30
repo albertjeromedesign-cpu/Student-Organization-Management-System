@@ -15,7 +15,6 @@ const {
   getApplications,
   updateMembershipApplicationsStatus,
   reviewApplication,
-  getProposal,
   listDocuments,
   storeDocument,
   getDocumentForDownload,
@@ -29,7 +28,6 @@ const {
   createMeetingMinutes,
   verifyMeetingMinutesManage,
   getMeetingMinutesDocument,
-  isMinutesUploadPosition,
   validateMeetingMinutesUpload,
 } = require('../services/organization-workspace-modules.service');
 const { resolveActiveNav } = require('../utils/navigation');
@@ -90,9 +88,17 @@ function baseLocals(req) {
   const permissions = new Set(req.currentUser.permissions || []);
   const membershipRole = req.currentMembership.membership_role;
   const positionTitle = req.currentMembership.position_title;
-  const documentUploadCategories = getDocumentUploadCategories(positionTitle);
-  const hasMeetingOfficerAccess = ['officer', 'president'].includes(membershipRole)
-    || (typeof positionTitle === 'string' && positionTitle.trim().length > 0);
+  const canViewDocuments = permissions.has('organization.document_view');
+  const canViewMinutes = permissions.has('organization.minutes_view');
+  const canViewEvents = permissions.has('organization.event_view');
+  const canCreateEvent = canViewEvents
+    && permissions.has('organization.event_create')
+    && isPublicRelationsOfficer(positionTitle);
+  const canManageMinutes = canViewMinutes
+    && permissions.has('organization.minutes_manage');
+  const canUploadDocuments = canViewDocuments
+    && permissions.has('organization.document_upload');
+  const documentUploadCategories = canUploadDocuments ? getDocumentUploadCategories() : [];
   const activeNav = resolveActiveNav(req.originalUrl.split('?')[0]);
   return {
     organization: req.currentOrganization,
@@ -106,18 +112,18 @@ function baseLocals(req) {
       && !(req.currentUser.roles || []).includes('system_admin'),
     membershipApplicationsOpen: req.currentOrganization.membership_applications_open == null
       || Number(req.currentOrganization.membership_applications_open) === 1,
-    canViewEvents: permissions.has('organization.event_view'),
-    canCreateEvent: isPublicRelationsOfficer(positionTitle),
-    canViewDocuments: ['officer', 'president', 'vice_president', 'secretary', 'treasurer'].includes(membershipRole)
-      || permissions.has('organization.document_view'),
-    canManageDocuments: ['officer', 'president'].includes(membershipRole) && permissions.has('organization.document_manage'),
+    canViewEvents,
+    canCreateEvent,
+    canViewDocuments,
+    canManageDocuments: ['officer', 'president'].includes(membershipRole)
+      && canViewDocuments && permissions.has('organization.document_manage'),
     documentUploadCategories,
-    canUploadDocuments: documentUploadCategories.length > 0,
+    canUploadDocuments,
     documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),
-    canManageBranding: isPublicRelationsOfficer(positionTitle),
-    canViewMinutes: hasMeetingOfficerAccess || permissions.has('organization.minutes_view'),
-    canManageMinutes: isMinutesUploadPosition(positionTitle)
-      || permissions.has('organization.minutes_manage'),
+    canManageBranding: permissions.has('organization.branding_manage')
+      && isPublicRelationsOfficer(positionTitle),
+    canViewMinutes,
+    canManageMinutes,
     brandingReturnTo: `/organizations/${req.currentOrganization.id}/workspace`,
     activeNav,
     extraStyles: ['/css/organization.css'],
@@ -146,7 +152,7 @@ function workspaceContextHref(req, month, date) {
 
 async function loadWorkspaceContext(req, res, next) {
   if (req.method !== 'GET' || req.path.endsWith('.csv')
-      || !/(?:^|\/)(?:workspace|minutes|members|applications|proposals|calendar|events|documents)(?:\/|$)/.test(req.path)
+      || !/(?:^|\/)(?:workspace|minutes|members|applications|calendar|events|documents)(?:\/|$)/.test(req.path)
       || /\/(?:documents\/\d+(?:\/download)?|minutes\/\d+\/document(?:\/download)?)$/.test(req.path)) {
     return next();
   }
@@ -238,15 +244,6 @@ async function removeTemporaryUpload(filePath) {
   }
 }
 
-function proposalDateTime(value) {
-  if (!value) return '';
-  if (value instanceof Date) {
-    const pad = (part) => String(part).padStart(2, '0');
-    return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}T${pad(value.getHours())}:${pad(value.getMinutes())}`;
-  }
-  return String(value).replace(' ', 'T').slice(0, 16);
-}
-
 function renderError(res, error, req) {
   const status = error instanceof WorkspaceError ? error.status : 500;
   if (status === 404) {
@@ -317,12 +314,14 @@ async function showNewMeetingMinutes(req, res, next) {
 
 function requireMeetingMinutesManage(req, res, next) {
   const permissions = req.currentUser.permissions || [];
-  const isAuthorizedPosition = isMinutesUploadPosition(req.currentMembership.position_title);
-  if (isAuthorizedPosition || permissions.includes('organization.minutes_manage')) {
+  if (
+    permissions.includes('organization.minutes_view')
+    && permissions.includes('organization.minutes_manage')
+  ) {
     return next();
   }
   return next(new WorkspaceError(
-    'Only the Secretary, Executive Secretary, VP for Internal Affairs, or a member with explicit meeting-minutes management permission can upload minutes.',
+    'View and manage meeting-minutes permissions are required to upload minutes.',
     403
   ));
 }
@@ -453,7 +452,11 @@ async function showWorkspace(req, res, next) {
 
 async function showMembers(req, res, next) {
   try {
-    const result = await getMembers(req.currentOrganization.id, req.query);
+    const result = await getMembers(req.currentOrganization.id, {
+      keyword: req.query.keyword,
+      membershipRole: req.query.membershipRole,
+      membershipStatus: req.query.membershipStatus,
+    });
     res.renderPage('organization/members', {
       ...baseLocals(req),
       ...result,
@@ -547,30 +550,6 @@ async function processMembershipApplicationsStatus(req, res, next) {
   }
 }
 
-async function showProposal(req, res, next) {
-  try {
-    const result = await getProposal(
-      req.currentOrganization.id,
-      idOr404(req.params.proposalId, 'Proposal')
-    );
-    if (!result) throw new WorkspaceError('Proposal not found.', 404);
-    const [eventRows] = await pool.execute(
-      `SELECT id, title, status FROM events
-       WHERE proposal_id = ? AND organization_id = ? AND deleted_at IS NULL LIMIT 1`,
-      [result.proposal.id, req.currentOrganization.id]
-    );
-    const linkedEvent = eventRows[0] || null;
-    res.renderPage('organization/proposal-detail', {
-      ...baseLocals(req),
-      ...result,
-      linkedEvent,
-      pageTitle: `${result.proposal.title} | ${req.currentOrganization.name}`,
-    });
-  } catch (error) {
-    handleError(req, res, next, error);
-  }
-}
-
 async function showDocuments(req, res, next) {
   try {
     const documents = await listDocuments(req.currentOrganization.id, req.currentMembership.membership_role);
@@ -578,7 +557,7 @@ async function showDocuments(req, res, next) {
       ...baseLocals(req),
       documents,
       maxFileBytes: config.documents.maxFileBytes,
-      extraScripts: ['/js/organization-document-upload.js', '/js/organization-document-search.js'],
+      extraScripts: ['/js/organization-document-search.js'],
       pageTitle: `Documents | ${req.currentOrganization.name}`,
     });
   } catch (error) {
@@ -587,11 +566,10 @@ async function showDocuments(req, res, next) {
 }
 
 function requireDocumentView(req, res, next) {
-  const role = req.currentMembership.membership_role;
   const hasPermission = (req.currentUser.permissions || []).includes('organization.document_view');
-  if (['officer', 'president', 'vice_president', 'secretary', 'treasurer'].includes(role) || hasPermission) return next();
+  if (hasPermission) return next();
   return next(new WorkspaceError(
-    'An active organization officer or explicit document-view permission is required.',
+    'View organization documents permission is required.',
     403
   ));
 }
@@ -650,7 +628,7 @@ async function renderUploadError(req, res, next, status, message) {
       ...baseLocals(req),
       documents,
       maxFileBytes: config.documents.maxFileBytes,
-      extraScripts: ['/js/organization-document-upload.js', '/js/organization-document-search.js'],
+      extraScripts: ['/js/organization-document-search.js'],
       flash: { type: 'error', message },
       pageTitle: `Documents | ${req.currentOrganization.name}`,
     });
@@ -723,7 +701,6 @@ module.exports = {
   showApplications,
   processApplicationReview,
   processMembershipApplicationsStatus,
-  showProposal,
   showDocuments,
   requireDocumentView,
   uploadDocument,
