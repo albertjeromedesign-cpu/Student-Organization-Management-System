@@ -1,7 +1,7 @@
 const { pool } = require('../config/database');
 const { logAuditEvent } = require('./audit.service');
 const { createNotification } = require('./notification.service');
-const { isCollegeDepartmentCouncilCode } = require('./college-department.service');
+const { listCollegeDepartments } = require('./college-department.service');
 
 class ApplicationError extends Error {
   constructor(message, statusCode = 400) {
@@ -27,7 +27,8 @@ async function submitApplication(orgId, userId, message = '', { ipAddress = null
 
     // 1. Verify organization exists and is active
     const [orgRows] = await connection.execute(
-      `SELECT id, name, organization_code, organization_type, organization_status, membership_applications_open
+      `SELECT id, name, organization_code, join_eligibility, join_department_id,
+              organization_status, membership_applications_open
        FROM organizations WHERE id = ? FOR UPDATE`,
       [safeOrgId]
     );
@@ -37,31 +38,46 @@ async function submitApplication(orgId, userId, message = '', { ipAddress = null
     }
 
     const org = orgRows[0];
-    if (org.organization_type === 'college_council') {
-      const [userRows] = await connection.execute(
-        `SELECT u.college_department_id, department.id AS active_department_id,
-                department.organization_code AS active_department_code
-         FROM users u
-         LEFT JOIN organizations department
-           ON department.id = u.college_department_id
-          AND department.organization_type = 'college_council'
-          AND department.organization_status = 'active'
-         WHERE u.id = ? FOR UPDATE`,
-        [userId]
+    const [userRows] = await connection.execute(
+      'SELECT college_department_id FROM users WHERE id = ? FOR UPDATE',
+      [userId]
+    );
+    if (!userRows.length) {
+      throw new ApplicationError('Your account could not be found. Please sign in again.', 404);
+    }
+
+    if (org.join_eligibility === 'department_only') {
+      const departments = await listCollegeDepartments(connection);
+      const configuredDepartment = departments.find(
+        (department) => Number(department.id) === Number(org.join_department_id)
+      );
+      const studentDepartment = departments.find(
+        (department) => Number(department.id) === Number(userRows[0].college_department_id)
       );
 
-      if (
-        !userRows.length ||
-        !userRows[0].active_department_id ||
-        !isCollegeDepartmentCouncilCode(userRows[0].active_department_code) ||
-        !isCollegeDepartmentCouncilCode(org.organization_code) ||
-        Number(userRows[0].college_department_id) !== Number(org.id)
-      ) {
+      if (!configuredDepartment) {
         throw new ApplicationError(
-          'You can only apply to the College Council associated with your assigned College Department.',
+          "This organization's College Department restriction is unavailable. Please contact an administrator.",
           403
         );
       }
+      if (!studentDepartment) {
+        throw new ApplicationError(
+          'Your saved College Department is missing or inactive. Update your profile before applying to this organization.',
+          403
+        );
+      }
+      if (Number(studentDepartment.id) !== Number(configuredDepartment.id)) {
+        throw new ApplicationError(
+          `Only students from ${configuredDepartment.name} can apply to this organization.`,
+          403
+        );
+      }
+    } else if (org.join_eligibility !== 'all_students') {
+      throw new ApplicationError(
+        "This organization's join eligibility is not configured correctly. Please contact an administrator.",
+        403
+      );
     }
 
     if (Number(org.membership_applications_open) !== 1) {

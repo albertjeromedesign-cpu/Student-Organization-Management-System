@@ -1,6 +1,5 @@
 -- Track which organization is using each shared academic-year record.
 -- Existing yearly position/member records are preserved and linked to their organization/year.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `organization_year_catalog` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,

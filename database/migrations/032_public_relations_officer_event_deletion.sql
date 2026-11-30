@@ -1,4 +1,3 @@
-USE cspc_orbit;
 
 DELETE up
 FROM `user_permissions` up

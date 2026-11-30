@@ -1,5 +1,4 @@
 -- Add editable, organization-specific starting position lists.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `organization_position_templates` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,

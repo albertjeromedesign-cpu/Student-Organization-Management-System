@@ -1,4 +1,3 @@
-USE cspc_orbit;
 
 SET @has_task_submission_version = (
   SELECT COUNT(*) FROM information_schema.COLUMNS

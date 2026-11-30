@@ -1,6 +1,5 @@
 -- Add form and question descriptions required by the evaluation form management API.
 -- Apply after 043_event_evaluations.sql. Existing versions remain draft/published as recorded.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

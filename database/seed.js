@@ -817,12 +817,36 @@ async function ensureOrganizationTypeColumn() {
 async function seedCouncilOrganizations() {
   console.log("[seed] Seeding council organizations...");
   for (const org of COUNCIL_ORGANIZATIONS) {
+    const joinEligibility =
+      org.type === "college_council" ? "department_only" : "all_students";
     await pool.execute(
-      `INSERT INTO organizations (organization_code, name, description, organization_status, organization_type)
-       VALUES (?, ?, ?, 'active', ?)
+      `INSERT INTO organizations
+       (organization_code, name, description, organization_status, organization_type, join_eligibility, join_department_id)
+       VALUES (?, ?, ?, 'active', ?, ?, NULL)
        ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description), organization_type = VALUES(organization_type)`,
-      [org.code, org.name, org.description, org.type],
+      [org.code, org.name, org.description, org.type, joinEligibility],
     );
+
+    if (joinEligibility === "department_only") {
+      const [organizationRows] = await pool.execute(
+        `SELECT id
+         FROM organizations
+         WHERE organization_code = ?
+           AND join_eligibility = 'department_only'
+           AND join_department_id IS NULL
+         LIMIT 1`,
+        [org.code],
+      );
+      if (organizationRows.length) {
+        await pool.execute(
+          `UPDATE organizations
+           SET join_department_id = id
+           WHERE id = ? AND join_eligibility = 'department_only'
+             AND join_department_id IS NULL`,
+          [organizationRows[0].id],
+        );
+      }
+    }
   }
   console.log(
     `[seed] ${COUNCIL_ORGANIZATIONS.length} council organizations verified.`,

@@ -1,7 +1,6 @@
 -- Preserve proposals, organization documents, and tasks when their author account is deleted.
 -- The account reference becomes NULL; the business record itself remains available.
 -- Safe to rerun.
-USE cspc_orbit;
 
 SET @has_proposal_creator_fk = (
   SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS

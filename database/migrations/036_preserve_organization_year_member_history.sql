@@ -1,6 +1,5 @@
 -- Retain organization-year member history while allowing an account to be deleted.
 -- Deleting a user anonymizes the member reference; the directory record remains.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

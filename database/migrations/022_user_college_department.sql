@@ -1,6 +1,5 @@
 -- Associate accounts with an existing College Council organization as their department.
 -- Department values are sourced from active organizations of type college_council.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

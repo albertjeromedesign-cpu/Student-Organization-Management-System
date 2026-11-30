@@ -1,6 +1,5 @@
 -- Add organization profile and cover image paths without changing existing records.
 -- Safe to rerun.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

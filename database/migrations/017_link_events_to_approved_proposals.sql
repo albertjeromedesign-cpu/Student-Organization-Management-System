@@ -1,7 +1,6 @@
 -- CSPC ORBIT Migration 017: Link events to approved supporting proposals
 -- Enforces requirement that every published event is backed by an approved proposal.
 -- Grants organization.event_publish and generates traceable approved proposals for legacy published events.
-USE cspc_orbit;
 
 SET @original_sql_mode = @@SESSION.sql_mode;
 SET SESSION sql_mode = '';

@@ -13,13 +13,15 @@ const { removeProfilePhoto } = require('../utils/profile-photo');
 const { syncOrganizationMemberRole } = require('../services/system-role.service');
 const {
   getCollegeDepartmentName,
+  InvalidCollegeDepartmentError,
   listCollegeDepartments,
+  validateCollegeDepartmentId,
 } = require('../services/college-department.service');
 
 const VALID_ACCOUNT_STATUSES = ['active', 'pending', 'suspended'];
 const VALID_MEMBERSHIP_ROLES = ['member', 'officer', 'president', 'vice_president', 'secretary', 'treasurer', 'adviser'];
-const VALID_ORGANIZATION_TYPES = ['central_office', 'college_council', 'campus_council'];
 const VALID_ORGANIZATION_STATUSES = ['active', 'pending', 'inactive'];
+const VALID_ORGANIZATION_JOIN_ELIGIBILITY = ['all_students', 'department_only'];
 const SYSTEM_ADMIN_PERMISSION = 'system.permission_manage';
 
 function parsePositiveInteger(value) {
@@ -30,6 +32,59 @@ function parsePositiveInteger(value) {
     return Number(value);
   }
   return null;
+}
+
+async function parseOrganizationForm(body) {
+  const input = body && typeof body === 'object' ? body : {};
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  const description = typeof input.description === 'string' ? input.description.trim() : '';
+  const status = typeof input.status === 'string' ? input.status.trim() : '';
+  const joinEligibility = typeof input.joinEligibility === 'string' ? input.joinEligibility.trim() : '';
+
+  if (!name || name.length > 255 || description.length > 65535 ||
+      !VALID_ORGANIZATION_STATUSES.includes(status) ||
+      !VALID_ORGANIZATION_JOIN_ELIGIBILITY.includes(joinEligibility)) {
+    return { error: 'Provide a valid organization name, description, status, and join eligibility.' };
+  }
+
+  let joinDepartmentId = null;
+  if (joinEligibility === 'department_only') {
+    try {
+      joinDepartmentId = await validateCollegeDepartmentId(input.joinDepartmentId);
+    } catch (error) {
+      if (error instanceof InvalidCollegeDepartmentError) {
+        return { error: 'Select an active College Department for department-restricted eligibility.' };
+      }
+      throw error;
+    }
+  }
+
+  return {
+    values: {
+      name,
+      description,
+      status,
+      joinEligibility,
+      joinDepartmentId,
+    },
+  };
+}
+
+async function generateOrganizationCode(name) {
+  const normalizedName = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  const base = normalizedName.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'ORG';
+
+  for (let suffixNumber = 1; suffixNumber <= 9999; suffixNumber += 1) {
+    const suffix = suffixNumber === 1 ? '' : `_${suffixNumber}`;
+    const code = `${base.slice(0, 50 - suffix.length)}${suffix}`;
+    const [existing] = await pool.execute(
+      'SELECT id FROM organizations WHERE organization_code = ? LIMIT 1',
+      [code]
+    );
+    if (!existing.length) return code;
+  }
+
+  throw new Error('Unable to generate a unique organization code.');
 }
 
 function setFlash(req, type, message) {
@@ -1057,49 +1112,93 @@ async function listOrganizations(req, res, next) {
   }
 }
 
-function showCreateOrganizationForm(req, res) {
-  res.renderPage('admin/organization-create', {
-    pageTitle: 'Create Organization',
-    organizationTypes: ['central_office', 'college_council', 'campus_council'],
-  });
+async function showCreateOrganizationForm(req, res, next) {
+  try {
+    const collegeDepartments = await listCollegeDepartments();
+    res.renderPage('admin/organization-create', {
+      pageTitle: 'Create Organization',
+      collegeDepartments,
+      extraScripts: ['/js/admin-organization-eligibility.js'],
+    });
+  } catch (err) {
+    next(err);
+  }
 }
 
 async function createOrganization(req, res, next) {
   try {
-    const code = typeof req.body.code === 'string' ? req.body.code.trim() : '';
-    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
-    const description = typeof req.body.description === 'string' ? req.body.description.trim() : '';
-    const type = typeof req.body.type === 'string' ? req.body.type.trim() : 'college_council';
-    const status = typeof req.body.status === 'string' ? req.body.status.trim() : 'active';
-
-    if (!code || code.length > 50 || !name || name.length > 255 ||
-        description.length > 65535 ||
-        !VALID_ORGANIZATION_TYPES.includes(type) ||
-        !VALID_ORGANIZATION_STATUSES.includes(status)) {
-      setFlash(req, 'error', 'Provide a valid organization code, name, type, and status.');
+    const parsed = await parseOrganizationForm(req.body);
+    if (parsed.error) {
+      setFlash(req, 'error', parsed.error);
       return res.redirect('/admin/organizations/create');
     }
 
-    const [existing] = await pool.execute('SELECT id FROM organizations WHERE organization_code = ? LIMIT 1', [code]);
-    if (existing.length) {
-      setFlash(req, 'error', 'An organization with that code already exists.');
-      return res.redirect('/admin/organizations/create');
-    }
+    const { name, description, status, joinEligibility, joinDepartmentId } = parsed.values;
+    const code = await generateOrganizationCode(name);
 
     await pool.execute(
-      'INSERT INTO organizations (organization_code, name, description, organization_type, organization_status) VALUES (?, ?, ?, ?, ?)',
-      [code, name, description || '', type, status]
+      `INSERT INTO organizations
+       (organization_code, name, description, organization_status, join_eligibility, join_department_id)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [code, name, description || '', status, joinEligibility, joinDepartmentId]
     );
 
     await logAuditEvent({
       actorUserId: req.currentUser.id,
       action: 'admin.organization.created',
       targetType: 'organization',
-      details: { code, name, type, status },
+      details: { code, name, status, joinEligibility, joinDepartmentId },
     });
 
     setFlash(req, 'success', 'Organization created.');
     return res.redirect('/admin/organizations');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function updateOrganization(req, res, next) {
+  const orgId = parsePositiveInteger(req.params.orgId);
+  if (!orgId) {
+    setFlash(req, 'error', 'Invalid organization.');
+    return res.redirect('/admin/organizations');
+  }
+
+  try {
+    const parsed = await parseOrganizationForm(req.body);
+    if (parsed.error) {
+      setFlash(req, 'error', parsed.error);
+      return res.redirect(`/admin/organizations/${orgId}`);
+    }
+
+    const [orgRows] = await pool.execute(
+      'SELECT id FROM organizations WHERE id = ? LIMIT 1',
+      [orgId]
+    );
+    if (!orgRows.length) {
+      setFlash(req, 'error', 'Organization not found.');
+      return res.redirect('/admin/organizations');
+    }
+
+    const { name, description, status, joinEligibility, joinDepartmentId } = parsed.values;
+    await pool.execute(
+      `UPDATE organizations
+       SET name = ?, description = ?, organization_status = ?,
+           join_eligibility = ?, join_department_id = ?
+       WHERE id = ?`,
+      [name, description || '', status, joinEligibility, joinDepartmentId, orgId]
+    );
+
+    await logAuditEvent({
+      actorUserId: req.currentUser.id,
+      action: 'admin.organization.updated',
+      targetType: 'organization',
+      targetId: orgId,
+      details: { name, status, joinEligibility, joinDepartmentId },
+    });
+
+    setFlash(req, 'success', 'Organization settings updated.');
+    return res.redirect(`/admin/organizations/${orgId}`);
   } catch (err) {
     return next(err);
   }
@@ -1114,6 +1213,28 @@ async function showOrganization(req, res, next) {
       return res.status(404).renderPage('pages/404', { pageTitle: 'Organization Not Found' });
     }
 
+    const collegeDepartments = await listCollegeDepartments();
+    if (
+      organization.join_department_id &&
+      !collegeDepartments.some((department) => Number(department.id) === Number(organization.join_department_id))
+    ) {
+      const [savedDepartmentRows] = await pool.execute(
+        `SELECT id, organization_code, name, organization_status
+         FROM organizations
+         WHERE id = ? AND organization_type = 'college_council'
+         LIMIT 1`,
+        [organization.join_department_id]
+      );
+      if (savedDepartmentRows.length && getCollegeDepartmentName(savedDepartmentRows[0])) {
+        collegeDepartments.push({
+          id: savedDepartmentRows[0].id,
+          organization_code: savedDepartmentRows[0].organization_code,
+          name: getCollegeDepartmentName(savedDepartmentRows[0]),
+          inactive: savedDepartmentRows[0].organization_status !== 'active',
+        });
+      }
+    }
+
     const [members] = await pool.execute(
       `SELECT om.id AS membership_id, u.id AS user_id, CONCAT(u.first_name, ' ', u.last_name) AS full_name, u.email, om.membership_role, om.position_title, om.membership_status
        FROM organization_members om
@@ -1126,10 +1247,12 @@ async function showOrganization(req, res, next) {
       pageTitle: `${organization.name} | Details`,
       organization,
       members,
+      collegeDepartments,
       membershipRoles: VALID_MEMBERSHIP_ROLES,
       canManageBranding: true,
       brandingAction: `/admin/organizations/${orgId}/branding`,
       extraStyles: ['/css/organization.css'],
+      extraScripts: ['/js/admin-organization-eligibility.js'],
     });
   } catch (err) {
     next(err);
@@ -1353,6 +1476,7 @@ module.exports = {
   listOrganizations,
   showCreateOrganizationForm,
   createOrganization,
+  updateOrganization,
   showOrganization,
   deleteOrganization,
   addMembership,

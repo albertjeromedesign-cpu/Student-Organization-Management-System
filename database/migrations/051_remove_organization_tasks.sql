@@ -1,5 +1,4 @@
 -- Permanently remove the retired Organization Tasks tables.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

@@ -139,9 +139,14 @@ async function getOrganizationDetailsById(orgId, { currentUserId = null } = {}) 
   if (!Number.isInteger(safeId) || safeId <= 0) return null;
 
   let userSelect = 'NULL AS user_membership_role, NULL AS user_membership_status, NULL AS user_has_pending_app, NULL AS user_college_department_id';
+  let joinEligibilitySelect = 'NULL AS join_eligibility, NULL AS join_department_id, NULL AS join_department_name';
   const params = [safeId];
 
   if (currentUserId) {
+    joinEligibilitySelect = `
+      o.join_eligibility, o.join_department_id,
+      (SELECT d.name FROM organizations d WHERE d.id = o.join_department_id LIMIT 1) AS join_department_name
+    `;
     userSelect = `
       (SELECT om.membership_role FROM organization_members om WHERE om.organization_id = o.id AND om.user_id = ? AND om.membership_status = 'active' LIMIT 1) AS user_membership_role,
       (SELECT om.membership_status FROM organization_members om WHERE om.organization_id = o.id AND om.user_id = ? LIMIT 1) AS user_membership_status,
@@ -155,7 +160,8 @@ async function getOrganizationDetailsById(orgId, { currentUserId = null } = {}) 
   const sql = `
     SELECT
       o.id, o.organization_code, o.name, o.organization_type, o.description, o.logo_path, o.cover_path,
-      o.membership_applications_open, o.organization_status, o.created_at,
+      o.membership_applications_open, ${joinEligibilitySelect},
+      o.organization_status, o.created_at,
       (SELECT COUNT(*) FROM organization_members om WHERE om.organization_id = o.id AND om.membership_status = 'active') AS active_members_count,
       ${userSelect}
     FROM organizations o

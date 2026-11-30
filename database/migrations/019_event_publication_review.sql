@@ -1,6 +1,5 @@
 -- Admin-reviewed event publication with an organization-scoped approved proposal file.
 -- Apply after 018_organization_workspace_modules.sql. Additive and safe to rerun.
-USE cspc_orbit;
 
 SET @has_publication_approved_at = (
   SELECT COUNT(*) FROM information_schema.COLUMNS

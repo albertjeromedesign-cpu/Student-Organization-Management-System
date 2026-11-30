@@ -1,5 +1,4 @@
 -- Adds granular permission storage to existing databases. Safe to rerun.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

@@ -1,4 +1,3 @@
-USE cspc_orbit;
 
 SET @has_unique_document_index = (
   SELECT COUNT(*)

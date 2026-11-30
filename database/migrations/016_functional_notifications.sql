@@ -1,6 +1,5 @@
 -- Add safe deep links and optional idempotency keys to notifications.
 -- Existing notification records remain valid and retain their existing targets.
-USE cspc_orbit;
 
 SET @has_destination_path = (
   SELECT COUNT(*) FROM information_schema.COLUMNS

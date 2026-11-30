@@ -1,6 +1,5 @@
 -- Staged, explicitly assigned event-proposal approval workflow.
 -- Apply after 012_organization_branding.sql. Safe to rerun; preserves all proposal data.
-USE cspc_orbit;
 
 SET @has_proposed_budget = (
   SELECT COUNT(*) FROM information_schema.COLUMNS

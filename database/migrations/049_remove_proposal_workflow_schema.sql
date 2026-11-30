@@ -1,5 +1,4 @@
 -- Permanently retire proposal workflow data and its exclusive schema structures.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

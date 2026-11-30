@@ -8,45 +8,47 @@
   </header>
 
   <section class="panel">
-    <form method="POST" action="/admin/organizations/create" class="stacked-form">
+    <form method="POST" action="/admin/organizations/create" class="stacked-form" data-organization-eligibility-form>
       <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
 
-      <div class="inline-form-grid">
-        <label class="field">
-          <span>Organization code</span>
-          <input type="text" name="code" placeholder="DEMO_CSPS" required />
-        </label>
-
-        <label class="field">
-          <span>Organization type</span>
-          <select name="type">
-            <% if (Array.isArray(organizationTypes)) { %>
-              <% organizationTypes.forEach(function(type) { %>
-                <option value="<%= type %>"><%= type %></option>
-              <% }); %>
-            <% } %>
-          </select>
-        </label>
-      </div>
-
       <label class="field">
-        <span>Name</span>
-        <input type="text" name="name" placeholder="Computer Studies and Programming Society" required />
+        <span>Organization Name</span>
+        <input type="text" name="name" maxlength="255" placeholder="Computer Studies and Programming Society" required />
       </label>
 
       <label class="field">
         <span>Description</span>
-        <textarea name="description" rows="5" placeholder="Brief description of the organization"></textarea>
+        <textarea name="description" rows="5" maxlength="65535" placeholder="Brief description of the organization"></textarea>
       </label>
 
       <label class="field">
         <span>Status</span>
-        <select name="status">
+        <select name="status" required>
           <% ['active', 'pending', 'inactive'].forEach(function(status) { %>
             <option value="<%= status %>"><%= status %></option>
           <% }); %>
         </select>
       </label>
+
+      <label class="field">
+        <span>Who can join this organization?</span>
+        <select name="joinEligibility" data-join-eligibility required>
+          <option value="all_students" selected>All Students</option>
+          <option value="department_only">Specific College Department Only</option>
+        </select>
+      </label>
+
+      <div data-join-department-field hidden>
+        <label class="field">
+          <span>College Department</span>
+          <select name="joinDepartmentId" data-join-department required disabled>
+            <option value="">Select a College Department</option>
+            <% collegeDepartments.forEach(function(department) { %>
+              <option value="<%= department.id %>"><%= department.name %></option>
+            <% }); %>
+          </select>
+        </label>
+      </div>
 
       <div class="form-actions">
         <button type="submit" class="button button--primary">Create organization</button>

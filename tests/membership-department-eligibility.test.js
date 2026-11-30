@@ -12,12 +12,20 @@ function createApplicationConnection({
   organizationType = 'college_council',
   organizationCode = 'CAS-CSC',
   departmentId = 6,
-  departmentCode = 'CAS-CSC',
+  joinEligibility = organizationType === 'college_council' ? 'department_only' : 'all_students',
+  joinDepartmentId = organizationId,
+  departments,
   applicationsOpen = 1,
 } = {}) {
   const writes = [];
   let committed = false;
   let rolledBack = false;
+  const departmentRows = departments || [
+    { id: organizationId, organization_code: organizationCode, name: 'College of Arts and Sciences' },
+    ...(departmentId && Number(departmentId) !== Number(organizationId)
+      ? [{ id: departmentId, organization_code: 'CCS-SC', name: 'College of Computer Studies' }]
+      : []),
+  ];
   const connection = {
     beginTransaction: async () => {},
     commit: async () => { committed = true; },
@@ -29,17 +37,17 @@ function createApplicationConnection({
           id: organizationId,
           name: 'Test Organization',
           organization_code: organizationType === 'college_council' ? organizationCode : 'SSC',
-          organization_type: organizationType,
+          join_eligibility: joinEligibility,
+          join_department_id: joinDepartmentId,
           organization_status: 'active',
           membership_applications_open: applicationsOpen,
         }], []];
       }
-      if (sql.includes('FROM users u') && sql.includes('active_department_id')) {
-        return [[{
-          college_department_id: departmentId,
-          active_department_id: departmentId,
-          active_department_code: departmentCode,
-        }], []];
+      if (sql.includes('FROM users WHERE id = ? FOR UPDATE')) {
+        return [[{ college_department_id: departmentId }], []];
+      }
+      if (sql.includes("FROM organizations") && sql.includes("organization_status = 'active'") && sql.includes('ORDER BY name')) {
+        return [departmentRows, []];
       }
       if (sql.includes('SELECT id, membership_status, membership_role FROM organization_members')) return [[], []];
       if (sql.includes('SELECT id FROM membership_applications')) return [[], []];
@@ -93,7 +101,7 @@ test('CCS students can apply to the CCS council and CAS students can apply to th
   assert.equal((await submitApplication(3, 88)).status, 'pending');
 });
 
-test('mismatched or unassigned students are rejected by the direct application endpoint', async (t) => {
+test('mismatched students cannot bypass department eligibility through the direct application endpoint', async (t) => {
   let fake = createApplicationConnection({ organizationId: 6, departmentId: 7 });
   t.mock.method(pool, 'getConnection', async () => fake.connection);
 
@@ -110,11 +118,11 @@ test('mismatched or unassigned students are rejected by the direct application e
   const response = await request(app)
     .post('/student/organizations/6/apply')
     .type('form')
-    .send({ message: 'Bypass UI' });
+    .send({ message: 'Bypass UI', joinDepartmentId: '6' });
 
   assert.equal(response.status, 302);
   assert.equal(response.headers.location, '/student/organizations/6');
-  assert.match(session.flash.message, /only apply to the College Council associated/);
+  assert.match(session.flash.message, /Only students from College of Arts and Sciences/);
   assert.equal(fake.writes.some((entry) => entry.sql.startsWith('INSERT INTO membership_applications')), false);
   assert.equal(fake.committed, false);
   assert.equal(fake.rolledBack, true);
@@ -135,6 +143,8 @@ test('students from all six departments can apply to SSC regardless of departmen
       organizationId: 1,
       organizationType: 'central_council',
       departmentId: applications.length + 10,
+      joinEligibility: 'all_students',
+      joinDepartmentId: null,
     });
     applications.push(currentFake);
     return currentFake.connection;
@@ -152,11 +162,13 @@ test('students from all six departments can apply to SSC regardless of departmen
   ));
 });
 
-test('other organization types are not restricted by College Department', async (t) => {
+test('All Students organizations accept students from other departments', async (t) => {
   const fake = createApplicationConnection({
     organizationId: 21,
     organizationType: 'student_organization',
     departmentId: 9,
+    joinEligibility: 'all_students',
+    joinDepartmentId: null,
   });
   t.mock.method(pool, 'getConnection', async () => fake.connection);
 
@@ -174,6 +186,9 @@ test('organization cards open public pages while application eligibility remains
     id: 6,
     organization_code: 'CAS-CSC',
     organization_type: 'college_council',
+    join_eligibility: 'department_only',
+    join_department_id: 6,
+    join_department_name: 'College of Arts and Sciences',
     name: 'CAS Council',
     description: 'Council',
     membership_applications_open: 1,
@@ -189,7 +204,7 @@ test('organization cards open public pages while application eligibility remains
     currentUser: { id: 17, roles: ['student'] },
   });
   const cardHtml = await ejs.renderFile(cardTemplate, { organization: council, featured: false });
-  assert.match(detailHtml, /You can only apply to the College Council associated with your assigned College Department\./);
+  assert.match(detailHtml, /Only students whose saved College Department matches College of Arts and Sciences can apply to this organization\./);
   assert.doesNotMatch(detailHtml, /name="message"/);
   assert.match(cardHtml, /href="\/student\/organizations\/6">View Organization<\/a>/);
   assert.doesNotMatch(cardHtml, /apply|name="message"/i);
@@ -211,6 +226,8 @@ test('organization cards open public pages while application eligibility remains
       id: 1,
       organization_code: 'SSC',
       organization_type: 'central_council',
+      join_eligibility: 'all_students',
+      join_department_id: null,
       user_college_department_id: 7,
     },
     currentUser: { id: 17, roles: ['student'] },

@@ -1,6 +1,5 @@
 -- Support named college-council positions and demo usernames without changing existing accounts.
 -- Apply after the existing account-deletion migration. Safe to rerun.
-USE cspc_orbit;
 
 SET @has_username = (
   SELECT COUNT(*) FROM information_schema.COLUMNS

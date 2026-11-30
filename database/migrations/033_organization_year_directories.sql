@@ -1,6 +1,5 @@
 -- Academic-year-specific organization directories and optional member photos.
 -- No existing membership is backfilled: historical assignments must be entered explicitly.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `organization_academic_years` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,

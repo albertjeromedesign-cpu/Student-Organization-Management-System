@@ -1,6 +1,5 @@
 -- Adds an organization-scoped event lifecycle alongside the existing activity proposal workflow.
 -- Apply after 007_event_posters.sql. Safe to rerun.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

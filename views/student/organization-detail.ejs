@@ -1,4 +1,13 @@
 <% const publicDirectoryUrl = typeof directoryUrl !== 'undefined' ? directoryUrl : `/student/organizations/${organization.id}/members`; %>
+<% const joinEligibilityConfigured = organization.join_eligibility === 'all_students' || organization.join_eligibility === 'department_only'; %>
+<% const joinDepartmentId = Number(organization.join_department_id); %>
+<% const userDepartmentId = Number(organization.user_college_department_id); %>
+<% const userCanApplyByDepartment = organization.join_eligibility === 'all_students' || (
+  organization.join_eligibility === 'department_only' &&
+  joinDepartmentId > 0 &&
+  userDepartmentId > 0 &&
+  joinDepartmentId === userDepartmentId
+); %>
 <% const formatPublicDocumentSize = function(bytes) { const size = Number(bytes) || 0; if (size >= 1048576) return `${(size / 1048576).toFixed(1)} MB`; if (size >= 1024) return `${(size / 1024).toFixed(0)} KB`; return `${size} B`; }; %>
 <% const formatPublicDocumentDate = function(document) { return new Date(document.updated_at || document.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); }; %>
 <% const formatPublicDocumentTimestamp = function(document) { const date = new Date(document.updated_at || document.created_at); return Number.isNaN(date.getTime()) ? '' : date.toISOString(); }; %>
@@ -38,8 +47,10 @@
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">
           <button class="button button--secondary" type="submit">Withdraw application</button>
         </form>
-      <% } else if (organization.organization_type === 'college_council' && Number(organization.user_college_department_id) !== Number(organization.id)) { %>
-        <p class="form-alert form-alert--danger" role="alert">You can only apply to the College Council associated with your assigned College Department.</p>
+      <% } else if (!joinEligibilityConfigured) { %>
+        <p class="form-alert form-alert--danger" role="alert">This organization&#39;s join eligibility is not configured. Please contact an administrator.</p>
+      <% } else if (!userCanApplyByDepartment) { %>
+        <p class="form-alert form-alert--danger" role="alert">Only students whose saved College Department matches <%= organization.join_department_name || 'the selected department' %> can apply to this organization.</p>
       <% } else { %>
         <% if (Number(organization.membership_applications_open) === 1) { %>
           <form class="workspace-form" action="/student/organizations/<%= organization.id %>/apply" method="POST">

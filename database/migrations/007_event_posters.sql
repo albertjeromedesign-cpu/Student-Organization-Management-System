@@ -1,6 +1,5 @@
 -- Phase 7: Optional 16:9 event posters for proposals and published events.
 -- Apply after 005_ssc_governance.sql. Safe to rerun.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

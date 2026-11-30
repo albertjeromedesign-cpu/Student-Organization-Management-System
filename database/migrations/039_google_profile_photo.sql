@@ -1,6 +1,5 @@
 -- Store the latest validated Google profile photo URL for linked accounts.
 -- The URL is refreshed after each successful Google authentication.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

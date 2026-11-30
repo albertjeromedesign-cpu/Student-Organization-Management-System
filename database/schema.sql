@@ -38,10 +38,8 @@ CREATE TABLE IF NOT EXISTS `users` (
   `last_login_at` TIMESTAMP NULL DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX `idx_users_email` (`email`),
   UNIQUE KEY `uq_users_username` (`username`),
   UNIQUE KEY `uq_users_google_subject` (`google_subject`),
-  INDEX `idx_users_student_id` (`student_id`),
   INDEX `idx_users_college_department` (`college_department_id`),
   INDEX `idx_users_status` (`account_status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -84,13 +82,17 @@ CREATE TABLE IF NOT EXISTS `organizations` (
   `logo_path` VARCHAR(500) NULL,
   `cover_path` VARCHAR(500) NULL,
   `membership_applications_open` TINYINT(1) NOT NULL DEFAULT 1,
+  `join_eligibility` ENUM('all_students', 'department_only') NOT NULL DEFAULT 'all_students',
+  `join_department_id` INT NULL,
   `organization_type` VARCHAR(50) NOT NULL DEFAULT 'college_council',
   `organization_status` ENUM('active', 'inactive', 'pending') NOT NULL DEFAULT 'active',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX `idx_orgs_code` (`organization_code`),
   INDEX `idx_orgs_status` (`organization_status`),
-  INDEX `idx_orgs_type` (`organization_type`)
+  INDEX `idx_orgs_type` (`organization_type`),
+  INDEX `idx_organizations_join_department_id` (`join_department_id`),
+  CONSTRAINT `fk_organizations_join_department`
+    FOREIGN KEY (`join_department_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET @has_users_college_department_column = (
@@ -254,7 +256,6 @@ CREATE TABLE IF NOT EXISTS `user_permissions` (
   `granted_by` BIGINT NULL,
   `granted_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY `uq_user_permission` (`user_id`, `permission_key`),
-  INDEX `idx_user_permissions_user` (`user_id`),
   INDEX `idx_user_permissions_key` (`permission_key`),
   CONSTRAINT `fk_user_permissions_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_user_permissions_grantor` FOREIGN KEY (`granted_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
@@ -333,7 +334,6 @@ CREATE TABLE IF NOT EXISTS `events` (
   INDEX `idx_events_org` (`organization_id`),
   UNIQUE KEY `uq_events_id_org` (`id`, `organization_id`),
   INDEX `idx_events_category` (`category`),
-  INDEX `idx_events_slug` (`slug`),
   CONSTRAINT `fk_events_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_events_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -450,7 +450,6 @@ CREATE TABLE IF NOT EXISTS `event_attendance` (
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY `uq_event_attendance` (`event_id`, `user_id`),
   INDEX `idx_attendance_user` (`user_id`),
-  INDEX `idx_attendance_event` (`event_id`),
   INDEX `idx_attendance_status` (`attendance_status`),
   CONSTRAINT `fk_attendance_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_attendance_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
@@ -544,3 +543,6 @@ VALUES ('050_remove_activity_planning_permissions');
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('051_remove_organization_tasks');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('052_organization_join_eligibility');

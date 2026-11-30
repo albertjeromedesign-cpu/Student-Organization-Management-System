@@ -1,6 +1,5 @@
 -- Phase 5: SSC governance and proposal review
 -- Apply after 004_organization_workspace.sql. Safe to rerun.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

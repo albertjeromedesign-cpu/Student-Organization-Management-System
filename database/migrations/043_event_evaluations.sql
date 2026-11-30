@@ -1,6 +1,5 @@
 -- Add versioned event evaluation forms while keeping event_feedback as the submission record.
 -- Apply after 042_event_feedback.sql. Existing ratings and comments remain in place.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

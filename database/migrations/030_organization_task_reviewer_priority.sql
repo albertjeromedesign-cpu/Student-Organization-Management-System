@@ -1,4 +1,3 @@
-USE cspc_orbit;
 
 SET @has_task_reviewer = (
   SELECT COUNT(*) FROM information_schema.COLUMNS

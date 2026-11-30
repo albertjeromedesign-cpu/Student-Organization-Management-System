@@ -75,9 +75,14 @@ function createStatusConnection(t, {
           id: params[0],
           name: `Organization ${params[0]}`,
           organization_code: `ORG-${params[0]}`,
+          join_eligibility: 'all_students',
+          join_department_id: null,
           organization_status: organizationStatus,
           membership_applications_open: applicationsOpen,
         }]];
+      }
+      if (sql.includes('SELECT college_department_id FROM users WHERE id = ? FOR UPDATE')) {
+        return [[{ college_department_id: null }]];
       }
       if (sql.includes('FROM organization_members om') && sql.includes('u.account_status')) {
         return [params[0] === assignedOrganizationId && params[1] === 42
@@ -226,9 +231,11 @@ test('students cannot submit applications while an organization is closed', asyn
         id: params[0],
         name: 'Closed Organization',
         organization_code: 'CLOSED',
+        join_eligibility: 'all_students',
+        join_department_id: null,
         organization_status: 'active',
         membership_applications_open: 0,
-      }]];
+      }], []];
     }
     return originalExecute.call(connection, sql, params);
   });

@@ -1,6 +1,5 @@
 -- Preserve membership application and verified attendance history after account deletion.
 -- The account reference is anonymized; the historical organization/event record remains.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

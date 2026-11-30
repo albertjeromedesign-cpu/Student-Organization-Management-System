@@ -75,6 +75,7 @@ router.post(
 );
 router.get('/organizations/create', canManageOrganizations, controller.showCreateOrganizationForm);
 router.post('/organizations/create', canManageOrganizations, controller.createOrganization);
+router.post('/organizations/:orgId/update', canManageOrganizations, controller.updateOrganization);
 router.post(
   '/organizations/:orgId/academic-years/:academicYearId/settings',
   canManageOrganizations,

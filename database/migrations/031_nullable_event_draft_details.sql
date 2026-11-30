@@ -1,4 +1,3 @@
-USE cspc_orbit;
 
 SET @has_required_event_columns = (
   SELECT COUNT(*)

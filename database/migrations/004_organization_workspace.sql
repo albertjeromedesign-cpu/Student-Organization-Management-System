@@ -1,6 +1,5 @@
 -- Phase 4: Organization Workspace
 -- Safe to rerun; this migration only creates missing tables and records itself.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

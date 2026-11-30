@@ -88,7 +88,7 @@ test('student portal views render their populated and empty states', async () =>
         { value: 'secretary_files', label: 'Secretary Files' },
       ],
       documents: [],
-      organization: { id: 4, organization_code: 'TEST_ORG', name: 'Test Organization', description: 'A student group.', membership_applications_open: 1, active_members_count: 5, upcomingEvents: [event] },
+      organization: { id: 4, organization_code: 'TEST_ORG', name: 'Test Organization', description: 'A student group.', join_eligibility: 'all_students', join_department_id: null, membership_applications_open: 1, active_members_count: 5, upcomingEvents: [event] },
     }],
     ['organization-members', {
       ...common,

@@ -34,6 +34,62 @@
   <section class="panel">
     <div class="section-heading-row">
       <div>
+        <p class="eyebrow">Organization settings</p>
+        <h2 class="card-title">Edit organization</h2>
+      </div>
+    </div>
+
+    <form method="POST" action="/admin/organizations/<%= organization.id %>/update" class="stacked-form" data-organization-eligibility-form>
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+
+      <label class="field">
+        <span>Organization Name</span>
+        <input type="text" name="name" value="<%= organization.name %>" maxlength="255" required />
+      </label>
+
+      <label class="field">
+        <span>Description</span>
+        <textarea name="description" rows="5" maxlength="65535"><%= organization.description || '' %></textarea>
+      </label>
+
+      <label class="field">
+        <span>Status</span>
+        <select name="status" required>
+          <% ['active', 'pending', 'inactive'].forEach(function(status) { %>
+            <option value="<%= status %>" <%= organization.organization_status === status ? 'selected' : '' %>><%= status %></option>
+          <% }); %>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Who can join this organization?</span>
+        <select name="joinEligibility" data-join-eligibility required>
+          <option value="all_students" <%= organization.join_eligibility === 'all_students' ? 'selected' : '' %>>All Students</option>
+          <option value="department_only" <%= organization.join_eligibility === 'department_only' ? 'selected' : '' %>>Specific College Department Only</option>
+        </select>
+      </label>
+
+      <div data-join-department-field <%= organization.join_eligibility === 'department_only' ? '' : 'hidden' %>>
+        <label class="field">
+          <span>College Department</span>
+          <select name="joinDepartmentId" data-join-department required <%= organization.join_eligibility === 'department_only' ? '' : 'disabled' %>>
+            <option value="">Select a College Department</option>
+            <% collegeDepartments.forEach(function(department) { %>
+              <option value="<%= department.id %>" <%= Number(organization.join_department_id) === Number(department.id) ? 'selected' : '' %>><%= department.name %><%= department.inactive ? ' (Inactive)' : '' %></option>
+            <% }); %>
+          </select>
+        </label>
+      </div>
+
+      <div class="form-actions">
+        <button type="submit" class="button button--primary">Save organization</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="section-heading-row">
+      <div>
         <p class="eyebrow">Membership updates</p>
         <h2 class="card-title">Add member</h2>
       </div>

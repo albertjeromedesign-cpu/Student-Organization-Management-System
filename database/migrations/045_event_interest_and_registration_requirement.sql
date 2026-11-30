@@ -1,6 +1,5 @@
 -- Add optional registration requirements and per-student event interest.
 -- Existing events retain registration by default.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

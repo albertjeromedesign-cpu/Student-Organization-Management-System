@@ -1,6 +1,5 @@
 -- Store one profile photo reference per account, shared across all assigned roles.
 -- Safe to rerun and preserves all existing account data.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

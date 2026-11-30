@@ -1,7 +1,6 @@
 -- Allow user deletion to remove event registrations, including registrations
 -- created concurrently with the administrator's cleanup.
 -- Safe to rerun.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

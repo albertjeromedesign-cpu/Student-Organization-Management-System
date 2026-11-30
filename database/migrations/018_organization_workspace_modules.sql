@@ -1,6 +1,5 @@
 -- Organization profile contacts and scoped meeting minutes.
 -- Safe to rerun; does not grant any new permissions or remove records.
-USE cspc_orbit;
 
 CREATE TABLE IF NOT EXISTS `schema_migrations` (
   `migration_key` VARCHAR(100) NOT NULL PRIMARY KEY,

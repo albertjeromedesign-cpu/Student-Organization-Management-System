@@ -1,6 +1,5 @@
 -- Configurable category routing and staged proposal review.
 -- Apply after 009_user_permissions.sql. Safe to rerun.
-USE cspc_orbit;
 
 SET @has_workflow_category = (
   SELECT COUNT(*) FROM information_schema.COLUMNS
