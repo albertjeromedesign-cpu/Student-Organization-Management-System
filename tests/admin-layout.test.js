@@ -32,6 +32,23 @@ test('administrator pages share scoped header, content rhythm, and responsive tr
   assert.match(responsiveCss, /@media \(max-width: 760px\) \{[\s\S]*?\.admin-page-header \{\s*flex-direction: column;/);
 });
 
+test('organization overview details use a responsive information layout', () => {
+  const template = fs.readFileSync(path.join(root, 'views', 'admin', 'organization-detail.ejs'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
+  const overview = template.match(/<section class="panel organization-overview-card">[\s\S]*?<\/section>/);
+
+  assert.ok(overview);
+  assert.match(overview[0], /organization-overview-card__header[\s\S]*?status-badge[\s\S]*?organization-overview-card__grid/);
+  assert.match(overview[0], /organization-overview-card__item"><dt>Code<\/dt>/);
+  assert.match(overview[0], /organization-overview-card__item"><dt>Type<\/dt>/);
+  assert.match(overview[0], /organization-overview-card__item"><dt>Created<\/dt>/);
+  assert.match(overview[0], /organization-overview-card__description"><dt>Description<\/dt>/);
+  assert.match(css, /\.page-admin-organization-detail \.organization-overview-card__grid\s*\{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
+  assert.match(css, /@media \(max-width: 900px\)[\s\S]*?\.organization-overview-card__grid\s*\{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(css, /@media \(max-width: 560px\)[\s\S]*?\.organization-overview-card__grid\s*\{\s*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(css, /@media \(max-width: 560px\)[\s\S]*?\.organization-overview-card \.organization-overview-card__header\s*\{\s*flex-direction: row;/);
+});
+
 test('system administrator dashboard separates snapshot and quick actions into responsive grids', () => {
   const dashboard = fs.readFileSync(path.join(root, 'views', 'admin', 'dashboard.ejs'), 'utf8');
   const css = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');

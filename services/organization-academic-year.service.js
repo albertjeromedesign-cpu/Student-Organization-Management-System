@@ -312,6 +312,134 @@ async function listOrganizationAcademicYears(organizationId) {
   return rows;
 }
 
+async function getCurrentOrganizationYear(organizationId, executor = pool, lock = false) {
+  const orgId = parseId(organizationId);
+  if (!orgId) throw new DirectoryError('Organization not found.', 404);
+  const [rows] = await executor.execute(
+    `SELECT y.id, COALESCE(oy.display_name, y.name) AS name, y.start_year, y.end_year
+     FROM organization_year_catalog oy
+     INNER JOIN organization_academic_years y ON y.id = oy.academic_year_id
+     WHERE oy.organization_id = ? AND oy.is_active = 1
+     ORDER BY y.start_year DESC, y.id DESC
+     LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
+    [orgId]
+  );
+  return rows[0] || null;
+}
+
+async function listCurrentOrganizationYearPositions(organizationId) {
+  const orgId = parseId(organizationId);
+  if (!orgId) throw new DirectoryError('Organization not found.', 404);
+  const academicYear = await getCurrentOrganizationYear(orgId);
+  if (!academicYear) return { academicYear: null, positions: [] };
+  const [positions] = await pool.execute(
+    `SELECT p.id, p.title, p.sort_order
+     FROM organization_year_positions p
+     WHERE p.organization_id = ? AND p.academic_year_id = ? AND p.is_active = 1
+       AND NOT EXISTS (
+         SELECT 1
+         FROM organization_year_members assignedMember
+         WHERE assignedMember.organization_id = p.organization_id
+           AND assignedMember.academic_year_id = p.academic_year_id
+           AND assignedMember.position_id = p.id
+       )
+     ORDER BY p.sort_order, p.id`,
+    [orgId, academicYear.id]
+  );
+  return { academicYear, positions };
+}
+
+async function assertActiveOrganizationYearPositionAvailable(
+  connection,
+  { organizationId, academicYearId, positionId, ignoreAssignmentId = null }
+) {
+  const [positions] = await connection.execute(
+    `SELECT id, title FROM organization_year_positions
+     WHERE id = ? AND organization_id = ? AND academic_year_id = ? AND is_active = 1
+     LIMIT 1 FOR UPDATE`,
+    [positionId, organizationId, academicYearId]
+  );
+  if (!positions.length) {
+    throw new DirectoryError('Select an active position for this organization and school year.');
+  }
+
+  const assignmentQuery = ignoreAssignmentId
+    ? `SELECT id FROM organization_year_members
+       WHERE organization_id = ? AND academic_year_id = ? AND position_id = ? AND id <> ?
+       LIMIT 1 FOR UPDATE`
+    : `SELECT id FROM organization_year_members
+       WHERE organization_id = ? AND academic_year_id = ? AND position_id = ?
+       LIMIT 1 FOR UPDATE`;
+  const assignmentParams = ignoreAssignmentId
+    ? [organizationId, academicYearId, positionId, ignoreAssignmentId]
+    : [organizationId, academicYearId, positionId];
+  const [occupiedPositions] = await connection.execute(assignmentQuery, assignmentParams);
+  if (occupiedPositions.length) {
+    throw new DirectoryError('This position already has an assigned student for the selected school year.', 409);
+  }
+  return positions[0];
+}
+
+async function validateNewOrganizationYearMemberAssignment(
+  connection,
+  { organizationId, academicYearId, userId, positionId }
+) {
+  const orgId = parseId(organizationId);
+  const yearId = parseId(academicYearId);
+  const user = parseId(userId);
+  const position = parseId(positionId);
+  if (!orgId || !yearId || !user || !position) {
+    throw new DirectoryError('Member assignment details are invalid.');
+  }
+
+  const [organizationYears] = await connection.execute(
+    `SELECT id FROM organization_year_catalog
+     WHERE organization_id = ? AND academic_year_id = ? AND is_active = 1
+     LIMIT 1 FOR UPDATE`,
+    [orgId, yearId]
+  );
+  if (!organizationYears.length) {
+    throw new DirectoryError('The active school year is no longer available. Refresh and try again.', 409);
+  }
+
+  const [existingAssignments] = await connection.execute(
+    `SELECT id FROM organization_year_members
+     WHERE organization_id = ? AND academic_year_id = ? AND user_id = ?
+     LIMIT 1 FOR UPDATE`,
+    [orgId, yearId, user]
+  );
+  if (existingAssignments.length) {
+    throw new DirectoryError('This person already has a position assignment for the current school year.', 409);
+  }
+
+  try {
+    return await assertActiveOrganizationYearPositionAvailable(connection, {
+      organizationId: orgId,
+      academicYearId: yearId,
+      positionId: position,
+    });
+  } catch (error) {
+    if (!(error instanceof DirectoryError)) throw error;
+    const message = error.status === 409
+      ? 'This position is no longer available. Choose another available position.'
+      : 'Select an available position for this organization and school year.';
+    throw new DirectoryError(message, 409);
+  }
+}
+
+async function insertNewOrganizationYearMemberAssignment(
+  connection,
+  { organizationId, academicYearId, userId, positionId, actorId }
+) {
+  const [result] = await connection.execute(
+    `INSERT INTO organization_year_members
+       (organization_id, academic_year_id, user_id, position_id, created_by, updated_by)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [organizationId, academicYearId, userId, positionId, actorId, actorId]
+  );
+  return result.insertId;
+}
+
 async function createAcademicYear({ organizationId, startYear, endYear, previousAcademicYearId = null, actorId }) {
   const orgId = parseId(organizationId);
   const range = parseYearRange(startYear, endYear);
@@ -1007,28 +1135,12 @@ async function saveOrganizationYearMember({
       if (existingMember) assignment = Number(existingMember.id);
     }
     if (position) {
-      const [positions] = await connection.execute(
-        `SELECT id FROM organization_year_positions
-         WHERE id = ? AND organization_id = ? AND academic_year_id = ? AND is_active = 1
-         LIMIT 1 FOR UPDATE`,
-        [position, orgId, yearId]
-      );
-      if (!positions.length) throw new DirectoryError('Select an active position for this organization and school year.');
-
-      const assignmentQuery = assignment
-        ? `SELECT id FROM organization_year_members
-           WHERE organization_id = ? AND academic_year_id = ? AND position_id = ? AND id <> ?
-           LIMIT 1 FOR UPDATE`
-        : `SELECT id FROM organization_year_members
-           WHERE organization_id = ? AND academic_year_id = ? AND position_id = ?
-           LIMIT 1 FOR UPDATE`;
-      const assignmentParams = assignment
-        ? [orgId, yearId, position, assignment]
-        : [orgId, yearId, position];
-      const [occupiedPositions] = await connection.execute(assignmentQuery, assignmentParams);
-      if (occupiedPositions.length) {
-        throw new DirectoryError('This position already has an assigned student for the selected school year.', 409);
-      }
+      await assertActiveOrganizationYearPositionAvailable(connection, {
+        organizationId: orgId,
+        academicYearId: yearId,
+        positionId: position,
+        ignoreAssignmentId: assignment,
+      });
     }
     if (assignment) {
       const [existing] = await connection.execute(
@@ -1085,6 +1197,10 @@ module.exports = {
   setOrganizationPositionTemplateActive,
   listAcademicYears,
   listOrganizationAcademicYears,
+  getCurrentOrganizationYear,
+  listCurrentOrganizationYearPositions,
+  validateNewOrganizationYearMemberAssignment,
+  insertNewOrganizationYearMemberAssignment,
   createAcademicYear,
   updateOrganizationAcademicYear,
   deleteOrganizationAcademicYear,

@@ -671,7 +671,7 @@ test('yearly assignments validate active students or same-organization members a
       statements.push({ sql, params });
       if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1 }]];
       if (sql.includes('user_roles')) return [[{ id: 42 }]];
-      if (sql.includes('SELECT id FROM organization_year_positions')) return [[{ id: 9 }]];
+      if (sql.includes('FROM organization_year_positions')) return [[{ id: 9, title: 'President' }]];
       if (sql.includes('INSERT INTO organization_year_members')) return [{ insertId: 31, affectedRows: 1 }];
       return [[]];
     },
@@ -709,7 +709,7 @@ test('yearly assignments accept an active same-organization member without the s
       if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1 }]];
       if (sql.includes('FROM users u')) return [[{ id: 42 }]];
       if (sql.includes('SELECT id, user_id, profile_image_path')) return [[]];
-      if (sql.includes('SELECT id FROM organization_year_positions')) return [[{ id: 9 }]];
+      if (sql.includes('FROM organization_year_positions')) return [[{ id: 9, title: 'President' }]];
       if (sql.includes('SELECT id FROM organization_year_members') && sql.includes('position_id')) return [[]];
       if (sql.includes('INSERT INTO organization_year_members')) return [{ insertId: 31, affectedRows: 1 }];
       return [[]];

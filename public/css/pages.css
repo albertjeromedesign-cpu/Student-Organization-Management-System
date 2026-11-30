@@ -1420,6 +1420,100 @@ main > [class^="page-admin-"] {
   grid-column: 1 / -1;
 }
 
+.page-admin-organization-detail .organization-overview-card {
+  padding: clamp(20px, 2vw, 30px);
+}
+
+.page-admin-organization-detail .organization-overview-card__header {
+  align-items: flex-start;
+}
+
+.page-admin-organization-detail .organization-overview-card__header .status-badge {
+  align-self: flex-start;
+  flex: 0 0 auto;
+}
+
+.page-admin-organization-detail .organization-overview-card__grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+}
+
+.page-admin-organization-detail .organization-overview-card__item {
+  padding: 2px 18px;
+  border-left: 1px solid var(--color-border);
+}
+
+.page-admin-organization-detail .organization-overview-card__item:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.page-admin-organization-detail .organization-overview-card__grid dt,
+.page-admin-organization-detail .organization-overview-card__grid dd {
+  margin: 0;
+}
+
+.page-admin-organization-detail .organization-overview-card__grid dd {
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.page-admin-organization-detail .organization-overview-card__description {
+  grid-column: 1 / -1;
+  margin-top: 20px;
+  padding: 18px 0 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.page-admin-organization-detail .organization-overview-card__description dd {
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+@media (max-width: 900px) {
+  .page-admin-organization-detail .organization-overview-card__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .page-admin-organization-detail .organization-overview-card__item:nth-child(3) {
+    grid-column: 1 / -1;
+    padding: 16px 0;
+    border-top: 1px solid var(--color-border);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .page-admin-organization-detail .organization-overview-card .organization-overview-card__header {
+    flex-direction: row;
+  }
+
+  .page-admin-organization-detail .organization-overview-card__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-admin-organization-detail .organization-overview-card__item {
+    padding: 14px 0;
+    border-top: 1px solid var(--color-border);
+    border-left: 0;
+  }
+
+  .page-admin-organization-detail .organization-overview-card__item:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .page-admin-organization-detail .organization-overview-card__item:nth-child(3) {
+    grid-column: auto;
+  }
+
+  .page-admin-organization-detail .organization-overview-card__description {
+    margin-top: 8px;
+  }
+}
+
 .page-admin-users .admin-filter-panel {
   padding: 18px;
 }
@@ -1653,6 +1747,7 @@ main > [class^="page-admin-"] {
 }
 
 .page-admin-organization-create .field > span,
+.page-admin-organization-detail .field > label,
 .page-admin-organization-detail .field > span,
 .page-admin-organization-years .field > span,
 .page-admin-organization-year .field > span {

@@ -46,6 +46,11 @@ router.post('/users/:userId/memberships/:membershipId', canManageUsers, controll
 router.post('/users/:userId/memberships/:membershipId/remove', canManageUsers, controller.removeUserMembership);
 
 router.get('/organizations', canManageOrganizations, controller.listOrganizations);
+router.get(
+  '/organizations/:orgId/member-account-search',
+  canManageOrganizations,
+  controller.searchOrganizationMemberAccounts
+);
 router.get('/organization-academic-years', canManageOrganizations, organizationDirectoriesController.showAcademicYears);
 router.post('/organization-academic-years', canManageOrganizations, organizationDirectoriesController.createAcademicYear);
 router.post(

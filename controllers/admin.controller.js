@@ -11,6 +11,12 @@ const {
 const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
 const { removeProfilePhoto } = require('../utils/profile-photo');
 const { syncOrganizationMemberRole } = require('../services/system-role.service');
+const organizationAcademicYearService = require('../services/organization-academic-year.service');
+const {
+  MembershipWorkflowError,
+  searchOrganizationAccounts,
+  createOrganizationMembership,
+} = require('../services/admin-organization-members.service');
 const {
   getCollegeDepartmentName,
   InvalidCollegeDepartmentError,
@@ -1235,74 +1241,77 @@ async function showOrganization(req, res, next) {
       }
     }
 
+    const { academicYear, positions } = await organizationAcademicYearService.listCurrentOrganizationYearPositions(orgId);
     const [members] = await pool.execute(
-      `SELECT om.id AS membership_id, u.id AS user_id, CONCAT(u.first_name, ' ', u.last_name) AS full_name, u.email, om.membership_role, om.position_title, om.membership_status
+      `SELECT om.id AS membership_id, u.id AS user_id, CONCAT(u.first_name, ' ', u.last_name) AS full_name,
+              u.email, om.membership_role, COALESCE(yearPosition.title, om.position_title) AS position_title,
+              om.membership_status
        FROM organization_members om
        INNER JOIN users u ON u.id = om.user_id
+       LEFT JOIN organization_year_members yearMember
+         ON yearMember.organization_id = om.organization_id
+         AND yearMember.user_id = om.user_id
+         AND yearMember.academic_year_id = ?
+       LEFT JOIN organization_year_positions yearPosition
+         ON yearPosition.id = yearMember.position_id
+         AND yearPosition.organization_id = yearMember.organization_id
+         AND yearPosition.academic_year_id = yearMember.academic_year_id
        WHERE om.organization_id = ? ORDER BY u.last_name, u.first_name`,
-      [orgId]
+      [academicYear ? academicYear.id : null, orgId]
     );
 
     res.renderPage('admin/organization-detail', {
       pageTitle: `${organization.name} | Details`,
       organization,
       members,
+      academicYear,
+      organizationPositions: positions,
       collegeDepartments,
       membershipRoles: VALID_MEMBERSHIP_ROLES,
       canManageBranding: true,
       brandingAction: `/admin/organizations/${orgId}/branding`,
       extraStyles: ['/css/organization.css'],
-      extraScripts: ['/js/admin-organization-eligibility.js'],
+      extraScripts: ['/js/admin-organization-eligibility.js', '/js/admin-organization-member-search.js'],
     });
   } catch (err) {
     next(err);
   }
 }
 
+async function searchOrganizationMemberAccounts(req, res, next) {
+  try {
+    const accounts = await searchOrganizationAccounts({
+      organizationId: req.params.orgId,
+      query: req.query.q === undefined ? '' : req.query.q,
+    });
+    res.set('Cache-Control', 'no-store');
+    return res.json({ accounts });
+  } catch (err) {
+    if (err instanceof MembershipWorkflowError) {
+      return res.status(err.status).json({ message: err.message });
+    }
+    return next(err);
+  }
+}
+
 async function addMembership(req, res, next) {
   try {
-    const orgId = Number(req.params.orgId);
-    const userId = parsePositiveInteger(req.body.userId);
-    const normalizedRole = typeof req.body.role === 'string' ? req.body.role.trim() : '';
-    const normalizedStatus = typeof req.body.status === 'string' ? req.body.status.trim() : 'active';
-
-    if (!userId || !VALID_MEMBERSHIP_ROLES.includes(normalizedRole)) {
-      setFlash(req, 'error', 'Select a valid user and membership role.');
-      return res.redirect(`/admin/organizations/${orgId}`);
-    }
-
-    const [userRows] = await pool.execute('SELECT id FROM users WHERE id = ? LIMIT 1', [userId]);
-    const [organizationRows] = await pool.execute('SELECT id FROM organizations WHERE id = ? LIMIT 1', [orgId]);
-    if (!userRows.length || !organizationRows.length) {
-      setFlash(req, 'error', 'Select an existing user and organization.');
-      return res.redirect(`/admin/organizations/${orgId}`);
-    }
-
-    if (!['active', 'pending', 'inactive', 'rejected'].includes(normalizedStatus)) {
-      setFlash(req, 'error', 'Invalid membership status.');
-      return res.redirect(`/admin/organizations/${orgId}`);
-    }
-
-    await withMembershipRoleSync(async (connection) => {
-      await connection.execute(
-        `INSERT INTO organization_members (organization_id, user_id, membership_role, membership_status, joined_at)
-         VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-         ON DUPLICATE KEY UPDATE membership_role = VALUES(membership_role), membership_status = VALUES(membership_status)`,
-        [orgId, userId, normalizedRole, normalizedStatus]
-      );
-      await logAuditEvent({
-        actorUserId: req.currentUser.id,
-        action: 'admin.membership.added',
-        targetType: 'membership',
-        details: { organizationId: orgId, userId, role: normalizedRole, status: normalizedStatus },
-        connection,
-      });
-      return userId;
+    const orgId = parsePositiveInteger(req.params.orgId);
+    await createOrganizationMembership({
+      organizationId: orgId,
+      userId: req.body && req.body.userId,
+      positionId: req.body && req.body.positionId,
+      actorId: req.currentUser.id,
     });
 
-    setFlash(req, 'success', 'Organization membership updated.');
+    setFlash(req, 'success', 'Member added and position assigned.');
     return res.redirect(`/admin/organizations/${orgId}`);
   } catch (err) {
+    if (err instanceof MembershipWorkflowError) {
+      const orgId = parsePositiveInteger(req.params.orgId);
+      setFlash(req, 'error', err.message);
+      return res.redirect(`/admin/organizations/${orgId}`);
+    }
     return next(err);
   }
 }
@@ -1479,6 +1488,7 @@ module.exports = {
   updateOrganization,
   showOrganization,
   deleteOrganization,
+  searchOrganizationMemberAccounts,
   addMembership,
   updateMembership,
   removeMembership,

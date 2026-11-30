@@ -1,3 +1,7 @@
+<% const activeAcademicYear = typeof academicYear === 'undefined' ? null : academicYear; %>
+<% const availableOrganizationPositions = typeof organizationPositions !== 'undefined' && Array.isArray(organizationPositions)
+  ? organizationPositions
+  : []; %>
 <div class="page-admin-organization-detail">
   <%- include('../organization/partials/branding-header', { organization, canManageBranding, brandingAction, brandingReturnTo: `/admin/organizations/${organization.id}` }) %>
   <header class="page-header admin-page-header">
@@ -14,8 +18,8 @@
     </div>
   </header>
 
-  <section class="panel">
-    <div class="section-heading-row">
+  <section class="panel organization-overview-card">
+    <div class="section-heading-row organization-overview-card__header">
       <div>
         <p class="eyebrow">Organization overview</p>
         <h2 class="card-title">Details</h2>
@@ -23,11 +27,11 @@
       <span class="status-badge status-badge--<%= organization.organization_status %>"><%= organization.organization_status %></span>
     </div>
 
-    <dl class="detail-grid">
-      <div><dt>Code</dt><dd><%= organization.organization_code %></dd></div>
-      <div><dt>Type</dt><dd><%= organization.organization_type %></dd></div>
-      <div><dt>Created</dt><dd><%= new Date(organization.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) %></dd></div>
-      <div><dt>Description</dt><dd><%= organization.description || 'No description provided.' %></dd></div>
+    <dl class="detail-grid organization-overview-card__grid">
+      <div class="organization-overview-card__item"><dt>Code</dt><dd><%= organization.organization_code %></dd></div>
+      <div class="organization-overview-card__item"><dt>Type</dt><dd><%= organization.organization_type %></dd></div>
+      <div class="organization-overview-card__item"><dt>Created</dt><dd><%= new Date(organization.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) %></dd></div>
+      <div class="organization-overview-card__description"><dt>Description</dt><dd><%= organization.description || 'No description provided.' %></dd></div>
     </dl>
   </section>
 
@@ -92,34 +96,54 @@
       <div>
         <p class="eyebrow">Membership updates</p>
         <h2 class="card-title">Add member</h2>
+        <% if (activeAcademicYear) { %>
+          <p class="muted-text">Available positions for <%= activeAcademicYear.name %></p>
+        <% } %>
       </div>
     </div>
 
-    <form method="POST" action="/admin/organizations/<%= organization.id %>/members" class="stacked-form">
+    <form method="POST" action="/admin/organizations/<%= organization.id %>/members" class="stacked-form" data-member-search-form>
       <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
-      <div class="inline-form-grid">
+      <div class="admin-organization-member-form__fields">
+        <div class="field">
+          <label for="organization-member-account">Account Name</label>
+          <div class="admin-member-search" data-member-search
+            data-search-url="/admin/organizations/<%= organization.id %>/member-account-search">
+            <input id="organization-member-account" type="search" autocomplete="off"
+              role="combobox" aria-autocomplete="list" aria-expanded="false"
+              aria-controls="organization-member-account-results" required
+              data-member-search-input />
+            <input type="hidden" name="userId" data-selected-user-id />
+            <button type="button" class="admin-member-search__clear" data-clear-account hidden>
+              Clear selection
+            </button>
+            <div id="organization-member-account-results" class="admin-member-search__results"
+              role="listbox" aria-label="Matching accounts" aria-live="polite"
+              data-search-results hidden></div>
+          </div>
+          <span class="admin-member-search__status" data-search-status aria-live="polite"></span>
+        </div>
         <label class="field">
-          <span>User ID</span>
-          <input type="number" name="userId" min="1" required />
-        </label>
-        <label class="field">
-          <span>Role</span>
-          <select name="role">
-            <% ['member', 'officer', 'president', 'vice_president', 'secretary', 'treasurer', 'adviser'].forEach(function(position) { %>
-              <option value="<%= position %>"><%= position %></option>
-            <% }); %>
-          </select>
-        </label>
-        <label class="field">
-          <span>Status</span>
-          <select name="status">
-            <% ['active', 'pending', 'inactive', 'rejected'].forEach(function(status) { %>
-              <option value="<%= status %>"><%= status %></option>
+          <div class="admin-member-position__heading">
+            <span>Position</span>
+            <small class="admin-member-position__helper">Only unassigned positions are shown.</small>
+          </div>
+          <select name="positionId" required <%= availableOrganizationPositions.length ? '' : 'disabled' %>>
+            <option value="">Select an available position...</option>
+            <% availableOrganizationPositions.forEach(function(position) { %>
+              <option value="<%= position.id %>"><%= position.title %></option>
             <% }); %>
           </select>
         </label>
       </div>
-      <div class="form-actions"><button type="submit" class="button button--primary">Add membership</button></div>
+      <% if (!availableOrganizationPositions.length) { %>
+        <p class="empty-state-text">No available positions. All positions are currently assigned.</p>
+      <% } %>
+      <div class="form-actions admin-organization-member-form__actions">
+        <button type="submit" class="button button--primary" <%= availableOrganizationPositions.length ? '' : 'disabled' %>>
+          Add Member
+        </button>
+      </div>
     </form>
   </section>
 
