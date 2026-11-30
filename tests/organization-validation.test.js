@@ -97,7 +97,18 @@ test('organization workspace pages render their empty and populated states', asy
   };
   const date = new Date('2026-10-12T08:00:00.000Z');
   const views = [
-    ['workspace', { ...common, counts: { activeMembers: 1, pendingApplications: 0, upcomingActivities: 1, openTasks: 0, documents: 0 }, upcomingActivities: [{ id: 10, title: 'Activity', poster_path: null, start_at: date, proposed_location: 'Hall', status: 'published' }], recentTasks: [], recentDocuments: [], myOpenTasks: [] }],
+    ['workspace', {
+      ...common,
+      counts: { activeMembers: 1, pendingApplications: 0, upcomingActivities: 3, openTasks: 0, documents: 0 },
+      upcomingActivities: [
+        { id: 10, title: 'Activity one', poster_path: null, summary: 'First activity summary.', location: 'Hall One', start_at: date, status: 'published' },
+        { id: 11, title: 'Activity two', poster_path: null, summary: 'Second activity summary.', location: 'Hall Two', start_at: date, status: 'published' },
+        { id: 12, title: 'Activity three', poster_path: null, summary: 'Third activity summary.', location: 'Hall Three', start_at: date, status: 'published' },
+      ],
+      recentTasks: [],
+      recentDocuments: [],
+      myOpenTasks: [],
+    }],
     ['members', { ...common, members: [{ membership_id: 1, user_id: 1, membership_role: 'officer', position_title: 'Vice Governor', membership_status: 'active', first_name: 'Demo', last_name: 'Member' }], totalCount: 1, keyword: '' }],
     ['applications', { ...common, applications: [], totalCount: 0, status: 'pending' }],
     ['documents', { ...common, documents: [{ id: 1, category: null, original_filename: 'archive.pdf', mime_type: 'application/pdf', file_size: 100, visibility: 'organization', uploader_name: null }], documentCategories: [], documentUploadCategories: [], canUploadDocuments: false, maxFileBytes: 10485760 }],
@@ -159,6 +170,11 @@ test('organization workspace pages render their empty and populated states', asy
         assert.match(html, /Vice Governor/);
       }
       if (view === 'workspace') {
+        assert.match(html, /Published schedule[\s\S]*Upcoming activities/);
+        assert.equal((html.match(/<li class="workspace-schedule-row">/g) || []).length, 3);
+        assert.match(html, /First activity summary\./);
+        assert.match(html, /Hall One/);
+        assert.match(html, /View activities/);
         assert.match(html, /event-poster-placeholder\.svg/);
         assert.match(html, /Close membership applications/);
         assert.match(html, /action="\/organizations\/4\/membership-applications\/status"/);

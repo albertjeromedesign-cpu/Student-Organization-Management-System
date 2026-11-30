@@ -1782,6 +1782,18 @@ main > [class^="page-admin-"] {
   margin: 0;
 }
 
+.page-admin-organization-detail form[action$="/update"] > .form-actions {
+  justify-self: end;
+  justify-content: flex-end;
+  width: auto;
+}
+
+@media (max-width: 760px) {
+  .page-admin-organization-detail form[action$="/update"] > .form-actions > .button {
+    flex: 0 0 auto;
+  }
+}
+
 .page-admin-user-detail__identity {
   max-width: 100%;
   margin: 0;

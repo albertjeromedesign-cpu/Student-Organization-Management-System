@@ -49,6 +49,15 @@ test('organization overview details use a responsive information layout', () => 
   assert.match(css, /@media \(max-width: 560px\)[\s\S]*?\.organization-overview-card \.organization-overview-card__header\s*\{\s*flex-direction: row;/);
 });
 
+test('organization settings save action stays right-aligned at all viewport sizes', () => {
+  const css = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
+  const template = fs.readFileSync(path.join(root, 'views', 'admin', 'organization-detail.ejs'), 'utf8');
+
+  assert.match(template, /action="\/admin\/organizations\/<%= organization\.id %>\/update"[\s\S]*?<div class="form-actions">[\s\S]*?<button type="submit" class="button button--primary">Save organization<\/button>/);
+  assert.match(css, /\.page-admin-organization-detail form\[action\$="\/update"\] > \.form-actions\s*\{\s*justify-self: end;\s*justify-content: flex-end;\s*width: auto;/);
+  assert.match(css, /@media \(max-width: 760px\)[\s\S]*?\.page-admin-organization-detail form\[action\$="\/update"\] > \.form-actions > \.button\s*\{\s*flex: 0 0 auto;/);
+});
+
 test('system administrator dashboard separates snapshot and quick actions into responsive grids', () => {
   const dashboard = fs.readFileSync(path.join(root, 'views', 'admin', 'dashboard.ejs'), 'utf8');
   const css = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');

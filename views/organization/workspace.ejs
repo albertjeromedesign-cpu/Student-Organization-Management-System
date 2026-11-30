@@ -28,12 +28,24 @@
   </section>
 
   <section class="workspace-grid">
-    <article class="bento-card workspace-panel">
+    <article class="bento-card workspace-panel workspace-panel--published-schedule">
       <div class="workspace-panel__heading"><div><p class="eyebrow">Published schedule</p><h2>Upcoming activities</h2></div></div>
       <% if (upcomingActivities.length) { %>
-        <ul class="workspace-list">
+        <ul class="workspace-schedule-list">
           <% upcomingActivities.forEach(function(activity) { %>
-            <li><img class="event-poster event-poster--compact" src="<%= activity.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= activity.poster_path ? `Poster for ${activity.title}` : 'Event poster placeholder' %>"><div><strong><%= activity.title %></strong><span><%= activity.start_at.toLocaleString() %> • <%= activity.proposed_location || activity.location %></span></div><span class="pill"><%= activity.status %></span></li>
+            <li class="workspace-schedule-row">
+              <img class="workspace-schedule-row__thumbnail" src="<%= activity.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= activity.poster_path ? `Poster for ${activity.title}` : 'Event poster placeholder' %>">
+              <div class="workspace-schedule-row__content">
+                <div class="workspace-schedule-row__details">
+                  <strong class="workspace-schedule-row__title"><%= activity.title %></strong>
+                  <% if (activity.summary) { %><p class="workspace-schedule-row__summary"><%= activity.summary %></p><% } %>
+                </div>
+                <div class="workspace-schedule-row__meta">
+                  <time><%= activity.start_at.toLocaleString() %></time>
+                  <span><%= activity.location || 'Venue to be announced' %></span>
+                </div>
+              </div>
+            </li>
           <% }) %>
         </ul>
       <% } else { %><p class="workspace-empty">No upcoming published activities yet. Events appear after publication with an active Approved Document attached.</p><% } %>

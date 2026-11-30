@@ -5336,3 +5336,115 @@
     padding-inline: 8px;
   }
 }
+
+.workspace-page--with-nav .workspace-panel--published-schedule {
+  min-width: 0;
+}
+
+.workspace-page--with-nav .workspace-schedule-list {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workspace-page--with-nav .workspace-schedule-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--color-border);
+  box-sizing: border-box;
+}
+
+.workspace-page--with-nav .workspace-schedule-row:first-child {
+  padding-top: 0;
+}
+
+.workspace-page--with-nav .workspace-schedule-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.workspace-page--with-nav .workspace-schedule-row__thumbnail {
+  display: block;
+  width: 84px;
+  height: 64px;
+  border-radius: var(--radius-card);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.workspace-page--with-nav .workspace-schedule-row__content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.workspace-page--with-nav .workspace-schedule-row__details {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+}
+
+.workspace-page--with-nav .workspace-schedule-row__title {
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.workspace-page--with-nav .workspace-schedule-row__summary {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.workspace-page--with-nav .workspace-schedule-row__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+@media (max-width: 1100px) {
+  .workspace-page--with-nav .workspace-schedule-row {
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 10px 14px;
+  }
+
+  .workspace-page--with-nav .workspace-schedule-row__thumbnail {
+    width: 72px;
+    height: 54px;
+  }
+}
+
+@media (max-width: 540px) {
+  .workspace-page--with-nav .workspace-schedule-row {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 10px 12px;
+    padding: 12px 0;
+  }
+
+  .workspace-page--with-nav .workspace-schedule-row__thumbnail {
+    width: 64px;
+    height: 48px;
+  }
+}

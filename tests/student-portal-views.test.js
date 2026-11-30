@@ -539,6 +539,8 @@ test('public homepage presents organizations without a singled-out organization'
   assert.match(html, /aria-label="Student organizations"/);
   assert.match(html, /href="\/student\/organizations">Explore organization officers/);
   assert.doesNotMatch(html, /\/student\/organizations\/\d+\/members/);
+  assert.match(html, /class="badge-pill__new">New<\/span>[\s\S]*?Academic Year 2026–2027/);
+  assert.doesNotMatch(html, /class="badge-pill__arrow"/);
 });
 
 test('SSC users no longer receive overview navigation links', async () => {
