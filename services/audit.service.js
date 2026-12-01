@@ -18,6 +18,11 @@ const SENSITIVE_KEYS = new Set([
  */
 function sanitizeAuditDetails(details) {
   if (!details || typeof details !== 'object') return null;
+  if (Array.isArray(details)) {
+    return details.map((value) => (
+      value && typeof value === 'object' ? sanitizeAuditDetails(value) : value
+    ));
+  }
 
   const sanitized = {};
   for (const [key, value] of Object.entries(details)) {

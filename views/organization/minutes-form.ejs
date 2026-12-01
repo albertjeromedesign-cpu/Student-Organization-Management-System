@@ -1,3 +1,4 @@
+<% const isSystemAdmin = locals.isSystemAdmin === true; const academicYears = Array.isArray(locals.academicYears) ? locals.academicYears : []; %>
 <div class="workspace-page workspace-page--with-nav">
   <header class="workspace-page__heading">
     <div>
@@ -21,6 +22,15 @@
         <span class="caption">Enter the actual date the meeting took place.</span>
         <% if (errors.meetingDate) { %><span class="form-alert form-alert--danger" role="alert"><%- include('../partials/alert-icon', { severity: 'error' }) %><span class="form-alert__message"><%= errors.meetingDate %></span></span><% } %>
       </div>
+      <% if (isSystemAdmin) { %>
+        <div class="workspace-field">
+          <label for="minutes-academic-year">Academic year</label>
+          <select id="minutes-academic-year" name="academicYearId" required>
+            <option value="">Choose an academic year</option>
+            <% academicYears.forEach(function(year) { %><option value="<%= year.id %>" <%= String(values.academicYearId || '') === String(year.id) || (!values.academicYearId && Number(year.is_active) === 1) ? 'selected' : '' %>><%= year.name %><%= Number(year.is_active) === 1 ? ' (Active)' : '' %></option><% }) %>
+          </select>
+        </div>
+      <% } %>
       <div class="workspace-field workspace-field--wide">
         <label for="minutes-document">Official Meeting Minutes Document</label>
         <input id="minutes-document" name="minutesDocument" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required aria-invalid="<%= errors.minutesDocument ? 'true' : 'false' %>">

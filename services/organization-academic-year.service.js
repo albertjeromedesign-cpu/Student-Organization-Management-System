@@ -316,15 +316,15 @@ async function getCurrentOrganizationYear(organizationId, executor = pool, lock 
   const orgId = parseId(organizationId);
   if (!orgId) throw new DirectoryError('Organization not found.', 404);
   const [rows] = await executor.execute(
-    `SELECT y.id, COALESCE(oy.display_name, y.name) AS name, y.start_year, y.end_year
+    `SELECT y.id, COALESCE(oy.display_name, y.name) AS name, y.start_year, y.end_year, oy.is_active
      FROM organization_year_catalog oy
      INNER JOIN organization_academic_years y ON y.id = oy.academic_year_id
      WHERE oy.organization_id = ? AND oy.is_active = 1
      ORDER BY y.start_year DESC, y.id DESC
-     LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
+     LIMIT 2${lock ? ' FOR UPDATE' : ''}`,
     [orgId]
   );
-  return rows[0] || null;
+  return rows.length === 1 ? rows[0] : null;
 }
 
 async function getCurrentOrganizationYearAssignment(organizationId, userId, executor = pool) {
@@ -336,7 +336,8 @@ async function getCurrentOrganizationYearAssignment(organizationId, userId, exec
   if (!academicYear) return null;
 
   const [rows] = await executor.execute(
-    `SELECT m.id, m.position_id, p.title AS position_title, p.is_active AS position_is_active
+    `SELECT m.id, m.position_id, p.title AS position_title,
+            p.is_active AS position_is_active
      FROM organization_year_members m
      LEFT JOIN organization_year_positions p
        ON p.id = m.position_id
@@ -515,8 +516,9 @@ async function createAcademicYear({ organizationId, startYear, endYear, previous
       academicYearId = Number(insertResult.insertId);
     }
     const [catalogResult] = await connection.execute(
-      `INSERT INTO organization_year_catalog (organization_id, academic_year_id, created_by, updated_by)
-       VALUES (?, ?, ?, ?)`,
+      `INSERT INTO organization_year_catalog
+         (organization_id, academic_year_id, is_active, created_by, updated_by)
+       VALUES (?, ?, 0, ?, ?)`,
       [orgId, academicYearId, safeActorId, safeActorId]
     );
     organizationYearId = Number(catalogResult.insertId);
@@ -578,6 +580,133 @@ async function createAcademicYear({ organizationId, startYear, endYear, previous
     details: { organizationId: orgId, name: range.name, copiedPositionCount, assignmentsCopied: 0 },
   });
   return { id: academicYearId, organizationId: orgId, name: range.name, copiedPositionCount };
+}
+
+async function activateOrganizationAcademicYear({
+  organizationId, academicYearId, actorId, ipAddress = null,
+}) {
+  const orgId = parseId(organizationId);
+  const yearId = parseId(academicYearId);
+  const actor = parseId(actorId);
+  if (!orgId || !yearId || !actor) {
+    throw new DirectoryError('Organization, academic year, or administrator is invalid.');
+  }
+
+  const connection = await pool.getConnection();
+  let activation;
+  try {
+    await connection.beginTransaction();
+
+    const [organizations] = await connection.execute(
+      `SELECT id FROM organizations WHERE id = ? LIMIT 1 FOR UPDATE`,
+      [orgId]
+    );
+    if (!organizations.length) throw new DirectoryError('Organization not found.', 404);
+
+    const [targetYears] = await connection.execute(
+      `SELECT oy.id AS organization_year_id, oy.academic_year_id, oy.is_active,
+              COALESCE(oy.display_name, y.name) AS name
+       FROM organization_year_catalog oy
+       INNER JOIN organization_academic_years y ON y.id = oy.academic_year_id
+       WHERE oy.organization_id = ? AND oy.academic_year_id = ?
+       LIMIT 1 FOR UPDATE`,
+      [orgId, yearId]
+    );
+    if (!targetYears.length) {
+      throw new DirectoryError('Academic year not found for this organization.', 404);
+    }
+
+    const [previousYears] = await connection.execute(
+      `SELECT oy.academic_year_id, COALESCE(oy.display_name, y.name) AS name
+       FROM organization_year_catalog oy
+       INNER JOIN organization_academic_years y ON y.id = oy.academic_year_id
+       WHERE oy.organization_id = ? AND oy.is_active = 1
+       ORDER BY y.start_year DESC, y.id DESC
+       FOR UPDATE`,
+      [orgId]
+    );
+    const previousActiveAcademicYears = previousYears.map((year) => ({
+      id: Number(year.academic_year_id),
+      name: year.name,
+    }));
+    const targetYear = targetYears[0];
+    if (
+      previousActiveAcademicYears.length === 1
+      && previousActiveAcademicYears[0].id === yearId
+    ) {
+      await connection.commit();
+      activation = {
+        organizationId: orgId,
+        academicYearId: yearId,
+        academicYearName: targetYear.name,
+        previousActiveAcademicYears,
+        changed: false,
+      };
+    } else {
+      await connection.execute(
+        `UPDATE organization_year_catalog
+         SET is_active = 0, updated_by = ?
+         WHERE organization_id = ? AND is_active = 1`,
+        [actor, orgId]
+      );
+      const [updateResult] = await connection.execute(
+        `UPDATE organization_year_catalog
+         SET is_active = 1, updated_by = ?
+         WHERE organization_id = ? AND academic_year_id = ?`,
+        [actor, orgId, yearId]
+      );
+      if (updateResult.affectedRows !== 1) {
+        throw new DirectoryError('The selected academic year could not be activated. Refresh and try again.', 409);
+      }
+
+      const [activeYears] = await connection.execute(
+        `SELECT academic_year_id
+         FROM organization_year_catalog
+         WHERE organization_id = ? AND is_active = 1
+         FOR UPDATE`,
+        [orgId]
+      );
+      if (activeYears.length !== 1 || Number(activeYears[0].academic_year_id) !== yearId) {
+        throw new DirectoryError('The active academic year could not be verified. No changes were saved.', 409);
+      }
+
+      await logAuditEvent({
+        actorUserId: actor,
+        action: 'organization.academic_year_activated',
+        targetType: 'organization_year_catalog',
+        targetId: targetYear.organization_year_id,
+        details: {
+          organizationId: orgId,
+          previousActiveAcademicYears,
+          academicYearId: yearId,
+          academicYearName: targetYear.name,
+        },
+        ipAddress,
+        connection,
+      });
+      await connection.commit();
+      activation = {
+        organizationId: orgId,
+        academicYearId: yearId,
+        academicYearName: targetYear.name,
+        previousActiveAcademicYears,
+        changed: true,
+      };
+    }
+  } catch (error) {
+    try {
+      await connection.rollback();
+    } catch (rollbackError) {
+      console.error('[organization-directory] Failed to roll back academic-year activation.', rollbackError);
+    }
+    if (error.code === 'ER_DUP_ENTRY') {
+      throw new DirectoryError('Another active-year change was applied. Refresh and try again.', 409);
+    }
+    throw error;
+  } finally {
+    connection.release();
+  }
+  return activation;
 }
 
 async function updateOrganizationAcademicYear({ organizationId, academicYearId, displayName, isActive, actorId }) {
@@ -654,7 +783,12 @@ async function deleteOrganizationAcademicYear({ organizationId, academicYearId, 
        WHERE organization_id = ? AND academic_year_id = ? FOR UPDATE`,
       [orgId, yearId]
     );
-    if (positions.length || members.length) {
+    const [assignmentHistory] = await connection.execute(
+      `SELECT id FROM organization_year_member_assignment_history
+       WHERE organization_id = ? AND academic_year_id = ? LIMIT 1 FOR UPDATE`,
+      [orgId, yearId]
+    );
+    if (positions.length || members.length || assignmentHistory.length) {
       const relatedRecords = [];
       if (positions.length) {
         relatedRecords.push(`${positions.length} position definition${positions.length === 1 ? '' : 's'}`);
@@ -662,6 +796,7 @@ async function deleteOrganizationAcademicYear({ organizationId, academicYearId, 
       if (members.length) {
         relatedRecords.push(`${members.length} member assignment${members.length === 1 ? '' : 's'}`);
       }
+      if (assignmentHistory.length) relatedRecords.push('historical officer assignment records');
       throw new DirectoryError(
         `School year ${name} cannot be deleted because it has ${relatedRecords.join(' and ')}. Archive it to preserve its records.`,
         409
@@ -751,12 +886,18 @@ async function getOrganizationYearAdminData(organizationId, academicYearId) {
               u.google_subject AS assigned_google_subject,
               u.google_profile_photo_url AS assigned_google_profile_photo_url,
               u.first_name AS assigned_first_name, u.middle_name AS assigned_middle_name,
-              u.last_name AS assigned_last_name
+              u.last_name AS assigned_last_name,
+              assignedMembership.id AS assigned_membership_id
        FROM organization_year_positions p
        LEFT JOIN organization_year_members m
          ON m.position_id = p.id AND m.organization_id = p.organization_id
            AND m.academic_year_id = p.academic_year_id
        LEFT JOIN users u ON u.id = m.user_id
+       LEFT JOIN organization_members assignedMembership
+         ON assignedMembership.organization_id = p.organization_id
+           AND assignedMembership.user_id = m.user_id
+           AND assignedMembership.membership_status = 'active'
+           AND u.account_status = 'active'
        WHERE p.organization_id = ? AND p.academic_year_id = ?
        ORDER BY p.sort_order, p.id`,
       [orgId, yearId]
@@ -802,7 +943,7 @@ async function listOrganizationDirectoryYears(organizationId) {
   const orgId = parseId(organizationId);
   if (!orgId) return [];
   const [rows] = await pool.execute(
-    `SELECT y.id, COALESCE(oy.display_name, y.name) AS name, y.start_year, y.end_year
+    `SELECT y.id, COALESCE(oy.display_name, y.name) AS name, y.start_year, y.end_year, oy.is_active
      FROM organization_year_catalog oy
      INNER JOIN organization_academic_years y ON y.id = oy.academic_year_id
      WHERE oy.organization_id = ?
@@ -906,7 +1047,12 @@ async function saveOrganizationYearPosition({
     action: id ? 'organization.directory.position_updated' : 'organization.directory.position_created',
     targetType: 'organization_year_position',
     targetId: savedPositionId,
-    details: { organizationId: orgId, academicYearId: yearId, title: position.title, sortOrder: position.sortOrder },
+    details: {
+      organizationId: orgId,
+      academicYearId: yearId,
+      title: position.title,
+      sortOrder: position.sortOrder,
+    },
   });
 }
 
@@ -1111,6 +1257,9 @@ async function saveOrganizationYearMember({
   }
   const connection = await pool.getConnection();
   let previousPhoto = null;
+  let priorAssignment = null;
+  let savedAssignmentId = assignment;
+  let isExistingAssignment = Boolean(assignment);
   try {
     await connection.beginTransaction();
     const [organizationYear] = await connection.execute(
@@ -1156,12 +1305,30 @@ async function saveOrganizationYearMember({
     let existingMember = null;
     if (!assignment) {
       const [existing] = await connection.execute(
-        `SELECT id, user_id, profile_image_path FROM organization_year_members
-         WHERE organization_id = ? AND academic_year_id = ? AND user_id = ? FOR UPDATE`,
+        `SELECT m.id, m.user_id, m.position_id, m.profile_image_path,
+                p.title AS position_title,
+                CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name) AS member_name
+         FROM organization_year_members m
+         LEFT JOIN organization_year_positions p
+           ON p.id = m.position_id AND p.organization_id = m.organization_id
+             AND p.academic_year_id = m.academic_year_id
+         LEFT JOIN users u ON u.id = m.user_id
+         WHERE m.organization_id = ? AND m.academic_year_id = ? AND m.user_id = ? FOR UPDATE`,
         [orgId, yearId, user]
       );
       existingMember = existing[0] || null;
-      if (existingMember) assignment = Number(existingMember.id);
+      if (existingMember) {
+        assignment = Number(existingMember.id);
+        savedAssignmentId = assignment;
+        isExistingAssignment = true;
+        if (
+          existingMember.position_id !== null
+          && existingMember.position_id !== undefined
+          && Number(existingMember.position_id) !== position
+        ) {
+          throw new DirectoryError('This member already holds another position for this academic year.', 409);
+        }
+      }
     }
     if (position) {
       await assertActiveOrganizationYearPositionAvailable(connection, {
@@ -1173,27 +1340,99 @@ async function saveOrganizationYearMember({
     }
     if (assignment) {
       const [existing] = await connection.execute(
-        `SELECT user_id, profile_image_path FROM organization_year_members
-         WHERE id = ? AND organization_id = ? AND academic_year_id = ? FOR UPDATE`,
+        `SELECT m.user_id, m.position_id, m.profile_image_path,
+                p.title AS position_title,
+                CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name) AS member_name
+         FROM organization_year_members m
+         LEFT JOIN organization_year_positions p
+           ON p.id = m.position_id AND p.organization_id = m.organization_id
+             AND p.academic_year_id = m.academic_year_id
+         LEFT JOIN users u ON u.id = m.user_id
+         WHERE m.id = ? AND m.organization_id = ? AND m.academic_year_id = ? FOR UPDATE`,
         [assignment, orgId, yearId]
       );
       if (!existing.length && !existingMember) throw new DirectoryError('Directory assignment not found.', 404);
       const current = existing[0] || existingMember;
       const sameMember = Number(current.user_id) === user;
       previousPhoto = sameMember ? null : current.profile_image_path;
-      await connection.execute(
-        `UPDATE organization_year_members
-         SET user_id = ?, position_id = ?, is_listed = 1, profile_image_path = ?, updated_by = ?
-         WHERE id = ? AND organization_id = ? AND academic_year_id = ?`,
-        [user, position, sameMember ? current.profile_image_path : null, actor, assignment, orgId, yearId]
-      );
+      const currentPositionId = current.position_id === null || current.position_id === undefined
+        ? null
+        : Number(current.position_id);
+      let existingTargetMember = null;
+      if (!sameMember) {
+        const [targetMembers] = await connection.execute(
+          `SELECT id, position_id FROM organization_year_members
+           WHERE organization_id = ? AND academic_year_id = ? AND user_id = ?
+           LIMIT 1 FOR UPDATE`,
+          [orgId, yearId, user]
+        );
+        existingTargetMember = targetMembers[0] || null;
+        if (
+          existingTargetMember
+          && existingTargetMember.position_id !== null
+          && existingTargetMember.position_id !== undefined
+          && Number(existingTargetMember.position_id) !== position
+        ) {
+          throw new DirectoryError('This member already holds another position for this academic year.', 409);
+        }
+      }
+      if (currentPositionId !== null && (!sameMember || currentPositionId !== position)) {
+        const changeType = position === null ? 'unassigned' : 'reassigned';
+        await connection.execute(
+          `INSERT INTO organization_year_member_assignment_history
+             (prior_assignment_id, organization_id, academic_year_id, user_id,
+              member_name, position_id, position_title, change_type, changed_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            assignment,
+            orgId,
+            yearId,
+            current.user_id,
+            current.member_name || null,
+            currentPositionId,
+            current.position_title || null,
+            changeType,
+            actor,
+          ]
+        );
+        priorAssignment = {
+          userId: current.user_id,
+          memberName: current.member_name || null,
+          positionId: currentPositionId,
+          positionTitle: current.position_title || null,
+        };
+      }
+      if (existingTargetMember && Number(existingTargetMember.id) !== assignment) {
+        previousPhoto = null;
+        await connection.execute(
+          `UPDATE organization_year_members
+           SET position_id = NULL, updated_by = ?
+           WHERE id = ? AND organization_id = ? AND academic_year_id = ?`,
+          [actor, assignment, orgId, yearId]
+        );
+        await connection.execute(
+          `UPDATE organization_year_members
+           SET position_id = ?, is_listed = 1, updated_by = ?
+           WHERE id = ? AND organization_id = ? AND academic_year_id = ?`,
+          [position, actor, existingTargetMember.id, orgId, yearId]
+        );
+        savedAssignmentId = Number(existingTargetMember.id);
+      } else {
+        await connection.execute(
+          `UPDATE organization_year_members
+           SET user_id = ?, position_id = ?, is_listed = 1, profile_image_path = ?, updated_by = ?
+           WHERE id = ? AND organization_id = ? AND academic_year_id = ?`,
+          [user, position, sameMember ? current.profile_image_path : null, actor, assignment, orgId, yearId]
+        );
+      }
     } else {
-      await connection.execute(
+      const [result] = await connection.execute(
         `INSERT INTO organization_year_members
            (organization_id, academic_year_id, user_id, position_id, created_by, updated_by)
          VALUES (?, ?, ?, ?, ?, ?)`,
         [orgId, yearId, user, position, actor, actor]
       );
+      savedAssignmentId = Number(result.insertId) || null;
     }
     await connection.commit();
   } catch (error) {
@@ -1209,10 +1448,16 @@ async function saveOrganizationYearMember({
   }
   await logAuditEvent({
     actorUserId: actor,
-    action: assignment ? 'organization.directory.member_updated' : 'organization.directory.member_assigned',
+    action: isExistingAssignment ? 'organization.directory.member_updated' : 'organization.directory.member_assigned',
     targetType: 'organization_year_member',
-    targetId: assignment,
-    details: { organizationId: orgId, academicYearId: yearId, userId: user, positionId: position },
+    targetId: savedAssignmentId,
+    details: {
+      organizationId: orgId,
+      academicYearId: yearId,
+      userId: user,
+      positionId: position,
+      previousAssignment: priorAssignment,
+    },
   });
   return { previousPhoto };
 }
@@ -1227,6 +1472,7 @@ module.exports = {
   listAcademicYears,
   listOrganizationAcademicYears,
   getCurrentOrganizationYear,
+  activateOrganizationAcademicYear,
   getCurrentOrganizationYearAssignment,
   listCurrentOrganizationYearPositions,
   validateNewOrganizationYearMemberAssignment,

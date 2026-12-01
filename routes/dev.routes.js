@@ -1,22 +1,24 @@
 const express = require('express');
 const requireAuth = require('../middleware/require-auth');
 const requireOrganizationMembership = require('../middleware/require-organization-membership');
+const requireUserPermission = require('../middleware/require-user-permission');
 
 const router = express.Router();
 
 /**
  * Development-only demonstration route:
- * Tests organization-scoped officer permissions.
- * Verifies that being an officer in Organization A does NOT grant access to Organization B.
+ * Tests organization-scoped event permissions.
+ * Verifies that a permission in Organization A does NOT grant access to Organization B.
  */
 router.get(
   '/organizations/:orgId/officer-test',
   requireAuth,
-  requireOrganizationMembership({ allowedRoles: ['officer', 'president'], paramName: 'orgId' }),
+  requireOrganizationMembership({ paramName: 'orgId' }),
+  requireUserPermission('organization.event_view'),
   (req, res) => {
     res.json({
       status: 'ok',
-      message: 'Authorized organization officer scope verified.',
+      message: 'Authorized organization permission scope verified.',
       organization: {
         id: req.currentOrganization.id,
         name: req.currentOrganization.name,
@@ -24,7 +26,6 @@ router.get(
       },
       membership: {
         id: req.currentMembership.id,
-        role: req.currentMembership.membership_role,
         status: req.currentMembership.membership_status,
       },
       user: {

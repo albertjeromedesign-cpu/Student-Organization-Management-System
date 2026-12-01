@@ -20,8 +20,8 @@ const root = path.join(__dirname, '..');
 test('navigation active states follow routes for all portal roles', () => {
   const routeStates = [
     ['/admin', 'admin-dashboard'],
-    ['/admin/organization-academic-years', 'admin-organization-academic-years'],
-    ['/admin/organizations/4/academic-years/12', 'admin-organization-academic-years'],
+    ['/admin/organization-academic-years', 'admin-organizations'],
+    ['/admin/organizations/4/academic-years/12', 'admin-organizations'],
     ['/admin/organizations/create', 'admin-organizations'],
     ['/admin/organizations/4', 'admin-organizations'],
     ['/admin/users/4', 'admin-users'],
@@ -378,7 +378,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(adminHomeHtml, /<ul class="site-nav__list site-nav__list--landing">[\s\S]*?href="\/admin"[^>]*data-nav="admin-dashboard"/);
   assert.match(layoutCss, /\.site-header--landing \.site-nav__list--landing\s*\{[^}]*pointer-events:\s*auto;/);
   assert.match(adminHomeHtml, /href="\/admin\/organizations"/);
-  assert.match(adminHomeHtml, /href="\/admin\/organization-academic-years"/);
+  assert.doesNotMatch(adminHomeHtml, /href="\/admin\/organization-academic-years"/);
   assert.match(adminHomeHtml, /href="\/admin\/users"/);
   assert.match(adminHomeHtml, /href="\/account\/profile"[^>]*data-nav="profile"/);
   assert.match(adminHomeHtml, /action="\/logout" method="POST"/);
@@ -392,9 +392,8 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.doesNotMatch(adminHtml, /href="\/admin\/organizations"/);
   assert.doesNotMatch(adminHtml, /Organization Positions &amp; Academic Years/);
   assert.match(organizationAdminHtml, /<details class="site-nav__group-details" open>/);
-  assert.match(organizationAdminHtml, /href="\/admin\/organization-academic-years"[^>]*data-nav="admin-organization-academic-years" aria-current="page"/);
-  assert.match(organizationAdminHtml, /Organization Positions &amp; Academic Years/);
-  assert.match(dashboardHtml, /href="\/admin\/organization-academic-years"[^>]*>Organization Positions &amp; Academic Years<\/a>/);
+  assert.doesNotMatch(organizationAdminHtml, /href="\/admin\/organization-academic-years"|Organization Positions &amp; Academic Years/);
+  assert.doesNotMatch(dashboardHtml, /href="\/admin\/organization-academic-years"|Organization Positions &amp; Academic Years/);
   assert.doesNotMatch(dashboardHtml, /Event Publication Review|href="\/admin\/event-publications"/);
   assert.doesNotMatch(studentHtml, /site-nav__workspace-details|Organization workspaces/);
   assert.ok(studentHtml.indexOf('data-nav="notifications"') > studentHtml.indexOf('data-nav="dashboard"'));

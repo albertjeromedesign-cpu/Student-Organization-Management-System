@@ -31,7 +31,6 @@ const {
   validateMeetingMinutesUpload,
 } = require('../services/organization-workspace-modules.service');
 const { resolveActiveNav } = require('../utils/navigation');
-const { isPublicRelationsOfficer } = require('../services/organization-branding.service');
 const { DOCUMENT_TYPES, sendDocumentFile } = require('../utils/document-files');
 const {
   buildCalendarCells,
@@ -41,6 +40,11 @@ const {
 const {
   getOrganizationWorkspaceContext,
 } = require('../services/organization-workspace-context.service');
+const { listOrganizationDirectoryYears } = require('../services/organization-academic-year.service');
+const {
+  assignOrganizationResourceAcademicYear,
+  OrganizationResourceYearError,
+} = require('../services/organization-resource-year.service');
 
 const config = loadConfig();
 fsSync.mkdirSync(config.documents.storagePath, { recursive: true });
@@ -87,15 +91,12 @@ function idOr404(value, label) {
 function baseLocals(req) {
   const permissions = new Set(req.currentOrganizationPermissions || []);
   const membership = req.currentMembership || {};
-  const membershipRole = membership.membership_role;
-  const positionTitle = membership.position_title;
   const isSystemAdmin = req.isSystemAdminForOrganization === true;
   const canViewDocuments = permissions.has('organization.document_view');
   const canViewMinutes = permissions.has('organization.minutes_view');
   const canViewEvents = permissions.has('organization.event_view');
   const canCreateEvent = canViewEvents
-    && permissions.has('organization.event_create')
-    && (isSystemAdmin || isPublicRelationsOfficer(positionTitle));
+    && permissions.has('organization.event_create');
   const canManageMinutes = canViewMinutes
     && permissions.has('organization.minutes_manage');
   const canUploadDocuments = canViewDocuments
@@ -107,24 +108,19 @@ function baseLocals(req) {
     membership,
     organizationId: req.currentOrganization.id,
     isSystemAdmin,
-    isLeadership: ['officer', 'president'].includes(membershipRole),
-    isPresident: membershipRole === 'president',
-    canManageMembers: membershipRole === 'president' && permissions.has('organization.membership_manage'),
-    canManageMembershipApplications: membershipRole === 'president'
-      && permissions.has('organization.membership_manage')
-      && !(req.currentUser.roles || []).includes('system_admin'),
+    canManageMembers: permissions.has('organization.membership_manage'),
+    canManageMembershipApplications: isSystemAdmin
+      || permissions.has('organization.membership_manage'),
     membershipApplicationsOpen: req.currentOrganization.membership_applications_open == null
       || Number(req.currentOrganization.membership_applications_open) === 1,
     canViewEvents,
     canCreateEvent,
     canViewDocuments,
-    canManageDocuments: (isSystemAdmin || ['officer', 'president'].includes(membershipRole))
-      && canViewDocuments && permissions.has('organization.document_manage'),
+    canManageDocuments: canViewDocuments && permissions.has('organization.document_manage'),
     documentUploadCategories,
     canUploadDocuments,
     documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),
-    canManageBranding: permissions.has('organization.branding_manage')
-      && (isSystemAdmin || isPublicRelationsOfficer(positionTitle)),
+    canManageBranding: permissions.has('organization.branding_manage'),
     canViewMinutes,
     canManageMinutes,
     brandingReturnTo: `/organizations/${req.currentOrganization.id}/workspace`,
@@ -248,7 +244,9 @@ async function removeTemporaryUpload(filePath) {
 }
 
 function renderError(res, error, req) {
-  const status = error instanceof WorkspaceError ? error.status : 500;
+  const status = error instanceof WorkspaceError || error instanceof OrganizationResourceYearError
+    ? error.status
+    : 500;
   if (status === 404) {
     res.status(404);
     res.renderPage('pages/404', {
@@ -279,9 +277,13 @@ function handleError(req, res, next, error) {
   return next(error);
 }
 
-function renderMeetingMinutesForm(req, res, status, { values = {}, errors = {}, flash = null }) {
+async function renderMeetingMinutesForm(req, res, status, { values = {}, errors = {}, flash = null }) {
+  const academicYears = req.isSystemAdminForOrganization === true
+    ? await listOrganizationDirectoryYears(req.currentOrganization.id)
+    : [];
   return res.status(status).renderPage('organization/minutes-form', {
     ...baseLocals(req),
+    academicYears,
     values,
     errors,
     flash,
@@ -293,9 +295,13 @@ function renderMeetingMinutesForm(req, res, status, { values = {}, errors = {}, 
 async function showMeetingMinutes(req, res, next) {
   try {
     const minutes = await listMeetingMinutes(req.currentOrganization.id, req.currentUser.id);
+    const academicYears = req.isSystemAdminForOrganization === true
+      ? await listOrganizationDirectoryYears(req.currentOrganization.id)
+      : [];
     return res.renderPage('organization/minutes', {
       ...baseLocals(req),
       minutes,
+      academicYears,
       extraScripts: ['/js/organization-minutes-search.js'],
       pageTitle: `Meeting Minutes | ${req.currentOrganization.name}`,
     });
@@ -333,9 +339,13 @@ async function showMeetingMinutesDetail(req, res, next) {
   try {
     const minutesId = idOr404(req.params.minutesId, 'Meeting minutes');
     const result = await getMeetingMinutes(req.currentOrganization.id, req.currentUser.id, minutesId);
+    const academicYears = req.isSystemAdminForOrganization === true
+      ? await listOrganizationDirectoryYears(req.currentOrganization.id)
+      : [];
     return res.renderPage('organization/minutes-detail', {
       ...baseLocals(req),
       ...result,
+      academicYears,
       pageTitle: `${result.minutes.title} | Meeting Minutes`,
     });
   } catch (error) {
@@ -383,7 +393,7 @@ async function processMeetingMinutesUpload(req, res, next) {
     const minutesId = await createMeetingMinutes({
       organizationId: req.currentOrganization.id,
       actorId: req.currentUser.id,
-      input: validation.values,
+      input: { ...validation.values, academicYearId: req.body.academicYearId },
       file: req.file,
       ipAddress: req.ip,
     });
@@ -439,8 +449,6 @@ async function showWorkspace(req, res, next) {
   try {
     const dashboard = await getDashboard(
       req.currentOrganization.id,
-      req.currentMembership?.membership_role,
-      req.currentUser.id,
       req.currentOrganizationPermissions || [],
       req.isSystemAdminForOrganization === true
     );
@@ -558,12 +566,16 @@ async function showDocuments(req, res, next) {
   try {
     const documents = await listDocuments(
       req.currentOrganization.id,
-      req.currentMembership?.membership_role,
+      req.currentOrganizationPermissions || [],
       req.isSystemAdminForOrganization === true
     );
+    const academicYears = req.isSystemAdminForOrganization === true
+      ? await listOrganizationDirectoryYears(req.currentOrganization.id)
+      : [];
     res.renderPage('organization/documents', {
       ...baseLocals(req),
       documents,
+      academicYears,
       maxFileBytes: config.documents.maxFileBytes,
       extraScripts: ['/js/organization-document-search.js'],
       pageTitle: `Documents | ${req.currentOrganization.name}`,
@@ -633,12 +645,16 @@ async function renderUploadError(req, res, next, status, message) {
   try {
     const documents = await listDocuments(
       req.currentOrganization.id,
-      req.currentMembership?.membership_role,
+      req.currentOrganizationPermissions || [],
       req.isSystemAdminForOrganization === true
     );
+    const academicYears = req.isSystemAdminForOrganization === true
+      ? await listOrganizationDirectoryYears(req.currentOrganization.id)
+      : [];
     return res.status(status).renderPage('organization/documents', {
       ...baseLocals(req),
       documents,
+      academicYears,
       maxFileBytes: config.documents.maxFileBytes,
       extraScripts: ['/js/organization-document-search.js'],
       flash: { type: 'error', message },
@@ -646,6 +662,33 @@ async function renderUploadError(req, res, next, status, message) {
     });
   } catch (error) {
     return next(error);
+  }
+}
+
+async function processResourceAcademicYearAssignment(req, res, next) {
+  const resourceId = idOr404(req.params.resourceId, 'Resource');
+  const redirects = {
+    event: `/organizations/${req.currentOrganization.id}/events/${resourceId}`,
+    document: `/organizations/${req.currentOrganization.id}/documents#document-${resourceId}`,
+    minutes: `/organizations/${req.currentOrganization.id}/minutes`,
+  };
+  try {
+    await assignOrganizationResourceAcademicYear({
+      organizationId: req.currentOrganization.id,
+      resourceType: req.params.resourceType,
+      resourceId,
+      academicYearId: req.body.academicYearId,
+      actorId: req.currentUser.id,
+      ipAddress: req.ip,
+    });
+    setFlash(req, 'success', 'Resource academic year saved.');
+    return res.redirect(redirects[req.params.resourceType] || `/organizations/${req.currentOrganization.id}/workspace`);
+  } catch (error) {
+    if (error instanceof OrganizationResourceYearError) {
+      setFlash(req, 'error', error.message);
+      return res.redirect(redirects[req.params.resourceType] || `/organizations/${req.currentOrganization.id}/workspace`);
+    }
+    return handleError(req, res, next, error);
   }
 }
 
@@ -662,7 +705,7 @@ async function deliverOrganizationDocument(req, res, next, asDownload) {
     const document = await getDocumentForDownload(
       req.currentOrganization.id,
       idOr404(req.params.documentId, 'Document'),
-      req.currentMembership?.membership_role,
+      req.currentOrganizationPermissions || [],
       req.isSystemAdminForOrganization === true
     );
     if (!document) throw new WorkspaceError('Document not found.', 404);
@@ -720,4 +763,5 @@ module.exports = {
   openDocument,
   downloadDocument,
   processDocumentArchive,
+  processResourceAcademicYearAssignment,
 };

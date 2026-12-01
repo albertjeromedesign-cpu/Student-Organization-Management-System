@@ -185,7 +185,7 @@
 
 /* Mobile navigation. The menu only collapses once main.js has run (.is-enhanced),
    so the links stay reachable if JavaScript fails to load. */
-@media (max-width: 1280px) {
+@media (max-width: 1024px) {
   .site-header__bar {
     border-radius: 0;
   }

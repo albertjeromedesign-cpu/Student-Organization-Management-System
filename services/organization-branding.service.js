@@ -9,12 +9,6 @@ const { getCurrentOrganizationYearAssignment } = require('./organization-academi
 
 const BRANDING_COLUMNS = Object.freeze({ logo: 'logo_path', cover: 'cover_path' });
 
-function isPublicRelationsOfficer(positionTitle) {
-  if (typeof positionTitle !== 'string') return false;
-  const normalizedTitle = positionTitle.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  return normalizedTitle === 'public relations officer' || normalizedTitle === 'pro';
-}
-
 async function updateOrganizationImage({ organizationId, asset, imagePath, actorId, ipAddress }) {
   const column = BRANDING_COLUMNS[asset];
   if (!column) throw new TypeError('Unsupported organization branding asset.');
@@ -61,14 +55,10 @@ async function updateOrganizationImage({ organizationId, asset, imagePath, actor
     });
     if (
       !accessRows.length
-      || (!isSystemAdmin && (
-        !assignment
-        || assignment.position_id === null
-        || !isPublicRelationsOfficer(assignment.position_title)
-      ))
+      || (!isSystemAdmin && !assignment)
       || !hasPermission
     ) {
-      const error = new Error('Branding permission and the active Public Relations Officer position are both required.');
+      const error = new Error('Active organization membership and branding permission are required.');
       error.status = 403;
       throw error;
     }
@@ -117,4 +107,4 @@ async function updateOrganizationImage({ organizationId, asset, imagePath, actor
   }
 }
 
-module.exports = { isPublicRelationsOfficer, updateOrganizationImage };
+module.exports = { updateOrganizationImage };

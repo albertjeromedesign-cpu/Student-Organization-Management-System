@@ -15,10 +15,12 @@ const {
   hasOrganizationPermission,
   isActiveSystemAdministrator,
 } = require('./organization-authorization-policy');
-const { isPublicRelationsOfficer } = require('./organization-branding.service');
 const { getCurrentOrganizationYearAssignment } = require('./organization-academic-year.service');
+const {
+  getOrganizationYearIdForResource,
+  assertOrganizationResourceMutationAllowed,
+} = require('./organization-resource-year.service');
 
-const LEADERSHIP_ROLES = ['officer', 'president'];
 const ORGANIZATION_EVENT_PAGE_SIZE = 5;
 
 class EventManagementError extends Error {
@@ -47,45 +49,10 @@ async function allowActiveSystemAdministrator(connection, organizationId, actorI
   return true;
 }
 
-async function requireOrganizationActor(connection, organizationId, actorId) {
-  if (await allowActiveSystemAdministrator(connection, organizationId, actorId)) return;
-  const [rows] = await connection.execute(
-    `SELECT om.membership_role
-     FROM organization_members om
-     INNER JOIN users u ON u.id = om.user_id
-     INNER JOIN organizations o ON o.id = om.organization_id
-     WHERE om.organization_id = ? AND om.user_id = ?
-       AND om.membership_status = 'active' AND u.account_status = 'active'
-       AND o.organization_status = 'active'
-     FOR UPDATE`,
-    [organizationId, actorId]
-  );
-  if (!rows.length) throw new EventManagementError('Active organization membership is required.', 403);
-  if (!LEADERSHIP_ROLES.includes(rows[0].membership_role)) {
-    throw new EventManagementError('Your organization role does not permit this action.', 403);
-  }
-}
-
 async function requireActiveOrganizationMember(connection, organizationId, actorId) {
   if (await allowActiveSystemAdministrator(connection, organizationId, actorId)) return;
   const [rows] = await connection.execute(
-    `SELECT om.membership_role
-     FROM organization_members om
-     INNER JOIN users u ON u.id = om.user_id
-     INNER JOIN organizations o ON o.id = om.organization_id
-     WHERE om.organization_id = ? AND om.user_id = ?
-       AND om.membership_status = 'active' AND u.account_status = 'active'
-       AND o.organization_status = 'active'
-     LIMIT 1`,
-    [organizationId, actorId]
-  );
-  if (!rows.length) throw new EventManagementError('Active organization membership is required.', 403);
-}
-
-async function requireOrganizationPublicRelationsOfficer(connection, organizationId, actorId, action) {
-  if (await allowActiveSystemAdministrator(connection, organizationId, actorId)) return;
-  const [rows] = await connection.execute(
-    `SELECT om.user_id
+    `SELECT om.id
      FROM organization_members om
      INNER JOIN users u ON u.id = om.user_id
      INNER JOIN organizations o ON o.id = om.organization_id
@@ -95,15 +62,9 @@ async function requireOrganizationPublicRelationsOfficer(connection, organizatio
      FOR UPDATE`,
     [organizationId, actorId]
   );
-  const assignment = rows.length
-    ? await getCurrentOrganizationYearAssignment(organizationId, actorId, connection)
-    : null;
-  if (
-    !assignment
-    || assignment.position_id === null
-    || !isPublicRelationsOfficer(assignment.position_title)
-  ) {
-    throw new EventManagementError(`Only the active Public Relations Officer of this organization can ${action}.`, 403);
+  if (!rows.length) throw new EventManagementError('Active organization membership is required.', 403);
+  if (!await getCurrentOrganizationYearAssignment(organizationId, actorId, connection)) {
+    throw new EventManagementError('A current academic-year assignment is required.', 403);
   }
 }
 
@@ -238,7 +199,7 @@ async function attachOrganizationEventCollaborators(events) {
 
 async function lockEditableOrganizationEvent(connection, eventId, organizationId) {
   const [rows] = await connection.execute(
-    `SELECT e.id, e.organization_id, e.status, e.poster_path
+    `SELECT e.id, e.organization_id, e.academic_year_id, e.status, e.poster_path
      FROM events e
      WHERE e.id = ? AND e.deleted_at IS NULL
        AND (
@@ -432,7 +393,7 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
     limitClause = ' LIMIT ? OFFSET ?';
   }
   const [rows] = await pool.execute(
-    `SELECT e.id, e.organization_id, e.title,
+    `SELECT e.id, e.organization_id, e.academic_year_id, e.title,
             COALESCE(NULLIF(e.description, ''), e.summary) AS description,
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
             e.registration_opens_at, e.registration_closes_at, e.capacity,
@@ -512,7 +473,7 @@ async function getOrganizationEventFilterOptions(organizationId) {
 async function getOrganizationEvent(organizationId, eventId) {
   const safeEventId = positiveId(eventId, 'event');
   const [rows] = await pool.execute(
-    `SELECT e.id, e.organization_id, e.created_by, e.title, e.slug,
+    `SELECT e.id, e.organization_id, e.academic_year_id, e.created_by, e.title, e.slug,
             COALESCE(NULLIF(e.description, ''), e.summary) AS description,
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
             e.registration_opens_at, e.registration_closes_at, e.capacity,
@@ -588,13 +549,16 @@ async function saveOrganizationEvent({
       'organization.event_view',
       eventId ? 'organization.event_edit' : 'organization.event_create',
     ]);
-    await requireOrganizationPublicRelationsOfficer(
-      connection,
-      organizationId,
-      actorId,
-      eventId ? 'edit events' : 'create and publish events'
-    );
+    await requireActiveOrganizationMember(connection, organizationId, actorId);
     assertCompleteEventDetails(values);
+    const newResourceAcademicYearId = eventId
+      ? null
+      : await getOrganizationYearIdForResource({
+        executor: connection,
+        organizationId,
+        actorId,
+        requestedAcademicYearId: values.academicYearId,
+      });
     let savedEventId = eventId;
     let previousPosterPath = null;
     let previousStatus = 'draft';
@@ -608,6 +572,11 @@ async function saveOrganizationEvent({
         throw new EventManagementError('This event cannot be edited in its current status.', 409);
       }
       eventOrganizationId = current.organization_id;
+      await assertOrganizationResourceMutationAllowed(connection, {
+        organizationId,
+        academicYearId: current.academic_year_id,
+        actorId,
+      });
       previousStatus = current.status;
       previousPosterPath = current.poster_path;
       existingDocumentId = await getCurrentApprovedEventDocumentId(connection, eventId, eventOrganizationId);
@@ -670,12 +639,12 @@ async function saveOrganizationEvent({
     } else {
       const [result] = await connection.execute(
         `INSERT INTO events
-          (organization_id, created_by, title, slug, description, location, category,
+          (organization_id, academic_year_id, created_by, title, slug, description, location, category,
            start_at, end_at, registration_opens_at, registration_closes_at, capacity, waitlist_enabled,
            registration_required, status, poster_path, published_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'published', ?, CURRENT_TIMESTAMP)`,
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'published', ?, CURRENT_TIMESTAMP)`,
         [
-          organizationId, actorId, values.title, slugFor(values.title), values.description,
+          organizationId, newResourceAcademicYearId, actorId, values.title, slugFor(values.title), values.description,
           values.location, values.category, toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
           values.capacity, values.registrationRequired ? 1 : 0, posterPath,
@@ -778,12 +747,7 @@ async function saveOrganizationEventDraft({
       'organization.event_view',
       eventId ? 'organization.event_edit' : 'organization.event_create',
     ]);
-    await requireOrganizationPublicRelationsOfficer(
-      connection,
-      organizationId,
-      actorId,
-      'save event drafts'
-    );
+    await requireActiveOrganizationMember(connection, organizationId, actorId);
 
     let savedEventId = eventId;
     let eventOrganizationId = organizationId;
@@ -795,6 +759,11 @@ async function saveOrganizationEventDraft({
         throw new EventManagementError('Only an event draft can be saved as a draft.', 409);
       }
       eventOrganizationId = existingEvent.organization_id;
+      await assertOrganizationResourceMutationAllowed(connection, {
+        organizationId,
+        academicYearId: existingEvent.academic_year_id,
+        actorId,
+      });
       existingDocumentId = await getCurrentApprovedEventDocumentId(connection, eventId, eventOrganizationId);
       if (
         Number(eventOrganizationId) !== Number(organizationId)
@@ -805,6 +774,15 @@ async function saveOrganizationEventDraft({
       }
       if (Number(eventOrganizationId) !== Number(organizationId)) approvedEventDocumentId = null;
     }
+
+    const newResourceAcademicYearId = eventId
+      ? null
+      : await getOrganizationYearIdForResource({
+        executor: connection,
+        organizationId,
+        actorId,
+        requestedAcademicYearId: values.academicYearId,
+      });
 
     if (approvedEventDocumentId) {
       const [documents] = await connection.execute(
@@ -841,12 +819,12 @@ async function saveOrganizationEventDraft({
     } else {
       const [result] = await connection.execute(
         `INSERT INTO events
-          (organization_id, created_by, title, slug, description, location, category,
+          (organization_id, academic_year_id, created_by, title, slug, description, location, category,
            start_at, end_at, registration_opens_at, registration_closes_at, capacity,
            waitlist_enabled, registration_required, status, poster_path, published_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'draft', ?, NULL)`,
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'draft', ?, NULL)`,
         [
-          organizationId, actorId, values.title || null, slugFor(values.title || 'event'),
+          organizationId, newResourceAcademicYearId, actorId, values.title || null, slugFor(values.title || 'event'),
           values.description || null, values.location || null, values.category, toSqlDateTime(values.startAt),
           toSqlDateTime(values.endAt), toSqlDateTime(values.registrationOpensAt),
           toSqlDateTime(values.registrationClosesAt), values.capacity,
@@ -907,19 +885,19 @@ async function deleteOrganizationEvent({ organizationId, eventId, actorId, ipAdd
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    await requireOrganizationPublicRelationsOfficer(
-      connection,
-      organizationId,
-      actorId,
-      'delete draft events'
-    );
+    await requireActiveOrganizationMember(connection, organizationId, actorId);
     await requirePermission(connection, organizationId, actorId, ['organization.event_view', 'organization.event_delete']);
     const [rows] = await connection.execute(
-      `SELECT id, status FROM events
+      `SELECT id, status, academic_year_id FROM events
        WHERE id = ? AND organization_id = ? AND deleted_at IS NULL FOR UPDATE`,
       [eventId, organizationId]
     );
     if (!rows.length) throw new EventManagementError('Event not found.', 404);
+    await assertOrganizationResourceMutationAllowed(connection, {
+      organizationId,
+      academicYearId: rows[0].academic_year_id,
+      actorId,
+    });
     if (getEventTransition(rows[0].status, 'delete') !== 'deleted') {
       throw new EventManagementError('Only draft or cancelled events can be deleted.', 409);
     }
@@ -960,7 +938,7 @@ async function submitOrganizationEvent({ organizationId, eventId, actorId, ipAdd
     await requireActiveOrganizationMember(connection, organizationId, actorId);
     await requirePermission(connection, organizationId, actorId, ['organization.event_view', 'organization.event_submit']);
     const [rows] = await connection.execute(
-      `SELECT e.id, e.title, COALESCE(NULLIF(e.description, ''), e.summary) AS description,
+      `SELECT e.id, e.academic_year_id, e.title, COALESCE(NULLIF(e.description, ''), e.summary) AS description,
               e.location, e.start_at, e.end_at,
               e.status, o.name AS organization_name
        FROM events e INNER JOIN organizations o ON o.id = e.organization_id
@@ -969,6 +947,11 @@ async function submitOrganizationEvent({ organizationId, eventId, actorId, ipAdd
     );
     if (!rows.length) throw new EventManagementError('Event not found.', 404);
     const event = rows[0];
+    await assertOrganizationResourceMutationAllowed(connection, {
+      organizationId,
+      academicYearId: event.academic_year_id,
+      actorId,
+    });
     assertCompleteEventDetails({
       title: event.title,
       description: event.description,
@@ -1051,15 +1034,20 @@ async function cancelOrganizationEvent({ organizationId, eventId, actorId, ipAdd
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    await requireOrganizationActor(connection, organizationId, actorId);
+    await requireActiveOrganizationMember(connection, organizationId, actorId);
     await requirePermission(connection, organizationId, actorId, ['organization.event_view', 'organization.event_cancel']);
     const [rows] = await connection.execute(
-      `SELECT id, title, status FROM events
+      `SELECT id, title, status, academic_year_id FROM events
        WHERE id = ? AND organization_id = ? AND deleted_at IS NULL FOR UPDATE`,
       [eventId, organizationId]
     );
     if (!rows.length) throw new EventManagementError('Event not found.', 404);
     const event = rows[0];
+    await assertOrganizationResourceMutationAllowed(connection, {
+      organizationId,
+      academicYearId: event.academic_year_id,
+      actorId,
+    });
     if (!getEventTransition(event.status, 'cancel')) {
       throw new EventManagementError('Only unpublished legacy or published events can be cancelled.', 409);
     }

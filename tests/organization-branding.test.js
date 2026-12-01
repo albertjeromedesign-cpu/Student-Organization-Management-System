@@ -25,9 +25,9 @@ function makePng(width, height) {
   return image;
 }
 
-function makeRequest({ role, positionTitle, permissions = [] }) {
+function makeRequest({ role, positionTitle, permissions = [], active = true }) {
   return {
-    currentMembership: { membership_role: role, position_title: positionTitle },
+    currentMembership: { membership_status: active ? 'active' : 'inactive', membership_role: role, position_title: positionTitle },
     currentUser: { id: 50, permissions },
     currentOrganizationPermissions: permissions,
     currentOrganization: { id: 8 },
@@ -106,7 +106,7 @@ test('organization image storage uses generated paths and cleanup rejects unsafe
   }
 });
 
-test('branding authorization requires both its permission and the recorded Public Relations Officer position', async () => {
+test('branding authorization uses explicit permission and active membership, not position titles', async () => {
   const originalExecute = pool.execute;
   pool.execute = async () => [[], []];
   const invoke = async (request) => {
@@ -125,13 +125,6 @@ test('branding authorization requires both its permission and the recorded Publi
       (await invoke(makeRequest({
         role: 'officer',
         positionTitle: 'Public Relations Officer',
-      }))).forwardedError.status,
-      403,
-    );
-    assert.equal(
-      (await invoke(makeRequest({
-        role: 'officer',
-        positionTitle: 'public-relations-officer',
         permissions: ['organization.branding_manage'],
       }))).continued,
       true,
@@ -141,6 +134,15 @@ test('branding authorization requires both its permission and the recorded Publi
         role: 'member',
         positionTitle: 'Secretary',
         permissions: ['organization.branding_manage'],
+      }))).continued,
+      true,
+    );
+    assert.equal(
+      (await invoke(makeRequest({
+        role: 'member',
+        positionTitle: 'Secretary',
+        permissions: ['organization.branding_manage'],
+        active: false,
       }))).forwardedError.status,
       403,
     );
@@ -326,12 +328,23 @@ test('branding crop keeps standard dimensions while profile cover uses compact r
   assert.match(styles, /\.organization-branding__logo\s*\{[^}]*object-fit:\s*cover;/);
 });
 
-test('public organization profile displays branding controls only for the recorded PRO membership', async (t) => {
+test('public organization profile shows branding controls to active members with explicit permission', async (t) => {
   const express = require('express');
   const request = require('supertest');
   const originalExecute = pool.execute;
   let positionTitle = 'Public Relations Officer';
   pool.execute = async (sql, params = []) => {
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027, is_active: 1 }], []];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      return [[{
+        id: 1,
+        position_id: 3,
+        position_title: positionTitle,
+        position_is_active: 1,
+      }], []];
+    }
     if (sql.includes('FROM organization_permission_grants')) {
       return [[{ permission_key: 'organization.branding_manage', effect: 'allow', expires_at: null }], []];
     }
@@ -371,15 +384,13 @@ test('public organization profile displays branding controls only for the record
 
   try {
     const browser = request(app);
-    const proHtml = await browser.get('/student/organizations/8').expect(200);
-    assert.match(proHtml.text, /\/organizations\/8\/branding\/logo/);
-    assert.match(proHtml.text, /\/organizations\/8\/branding\/cover/);
+    const assignedMemberHtml = await browser.get('/student/organizations/8').expect(200);
+    assert.match(assignedMemberHtml.text, /\/organizations\/8\/branding\/logo/);
+    assert.match(assignedMemberHtml.text, /\/organizations\/8\/branding\/cover/);
 
     positionTitle = 'Secretary';
-    const otherOfficerHtml = await browser.get('/student/organizations/8').expect(200);
-    assert.doesNotMatch(otherOfficerHtml.text, /\/organizations\/8\/branding\/(?:logo|cover)/);
-    assert.match(otherOfficerHtml.text, /organization-logo-placeholder\.svg/);
-    assert.match(otherOfficerHtml.text, /organization-cover-placeholder\.svg/);
+    const otherAssignedMemberHtml = await browser.get('/student/organizations/8').expect(200);
+    assert.match(otherAssignedMemberHtml.text, /\/organizations\/8\/branding\/(?:logo|cover)/);
   } finally {
     pool.execute = originalExecute;
   }
@@ -512,7 +523,7 @@ test('multipart branding upload validates CSRF, updates only its organization im
     assert.match(values.cover_path, /^\/uploads\/organizations\/[0-9a-f-]{36}\.png$/i);
     await fs.access(path.join(ORGANIZATION_BRANDING_DIRECTORY, path.basename(values.cover_path)));
 
-    const savedLogoPath = values.logo_path;
+    let savedLogoPath = values.logo_path;
     actor = {
       id: 55,
       role: 'officer',
@@ -524,10 +535,12 @@ test('multipart branding upload validates CSRF, updates only its organization im
     await browser
       .post('/organizations/8/branding/logo')
       .field('_csrf', csrf.token)
-      .attach('image', makePng(180, 100), { filename: 'stale-pro.png', contentType: 'image/png' })
-      .expect(403);
-    assert.equal(values.logo_path, savedLogoPath);
-    await fs.access(path.join(ORGANIZATION_BRANDING_DIRECTORY, path.basename(savedLogoPath)));
+      .attach('image', makePng(180, 100), { filename: 'secretary-position.png', contentType: 'image/png' })
+      .expect(302)
+      .expect('Location', '/organizations/8/workspace');
+    assert.notEqual(values.logo_path, savedLogoPath);
+    await assert.rejects(fs.access(path.join(ORGANIZATION_BRANDING_DIRECTORY, path.basename(savedLogoPath))), { code: 'ENOENT' });
+    savedLogoPath = values.logo_path;
 
     actor = {
       id: 56,
@@ -549,7 +562,6 @@ test('multipart branding upload validates CSRF, updates only its organization im
       { code: 'ENOENT' },
     );
 
-    const previousCoverPath = values.cover_path;
     actor = {
       id: 52,
       role: 'officer',
@@ -563,9 +575,10 @@ test('multipart branding upload validates CSRF, updates only its organization im
         .post(`/organizations/8/branding/${asset}`)
         .field('_csrf', csrf.token)
         .attach('image', makePng(180, 100), { filename: `${asset}.png`, contentType: 'image/png' })
-        .expect(403);
-      assert.equal(values[asset === 'logo' ? 'logo_path' : 'cover_path'], previousPath);
-      await fs.access(path.join(ORGANIZATION_BRANDING_DIRECTORY, path.basename(previousPath)));
+        .expect(302)
+        .expect('Location', '/organizations/8/workspace');
+      assert.notEqual(values[asset === 'logo' ? 'logo_path' : 'cover_path'], previousPath);
+      await assert.rejects(fs.access(path.join(ORGANIZATION_BRANDING_DIRECTORY, path.basename(previousPath))), { code: 'ENOENT' });
     }
 
     actor = {

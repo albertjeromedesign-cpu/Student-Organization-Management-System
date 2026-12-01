@@ -13,6 +13,7 @@ test('Hostinger fresh schema targets the selected database and seeds only canoni
   assert.doesNotMatch(schema, /^\s*CREATE\s+DATABASE\b/im);
   assert.doesNotMatch(schema, /^\s*USE\b/im);
   assert.match(schema, /Fresh-install schema only/);
+  assert.match(schema, /VALUES \('058_organization_year_assignment_history'\)/);
   const roleInsert = schema.match(
     /INSERT IGNORE INTO `roles` \(`name`, `description`\) VALUES([\s\S]*?);/,
   );
@@ -45,6 +46,7 @@ test('Hostinger fresh schema targets the selected database and seeds only canoni
     'organization_position_templates',
     'organization_year_positions',
     'organization_year_members',
+    'organization_year_member_assignment_history',
     'user_permissions',
     'organization_permission_grants',
     'event_interests',

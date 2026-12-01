@@ -9,6 +9,12 @@ function pagePath(orgId, yearId) {
   return `/admin/organizations/${orgId}/academic-years/${yearId}`;
 }
 
+function requestPagePath(req, orgId, yearId) {
+  return req.body?.returnTo === 'members'
+    ? `/admin/organizations/${orgId}/members?academicYearId=${yearId}`
+    : pagePath(orgId, yearId);
+}
+
 function handleError(req, res, next, error, redirectPath) {
   if (error instanceof directoryService.DirectoryError || error.status) {
     setFlash(req, 'error', error.message);
@@ -19,29 +25,16 @@ function handleError(req, res, next, error, redirectPath) {
 
 async function showAcademicYears(req, res, next) {
   try {
-    const organizations = await directoryService.listDirectoryOrganizations();
     const requestedOrganizationId = String(req.query.organizationId || '');
+    if (!/^[1-9]\d*$/.test(requestedOrganizationId)) {
+      return res.redirect('/admin/organizations');
+    }
+    const organizations = await directoryService.listDirectoryOrganizations();
     const selectedOrganization = organizations.find(
       (organization) => String(organization.id) === requestedOrganizationId
     );
-    const organizationId = selectedOrganization ? String(selectedOrganization.id) : '';
-    const [academicYears, previousAcademicYears, positionTemplates] = organizationId
-      ? await Promise.all([
-        directoryService.listAcademicYears(organizationId),
-        directoryService.listOrganizationAcademicYears(organizationId),
-        directoryService.listOrganizationPositionTemplates(organizationId),
-      ])
-      : [[], [], []];
-    return res.renderPage('admin/organization-academic-years', {
-      pageTitle: 'Organization Positions & Academic Years',
-      academicYears,
-      organizations,
-      selectedOrganizationId: organizationId,
-      selectedOrganizationName: selectedOrganization ? selectedOrganization.name : '',
-      previousAcademicYears,
-      positionTemplates,
-      extraScripts: ['/js/organization-year-admin.js'],
-    });
+    if (!selectedOrganization) return res.redirect('/admin/organizations');
+    return res.redirect(`/admin/organizations/${selectedOrganization.id}/members`);
   } catch (error) {
     return next(error);
   }
@@ -61,11 +54,11 @@ async function createAcademicYear(req, res, next) {
       'success',
       `School year ${result.name} created. Copied ${result.copiedPositionCount} position${result.copiedPositionCount === 1 ? '' : 's'} and no member assignments.`
     );
-    return res.redirect(`/admin/organization-academic-years?organizationId=${encodeURIComponent(result.organizationId)}`);
+    return res.redirect(`/admin/organizations/${result.organizationId}/members?academicYearId=${result.id}`);
   } catch (error) {
     const organizationId = req.body.organizationId;
     const redirectPath = organizationId
-      ? `/admin/organization-academic-years?organizationId=${encodeURIComponent(organizationId)}`
+      ? `/admin/organizations/${encodeURIComponent(organizationId)}/members`
       : '/admin/organization-academic-years';
     return handleError(req, res, next, error, redirectPath);
   }
@@ -156,7 +149,7 @@ async function updateAcademicYear(req, res, next) {
       actorId: req.currentUser.id,
     });
     setFlash(req, 'success', 'Academic year settings saved.');
-    return res.redirect('/admin/organization-academic-years?organizationId=' + encodeURIComponent(req.params.orgId));
+    return res.redirect(`/admin/organizations/${req.params.orgId}/members?academicYearId=${req.params.academicYearId}`);
   } catch (error) {
     return handleError(req, res, next, error, redirectPath);
   }
@@ -181,28 +174,14 @@ async function deleteAcademicYear(req, res, next) {
   }
 }
 
-async function showOrganizationAcademicYear(req, res, next) {
-  try {
-    const data = await directoryService.getOrganizationYearAdminData(
-      req.params.orgId,
-      req.params.academicYearId
-    );
-    return res.renderPage('admin/organization-academic-year-detail', {
-      pageTitle: `${data.organization.name} · ${data.academicYear.name} Directory`,
-      ...data,
-      directoryPath: pagePath(data.organization.id, data.academicYear.id),
-      extraScripts: ['/js/organization-year-admin.js'],
-    });
-  } catch (error) {
-    if (error instanceof directoryService.DirectoryError && error.status === 404) {
-      return res.status(404).renderPage('pages/404', { pageTitle: 'Directory Not Found' });
-    }
-    return next(error);
-  }
+async function showOrganizationAcademicYear(req, res) {
+  return res.redirect(
+    `/admin/organizations/${req.params.orgId}/members?academicYearId=${req.params.academicYearId}`
+  );
 }
 
 async function savePosition(req, res, next) {
-  const redirectPath = pagePath(req.params.orgId, req.params.academicYearId);
+  const redirectPath = requestPagePath(req, req.params.orgId, req.params.academicYearId);
   try {
     await directoryService.saveOrganizationYearPosition({
       organizationId: req.params.orgId,
@@ -254,7 +233,7 @@ async function deletePosition(req, res, next) {
 }
 
 async function setPositionActive(req, res, next) {
-  const redirectPath = pagePath(req.params.orgId, req.params.academicYearId);
+  const redirectPath = requestPagePath(req, req.params.orgId, req.params.academicYearId);
   try {
     if (!['0', '1'].includes(req.body?.isActive)) {
       throw new directoryService.DirectoryError('Choose a valid position status.');
@@ -275,7 +254,7 @@ async function setPositionActive(req, res, next) {
 }
 
 async function saveMember(req, res, next) {
-  const redirectPath = pagePath(req.params.orgId, req.params.academicYearId);
+  const redirectPath = requestPagePath(req, req.params.orgId, req.params.academicYearId);
   try {
     const result = await directoryService.saveOrganizationYearMember({
       organizationId: req.params.orgId,

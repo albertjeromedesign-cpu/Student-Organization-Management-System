@@ -1,4 +1,5 @@
 <div class="workspace-page workspace-page--with-nav">
+  <% const academicYears = Array.isArray(locals.academicYears) ? locals.academicYears : []; %>
   <% const isDraftsPage = locals.eventPage === 'drafts'; %>
   <% const eventCurrentPage = Number.isSafeInteger(Number(locals.page)) && Number(locals.page) > 0 ? Number(locals.page) : 1; %>
   <% const eventTotalPages = Number.isSafeInteger(Number(locals.totalPages)) && Number(locals.totalPages) > 0 ? Number(locals.totalPages) : 0; %>
@@ -150,6 +151,9 @@
               <% } %>
               <div class="organization-event-card__meta-item">
                 <span><%= event.location || 'Venue not set' %></span>
+              </div>
+              <div class="organization-event-card__meta-item">
+                <span>Academic year: <%= (academicYears.find(function(year) { return Number(year.id) === Number(event.academic_year_id); }) || {}).name || (event.academic_year_id ? 'Unavailable' : 'Unassigned') %></span>
               </div>
             </div>
             <% if (event.status === 'published') { %>

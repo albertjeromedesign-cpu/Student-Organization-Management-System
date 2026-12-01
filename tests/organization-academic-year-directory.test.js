@@ -17,10 +17,19 @@ test('System Admin can manage historical year positions through Admin routes wit
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     statements.push({ sql, params });
     if (sql.includes('INSERT INTO audit_logs')) return [{ insertId: 1 }, []];
-    if (sql.includes('SELECT id, name, logo_path FROM organizations')) {
+    if (sql.includes('FROM organizations ORDER BY name')) {
+      return [[{ id: 7, name: 'Historical Council', logo_path: null, organization_status: 'active' }], []];
+    }
+    if (sql.includes('SELECT id, name, logo_path FROM organizations WHERE id')) {
       return [[{ id: 7, name: 'Historical Council', logo_path: null }], []];
     }
-    if (sql.includes('FROM organization_year_catalog oy') && sql.includes('INNER JOIN organization_academic_years')) {
+    if (sql.includes('FROM organization_year_catalog oy') && sql.includes('oy.is_active = 1')) {
+      return [[], []];
+    }
+    if (sql.includes('FROM organization_year_catalog oy') && sql.includes('AND oy.academic_year_id = ?')) {
+      return [[{ id: 2025, name: '2024-2025', start_year: 2024, end_year: 2025, is_active: 0 }], []];
+    }
+    if (sql.includes('FROM organization_year_catalog oy')) {
       return [[{ id: 2025, name: '2024-2025', start_year: 2024, end_year: 2025, is_active: 0 }], []];
     }
     if (sql.includes('FROM organization_year_positions p')) {
@@ -100,13 +109,14 @@ test('System Admin can manage historical year positions through Admin routes wit
   app.use((error, req, res, next) => res.status(error.status || 500).send(error.message));
 
   const historicalPage = await request(app)
-    .get('/admin/organizations/7/academic-years/2025')
+    .get('/admin/organizations/7/members?academicYearId=2025')
     .expect(200);
+  assert.equal(historicalPage.body.view, 'admin/organization-members');
   assert.equal(historicalPage.body.data.academicYear.is_active, 0);
   assert.equal(historicalPage.body.data.positions[0].assignment_id, 31);
   const historicalYearQuery = statements.find(({ sql }) => (
     sql.includes('FROM organization_year_catalog oy')
-    && sql.includes('INNER JOIN organization_academic_years')
+    && sql.includes('AND oy.academic_year_id = ?')
   ));
   assert.deepEqual(historicalYearQuery.params, [7, 2025]);
   assert.doesNotMatch(historicalYearQuery.sql, /oy\.is_active\s*=\s*1/);
@@ -114,12 +124,13 @@ test('System Admin can manage historical year positions through Admin routes wit
   await request(app)
     .post('/admin/organizations/7/academic-years/2025/positions/19')
     .type('form')
-    .send({ title: 'President Emeritus' })
+    .send({ title: 'President Emeritus', membershipRole: 'officer' })
     .expect(302)
     .expect('Location', '/admin/organizations/7/academic-years/2025');
   assert.ok(statements.some(({ sql, params }) => (
     sql.startsWith('UPDATE organization_year_positions')
     && params[0] === 'President Emeritus'
+    && params[2] === 19
     && params[3] === 7
     && params[4] === 2025
   )));
@@ -213,6 +224,38 @@ test('new school years use active organization template positions when no prior 
   assert.match(copy.sql, /ORDER BY sort_order, id/);
   assert.deepEqual(copy.params, [22, 7]);
   assert.equal(statements.some((entry) => entry.sql.includes('organization_year_members')), false);
+});
+
+test('duplicate organization academic years are rejected before creating positions or assignments', async (t) => {
+  const statements = [];
+  const connection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, params) {
+      statements.push({ sql, params });
+      if (sql.includes('SELECT id FROM organizations')) return [[{ id: 7 }]];
+      if (sql.includes('SELECT id FROM organization_academic_years')) return [[{ id: 22 }]];
+      if (sql.includes('SELECT id FROM organization_year_catalog')) return [[{ id: 31 }]];
+      return [[]];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(pool, 'execute', async () => [[]]);
+
+  await assert.rejects(
+    directoryService.createAcademicYear({
+      organizationId: 7,
+      startYear: '2027',
+      endYear: '2028',
+      actorId: 5,
+    }),
+    { status: 409, message: 'That academic year already exists for this organization.' }
+  );
+  assert.equal(statements.some((entry) => entry.sql.includes('INSERT INTO organization_academic_years')), false);
+  assert.equal(statements.some((entry) => entry.sql.includes('INSERT INTO organization_year_catalog')), false);
+  assert.equal(statements.some((entry) => entry.sql.includes('organization_year_positions')), false);
 });
 
 test('default template migration covers the configured councils and uses recorded positions for other organizations', async () => {
@@ -380,7 +423,9 @@ test('position creation, renaming, and reordering are scoped to the selected org
   t.mock.method(pool, 'execute', async (sql, params) => {
     statements.push({ sql, params });
     if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1 }]];
-    if (sql.includes('SELECT id, sort_order FROM organization_year_positions')) return [[{ id: 19, sort_order: 2 }]];
+    if (sql.includes('SELECT id, sort_order FROM organization_year_positions')) {
+      return [[{ id: 19, sort_order: 2 }]];
+    }
     if (sql.includes('INSERT INTO organization_year_positions')) return [{ insertId: 19, affectedRows: 1 }];
     if (sql.includes('UPDATE organization_year_positions')) return [{ affectedRows: 1 }];
     return [[]];
@@ -407,7 +452,7 @@ test('position creation, renaming, and reordering are scoped to the selected org
   assert.deepEqual(update.params, ['Executive Vice President', 2, 19, 7, 12]);
 });
 
-test('new positions without a manual order are appended after the current hierarchy', async (t) => {
+test('new positions without a manual order are appended without membership-role data', async (t) => {
   const statements = [];
   t.mock.method(pool, 'execute', async (sql, params) => {
     statements.push({ sql, params });
@@ -668,6 +713,42 @@ test('academic-year deletion refuses years with position definitions or assignme
   assert.equal(statements.some((entry) => typeof entry === 'object' && entry.sql.startsWith('DELETE FROM')), false);
 });
 
+test('academic-year deletion refuses to discard historical officer assignment snapshots', async (t) => {
+  const statements = [];
+  const connection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() { statements.push('ROLLBACK'); },
+    release() {},
+    async execute(sql, params) {
+      statements.push({ sql, params });
+      if (sql.includes('FROM organizations WHERE id')) return [[{ id: 7 }]];
+      if (sql.includes('FROM organization_year_catalog oy')) {
+        return [[{ organization_year_id: 71, name: '2024-2025' }]];
+      }
+      if (sql.includes('FROM organization_year_positions') || sql.includes('FROM organization_year_members')) return [[]];
+      if (sql.includes('FROM organization_year_member_assignment_history')) return [[{ id: 90 }]];
+      return [{ affectedRows: 1 }];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(pool, 'execute', async () => [[]]);
+
+  await assert.rejects(
+    directoryService.deleteOrganizationAcademicYear({
+      organizationId: 7,
+      academicYearId: 12,
+      actorId: 5,
+    }),
+    (error) => error instanceof directoryService.DirectoryError
+      && error.status === 409
+      && /historical officer assignment records/.test(error.message)
+      && /Archive it/.test(error.message)
+  );
+  assert.ok(statements.includes('ROLLBACK'));
+  assert.equal(statements.some((entry) => typeof entry === 'object' && entry.sql.startsWith('DELETE FROM')), false);
+});
+
 test('deleting one organization scope preserves a shared academic year used by another organization', async (t) => {
   const statements = [];
   const connection = {
@@ -916,7 +997,9 @@ test('yearly assignments reject a second student for an occupied single-seat pos
       if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1 }]];
       if (sql.includes('user_roles')) return [[{ id: 43 }]];
       if (sql.includes('FROM organization_year_positions')) return [[{ id: 9 }]];
-      if (sql.includes('FROM organization_year_members') && sql.includes('position_id')) return [[{ id: 31 }]];
+      if (sql.includes('FROM organization_year_members') && /position_id = \?/.test(sql)) {
+        return [[{ id: 31 }]];
+      }
       return [[]];
     },
   };
@@ -935,7 +1018,11 @@ test('yearly assignments reject a second student for an occupied single-seat pos
       && /already has an assigned student/.test(error.message)
   );
 
-  const occupiedCheck = statements.find((entry) => typeof entry === 'object' && entry.sql.includes('position_id'));
+  const occupiedCheck = statements.find((entry) => (
+    typeof entry === 'object'
+    && entry.sql.includes('FROM organization_year_members')
+    && /position_id = \?/.test(entry.sql)
+  ));
   assert.deepEqual(occupiedCheck.params, [7, 12, 9]);
   assert.match(occupiedCheck.sql, /LIMIT 1 FOR UPDATE/);
   assert.equal(statements.some((entry) => typeof entry === 'object' && /INSERT INTO organization_year_members/.test(entry.sql)), false);
@@ -955,9 +1042,71 @@ test('reassigning a historical directory entry to a position retains its organiz
       if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1 }]];
       if (sql.includes('user_roles')) return [[{ id: 43 }]];
       if (sql.includes('FROM organization_year_positions')) return [[{ id: 9 }]];
-      if (sql.includes('SELECT user_id, profile_image_path')) {
-        return [[{ user_id: 42, profile_image_path: '/uploads/organizations/old-photo.png' }]];
+      if (sql.includes('WHERE m.id = ?')) {
+        return [[{
+          user_id: 42,
+          position_id: 8,
+          position_title: 'President',
+          member_name: 'Former President',
+          profile_image_path: '/uploads/organizations/old-photo.png',
+        }]];
       }
+      return [{ affectedRows: 1 }];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  const auditStatements = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    auditStatements.push({ sql, params });
+    return [[]];
+  });
+
+  const result = await directoryService.saveOrganizationYearMember({
+    organizationId: 7,
+    academicYearId: 12,
+    assignmentId: 31,
+    userId: 43,
+    positionId: 9,
+    actorId: 5,
+  });
+
+  const update = statements.find((entry) => entry.sql.includes('UPDATE organization_year_members'));
+  const history = statements.find((entry) => entry.sql.includes('INSERT INTO organization_year_member_assignment_history'));
+  assert.deepEqual(result, { previousPhoto: '/uploads/organizations/old-photo.png' });
+  assert.deepEqual(history.params, [31, 7, 12, 42, 'Former President', 8, 'President', 'reassigned', 5]);
+  assert.ok(statements.indexOf(history) < statements.indexOf(update));
+  assert.deepEqual(update.params, [43, 9, null, 5, 31, 7, 12]);
+  assert.match(update.sql, /WHERE id = \? AND organization_id = \? AND academic_year_id = \?/);
+  assert.ok(statements.every((entry) => !entry.sql.includes('organization_members SET')));
+  const audit = auditStatements.find((entry) => entry.sql.includes('INSERT INTO audit_logs'));
+  assert.match(audit.params[4], /"previousAssignment":\{"userId":42,"memberName":"Former President","positionId":8,"positionTitle":"President"\}/);
+});
+
+test('changing an officer to an existing organization member preserves both member rows and the former assignment', async (t) => {
+  const statements = [];
+  const connection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, params) {
+      statements.push({ sql, params });
+      if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1 }]];
+      if (sql.includes('FROM users u')) return [[{ id: 43 }]];
+      if (sql.includes('FROM organization_year_positions')) return [[{ id: 9 }]];
+      if (sql.includes('WHERE m.id = ?')) {
+        return [[{
+          user_id: 42,
+          position_id: 8,
+          position_title: 'President',
+          member_name: 'Former President',
+          profile_image_path: '/uploads/organizations/former.png',
+        }]];
+      }
+      if (sql.includes('SELECT id, position_id FROM organization_year_members')) {
+        return [[{ id: 33, position_id: null }]];
+      }
+      if (sql.includes('FROM organization_year_members') && /position_id = \?/.test(sql)) return [[]];
       return [{ affectedRows: 1 }];
     },
   };
@@ -973,11 +1122,20 @@ test('reassigning a historical directory entry to a position retains its organiz
     actorId: 5,
   });
 
-  const update = statements.find((entry) => entry.sql.includes('UPDATE organization_year_members'));
-  assert.deepEqual(result, { previousPhoto: '/uploads/organizations/old-photo.png' });
-  assert.deepEqual(update.params, [43, 9, null, 5, 31, 7, 12]);
-  assert.match(update.sql, /WHERE id = \? AND organization_id = \? AND academic_year_id = \?/);
-  assert.ok(statements.every((entry) => !entry.sql.includes('organization_members SET')));
+  assert.deepEqual(result, { previousPhoto: null });
+  const history = statements.find((entry) => entry.sql.includes('INSERT INTO organization_year_member_assignment_history'));
+  const releaseOldPosition = statements.find((entry) => (
+    entry.sql.startsWith('UPDATE organization_year_members')
+    && entry.sql.includes('SET position_id = NULL')
+  ));
+  const assignNewOfficer = statements.find((entry) => (
+    entry.sql.startsWith('UPDATE organization_year_members')
+    && entry.sql.includes('SET position_id = ?, is_listed = 1')
+  ));
+  assert.deepEqual(history.params, [31, 7, 12, 42, 'Former President', 8, 'President', 'reassigned', 5]);
+  assert.deepEqual(releaseOldPosition.params, [5, 31, 7, 12]);
+  assert.deepEqual(assignNewOfficer.params, [9, 5, 33, 7, 12]);
+  assert.equal(statements.some((entry) => entry.sql.includes('DELETE FROM organization_year_members')), false);
 });
 
 test('removing a position assignment preserves its yearly directory record as an unassigned member', async (t) => {
@@ -992,8 +1150,14 @@ test('removing a position assignment preserves its yearly directory record as an
       if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1 }]];
       if (sql.includes('user_roles')) return [[]];
       if (sql.includes('SELECT id FROM organization_year_members')) return [[{ id: 31 }]];
-      if (sql.includes('SELECT user_id, profile_image_path')) {
-        return [[{ user_id: 42, profile_image_path: '/uploads/organizations/member.png' }]];
+      if (sql.includes('WHERE m.id = ?')) {
+        return [[{
+          user_id: 42,
+          position_id: 9,
+          position_title: 'President',
+          member_name: 'Assigned Member',
+          profile_image_path: '/uploads/organizations/member.png',
+        }]];
       }
       return [{ affectedRows: 1 }];
     },
@@ -1011,6 +1175,9 @@ test('removing a position assignment preserves its yearly directory record as an
   });
 
   const update = statements.find((entry) => entry.sql.includes('UPDATE organization_year_members'));
+  const history = statements.find((entry) => entry.sql.includes('INSERT INTO organization_year_member_assignment_history'));
+  assert.deepEqual(history.params, [31, 7, 12, 42, 'Assigned Member', 9, 'President', 'unassigned', 5]);
+  assert.ok(statements.indexOf(history) < statements.indexOf(update));
   assert.deepEqual(update.params, [42, null, '/uploads/organizations/member.png', 5, 31, 7, 12]);
   assert.match(update.sql, /WHERE id = \? AND organization_id = \? AND academic_year_id = \?/);
   assert.equal(statements.some((entry) => entry.sql.startsWith('DELETE FROM organization_year_members')), false);
@@ -1264,7 +1431,7 @@ test('administrator directory page exposes scoped positions and inline member as
   assert.doesNotMatch(html, /Member assignments|Add elected officer or member|Hide from public directory|Upload photo/);
 });
 
-test('authorized administrator can reach the academic-year catalog and organization management page through admin routes', async (t) => {
+test('legacy academic-year pages redirect into the Manage Members workflow', async (t) => {
   const adminRoutes = require('../routes/admin.routes');
   const administrator = {
     id: 5,
@@ -1272,7 +1439,6 @@ test('authorized administrator can reach the academic-year catalog and organizat
     permissions: ['system.organization_manage'],
     memberships: [],
   };
-  const year = { id: 12, name: '2025-2026', start_year: 2025, end_year: 2026 };
   const organization = {
     id: 7,
     name: 'Supreme Student Council',
@@ -1280,21 +1446,6 @@ test('authorized administrator can reach the academic-year catalog and organizat
     organization_status: 'active',
   };
   t.mock.method(pool, 'execute', async (sql) => {
-    if (sql.includes('FROM organization_year_catalog oy') && sql.includes('COUNT(DISTINCT p.id)')) {
-      return [[{ ...year, is_active: 1, organization_count: 1, assignment_count: 1 }]];
-    }
-    if (sql.includes('FROM organization_year_catalog oy')) return [[year]];
-    if (sql.includes('FROM organization_position_templates')) {
-      return [[{ id: 30, title: 'SSC President', sort_order: 1, is_active: 1 }]];
-    }
-    if (sql.includes('FROM organization_year_positions')) {
-      return [[{ id: 9, title: 'President', sort_order: 1, is_active: 1 }]];
-    }
-    if (sql.includes('FROM organization_year_members m')) return [[]];
-    if (sql.includes('user_roles')) {
-      return [[{ id: 42, first_name: 'Alex', middle_name: '', last_name: 'Adams' }]];
-    }
-    if (sql.includes('FROM organizations WHERE id')) return [[organization]];
     if (sql.includes('FROM organizations ORDER BY name')) return [[organization]];
     throw new Error(`Unexpected admin directory route query: ${sql}`);
   });
@@ -1313,37 +1464,14 @@ test('authorized administrator can reach the academic-year catalog and organizat
   app.use('/admin', adminRoutes);
   app.use((error, req, res, next) => res.status(error.status || 500).send(error.stack));
 
-  const catalog = await request(app).get('/admin/organization-academic-years?organizationId=7').expect(200);
-  assert.match(catalog.text, /Organization Positions &amp; Academic Years/);
-  assert.match(catalog.text, /data-nav="admin-organization-academic-years" aria-current="page"/);
-  assert.match(catalog.text, /Create school year/);
-  assert.match(catalog.text, /Default position template/);
-  assert.match(catalog.text, /data-order-key="templateIds"/);
-  assert.match(catalog.text, /data-position-drag-handle/);
-  assert.match(catalog.text, /data-position-delete/);
-  assert.match(catalog.text, /data-delete-url="\/admin\/organization-academic-years\/7\/templates\/30\/delete"/);
-  assert.match(catalog.text, /Delete template position SSC President/);
-  assert.match(catalog.text, /organization-year-admin\.js/);
-  assert.match(catalog.text, /data-academic-year-delete/);
-  assert.match(catalog.text, /data-delete-url="\/admin\/organizations\/7\/academic-years\/12\/delete"/);
-  assert.match(catalog.text, /data-academic-year-name="2025-2026"/);
-  assert.match(catalog.text, /data-organization-name="Supreme Student Council"/);
-  assert.match(catalog.text, /data-academic-year-delete-status/);
-  assert.doesNotMatch(catalog.text, /name="sortOrder"/);
-  assert.match(catalog.text, /SSC President/);
-  assert.match(catalog.text, /Create school year with these positions/);
-  assert.match(catalog.text, /href="\/admin\/organizations\/7\/academic-years\/12">Manage positions &amp; officers<\/a>/);
-
-  const organizationYear = await request(app).get('/admin/organizations/7/academic-years/12').expect(200);
-  assert.match(organizationYear.text, /Supreme Student Council/);
-  assert.match(organizationYear.text, /President/);
-  assert.match(organizationYear.text, /Add position/);
-  assert.match(organizationYear.text, /Assign student/);
-  assert.match(organizationYear.text, /data-assignee-search/);
-  assert.match(organizationYear.text, /Assign position/);
-  assert.doesNotMatch(organizationYear.text, /Member assignments|Add elected officer or member|Upload photo|Hide from public directory/);
-  assert.match(organizationYear.text, /Unfilled/);
-  assert.match(organizationYear.text, /data-nav="admin-organization-academic-years" aria-current="page"/);
+  await request(app)
+    .get('/admin/organization-academic-years?organizationId=7')
+    .expect(302)
+    .expect('Location', '/admin/organizations/7/members');
+  await request(app)
+    .get('/admin/organizations/7/academic-years/12')
+    .expect(302)
+    .expect('Location', '/admin/organizations/7/members?academicYearId=12');
 });
 
 test('position lists share lift, FLIP, settling, mobile, and reduced-motion drag feedback', async () => {
@@ -1363,7 +1491,7 @@ test('position lists share lift, FLIP, settling, mobile, and reduced-motion drag
   assert.match(styles, /@media \(max-width: 600px\)/);
 });
 
-test('student suggestions filter dynamically and support keyboard and mouse selection', async () => {
+test('member suggestions stay in their modal and support keyboard and mouse selection', async () => {
   const script = await fs.readFile(
     path.join(__dirname, '..', 'public', 'js', 'organization-year-admin.js'),
     'utf8'
@@ -1388,6 +1516,10 @@ test('student suggestions filter dynamically and support keyboard and mouse sele
   });
   const options = [makeOption(42, 'Alex Adams'), makeOption(43, 'Bailey Brown')];
   const noResults = { hidden: true, textContent: 'No members found' };
+  const popupHosts = [];
+  const ownerDialog = {
+    appendChild(element) { popupHosts.push(element); },
+  };
   const popup = {
     hidden: true,
     style: {},
@@ -1420,7 +1552,11 @@ test('student suggestions filter dynamically and support keyboard and mouse sele
     addEventListener(name, handler) { formHandlers[name] = handler; },
   };
   const picker = {
-    closest(selector) { return selector === 'form' ? form : null; },
+    closest(selector) {
+      if (selector === 'form') return form;
+      if (selector === 'dialog') return ownerDialog;
+      return null;
+    },
     querySelector(selector) {
       return {
         '[data-assignee-search]': input,
@@ -1432,7 +1568,7 @@ test('student suggestions filter dynamically and support keyboard and mouse sele
     contains() { return false; },
   };
   const document = {
-    body: { appendChild() {} },
+    body: { appendChild() { throw new Error('Modal suggestions must not be moved to document.body.'); } },
     querySelectorAll(selector) {
       if (selector === '[data-member-picker]') return [picker];
       return [];
@@ -1455,6 +1591,7 @@ test('student suggestions filter dynamically and support keyboard and mouse sele
     setTimeout,
     requestAnimationFrame() {},
   });
+  assert.deepEqual(popupHosts, [popup]);
 
   input.value = 'alex';
   inputHandlers.input();

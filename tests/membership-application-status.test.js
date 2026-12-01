@@ -24,20 +24,26 @@ function createWorkspaceApp(user) {
   return app;
 }
 
-function mockOrganizationAuthorization(t, membershipRole, positionTitle) {
+function mockOrganizationAuthorization(t, membershipRole, positionTitle, {
+  systemAdmin = false,
+  hasAssignment = true,
+  positionIsActive = 1,
+  positionRole = membershipRole,
+} = {}) {
   t.mock.method(pool, 'execute', async (sql) => {
     if (sql.includes('FROM organization_year_catalog oy')) {
       return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
     }
     if (sql.includes('FROM organization_year_members m')) {
-      return [[{
+      return [hasAssignment ? [{
         id: 1,
         position_id: 3,
-        position_title: 'Governor',
-        position_is_active: 1,
-      }]];
+        position_title: positionTitle,
+        membership_role: positionRole,
+        position_is_active: positionIsActive,
+      }] : []];
     }
-    if (sql.includes('FROM organizations WHERE id = ?')) {
+    if (sql.includes('FROM organizations') && sql.includes('WHERE id = ?')) {
       return [[{
         id: 17,
         name: 'Organization 17',
@@ -61,7 +67,15 @@ function mockOrganizationAuthorization(t, membershipRole, positionTitle) {
         expires_at: null,
       }]];
     }
-    if (sql.includes("r.name = 'system_admin'")) return [[]];
+    if (sql.includes('FROM organization_members')
+      && sql.includes("membership_status = 'active'")
+      && sql.includes('SELECT id')) {
+      return [[{ id: 71 }]];
+    }
+    if (sql.includes('FROM organization_member_permission_overrides')) {
+      return [[]];
+    }
+    if (sql.includes("r.name = 'system_admin'")) return [systemAdmin ? [{ user_id: 42 }] : []];
     if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
     throw new Error(`Unexpected pool query: ${sql}`);
   });
@@ -74,6 +88,11 @@ function createStatusConnection(t, {
   hasPermission = true,
   isSystemAdmin = false,
   assignedOrganizationId = 17,
+  currentYearAssignment = true,
+  positionTitle = 'Governor',
+  positionId = 3,
+  positionRole = membershipRole,
+  positionIsActive = 1,
 } = {}) {
   const organizationWrites = [];
   const inserts = [];
@@ -88,7 +107,7 @@ function createStatusConnection(t, {
     rollback: async () => { rolledBack = true; },
     release: () => {},
     execute: async (sql, params = []) => {
-      if (sql.includes('FROM organizations WHERE id = ? FOR UPDATE')) {
+      if (sql.includes('FROM organizations') && sql.includes('WHERE id = ?')) {
         return [[{
           id: params[0],
           name: `Organization ${params[0]}`,
@@ -98,11 +117,26 @@ function createStatusConnection(t, {
           membership_applications_open: applicationsOpen,
         }]];
       }
+      if (sql.includes('FROM organization_year_catalog oy')) {
+        return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+      }
+      if (sql.includes('FROM organization_year_members m')) {
+        return [currentYearAssignment ? [{
+          id: 1,
+          position_id: positionId,
+          position_title: positionTitle,
+          membership_role: positionRole,
+          position_is_active: positionIsActive,
+        }] : []];
+      }
       if (sql.includes('SELECT college_department_id FROM users WHERE id = ? FOR UPDATE')) {
         return [[{ college_department_id: null }]];
       }
       if (sql.includes('FROM organization_members om') && sql.includes('u.account_status')) {
-        return [params[0] === assignedOrganizationId && params[1] === 42
+        return [params[0] === assignedOrganizationId
+          && params[1] === 42
+          && membershipStatus === 'active'
+          && accountStatus === 'active'
           ? [{ membership_role: membershipRole, membership_status: membershipStatus, account_status: accountStatus }]
           : []];
       }
@@ -110,6 +144,14 @@ function createStatusConnection(t, {
         return [hasPermission && params[1] === 'organization.membership_manage'
           ? [{ permission_key: params[1], effect: 'allow', expires_at: null }]
           : []];
+      }
+      if (sql.includes('FROM organization_members')
+        && sql.includes("membership_status = 'active'")
+        && sql.includes('SELECT id')) {
+        return [[{ id: 71 }]];
+      }
+      if (sql.includes('FROM organization_member_permission_overrides')) {
+        return [[]];
       }
       if (sql.includes("r.name = 'system_admin'")) {
         return [isSystemAdmin ? [{ user_id: params[0] }] : []];
@@ -123,7 +165,7 @@ function createStatusConnection(t, {
         inserts.push({ sql, params });
         return [{ insertId: 301 }];
       }
-      if (sql.includes('SELECT id, membership_status, membership_role FROM organization_members')) return [[]];
+      if (sql.includes('SELECT id, membership_status FROM organization_members')) return [[]];
       if (sql.includes('SELECT id FROM membership_applications')) return [[]];
       if (sql.includes('SELECT DISTINCT u.id')) return [[]];
       if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
@@ -141,7 +183,7 @@ function createStatusConnection(t, {
   };
 }
 
-test('organization president can close and reopen only the selected organization applications', async (t) => {
+test('active members with explicit permission can close and reopen organization applications', async (t) => {
   const fake = createStatusConnection(t);
 
   await updateMembershipApplicationsStatus({
@@ -155,8 +197,8 @@ test('organization president can close and reopen only the selected organization
     isOpen: true,
   });
 
-  test('assigned Governor can close membership applications through the organization route', async (t) => {
-    mockOrganizationAuthorization(t, 'president', 'Governor');
+  test('active member can close membership applications through the organization route', async (t) => {
+    mockOrganizationAuthorization(t, 'president', 'Governor', { positionRole: 'president' });
     const fake = createStatusConnection(t);
     const app = createWorkspaceApp({
       id: 42,
@@ -175,7 +217,7 @@ test('organization president can close and reopen only the selected organization
     assert.deepEqual(fake.organizationWrites.map(({ params }) => params), [[0, 17]]);
   });
 
-  test('an officer cannot close membership applications through the organization route', async (t) => {
+  test('explicit membership permission works independently of officer classification', async (t) => {
     mockOrganizationAuthorization(t, 'officer', 'Vice Governor');
     const app = createWorkspaceApp({
       id: 42,
@@ -189,7 +231,46 @@ test('organization president can close and reopen only the selected organization
       .type('form')
       .send({ status: 'closed' });
 
-    assert.equal(response.status, 403, JSON.stringify(response.body));
+    assert.equal(response.status, 302, JSON.stringify(response.body));
+    assert.equal(response.headers.location, '/organizations/17/workspace');
+  });
+
+  test('a stale President membership role does not grant application-management permission', async (t) => {
+    mockOrganizationAuthorization(t, 'president', 'Vice President for Internal Affairs', { positionRole: 'officer' });
+    const app = createWorkspaceApp({
+      id: 42,
+      accountStatus: 'active',
+      roles: ['student'],
+      permissions: ['organization.membership_manage'],
+    });
+
+    const response = await request(app)
+      .post('/organizations/17/membership-applications/status')
+      .type('form')
+      .send({ status: 'closed' });
+
+    assert.equal(response.status, 302, JSON.stringify(response.body));
+    assert.equal(response.headers.location, '/organizations/17/workspace');
+  });
+
+  test('System Admin can manage membership application availability through the organization route', async (t) => {
+    mockOrganizationAuthorization(t, 'president', 'Governor', { systemAdmin: true, positionRole: null });
+    const fake = createStatusConnection(t, { isSystemAdmin: true, currentYearAssignment: false });
+    const app = createWorkspaceApp({
+      id: 42,
+      accountStatus: 'active',
+      roles: ['system_admin'],
+      permissions: ['organization.membership_manage'],
+    });
+
+    const response = await request(app)
+      .post('/organizations/17/membership-applications/status')
+      .type('form')
+      .send({ status: 'closed' });
+
+    assert.equal(response.status, 302, JSON.stringify(response.body));
+    assert.equal(response.headers.location, '/organizations/17/workspace');
+    assert.deepEqual(fake.organizationWrites.map(({ params }) => params), [[0, 17]]);
   });
 
   assert.deepEqual(fake.organizationWrites.map(({ params }) => params), [[0, 17], [1, 17]]);
@@ -197,13 +278,13 @@ test('organization president can close and reopen only the selected organization
   assert.equal(fake.rolledBack, false);
 });
 
-test('only an active president or governor membership with the explicit permission can change status', async (t) => {
+test('application management requires permission, active membership, and a current-year assignment', async (t) => {
   const cases = [
-    { membershipRole: 'officer', hasPermission: true },
-    { membershipRole: 'president', hasPermission: false },
+    { membershipRole: 'officer', positionTitle: 'Vice President for Internal Affairs', hasPermission: false },
     { membershipRole: 'president', membershipStatus: 'inactive', hasPermission: true },
     { membershipRole: 'president', accountStatus: 'disabled', hasPermission: true },
-    { membershipRole: 'president', hasPermission: true, isSystemAdmin: true },
+    { membershipRole: 'president', currentYearAssignment: false, hasPermission: true },
+    { membershipRole: 'president', positionIsActive: 0, hasPermission: true },
   ];
 
   for (const options of cases) {
@@ -224,7 +305,42 @@ test('only an active president or governor membership with the explicit permissi
   }
 });
 
-test('a president cannot change membership availability for an organization they do not govern', async (t) => {
+test('explicit membership permission authorizes an active assignment without a President role', async (t) => {
+  const fake = createStatusConnection(t, {
+    membershipRole: 'member',
+    positionTitle: 'Secretary',
+    positionRole: 'member',
+  });
+
+  await updateMembershipApplicationsStatus({
+    organizationId: 17,
+    actorId: 42,
+    isOpen: false,
+  });
+
+  assert.deepEqual(fake.organizationWrites.map(({ params }) => params), [[0, 17]]);
+  assert.equal(fake.committed, true);
+  assert.equal(fake.rolledBack, false);
+});
+
+test('active System Admin can change application status without membership or year assignment', async (t) => {
+  const fake = createStatusConnection(t, {
+    isSystemAdmin: true,
+    currentYearAssignment: false,
+  });
+
+  await updateMembershipApplicationsStatus({
+    organizationId: 17,
+    actorId: 42,
+    isOpen: false,
+  });
+
+  assert.deepEqual(fake.organizationWrites.map(({ params }) => params), [[0, 17]]);
+  assert.equal(fake.committed, true);
+  assert.equal(fake.rolledBack, false);
+});
+
+test('a member cannot change application availability for an organization they do not belong to', async (t) => {
   const fake = createStatusConnection(t, { assignedOrganizationId: 17 });
 
   await assert.rejects(
@@ -233,7 +349,7 @@ test('a president cannot change membership availability for an organization they
       actorId: 42,
       isOpen: false,
     }),
-    { status: 403, message: /Active organization membership is required/ }
+    { status: 403, message: /Organization membership is no longer active/ }
   );
   assert.deepEqual(fake.organizationWrites, []);
   assert.equal(fake.committed, false);

@@ -1,4 +1,115 @@
 (function initializeOrganizationYearAdmin() {
+  const addPositionButtons = document.querySelectorAll('[data-open-add-position-dialog]');
+  addPositionButtons.forEach((button) => {
+    const dialog = document.getElementById(button.dataset.openAddPositionDialog);
+    const form = dialog?.querySelector('[data-add-position-form]');
+    const cancelButton = form?.querySelector('[data-cancel-add-position]');
+    const submitButton = form?.querySelector('[data-save-add-position]');
+    const closeButtons = dialog?.querySelectorAll('[data-close-add-position-dialog]');
+    if (!dialog || typeof dialog.showModal !== 'function' || !form
+      || !cancelButton || !submitButton || !closeButtons?.length) {
+      console.error('[organization-directory] The Add Position dialog controls are unavailable.');
+      return;
+    }
+
+    const closeDialog = () => {
+      if (form.dataset.submitting !== 'true') dialog.close();
+    };
+
+    dialog.addEventListener('close', () => {
+      if (form.dataset.submitting !== 'true') {
+        form.reset();
+        submitButton.disabled = false;
+        cancelButton.disabled = false;
+        closeButtons.forEach((closeButton) => {
+          closeButton.disabled = false;
+        });
+        submitButton.removeAttribute('aria-busy');
+      }
+      button.focus();
+    });
+    dialog.addEventListener('cancel', (event) => {
+      if (form.dataset.submitting === 'true') event.preventDefault();
+    });
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) closeDialog();
+    });
+    button.addEventListener('click', () => {
+      if (!dialog.open) dialog.showModal();
+      dialog.querySelector('input[name="title"]')?.focus();
+    });
+    cancelButton.addEventListener('click', closeDialog);
+    closeButtons.forEach((closeButton) => {
+      closeButton.addEventListener('click', closeDialog);
+    });
+    form.addEventListener('submit', (event) => {
+      if (form.dataset.submitting === 'true') {
+        event.preventDefault();
+        return;
+      }
+      form.dataset.submitting = 'true';
+      submitButton.disabled = true;
+      cancelButton.disabled = true;
+      closeButtons.forEach((closeButton) => {
+        closeButton.disabled = true;
+      });
+      submitButton.setAttribute('aria-busy', 'true');
+    });
+  });
+
+  const positionDialogButtons = document.querySelectorAll('[data-open-position-dialog]');
+  positionDialogButtons.forEach((button) => {
+    const dialog = document.getElementById(button.dataset.openPositionDialog);
+    if (!dialog || typeof dialog.showModal !== 'function') {
+      console.error('[organization-directory] The position edit dialog is unavailable.');
+      return;
+    }
+
+    dialog.addEventListener('close', () => button.focus());
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+    button.addEventListener('click', () => {
+      if (!dialog.open) dialog.showModal();
+      dialog.querySelector('input[name="title"]')?.focus();
+    });
+    dialog.querySelectorAll('[data-close-position-dialog]').forEach((closeButton) => {
+      closeButton.addEventListener('click', () => dialog.close());
+    });
+  });
+
+  const officerDialogButtons = document.querySelectorAll('[data-open-officer-dialog]');
+  officerDialogButtons.forEach((button) => {
+    const dialog = document.getElementById(button.dataset.openOfficerDialog);
+    if (!dialog || typeof dialog.showModal !== 'function') {
+      console.error('[organization-directory] The officer assignment dialog is unavailable.');
+      return;
+    }
+
+    dialog.addEventListener('close', () => {
+      const form = dialog.querySelector('[data-position-assignment]');
+      const input = dialog.querySelector('[data-assignee-search]');
+      const feedback = dialog.querySelector('[data-assignee-feedback]');
+      const popupId = input?.getAttribute('aria-controls');
+      const popup = popupId ? document.getElementById(popupId) : null;
+      form?.reset();
+      input?.setCustomValidity('');
+      input?.setAttribute('aria-expanded', 'false');
+      if (feedback) feedback.textContent = '';
+      if (popup) popup.hidden = true;
+    });
+    button.addEventListener('click', () => {
+      if (!dialog.open) dialog.showModal();
+      dialog.querySelector('[data-assignee-search]')?.focus();
+    });
+    dialog.querySelectorAll('[data-close-officer-dialog]').forEach((closeButton) => {
+      closeButton.addEventListener('click', () => {
+        dialog.close();
+        button.focus();
+      });
+    });
+  });
+
   const pickers = document.querySelectorAll('[data-member-picker]');
   pickers.forEach((picker) => {
     const form = picker.closest('form');
@@ -12,7 +123,8 @@
     const options = Array.from(popup.querySelectorAll('[data-member-option]'));
     let matches = [];
     let activeIndex = -1;
-    document.body.appendChild(popup);
+    const dialog = picker.closest('dialog');
+    (dialog || document.body).appendChild(popup);
 
     function positionPopup() {
       if (popup.hidden) return;
@@ -213,7 +325,8 @@
   if (!lists.length) return;
 
   lists.forEach((list) => {
-  const status = list.closest('.panel')?.querySelector('[data-position-reorder-status]');
+  const status = list.closest('.panel')?.querySelector('[data-position-reorder-status]')
+    || list.closest('.page-admin-organization-members')?.querySelector('[data-position-reorder-status]');
   if (!status) return;
   const animatedRows = list.matches('tbody') ? list.querySelectorAll('[data-position-row]') : [];
   if (animatedRows.length && !list.dataset.positionAnimationInitialized) {

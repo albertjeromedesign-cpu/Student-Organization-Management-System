@@ -2,7 +2,6 @@ const express = require('express');
 const requireAuth = require('../middleware/require-auth');
 const requireOrganizationMembership = require('../middleware/require-organization-membership');
 const requireUserPermission = require('../middleware/require-user-permission');
-const requirePublicRelationsOfficer = require('../middleware/require-public-relations-officer');
 const controller = require('../controllers/organization-workspace.controller');
 const eventController = require('../controllers/organization-events.controller');
 const brandingController = require('../controllers/organization-branding.controller');
@@ -10,22 +9,11 @@ const brandingController = require('../controllers/organization-branding.control
 const router = express.Router();
 const workspaceAccess = requireOrganizationMembership({
   paramName: 'organizationId',
-  allowedRoles: ['member', 'officer', 'president', 'adviser', 'vice_president', 'secretary', 'treasurer'],
   allowSystemAdmin: true,
 });
 const brandingMembershipAccess = requireOrganizationMembership({
   paramName: 'organizationId',
-  allowedRoles: [],
   allowSystemAdmin: true,
-});
-const leadershipAccess = requireOrganizationMembership({
-  paramName: 'organizationId',
-  allowedRoles: ['officer', 'president'],
-  allowSystemAdmin: true,
-});
-const presidentAccess = requireOrganizationMembership({
-  paramName: 'organizationId',
-  allowedRoles: ['president'],
 });
 router.use(requireAuth);
 router.post(
@@ -46,14 +34,13 @@ router.get('/:organizationId/minutes/:minutesId/document/download', requireUserP
 router.get('/:organizationId/minutes/:minutesId/document', requireUserPermission('organization.minutes_view'), controller.openMeetingMinutesDocument);
 router.get('/:organizationId/minutes/:minutesId', requireUserPermission('organization.minutes_view'), controller.showMeetingMinutesDetail);
 router.get('/:organizationId/members', controller.showMembers);
-router.post('/:organizationId/members/:membershipId/status', presidentAccess, requireUserPermission('organization.membership_manage'), controller.processMemberStatus);
-router.post('/:organizationId/members/:membershipId/role', presidentAccess, requireUserPermission('organization.membership_manage'), controller.processMemberRole);
+router.post('/:organizationId/members/:membershipId/status', requireUserPermission('organization.membership_manage'), controller.processMemberStatus);
+router.post('/:organizationId/members/:membershipId/role', requireUserPermission('organization.membership_manage'), controller.processMemberRole);
 
-router.get('/:organizationId/applications', presidentAccess, requireUserPermission('organization.membership_manage'), controller.showApplications);
-router.post('/:organizationId/applications/:applicationId/review', presidentAccess, requireUserPermission('organization.membership_manage'), controller.processApplicationReview);
+router.get('/:organizationId/applications', requireUserPermission('organization.membership_manage'), controller.showApplications);
+router.post('/:organizationId/applications/:applicationId/review', requireUserPermission('organization.membership_manage'), controller.processApplicationReview);
 router.post(
   '/:organizationId/membership-applications/status',
-  presidentAccess,
   requireUserPermission('organization.membership_manage'),
   controller.processMembershipApplicationsStatus
 );
@@ -70,19 +57,23 @@ router.get(
   requireUserPermission('organization.event_view'),
   eventController.exportRegistrations
 );
-router.get('/:organizationId/events/new', requireUserPermission('organization.event_view'), requireUserPermission('organization.event_create'), requirePublicRelationsOfficer, eventController.showNewEvent);
-router.post('/:organizationId/events', requireUserPermission('organization.event_view'), requireUserPermission('organization.event_create'), requirePublicRelationsOfficer, eventController.createEvent);
-router.get('/:organizationId/events/:eventId/edit', requireUserPermission('organization.event_view'), requireUserPermission('organization.event_edit'), requirePublicRelationsOfficer, eventController.showEditEvent);
-router.post('/:organizationId/events/:eventId/update', requireUserPermission('organization.event_view'), requireUserPermission('organization.event_edit'), requirePublicRelationsOfficer, eventController.updateEvent);
-router.post('/:organizationId/events/:eventId/delete', workspaceAccess, requireUserPermission('organization.event_view'), requirePublicRelationsOfficer, requireUserPermission('organization.event_delete'), eventController.processDeleteEvent);
+router.get('/:organizationId/events/new', requireUserPermission('organization.event_view'), requireUserPermission('organization.event_create'), eventController.showNewEvent);
+router.post('/:organizationId/events', requireUserPermission('organization.event_view'), requireUserPermission('organization.event_create'), eventController.createEvent);
+router.get('/:organizationId/events/:eventId/edit', requireUserPermission('organization.event_view'), requireUserPermission('organization.event_edit'), eventController.showEditEvent);
+router.post('/:organizationId/events/:eventId/update', requireUserPermission('organization.event_view'), requireUserPermission('organization.event_edit'), eventController.updateEvent);
+router.post('/:organizationId/events/:eventId/delete', requireUserPermission('organization.event_view'), requireUserPermission('organization.event_delete'), eventController.processDeleteEvent);
 router.post('/:organizationId/events/:eventId/submit', requireUserPermission('organization.event_view'), requireUserPermission('organization.event_submit'), eventController.processSubmitEvent);
-router.post('/:organizationId/events/:eventId/cancel', leadershipAccess, requireUserPermission('organization.event_view'), requireUserPermission('organization.event_cancel'), eventController.processCancelEvent);
+router.post('/:organizationId/events/:eventId/cancel', requireUserPermission('organization.event_view'), requireUserPermission('organization.event_cancel'), eventController.processCancelEvent);
 router.get('/:organizationId/events/:eventId', requireUserPermission('organization.event_view'), eventController.showEvent);
 
 router.get('/:organizationId/documents', controller.requireDocumentView, controller.showDocuments);
 router.post('/:organizationId/documents', controller.requireDocumentView, requireUserPermission('organization.document_upload'), controller.uploadDocument);
+router.post(
+  '/:organizationId/resources/:resourceType/:resourceId/academic-year',
+  controller.processResourceAcademicYearAssignment
+);
 router.get('/:organizationId/documents/:documentId', controller.requireDocumentView, controller.openDocument);
 router.get('/:organizationId/documents/:documentId/download', controller.requireDocumentView, controller.downloadDocument);
-router.post('/:organizationId/documents/:documentId/archive', leadershipAccess, controller.requireDocumentView, requireUserPermission('organization.document_manage'), controller.processDocumentArchive);
+router.post('/:organizationId/documents/:documentId/archive', controller.requireDocumentView, requireUserPermission('organization.document_manage'), controller.processDocumentArchive);
 
 module.exports = router;

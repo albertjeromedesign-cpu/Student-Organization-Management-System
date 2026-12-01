@@ -12,13 +12,19 @@ const {
   isActiveSystemAdministrator,
 } = require('./organization-authorization-policy');
 const {
+  getCurrentOrganizationYearAssignment,
+} = require('./organization-academic-year.service');
+const {
   DOCUMENT_TYPES,
   isValidDocumentContent,
   resolveStoredDocumentPath: resolveDocumentFilePath,
   safeFilename,
 } = require('../utils/document-files');
+const {
+  getOrganizationYearIdForResource,
+  assertOrganizationResourceMutationAllowed,
+} = require('./organization-resource-year.service');
 
-const LEADERSHIP_ROLES = ['officer', 'president'];
 const DOCUMENT_CATEGORIES = Object.freeze([
   { value: 'treasurer_files', label: 'Treasurer Files' },
   { value: 'legislative_files', label: 'Legislative Files' },
@@ -92,13 +98,13 @@ async function requireActiveOrganization(connection, organizationId) {
   if (!rows.length) throw new WorkspaceError('Organization is not active.', 403);
 }
 
-async function requireActorRole(connection, organizationId, actorId, roles, { allowSystemAdmin = false } = {}) {
+async function requireActiveOrganizationMember(connection, organizationId, actorId, { allowSystemAdmin = false } = {}) {
   if (allowSystemAdmin && await isActiveSystemAdministrator(connection, actorId)) {
     await requireActiveOrganization(connection, organizationId);
     return { isSystemAdmin: true };
   }
   const [rows] = await connection.execute(
-    `SELECT om.membership_role, om.membership_status
+    `SELECT om.id, om.user_id, om.membership_status
      FROM organization_members om
      INNER JOIN users u ON u.id = om.user_id
      INNER JOIN organizations o ON o.id = om.organization_id
@@ -109,8 +115,11 @@ async function requireActorRole(connection, organizationId, actorId, roles, { al
     [organizationId, actorId]
   );
   if (!rows.length) throw new WorkspaceError('Organization membership is no longer active.', 403);
-  if (!roles.includes(rows[0].membership_role)) throw new WorkspaceError('Your organization role does not permit this action.', 403);
-  return rows[0];
+  const assignment = await getCurrentOrganizationYearAssignment(organizationId, actorId, connection);
+  if (!assignment) {
+    throw new WorkspaceError('A valid current academic-year assignment is required for this action.', 403);
+  }
+  return { ...rows[0], assignment };
 }
 
 async function requireActorPermission(connection, organizationId, actorId, permissionKey) {
@@ -124,17 +133,17 @@ async function requireActorPermission(connection, organizationId, actorId, permi
   }
 }
 
-async function getDashboard(organizationId, membershipRole, userId, permissions = [], isSystemAdmin = false) {
+async function getDashboard(organizationId, permissions = [], isSystemAdmin = false) {
   const permissionSet = new Set(permissions);
-  const canManageMembers = membershipRole === 'president' && permissionSet.has('organization.membership_manage');
+  const canManageApplications = isSystemAdmin || permissionSet.has('organization.membership_manage');
   const canViewDocuments = permissionSet.has('organization.document_view');
   const canViewEvents = permissionSet.has('organization.event_view');
-  const documentVisibility = canSeeLeadershipDocuments(membershipRole, isSystemAdmin) ? 1 : 0;
+  const documentVisibility = canSeeLeadershipDocuments(permissions, isSystemAdmin) ? 1 : 0;
   const emptyCount = Promise.resolve([[{ count: 0 }]]);
   const emptyRows = Promise.resolve([[]]);
   const queries = [
     pool.execute("SELECT COUNT(*) AS count FROM organization_members WHERE organization_id = ? AND membership_status = 'active'", [organizationId]),
-    canManageMembers
+    canManageApplications
       ? pool.execute("SELECT COUNT(*) AS count FROM membership_applications WHERE organization_id = ? AND status = 'pending'", [organizationId])
       : emptyCount,
     canViewEvents ? pool.execute(`SELECT COUNT(*) AS count FROM events e
@@ -265,7 +274,7 @@ async function changeMembershipStatus({ organizationId, membershipId, actorId, s
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    await requireActorRole(connection, organizationId, actorId, ['president']);
+    await requireActiveOrganizationMember(connection, organizationId, actorId);
     await requireActorPermission(connection, organizationId, actorId, 'organization.membership_manage');
     const [rows] = await connection.execute(
       `SELECT id, user_id, membership_role, membership_status
@@ -274,7 +283,6 @@ async function changeMembershipStatus({ organizationId, membershipId, actorId, s
     );
     if (!rows.length) throw new WorkspaceError('Member not found.', 404);
     const member = rows[0];
-    if (member.membership_role === 'president') throw new WorkspaceError('A president cannot be deactivated before a succession process.');
     if (member.membership_status !== 'active') throw new WorkspaceError('This membership is no longer active.', 409);
     await connection.execute(
       "UPDATE organization_members SET membership_status = 'inactive' WHERE id = ?",
@@ -306,7 +314,7 @@ async function assignMembershipRole({ organizationId, membershipId, actorId, rol
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    await requireActorRole(connection, organizationId, actorId, ['president']);
+    await requireActiveOrganizationMember(connection, organizationId, actorId);
     await requireActorPermission(connection, organizationId, actorId, 'organization.membership_manage');
     const [rows] = await connection.execute(
       `SELECT id, user_id, membership_role, membership_status
@@ -317,7 +325,6 @@ async function assignMembershipRole({ organizationId, membershipId, actorId, rol
     const target = rows[0];
     if (target.membership_status !== 'active') throw new WorkspaceError('Only active members can be assigned a position.', 409);
     if (Number(target.user_id) === Number(actorId)) throw new WorkspaceError('You cannot change your own organization position.');
-    if (target.membership_role === 'president') throw new WorkspaceError('The president position requires a separate succession process.', 409);
     if (target.membership_role === role) throw new WorkspaceError('This member already has that position.', 409);
 
     await connection.execute(
@@ -385,41 +392,10 @@ async function updateMembershipApplicationsStatus({ organizationId, actorId, isO
       throw new WorkspaceError('Organization not found or inactive.', 404);
     }
 
-    const [membershipRows] = await connection.execute(
-      `SELECT om.membership_role, om.membership_status, u.account_status
-       FROM organization_members om
-       INNER JOIN users u ON u.id = om.user_id
-       WHERE om.organization_id = ? AND om.user_id = ? FOR UPDATE`,
-      [safeOrganizationId, safeActorId]
-    );
-    const membership = membershipRows[0];
-    if (!membership || membership.membership_status !== 'active' || membership.account_status !== 'active') {
-      throw new WorkspaceError('Active organization membership is required.', 403);
-    }
-    if (membership.membership_role !== 'president') {
-      throw new WorkspaceError('Only the organization President or Governor may change application availability.', 403);
-    }
-
-    if (!await hasOrganizationPermission(connection, {
-      userId: safeActorId,
-      organizationId: safeOrganizationId,
-      permissionKey: 'organization.membership_manage',
-      lock: true,
-    })) {
-      throw new WorkspaceError('Your account does not have permission to manage membership applications.', 403);
-    }
-
-    const [systemAdminRows] = await connection.execute(
-      `SELECT ur.user_id
-       FROM user_roles ur
-       INNER JOIN roles r ON r.id = ur.role_id
-       WHERE ur.user_id = ? AND r.name = 'system_admin'
-       LIMIT 1 FOR UPDATE`,
-      [safeActorId]
-    );
-    if (systemAdminRows.length) {
-      throw new WorkspaceError('System Administrators cannot change organization membership application availability.', 403);
-    }
+    await requireActiveOrganizationMember(connection, safeOrganizationId, safeActorId, {
+      allowSystemAdmin: true,
+    });
+    await requireActorPermission(connection, safeOrganizationId, safeActorId, 'organization.membership_manage');
 
     await connection.execute(
       'UPDATE organizations SET membership_applications_open = ? WHERE id = ?',
@@ -449,7 +425,9 @@ async function reviewApplication({ organizationId, applicationId, actorId, decis
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    await requireActorRole(connection, organizationId, actorId, ['president']);
+    await requireActiveOrganizationMember(connection, organizationId, actorId, {
+      allowSystemAdmin: true,
+    });
     await requireActorPermission(connection, organizationId, actorId, 'organization.membership_manage');
     const [rows] = await connection.execute(
       `SELECT ma.id, ma.user_id, ma.status, o.name AS organization_name
@@ -519,19 +497,20 @@ async function reviewApplication({ organizationId, applicationId, actorId, decis
   }
 }
 
-function canSeeLeadershipDocuments(membershipRole, isSystemAdmin = false) {
-  return isSystemAdmin || LEADERSHIP_ROLES.includes(membershipRole);
+function canSeeLeadershipDocuments(permissions, isSystemAdmin = false) {
+  return isSystemAdmin
+    || (Array.isArray(permissions) && permissions.includes('organization.document_leadership_view'));
 }
 
-async function listDocuments(organizationId, membershipRole, isSystemAdmin = false) {
+async function listDocuments(organizationId, permissions = [], isSystemAdmin = false) {
   const [rows] = await pool.execute(
-    `SELECT d.id, d.category, d.original_filename, d.mime_type, d.file_size, d.visibility, d.description,
+    `SELECT d.id, d.academic_year_id, d.category, d.original_filename, d.mime_type, d.file_size, d.visibility, d.description,
             d.created_at, d.updated_at, CONCAT(u.first_name, ' ', u.last_name) AS uploader_name
      FROM organization_documents d LEFT JOIN users u ON u.id = d.uploaded_by
      WHERE d.organization_id = ? AND d.archived_at IS NULL
        AND (d.visibility = 'organization' OR ? = 1)
      ORDER BY d.updated_at DESC LIMIT 100`,
-    [organizationId, canSeeLeadershipDocuments(membershipRole, isSystemAdmin) ? 1 : 0]
+    [organizationId, canSeeLeadershipDocuments(permissions, isSystemAdmin) ? 1 : 0]
   );
   return rows;
 }
@@ -591,32 +570,22 @@ async function storeDocument({ organizationId, actorId, file, values, ipAddress 
     }
     connection = await pool.getConnection();
     await connection.beginTransaction();
-    const isSystemAdmin = await isActiveSystemAdministrator(connection, actorId);
-    if (isSystemAdmin) {
-      await requireActiveOrganization(connection, organizationId);
-    } else {
-      const [membershipRows] = await connection.execute(
-        `SELECT om.id
-         FROM organization_members om
-         INNER JOIN users u ON u.id = om.user_id
-         INNER JOIN organizations o ON o.id = om.organization_id
-         WHERE om.organization_id = ? AND om.user_id = ?
-           AND om.membership_status = 'active' AND u.account_status = 'active'
-           AND o.organization_status = 'active'
-         FOR UPDATE`,
-        [organizationId, actorId]
-      );
-      if (!membershipRows.length) throw new WorkspaceError('Organization membership is no longer active.', 403);
-    }
+    await requireActiveOrganizationMember(connection, organizationId, actorId, { allowSystemAdmin: true });
     await requireActorPermission(connection, organizationId, actorId, 'organization.document_view');
     await requireActorPermission(connection, organizationId, actorId, 'organization.document_upload');
+    const academicYearId = await getOrganizationYearIdForResource({
+      executor: connection,
+      organizationId,
+      actorId,
+      requestedAcademicYearId: values.academicYearId,
+    });
     await fs.rename(file.path, finalPath);
     const [result] = await connection.execute(
       `INSERT INTO organization_documents
-       (organization_id, uploaded_by, original_filename, stored_filename, mime_type, file_size, visibility, category, description)
-       VALUES (?, ?, ?, ?, ?, ?, 'organization', ?, ?)`,
+       (organization_id, academic_year_id, uploaded_by, original_filename, stored_filename, mime_type, file_size, visibility, category, description)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'organization', ?, ?)`,
       [
-        organizationId, actorId, path.posix.basename(file.originalname.replace(/\\/g, '/')).slice(0, 255), storedFilename,
+        organizationId, academicYearId, actorId, path.posix.basename(file.originalname.replace(/\\/g, '/')).slice(0, 255), storedFilename,
         expectedMimeType, file.size, category,
         typeof values.description === 'string' ? values.description.trim().slice(0, 1000) || null : null,
       ]
@@ -643,14 +612,14 @@ async function storeDocument({ organizationId, actorId, file, values, ipAddress 
   }
 }
 
-async function getDocumentForDownload(organizationId, documentId, membershipRole, isSystemAdmin = false) {
+async function getDocumentForDownload(organizationId, documentId, permissions = [], isSystemAdmin = false) {
   const [rows] = await pool.execute(
     `SELECT id, category, original_filename, stored_filename, mime_type
      FROM organization_documents
      WHERE id = ? AND organization_id = ? AND archived_at IS NULL
        AND (visibility = 'organization' OR ? = 1)
      LIMIT 1`,
-    [documentId, organizationId, canSeeLeadershipDocuments(membershipRole, isSystemAdmin) ? 1 : 0]
+    [documentId, organizationId, canSeeLeadershipDocuments(permissions, isSystemAdmin) ? 1 : 0]
   );
   if (!rows.length) return null;
   const filePath = await resolveStoredDocumentPath(rows[0].stored_filename, rows[0].original_filename);
@@ -684,17 +653,22 @@ async function archiveDocument({ organizationId, documentId, actorId, ipAddress 
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    await requireActorRole(connection, organizationId, actorId, LEADERSHIP_ROLES, {
+    await requireActiveOrganizationMember(connection, organizationId, actorId, {
       allowSystemAdmin: true,
     });
     await requireActorPermission(connection, organizationId, actorId, 'organization.document_view');
     await requireActorPermission(connection, organizationId, actorId, 'organization.document_manage');
     const [rows] = await connection.execute(
-      `SELECT id FROM organization_documents
+      `SELECT id, academic_year_id FROM organization_documents
        WHERE id = ? AND organization_id = ? AND archived_at IS NULL FOR UPDATE`,
       [documentId, organizationId]
     );
     if (!rows.length) throw new WorkspaceError('Document not found.', 404);
+    await assertOrganizationResourceMutationAllowed(connection, {
+      organizationId,
+      academicYearId: rows[0].academic_year_id,
+      actorId,
+    });
     const [eventReferences] = await connection.execute(
       `SELECT event_id FROM event_approved_proposal_documents
        WHERE document_id = ? AND organization_id = ? LIMIT 1 FOR UPDATE`,

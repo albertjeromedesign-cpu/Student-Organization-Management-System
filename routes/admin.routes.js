@@ -6,7 +6,7 @@ const requireUserPermission = require('../middleware/require-user-permission');
 const controller = require('../controllers/admin.controller');
 const brandingController = require('../controllers/organization-branding.controller');
 const organizationDirectoriesController = require('../controllers/admin-organization-directories.controller');
-const organizationPermissionsController = require('../controllers/admin-organization-permissions.controller');
+const memberPermissionsController = require('../controllers/admin-member-permissions.controller');
 
 const router = express.Router();
 
@@ -43,31 +43,36 @@ router.post('/users/:userId/status', canManageUsers, controller.updateUserStatus
 router.post('/users/:userId/college-department', canManageUsers, controller.updateUserCollegeDepartment);
 router.post('/users/:userId/role', canManageUsers, controller.updateUserRole);
 router.post('/users/:userId/permissions', requireUserPermission('system.permission_manage'), controller.updateUserPermissions);
-router.get(
-  '/organization-permissions',
-  requireUserPermission('system.permission_manage'),
-  organizationPermissionsController.showOrganizationPermissions
-);
-router.post(
-  '/organizations/:orgId/permissions',
-  requireUserPermission('system.permission_manage'),
-  organizationPermissionsController.createGrant
-);
-router.post(
-  '/organizations/:orgId/permissions/:grantId/update',
-  requireUserPermission('system.permission_manage'),
-  organizationPermissionsController.updateGrant
-);
-router.post(
-  '/organizations/:orgId/permissions/:grantId/revoke',
-  requireUserPermission('system.permission_manage'),
-  organizationPermissionsController.revokeGrant
-);
 router.post('/users/:userId/memberships', canManageUsers, controller.addUserMembership);
 router.post('/users/:userId/memberships/:membershipId', canManageUsers, controller.updateUserMembership);
 router.post('/users/:userId/memberships/:membershipId/remove', canManageUsers, controller.removeUserMembership);
 
 router.get('/organizations', canManageOrganizations, controller.listOrganizations);
+router.get(
+  '/organizations/:orgId/members',
+  canManageOrganizations,
+  memberPermissionsController.showOrganizationMembers
+);
+router.post(
+  '/organizations/:orgId/members/academic-years',
+  canManageOrganizations,
+  memberPermissionsController.createOrganizationAcademicYear
+);
+router.post(
+  '/organizations/:orgId/members/academic-years/:academicYearId/activate',
+  canManageOrganizations,
+  memberPermissionsController.activateOrganizationAcademicYear
+);
+router.get(
+  '/organizations/:orgId/members/:membershipId/permissions',
+  canManageOrganizations,
+  memberPermissionsController.showMemberPermissions
+);
+router.post(
+  '/organizations/:orgId/members/:membershipId/permissions',
+  canManageOrganizations,
+  memberPermissionsController.saveMemberPermissionChanges
+);
 router.get(
   '/organizations/:orgId/member-account-search',
   canManageOrganizations,

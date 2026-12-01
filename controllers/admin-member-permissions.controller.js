@@ -1,0 +1,181 @@
+const {
+  MemberPermissionError,
+  getMemberPermissionPage,
+  saveMemberPermissions,
+} = require('../services/member-permission.service');
+const directoryService = require('../services/organization-academic-year.service');
+const { PERMISSION_DETAILS } = require('../config/permission-keys');
+
+function setFlash(req, type, message) {
+  req.session.flash = { type, message };
+}
+
+async function showOrganizationMembers(req, res, next) {
+  try {
+    const organizationId = req.params.orgId;
+    const [organizations, academicYears, currentAcademicYear] = await Promise.all([
+      directoryService.listDirectoryOrganizations(),
+      directoryService.listOrganizationDirectoryYears(organizationId),
+      directoryService.getCurrentOrganizationYear(organizationId),
+    ]);
+    const organization = organizations.find(
+      (item) => String(item.id) === String(organizationId)
+    );
+    if (!organization) {
+      return res.status(404).renderPage('pages/404', { pageTitle: 'Organization Not Found' });
+    }
+
+    let selectedAcademicYear = null;
+    const activeAcademicYearCount = academicYears.filter(
+      (year) => Number(year.is_active) === 1
+    ).length;
+    if (req.query.academicYearId !== undefined) {
+      selectedAcademicYear = academicYears.find(
+        (year) => String(year.id) === String(req.query.academicYearId)
+      );
+      if (!selectedAcademicYear) {
+        return res.status(404).renderPage('pages/404', { pageTitle: 'Academic Year Not Found' });
+      }
+    } else {
+      const defaultYear = currentAcademicYear
+        || (activeAcademicYearCount > 1 ? null : academicYears[0] || null);
+      selectedAcademicYear = defaultYear
+        ? academicYears.find((year) => String(year.id) === String(defaultYear.id)) || null
+        : null;
+    }
+
+    const yearData = selectedAcademicYear
+      ? await directoryService.getOrganizationYearAdminData(organizationId, selectedAcademicYear.id)
+      : null;
+    return res.renderPage('admin/organization-members', {
+      pageTitle: `Manage Members | ${organization.name}`,
+      organization: yearData ? yearData.organization : organization,
+      academicYears,
+      academicYear: yearData ? yearData.academicYear : null,
+      activeAcademicYearCount,
+      positions: yearData ? yearData.positions : [],
+      candidates: yearData ? yearData.candidates : [],
+      directoryPath: yearData
+        ? `/admin/organizations/${organizationId}/academic-years/${yearData.academicYear.id}`
+        : null,
+      extraStyles: ['/css/organization.css'],
+      extraScripts: ['/js/organization-year-admin.js'],
+    });
+  } catch (error) {
+    if (error instanceof MemberPermissionError) {
+      if (error.status === 404) return res.status(404).renderPage('pages/404', { pageTitle: 'Organization Not Found' });
+      return next(error);
+    }
+    if (error instanceof directoryService.DirectoryError && error.status === 404) {
+      return res.status(404).renderPage('pages/404', { pageTitle: 'Organization Not Found' });
+    }
+    return next(error);
+  }
+}
+
+async function createOrganizationAcademicYear(req, res, next) {
+  const organizationId = req.params.orgId;
+  const managementPath = `/admin/organizations/${organizationId}/members`;
+  try {
+    const result = await directoryService.createAcademicYear({
+      organizationId,
+      startYear: req.body.startYear,
+      endYear: req.body.endYear,
+      actorId: req.currentUser.id,
+    });
+    setFlash(
+      req,
+      'success',
+      `Academic Year ${result.name} created. Copied ${result.copiedPositionCount} position${result.copiedPositionCount === 1 ? '' : 's'} with no officer assignments.`
+    );
+    return res.redirect(`${managementPath}?academicYearId=${result.id}`);
+  } catch (error) {
+    if (error instanceof directoryService.DirectoryError || error.status) {
+      setFlash(req, 'error', error.message);
+      return res.redirect(managementPath);
+    }
+    return next(error);
+  }
+}
+
+async function activateOrganizationAcademicYear(req, res, next) {
+  const { orgId, academicYearId } = req.params;
+  try {
+    const result = await directoryService.activateOrganizationAcademicYear({
+      organizationId: orgId,
+      academicYearId,
+      actorId: req.currentUser.id,
+      ipAddress: req.ip,
+    });
+    setFlash(
+      req,
+      'success',
+      result.changed
+        ? `Active Academic Year changed to ${result.academicYearName}. Workspace access now follows officers assigned in this year.`
+        : `${result.academicYearName} is already the active Academic Year.`
+    );
+  } catch (error) {
+    if (error instanceof directoryService.DirectoryError || error.status) {
+      setFlash(req, 'error', error.message);
+    } else {
+      return next(error);
+    }
+  }
+  return res.redirect(`/admin/organizations/${orgId}/members?academicYearId=${academicYearId}`);
+}
+
+async function showMemberPermissions(req, res, next) {
+  try {
+    const result = await getMemberPermissionPage(req.params.orgId, req.params.membershipId);
+    return res.renderPage('admin/member-permissions', {
+      pageTitle: `${result.member.full_name} Permissions | ${result.organization.name}`,
+      organization: result.organization,
+      member: result.member,
+      overrides: result.overrides,
+      effectivePermissions: result.effectivePermissions,
+      permissionKeys: result.permissionKeys,
+      permissionDetails: PERMISSION_DETAILS,
+      extraStyles: ['/css/organization.css'],
+    });
+  } catch (error) {
+    if (error instanceof MemberPermissionError) {
+      setFlash(req, 'error', error.message);
+      return res.redirect(`/admin/organizations/${req.params.orgId}/members`);
+    }
+    return next(error);
+  }
+}
+
+async function saveMemberPermissionChanges(req, res, next) {
+  const organizationId = req.params.orgId;
+  try {
+    const enabled = Array.isArray(req.body.permissions)
+      ? req.body.permissions
+      : req.body.permissions
+        ? [req.body.permissions]
+        : [];
+    await saveMemberPermissions({
+      organizationId,
+      membershipId: req.params.membershipId,
+      actorId: req.currentUser.id,
+      enabledPermissionKeys: enabled,
+      ipAddress: req.ip,
+    });
+    setFlash(req, 'success', 'Member permissions saved.');
+  } catch (error) {
+    if (error instanceof MemberPermissionError) {
+      setFlash(req, 'error', error.message);
+    } else {
+      return next(error);
+    }
+  }
+  return res.redirect(`/admin/organizations/${organizationId}/members/${req.params.membershipId}/permissions`);
+}
+
+module.exports = {
+  showOrganizationMembers,
+  createOrganizationAcademicYear,
+  activateOrganizationAcademicYear,
+  showMemberPermissions,
+  saveMemberPermissionChanges,
+};

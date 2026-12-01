@@ -3,6 +3,8 @@ const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publi
 const { isRegistrationRequired } = require('../utils/event-registration-policy');
 const { logAuditEvent } = require('./audit.service');
 const { createNotification } = require('./notification.service');
+const { getCurrentOrganizationYearAssignment } = require('./organization-academic-year.service');
+const { hasOrganizationPermission } = require('./organization-authorization-policy');
 
 class RegistrationError extends Error {
   constructor(message, statusCode = 400) {
@@ -18,26 +20,22 @@ async function notifyEventManagers(connection, event, actorId, type, title, mess
      FROM organization_members om
      INNER JOIN users u ON u.id = om.user_id
      WHERE om.organization_id = ? AND om.membership_status = 'active'
-       AND om.membership_role IN ('officer', 'president', 'adviser')
-       AND u.account_status = 'active' AND u.id <> ?
-       AND EXISTS (
-         SELECT 1 FROM organization_permission_grants allow_grant
-         WHERE allow_grant.organization_id = om.organization_id
-           AND allow_grant.permission_key = 'organization.event_view'
-           AND allow_grant.effect = 'allow'
-           AND (allow_grant.expires_at IS NULL OR allow_grant.expires_at > CURRENT_TIMESTAMP)
-       )
-       AND NOT EXISTS (
-         SELECT 1 FROM organization_permission_grants deny_grant
-         WHERE deny_grant.organization_id = om.organization_id
-           AND deny_grant.permission_key = 'organization.event_view'
-           AND deny_grant.effect = 'deny'
-           AND (deny_grant.expires_at IS NULL OR deny_grant.expires_at > CURRENT_TIMESTAMP)
-       )`,
+       AND u.account_status = 'active' AND u.id <> ?`,
     [event.organization_id, actorId]
   );
 
   for (const manager of managers) {
+    const assignment = await getCurrentOrganizationYearAssignment(
+      event.organization_id,
+      manager.id,
+      connection
+    );
+    if (!assignment) continue;
+    if (!await hasOrganizationPermission(connection, {
+      userId: manager.id,
+      organizationId: event.organization_id,
+      permissionKey: 'organization.event_view',
+    })) continue;
     await createNotification({
       userId: manager.id,
       type,

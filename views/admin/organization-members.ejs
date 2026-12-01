@@ -1,0 +1,210 @@
+<div class="page-admin-organization-members">
+  <% const markedActiveYearCount = typeof activeAcademicYearCount === 'undefined'
+    ? academicYears.filter(function(year) { return Number(year.is_active) === 1; }).length
+    : Number(activeAcademicYearCount); %>
+  <a class="organization-year-admin__back-link" href="/admin/organizations/<%= organization.id %>">← Back to Organization Overview</a>
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow">System Administrator</p>
+      <h1 class="page-title">Manage Members</h1>
+      <p class="organization-year-admin__organization-name"><%= organization.name %></p>
+    </div>
+  </header>
+
+  <div class="organization-year-admin__member-year-toolbar">
+    <nav class="organization-year-admin__year-tabs" aria-label="Academic Years">
+      <div role="tablist" aria-label="Select academic year">
+        <% academicYears.forEach(function(year) { %>
+          <a role="tab"
+             class="organization-year-admin__year-tab<%= academicYear && String(academicYear.id) === String(year.id) ? ' is-active' : '' %>"
+             href="/admin/organizations/<%= organization.id %>/members?academicYearId=<%= year.id %>"
+             aria-selected="<%= academicYear && String(academicYear.id) === String(year.id) ? 'true' : 'false' %>">
+            <%= year.name %>
+            <% if (Number(year.is_active) === 1) { %>
+              <span class="organization-year-admin__active-year-badge" aria-label="Active Academic Year">ACTIVE</span>
+            <% } %>
+          </a>
+        <% }); %>
+      </div>
+    </nav>
+
+    <details class="organization-year-admin__create-year">
+      <summary class="button button--primary">+ Create AY</summary>
+      <form class="organization-year-admin__create-year-form" method="POST" action="/admin/organizations/<%= organization.id %>/members/academic-years">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="inline-form-grid">
+          <label class="field">
+            <span>Starting Year</span>
+            <input type="number" name="startYear" min="1900" max="2200" step="1" required>
+          </label>
+          <label class="field">
+            <span>Ending Year</span>
+            <input type="number" name="endYear" min="1901" max="2201" step="1" required>
+          </label>
+        </div>
+        <button class="button button--primary" type="submit">Create AY</button>
+      </form>
+    </details>
+  </div>
+
+  <% if (markedActiveYearCount > 1) { %>
+    <p class="organization-year-admin__active-year-warning" role="alert">
+      Multiple Academic Years are marked active. Select the intended year tab, then set it as the only active year. No year has been chosen automatically.
+    </p>
+  <% } %>
+  <div class="organization-year-admin__active-year-controls">
+    <p class="organization-year-admin__selected-year">
+      Selected Academic Year: <strong><%= academicYear ? academicYear.name : (academicYears.length ? 'Select a year tab' : 'None created') %></strong>
+    </p>
+    <% if (academicYear && (Number(academicYear.is_active) !== 1 || markedActiveYearCount !== 1)) { %>
+      <form method="POST" action="/admin/organizations/<%= organization.id %>/members/academic-years/<%= academicYear.id %>/activate">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button class="button button--primary button--small" type="submit"
+          data-confirm-context="Activate Academic Year"
+          data-confirm-title="Set <%= academicYear.name %> as active?"
+          data-confirm-message="Activating <%= academicYear.name %> for <%= organization.name %> will make it the only active Academic Year. Workspace access eligibility will transfer to officers assigned in this year; officers assigned only to other years will lose access."
+          data-confirm-label="Set as Active">
+          Set as Active
+        </button>
+      </form>
+    <% } %>
+  </div>
+
+  <div class="table-scroll organization-year-admin__member-positions">
+    <table class="data-table organization-year-admin__positions-table">
+      <thead>
+        <tr><th scope="col">POSITION</th><th scope="col">ASSIGNED OFFICER</th><th scope="col">ACTIONS</th></tr>
+      </thead>
+      <tbody data-position-list
+             data-csrf-token="<%= csrfToken %>"
+             data-empty-message="No positions have been configured for this academic year."
+             data-empty-colspan="3">
+        <% positions.forEach(function(position) { %>
+          <tr data-position-row data-position-id="<%= position.id %>">
+            <td>
+              <strong><%= position.title %></strong>
+              <% if (Number(position.is_active) !== 1) { %><span class="pill">Archived</span><% } %>
+            </td>
+            <td>
+              <% if (position.assignment_id) { %>
+                <% const assignedName = [position.assigned_first_name, position.assigned_middle_name, position.assigned_last_name].filter(Boolean).join(' '); %>
+                <strong><%= assignedName %></strong>
+              <% } else { %>
+                <span class="muted-text">Unassigned</span>
+              <% } %>
+            </td>
+            <td>
+              <div class="organization-year-admin__member-row-actions">
+                <button class="button button--secondary button--small" type="button" data-open-position-dialog="position-edit-<%= position.id %>" aria-haspopup="dialog">
+                  Edit Position
+                </button>
+                <% if (Number(position.is_active) === 1 && (candidates.length || position.assignment_id)) { %>
+                  <button class="button button--secondary button--small" type="button" data-open-officer-dialog="officer-assignment-<%= position.id %>" aria-haspopup="dialog">
+                    Change Officer
+                  </button>
+                <% } else { %>
+                  <button class="button button--secondary button--small" type="button" disabled title="<%= Number(position.is_active) === 1 ? 'No eligible organization members are available to assign.' : 'Archived positions cannot be reassigned.' %>">
+                    Change Officer
+                  </button>
+                <% } %>
+                <% if (position.assigned_membership_id) { %>
+                  <a class="button button--secondary button--small" href="/admin/organizations/<%= organization.id %>/members/<%= position.assigned_membership_id %>/permissions">
+                    Manage Permission
+                  </a>
+                <% } else { %>
+                  <button class="button button--secondary button--small" type="button" disabled title="Assign an active organization member before managing permissions.">
+                    Manage Permission
+                  </button>
+                <% } %>
+              </div>
+              <dialog id="position-edit-<%= position.id %>" class="organization-year-admin__position-dialog" aria-labelledby="position-edit-title-<%= position.id %>">
+                <form class="organization-year-admin__position-edit-form" method="POST" action="<%= directoryPath %>/positions/<%= position.id %>">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <input type="hidden" name="returnTo" value="members">
+                  <h2 id="position-edit-title-<%= position.id %>" class="card-title">Edit Position</h2>
+                  <label class="field">
+                    <span>Position name</span>
+                    <input type="text" name="title" maxlength="100" value="<%= position.title %>" required>
+                  </label>
+                  <div class="organization-year-admin__position-dialog-actions">
+                    <button class="button button--primary button--small" type="submit">Save</button>
+                    <button class="button button--secondary button--small" type="button" data-close-position-dialog>Cancel</button>
+                  </div>
+                </form>
+              </dialog>
+              <% if (Number(position.is_active) === 1 && (candidates.length || position.assignment_id)) { %>
+                <dialog id="officer-assignment-<%= position.id %>" class="organization-year-admin__officer-dialog" aria-labelledby="officer-assignment-title-<%= position.id %>">
+                  <form class="organization-year-admin__assignment-form" method="POST" action="<%= directoryPath %>/members<%= position.assignment_id ? '/' + position.assignment_id : '' %>" data-position-assignment>
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <input type="hidden" name="returnTo" value="members">
+                    <input type="hidden" name="positionId" value="<%= position.id %>">
+                    <h2 id="officer-assignment-title-<%= position.id %>" class="card-title"><%= position.assignment_id ? 'Change Officer' : 'Assign Officer' %></h2>
+                    <p class="muted-text"><%= position.title %> · <%= organization.name %></p>
+                    <div class="field organization-year-admin__member-picker" data-member-picker>
+                      <label for="position-assignee-<%= position.id %>">Officer</label>
+                      <input id="position-assignee-<%= position.id %>" type="text" autocomplete="off" placeholder="Type a member name" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="position-assignee-options-<%= position.id %>" data-assignee-search value="<%= position.assignment_id ? [position.assigned_first_name, position.assigned_middle_name, position.assigned_last_name].filter(Boolean).join(' ') : '' %>">
+                      <input type="hidden" name="userId" value="<%= position.assigned_user_id || '' %>" data-assignee-id>
+                      <div id="position-assignee-options-<%= position.id %>" class="organization-year-admin__member-suggestions" role="listbox" aria-label="Matching organization members" hidden>
+                        <% candidates.forEach(function(candidate) { %>
+                          <% const candidateName = [candidate.first_name, candidate.middle_name, candidate.last_name].filter(Boolean).join(' '); %>
+                          <div id="position-assignee-option-<%= position.id %>-<%= candidate.id %>" class="organization-year-admin__member-suggestion" role="option" aria-selected="false" tabindex="-1" data-member-option data-user-id="<%= candidate.id %>" data-user-name="<%= candidateName %>"><%= candidateName %></div>
+                        <% }); %>
+                        <div class="organization-year-admin__member-no-results" role="status" data-member-no-results hidden>No members found</div>
+                      </div>
+                      <span class="sr-only" data-assignee-feedback aria-live="polite"></span>
+                    </div>
+                    <div class="organization-year-admin__officer-dialog-actions">
+                      <button class="button button--primary" type="submit"><%= position.assignment_id ? 'Save Officer' : 'Assign Officer' %></button>
+                      <button class="button button--secondary" type="button" data-close-officer-dialog>Cancel</button>
+                    </div>
+                  </form>
+                  <% if (position.assignment_id) { %>
+                    <form class="organization-year-admin__unassign-form" method="POST" action="<%= directoryPath %>/members/<%= position.assignment_id %>">
+                      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                      <input type="hidden" name="returnTo" value="members">
+                      <input type="hidden" name="userId" value="<%= position.assigned_user_id %>">
+                      <input type="hidden" name="positionId" value="">
+                      <button class="button button--danger button--small" type="submit" data-confirm-context="Unassign officer" data-confirm-title="Unassign this officer?" data-confirm-message="This will preserve the member's organization-year record but remove them from this position." data-confirm-label="Unassign Officer" data-confirm-variant="danger">Unassign Officer</button>
+                    </form>
+                  <% } %>
+                </dialog>
+              <% } %>
+            </td>
+          </tr>
+        <% }); %>
+        <% if (!positions.length) { %>
+          <tr data-position-empty-row><td colspan="3" class="empty-cell"><%= academicYear
+            ? 'No positions have been configured for this academic year.'
+            : (academicYears.length ? 'Select an academic year tab to manage its positions and officers.' : 'Create an academic year to manage positions and officers.') %></td></tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <p class="organization-year-admin__reorder-status" role="status" aria-live="polite" data-position-reorder-status hidden></p>
+
+  <% if (academicYear) { %>
+    <button class="button button--primary organization-year-admin__add-position-trigger" type="button"
+      data-open-add-position-dialog="add-position-dialog" aria-haspopup="dialog">
+      + Add Position
+    </button>
+    <dialog id="add-position-dialog" class="organization-year-admin__add-position-dialog" aria-labelledby="add-position-dialog-title">
+      <form class="organization-year-admin__add-position-form" method="POST" action="<%= directoryPath %>/positions" data-add-position-form>
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="returnTo" value="members">
+        <button class="organization-year-admin__add-position-close" type="button"
+          aria-label="Close Add New Position dialog" data-close-add-position-dialog>×</button>
+        <h2 id="add-position-dialog-title" class="card-title">Add New Position</h2>
+        <label class="field">
+          <span>Position Name</span>
+          <input type="text" name="title" maxlength="100" required>
+        </label>
+        <div class="organization-year-admin__add-position-actions">
+          <button class="button button--secondary" type="button" data-cancel-add-position>Cancel</button>
+          <button class="button button--primary" type="submit" data-save-add-position>Save Position</button>
+        </div>
+      </form>
+    </dialog>
+  <% } else { %>
+    <button class="button button--primary" type="button" disabled>+ Add Position</button>
+  <% } %>
+</div>

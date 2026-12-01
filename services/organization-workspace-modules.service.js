@@ -10,6 +10,9 @@ const {
   isActiveSystemAdministrator,
 } = require('./organization-authorization-policy');
 const { resolveStoredDocumentPath } = require('../utils/document-files');
+const {
+  getOrganizationYearIdForResource,
+} = require('./organization-resource-year.service');
 
 const MINUTES_MANAGE = 'organization.minutes_manage';
 const MINUTES_VIEW = 'organization.minutes_view';
@@ -76,6 +79,7 @@ function validateMeetingMinutesUpload(input = {}) {
   const values = {
     title: typeof input.title === 'string' ? input.title.trim() : '',
     meetingDate: typeof input.meetingDate === 'string' ? input.meetingDate.trim() : '',
+    academicYearId: input.academicYearId,
   };
   const errors = {};
   if (!values.title) errors.title = 'Meeting title is required.';
@@ -101,7 +105,7 @@ async function removeMeetingMinutesFile(filePath) {
 async function listMeetingMinutes(organizationId, actorId) {
   await requireMeetingMinutesAccess(pool, organizationId, actorId, 'view');
   const [rows] = await pool.execute(
-    `SELECT m.id, m.title, m.meeting_date, m.document_path, m.original_filename,
+    `SELECT m.id, m.academic_year_id, m.title, m.meeting_date, m.document_path, m.original_filename,
             m.created_at, m.updated_at, CONCAT(u.first_name, ' ', u.last_name) AS creator_name
      FROM organization_meeting_minutes m
      LEFT JOIN users u ON u.id = m.created_by
@@ -116,7 +120,7 @@ async function listMeetingMinutes(organizationId, actorId) {
 async function getMeetingMinutes(organizationId, actorId, minutesId) {
   await requireMeetingMinutesAccess(pool, organizationId, actorId, 'view');
   const [rows] = await pool.execute(
-    `SELECT m.id, m.organization_id, m.title, m.meeting_date, m.content,
+    `SELECT m.id, m.organization_id, m.academic_year_id, m.title, m.meeting_date, m.content,
             m.document_path, m.original_filename, m.mime_type, m.file_size,
             m.created_at, m.updated_at,
             CONCAT(u.first_name, ' ', u.last_name) AS creator_name
@@ -172,12 +176,18 @@ async function createMeetingMinutes({ organizationId, actorId, input, file, ipAd
     connection = await pool.getConnection();
     await connection.beginTransaction();
     await requireMeetingMinutesAccess(connection, organizationId, actorId, 'manage', true);
+    const academicYearId = await getOrganizationYearIdForResource({
+      executor: connection,
+      organizationId,
+      actorId,
+      requestedAcademicYearId: input.academicYearId,
+    });
     await fs.rename(file.path, finalPath);
     const [result] = await connection.execute(
       `INSERT INTO organization_meeting_minutes
-       (organization_id, created_by, title, meeting_date, content, document_path, original_filename, mime_type, file_size)
-       VALUES (?, ?, ?, ?, '', ?, ?, ?, ?)`,
-      [organizationId, actorId, validation.values.title, validation.values.meetingDate,
+       (organization_id, academic_year_id, created_by, title, meeting_date, content, document_path, original_filename, mime_type, file_size)
+       VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?)`,
+      [organizationId, academicYearId, actorId, validation.values.title, validation.values.meetingDate,
         storedFilename, originalFilename, mimeType, file.size]
     );
     await logAuditEvent({

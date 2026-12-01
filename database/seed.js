@@ -22,44 +22,16 @@ const DISALLOWED_PROD_PASSWORDS = new Set([
 
 const DEMO_ACCOUNT_PASSWORD = "OrbitDemo#2026!";
 const COLLEGE_COUNCIL_POSITIONS = Object.freeze([
-  { key: "governor", title: "Governor", membershipRole: "president" },
-  { key: "vice_governor", title: "Vice Governor", membershipRole: "officer" },
-  {
-    key: "executive_secretary",
-    title: "Executive Secretary",
-    membershipRole: "officer",
-  },
-  {
-    key: "deputy_secretary",
-    title: "Deputy Secretary",
-    membershipRole: "officer",
-  },
-  {
-    key: "chief_finance_officer",
-    title: "Chief Finance Officer",
-    membershipRole: "officer",
-  },
-  {
-    key: "deputy_finance_officer",
-    title: "Deputy Finance Officer",
-    membershipRole: "officer",
-  },
-  { key: "auditor", title: "Auditor", membershipRole: "member" },
-  {
-    key: "business_manager",
-    title: "Business Manager",
-    membershipRole: "officer",
-  },
-  {
-    key: "public_relations_officer",
-    title: "Public Relations Officer",
-    membershipRole: "officer",
-  },
-  {
-    key: "chief_ethical_standards_officer",
-    title: "Chief Ethical Standards Officer",
-    membershipRole: "member",
-  },
+  { key: "governor", title: "Governor" },
+  { key: "vice_governor", title: "Vice Governor" },
+  { key: "executive_secretary", title: "Executive Secretary" },
+  { key: "deputy_secretary", title: "Deputy Secretary" },
+  { key: "chief_finance_officer", title: "Chief Finance Officer" },
+  { key: "deputy_finance_officer", title: "Deputy Finance Officer" },
+  { key: "auditor", title: "Auditor" },
+  { key: "business_manager", title: "Business Manager" },
+  { key: "public_relations_officer", title: "Public Relations Officer" },
+  { key: "chief_ethical_standards_officer", title: "Chief Ethical Standards Officer" },
 ]);
 const COLLEGE_COUNCIL_DEMO_ORGANIZATIONS = Object.freeze([
   { name: "College of Arts and Sciences – College Student Council" },
@@ -75,70 +47,60 @@ const SSC_DEMO_ACCOUNTS = [
     lastName: "SSC President",
     email: "ssc.president@my.cspc.edu.ph",
     position: "SSC President",
-    membershipRole: "president",
   },
   {
     firstName: "Demo",
     lastName: "VP for Internal Affairs",
     email: "ssc.vp.internal@my.cspc.edu.ph",
     position: "Vice President for Internal Affairs",
-    membershipRole: "officer",
   },
   {
     firstName: "Demo",
     lastName: "VP for External Affairs",
     email: "ssc.vp.external@my.cspc.edu.ph",
     position: "Vice President for External Affairs",
-    membershipRole: "officer",
   },
   {
     firstName: "Demo",
     lastName: "Executive Secretary",
     email: "ssc.secretary@my.cspc.edu.ph",
     position: "Executive Secretary",
-    membershipRole: "officer",
   },
   {
     firstName: "Demo",
     lastName: "Chief Finance Officer",
     email: "ssc.finance@my.cspc.edu.ph",
     position: "Chief Finance Officer",
-    membershipRole: "officer",
   },
   {
     firstName: "Demo",
     lastName: "Deputy Finance Officer",
     email: "ssc.deputy.finance@my.cspc.edu.ph",
     position: "Deputy Finance Officer",
-    membershipRole: "officer",
   },
   {
     firstName: "Demo",
     lastName: "Audit Commissioner",
     email: "ssc.audit@my.cspc.edu.ph",
     position: "Audit Commissioner",
-    membershipRole: "member",
   },
   {
     firstName: "Demo",
     lastName: "Business Manager",
     email: "ssc.business@my.cspc.edu.ph",
     position: "Business Manager",
-    membershipRole: "officer",
   },
   {
     firstName: "Demo",
     lastName: "Public Relations Officer",
     email: "ssc.pro@my.cspc.edu.ph",
     position: "Public Relations Officer",
-    membershipRole: "officer",
   },
   {
     firstName: "Demo",
     lastName: "Chief Ethical Standards Officer",
     email: "ssc.ethics@my.cspc.edu.ph",
     position: "Chief Ethical Standards Officer",
-    membershipRole: "member",
   },
 ];
 
@@ -186,7 +148,6 @@ function getOrganizationDemoAccounts(organizationNames = DEMO_ACCOUNT_ORGANIZATI
         username,
         organizationName: organization.name,
         position: position.title,
-        membershipRole: position.membershipRole,
         isCollegeDepartmentOrganization: true,
         sortOrder: index + 1,
       });
@@ -439,7 +400,7 @@ async function seedOrganizationDemoAccount({
   let changed = false;
   if (user) {
     const [memberships] = await connection.execute(
-      `SELECT id, organization_id, membership_role, position_title, membership_status
+      `SELECT id, organization_id, position_title, membership_status
        FROM organization_members
        WHERE user_id = ?
        FOR UPDATE`,
@@ -537,7 +498,7 @@ async function seedOrganizationDemoAccount({
   }
 
   const [membershipRows] = await connection.execute(
-    `SELECT id, membership_role, position_title, membership_status
+    `SELECT id, position_title, membership_status
      FROM organization_members
      WHERE organization_id = ? AND user_id = ?
      FOR UPDATE`,
@@ -551,15 +512,14 @@ async function seedOrganizationDemoAccount({
   if (membershipRows.length) {
     const membership = membershipRows[0];
     if (
-      membership.membership_role !== account.membershipRole ||
       membership.position_title !== account.position ||
       membership.membership_status !== "active"
     ) {
       await connection.execute(
         `UPDATE organization_members
-         SET membership_role = ?, position_title = ?, membership_status = 'active'
+         SET position_title = ?, membership_status = 'active'
          WHERE id = ?`,
-        [account.membershipRole, account.position, membership.id],
+        [account.position, membership.id],
       );
       changed = true;
     }
@@ -567,8 +527,8 @@ async function seedOrganizationDemoAccount({
     await connection.execute(
       `INSERT INTO organization_members
          (organization_id, user_id, membership_role, position_title, membership_status, joined_at)
-       VALUES (?, ?, ?, ?, 'active', CURRENT_TIMESTAMP)`,
-      [organizationId, userId, account.membershipRole, account.position],
+       VALUES (?, ?, 'member', ?, 'active', CURRENT_TIMESTAMP)`,
+      [organizationId, userId, account.position],
     );
     changed = true;
   }

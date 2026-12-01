@@ -168,6 +168,7 @@ test('calendar context preserves the current page query while changing month and
     query: { workspaceMonth: '2026-03', workspaceDate: '2026-03-16' },
     currentOrganization: { id: 7, name: 'College Council' },
     currentMembership: { membership_role: 'member' },
+    currentOrganizationPermissions: ['organization.event_view'],
     currentUser: { id: 55, permissions: ['organization.event_view'] },
   };
   const res = { locals: {} };
@@ -202,6 +203,7 @@ test('workspace context loads on modules and skips event queries for users witho
     query: {},
     currentOrganization: { id: 7, name: 'College Council' },
     currentMembership: { membership_role: 'member' },
+    currentOrganizationPermissions: ['organization.event_view'],
     currentUser: { id: 55, permissions: ['organization.event_view'] },
   }, moduleRes, () => {});
 
@@ -217,6 +219,7 @@ test('workspace context loads on modules and skips event queries for users witho
     query: {},
     currentOrganization: { id: 7, name: 'College Council' },
     currentMembership: { membership_role: 'member' },
+    currentOrganizationPermissions: [],
     currentUser: { id: 55, permissions: [] },
   }, res, () => {});
 

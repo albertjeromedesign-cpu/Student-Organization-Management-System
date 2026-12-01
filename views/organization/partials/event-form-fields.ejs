@@ -21,6 +21,17 @@
     </select>
     <% if (errors.category) { %><span class="form-error"><%= errors.category %></span><% } %>
   </div>
+  <% if (!event && locals.isSystemAdmin) { %>
+    <div class="workspace-field">
+      <label for="<%= eventFieldId('academic-year') %>">Academic year</label>
+      <select id="<%= eventFieldId('academic-year') %>" name="academicYearId" required>
+        <option value="">Choose an academic year</option>
+        <% (locals.academicYears || []).forEach(function(year) { %>
+          <option value="<%= year.id %>" <%= String(values.academicYearId || '') === String(year.id) || (!values.academicYearId && Number(year.is_active) === 1) ? 'selected' : '' %>><%= year.name %><%= Number(year.is_active) === 1 ? ' (Active)' : '' %></option>
+        <% }) %>
+      </select>
+    </div>
+  <% } %>
   <div class="workspace-field">
     <label for="<%= eventFieldId('location') %>">Location</label>
     <input id="<%= eventFieldId('location') %>" name="proposedLocation" maxlength="255" value="<%= values.proposedLocation || '' %>">

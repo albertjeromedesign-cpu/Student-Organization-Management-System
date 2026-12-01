@@ -11,7 +11,6 @@ const {
   WorkspaceError,
 } = require('../services/organization-workspace.service');
 const directoryService = require('../services/organization-academic-year.service');
-const { isPublicRelationsOfficer } = require('../services/organization-branding.service');
 const { getEffectiveOrganizationPermissions } = require('../services/organization-authorization-policy');
 const { pool } = require('../config/database');
 const { sendDocumentFile } = require('../utils/document-files');
@@ -79,7 +78,10 @@ async function showOrganizationDetail(req, res, next) {
       && organization.user_membership_status === 'active'
       ? await getEffectiveOrganizationPermissions(pool, req.currentUser.id, organization.id)
       : [];
-
+    const currentYearAssignment = req.currentUser
+      && organization.user_membership_status === 'active'
+      ? await directoryService.getCurrentOrganizationYearAssignment(organization.id, req.currentUser.id)
+      : null;
     res.renderPage('student/organization-detail', {
       pageTitle: `${organization.name}`,
       activeNav: 'organizations',
@@ -93,7 +95,7 @@ async function showOrganizationDetail(req, res, next) {
       documents,
       canManageBranding: organization.user_membership_status === 'active' &&
         organizationPermissions.includes('organization.branding_manage') &&
-        isPublicRelationsOfficer(organization.user_position_title),
+        Boolean(currentYearAssignment),
       brandingAction: `/organizations/${organization.id}/branding`,
       brandingReturnTo: `/student/organizations/${organization.id}`,
     });

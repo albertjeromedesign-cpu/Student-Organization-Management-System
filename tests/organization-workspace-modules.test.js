@@ -44,6 +44,7 @@ function organizationGrantRows(permissionKeys, params = []) {
 
 const sourceMinutes = {
   id: 31,
+  academic_year_id: 2026,
   title: 'Monthly meeting',
   meeting_date: new Date('2026-06-15T00:00:00Z'),
   content: 'Initial record',
@@ -69,6 +70,21 @@ function mockConnection(t, {
     execute: async (sql, params = []) => {
       calls.push({ sql, params });
       if (sql.includes("r.name = 'system_admin'")) return [systemAdmin ? [{ 1: 1 }] : []];
+      if (sql.includes('FROM organization_year_catalog oy')) {
+        return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027, is_active: 1 }]];
+      }
+      if (sql.includes('FROM organization_year_members m')) {
+        return [allowAccess ? [{
+          id: 1,
+          position_id: positionTitle ? 3 : null,
+          position_title: positionTitle,
+          membership_role: membershipRole,
+          position_is_active: 1,
+        }] : []];
+      }
+      if (sql.includes('FROM organization_year_catalog')) {
+        return [[{ academic_year_id: params[1] }]];
+      }
       if (sql.includes('FROM organizations') && sql.includes("organization_status = 'active'")) {
         return [[{ id: 7 }]];
       }
@@ -270,11 +286,11 @@ test('an organization officer uploads official minutes with file metadata and au
   const insert = calls.find(({ sql }) => sql.startsWith('INSERT INTO organization_meeting_minutes'));
   const audit = calls.find(({ sql }) => sql.includes('INSERT INTO audit_logs'));
   assert.equal(id, 99);
-  assert.deepEqual(insert.params.slice(0, 4), [7, 54, 'Monthly meeting', '2026-06-15']);
-  storedDocumentPath = insert.params[4];
-  assert.equal(insert.params[5], 'official-minutes.pdf');
-  assert.equal(insert.params[6], 'application/pdf');
-  assert.equal(insert.params[7], pdfContent.length);
+  assert.deepEqual(insert.params.slice(0, 5), [7, 2026, 54, 'Monthly meeting', '2026-06-15']);
+  storedDocumentPath = insert.params[5];
+  assert.equal(insert.params[6], 'official-minutes.pdf');
+  assert.equal(insert.params[7], 'application/pdf');
+  assert.equal(insert.params[8], pdfContent.length);
   assert.match(insert.sql, /document_path, original_filename, mime_type, file_size/);
   assert.equal(JSON.parse(audit.params[4]).organizationId, 7);
   assert.deepEqual(steps, ['begin', 'commit', 'release']);
@@ -321,7 +337,7 @@ test('active organization members with both permissions can upload minutes regar
     });
     const insert = calls.find(({ sql }) => sql.startsWith('INSERT INTO organization_meeting_minutes'));
     assert.ok(insert, `${membership.positionTitle || membership.membershipRole} should persist the meeting record`);
-    storedPaths.push(insert.params[4]);
+    storedPaths.push(insert.params[5]);
   }
 });
 
@@ -487,7 +503,7 @@ test('System Admin can view and upload minutes from historical meetings without 
   const id = await createMeetingMinutes({
     organizationId: 7,
     actorId: 54,
-    input: { title: 'Archived meeting', meetingDate: '2023-02-15' },
+    input: { title: 'Archived meeting', meetingDate: '2023-02-15', academicYearId: '2023' },
     file: {
       path: sourcePath,
       originalname: 'archived-minutes.pdf',
@@ -497,8 +513,8 @@ test('System Admin can view and upload minutes from historical meetings without 
   });
   const insert = calls.find(({ sql }) => sql.startsWith('INSERT INTO organization_meeting_minutes'));
   assert.equal(id, 99);
-  assert.equal(insert.params[3], '2023-02-15');
-  storedDocumentPath = insert.params[4];
+  assert.equal(insert.params[4], '2023-02-15');
+  storedDocumentPath = insert.params[5];
   assert.equal(calls.some(({ sql }) => sql.includes('FROM organization_members om')), false);
   assert.deepEqual(steps, ['begin', 'commit', 'release']);
 });

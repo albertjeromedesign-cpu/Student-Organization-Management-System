@@ -2,6 +2,8 @@ const { pool } = require('../config/database');
 const { logAuditEvent } = require('./audit.service');
 const { createNotification } = require('./notification.service');
 const { listCollegeDepartments } = require('./college-department.service');
+const { getCurrentOrganizationYearAssignment } = require('./organization-academic-year.service');
+const { hasOrganizationPermission } = require('./organization-authorization-policy');
 
 class ApplicationError extends Error {
   constructor(message, statusCode = 400) {
@@ -9,6 +11,33 @@ class ApplicationError extends Error {
     this.name = 'ApplicationError';
     this.statusCode = statusCode;
   }
+}
+
+async function getApplicationReviewers(connection, organizationId, excludedUserId) {
+  const [reviewerRows] = await connection.execute(
+    `SELECT DISTINCT u.id
+     FROM organization_members om
+     INNER JOIN users u ON u.id = om.user_id
+     WHERE om.organization_id = ? AND om.membership_status = 'active'
+       AND u.account_status = 'active' AND u.id <> ?`,
+    [organizationId, excludedUserId]
+  );
+  const reviewers = [];
+  for (const reviewer of reviewerRows) {
+    const assignment = await getCurrentOrganizationYearAssignment(
+      organizationId,
+      reviewer.id,
+      connection
+    );
+    if (!assignment) continue;
+    if (!await hasOrganizationPermission(connection, {
+      userId: reviewer.id,
+      organizationId,
+      permissionKey: 'organization.membership_manage',
+    })) continue;
+    reviewers.push(reviewer);
+  }
+  return reviewers;
 }
 
 /**
@@ -89,7 +118,7 @@ async function submitApplication(orgId, userId, message = '', { ipAddress = null
 
     // 2. Check if the user is already an active member
     const [memberRows] = await connection.execute(
-      'SELECT id, membership_status, membership_role FROM organization_members WHERE organization_id = ? AND user_id = ? FOR UPDATE',
+      'SELECT id, membership_status FROM organization_members WHERE organization_id = ? AND user_id = ? FOR UPDATE',
       [safeOrgId, userId]
     );
 
@@ -117,30 +146,7 @@ async function submitApplication(orgId, userId, message = '', { ipAddress = null
 
     const applicationId = insertResult.insertId;
 
-    const [reviewers] = await connection.execute(
-      `SELECT DISTINCT u.id
-       FROM organization_members om
-       INNER JOIN users u ON u.id = om.user_id
-       WHERE om.organization_id = ? AND om.membership_role = 'president'
-         AND om.membership_status = 'active' AND u.account_status = 'active'
-        AND u.id <> ?
-        AND EXISTS (
-          SELECT 1 FROM organization_permission_grants allow_grant
-          WHERE allow_grant.organization_id = om.organization_id
-            AND allow_grant.permission_key = 'organization.membership_manage'
-            AND allow_grant.effect = 'allow'
-            AND (allow_grant.expires_at IS NULL OR allow_grant.expires_at > CURRENT_TIMESTAMP)
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM organization_permission_grants deny_grant
-          WHERE deny_grant.organization_id = om.organization_id
-            AND deny_grant.permission_key = 'organization.membership_manage'
-            AND deny_grant.effect = 'deny'
-            AND (deny_grant.expires_at IS NULL OR deny_grant.expires_at > CURRENT_TIMESTAMP)
-        )`,
-      [safeOrgId, userId]
-    );
-
+    const reviewers = await getApplicationReviewers(connection, safeOrgId, userId);
     // 5. Log audit event
     await logAuditEvent({
       actorUserId: userId,
@@ -223,29 +229,7 @@ async function withdrawApplication(orgId, userId, { ipAddress = null } = {}) {
 
     const app = appRows[0];
 
-    const [reviewers] = await connection.execute(
-      `SELECT DISTINCT u.id
-       FROM organization_members om
-       INNER JOIN users u ON u.id = om.user_id
-       WHERE om.organization_id = ? AND om.membership_role = 'president'
-         AND om.membership_status = 'active' AND u.account_status = 'active'
-        AND u.id <> ?
-        AND EXISTS (
-          SELECT 1 FROM organization_permission_grants allow_grant
-          WHERE allow_grant.organization_id = om.organization_id
-            AND allow_grant.permission_key = 'organization.membership_manage'
-            AND allow_grant.effect = 'allow'
-            AND (allow_grant.expires_at IS NULL OR allow_grant.expires_at > CURRENT_TIMESTAMP)
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM organization_permission_grants deny_grant
-          WHERE deny_grant.organization_id = om.organization_id
-            AND deny_grant.permission_key = 'organization.membership_manage'
-            AND deny_grant.effect = 'deny'
-            AND (deny_grant.expires_at IS NULL OR deny_grant.expires_at > CURRENT_TIMESTAMP)
-        )`,
-      [safeOrgId, userId]
-    );
+    const reviewers = await getApplicationReviewers(connection, safeOrgId, userId);
 
     await connection.execute(
       "UPDATE membership_applications SET status = 'withdrawn' WHERE id = ?",

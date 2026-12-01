@@ -19,7 +19,6 @@ const {
   validateEventPoster,
 } = require('../utils/event-poster');
 const { resolveActiveNav } = require('../utils/navigation');
-const { isPublicRelationsOfficer } = require('../services/organization-branding.service');
 const {
   buildCalendarCells,
   buildCalendarWeekCells,
@@ -30,6 +29,8 @@ const {
   startOfCalendarWeek,
 } = require('../utils/calendar');
 const { listActiveOrganizations } = require('../services/organization.service');
+const { listOrganizationDirectoryYears } = require('../services/organization-academic-year.service');
+const { OrganizationResourceYearError } = require('../services/organization-resource-year.service');
 const {
   getEventRegistrationPage,
   getEventRegistrationsForExport,
@@ -84,16 +85,12 @@ const eventUpload = multer({
 function baseLocals(req) {
   const permissions = new Set(req.currentOrganizationPermissions || []);
   const membership = req.currentMembership || {};
-  const membershipRole = membership.membership_role;
-  const positionTitle = membership.position_title;
   const isSystemAdmin = req.isSystemAdminForOrganization === true;
   const canViewEvents = permissions.has('organization.event_view');
   const canCreateEvent = canViewEvents
-    && permissions.has('organization.event_create')
-    && (isSystemAdmin || isPublicRelationsOfficer(positionTitle));
+    && permissions.has('organization.event_create');
   const canEditEvent = canViewEvents
-    && permissions.has('organization.event_edit')
-    && (isSystemAdmin || isPublicRelationsOfficer(positionTitle));
+    && permissions.has('organization.event_edit');
   const canViewDocuments = permissions.has('organization.document_view');
   const canViewMinutes = permissions.has('organization.minutes_view');
   return {
@@ -101,25 +98,21 @@ function baseLocals(req) {
     membership,
     organizationId: req.currentOrganization.id,
     isSystemAdmin,
-    isPresident: membershipRole === 'president',
     activeNav: resolveActiveNav(req.originalUrl),
     extraStyles: ['/css/organization.css'],
-    canManageMembers: membershipRole === 'president' && permissions.has('organization.membership_manage'),
+    canManageMembers: permissions.has('organization.membership_manage'),
     canViewEvents,
     canManageRegistrations: permissions.has('organization.event_view'),
     canViewDocuments,
-    canManageDocuments: (isSystemAdmin || ['officer', 'president'].includes(membershipRole))
-      && canViewDocuments && permissions.has('organization.document_manage'),
+    canManageDocuments: canViewDocuments && permissions.has('organization.document_manage'),
     canViewMinutes,
     canManageMinutes: canViewMinutes && permissions.has('organization.minutes_manage'),
     canCreateEvent,
     canEditEvent,
-    canDeleteEvent: canViewEvents && (isSystemAdmin || isPublicRelationsOfficer(positionTitle))
-      && permissions.has('organization.event_delete'),
+    canDeleteEvent: canViewEvents && permissions.has('organization.event_delete'),
     canSubmitEvent: canViewEvents && permissions.has('organization.event_submit'),
     canCancelEvent: canViewEvents
-      && permissions.has('organization.event_cancel')
-      && (isSystemAdmin || ['officer', 'president'].includes(membershipRole)),
+      && permissions.has('organization.event_cancel'),
   };
 }
 
@@ -128,7 +121,10 @@ function setFlash(req, type, message) {
 }
 
 function renderEventError(req, res, next, error) {
-  if (error instanceof EventManagementError && [400, 404, 409].includes(error.status)) {
+  if (
+    (error instanceof EventManagementError || error instanceof OrganizationResourceYearError)
+    && [400, 403, 404, 409].includes(error.status)
+  ) {
     setFlash(req, 'error', error.message);
     return res.redirect(`/organizations/${req.currentOrganization.id}/events${req.params.eventId ? `/${req.params.eventId}` : ''}`);
   }
@@ -145,7 +141,7 @@ function toLocalInput(value) {
 }
 
 function eventFormValues(event) {
-  if (!event) return { category: '' };
+  if (!event) return { category: '', academicYearId: '' };
   return {
     title: event.title,
     description: event.description,
@@ -156,6 +152,7 @@ function eventFormValues(event) {
     registrationOpensAt: toLocalInput(event.registration_opens_at),
     registrationClosesAt: toLocalInput(event.registration_closes_at),
     capacity: event.capacity === null ? '' : event.capacity,
+    academicYearId: event.academic_year_id || '',
     approvedEventDocumentId: event.approved_proposal_document_id || '',
     collaboratorOrganizationIds: (Array.isArray(event.collaborators) ? event.collaborators : [])
       .map((organization) => String(organization.id)),
@@ -183,6 +180,7 @@ function validatedEvent(input) {
       registrationClosesAt: result.values.registrationClosesAt,
       capacity: result.values.capacity,
       registrationRequired: Boolean(result.values.registrationOpensAt && result.values.registrationClosesAt),
+      academicYearId: input.academicYearId,
     },
   };
 }
@@ -229,10 +227,14 @@ function hasCreateEventInput(values) {
 async function renderEventForm(req, res, status, values, errors, event) {
   const eligibleEventDocuments = await getEligibleEventDocuments(req.currentOrganization.id);
   const activeOrganizations = await listActiveOrganizations();
+  const academicYears = req.isSystemAdminForOrganization === true
+    ? await listOrganizationDirectoryYears(req.currentOrganization.id)
+    : [];
   const collaborators = event ? (await getEventCollaborators(event.id)) : [];
   return res.status(status).renderPage('organization/event-form', {
     ...baseLocals(req),
     event,
+    academicYears,
     values,
     errors,
     createEventInitiallyDirty: !event && req.method === 'POST' && hasCreateEventInput(values),
@@ -375,11 +377,15 @@ async function showEvents(req, res, next) {
       ...event,
       formValues: eventFormValues(event),
     }));
+    const academicYears = req.isSystemAdminForOrganization === true
+      ? await listOrganizationDirectoryYears(req.currentOrganization.id)
+      : [];
     return res.renderPage('organization/events', {
       ...locals,
       eventPage,
       drafts: events.filter((event) => event.status === 'draft'),
       events,
+      academicYears,
       page: isAllEventsPage ? eventListing.page : 1,
       totalPages: isAllEventsPage ? eventListing.totalPages : 0,
       eventFilters: isAllEventsPage ? eventListing.filters : null,
@@ -512,6 +518,9 @@ async function showCalendar(req, res, next) {
       .map((event) => ({ ...event, formValues: eventFormValues(event) }));
     const locals = baseLocals(req);
     const canEditEvents = locals.canCreateEvent || locals.canEditEvent;
+    const academicYears = req.isSystemAdminForOrganization === true
+      ? await listOrganizationDirectoryYears(req.currentOrganization.id)
+      : [];
     const eligibleEventDocuments = canEditEvents
       ? await getEligibleEventDocuments(req.currentOrganization.id)
       : [];
@@ -544,6 +553,7 @@ async function showCalendar(req, res, next) {
     return res.renderPage('organization/calendar', {
       ...locals,
       events,
+      academicYears,
       calendarEvents,
       drafts: events.filter((event) => event.status === 'draft'),
       undatedDrafts,
@@ -628,10 +638,14 @@ async function renderEventDetail(req, res, result, {
   const activeOrganizations = canEditEvents && !isCollaboratorEditor
     ? await listActiveOrganizations()
     : [];
+  const academicYears = req.isSystemAdminForOrganization === true && !isCollaboratorEditor
+    ? await listOrganizationDirectoryYears(req.currentOrganization.id)
+    : [];
   return res.status(status).renderPage('organization/event-detail', {
     ...locals,
     ...result,
     event,
+    academicYears,
     eventFormValues: eventFormValues(event),
     eventEditValues: values,
     eventEditErrors: errors,

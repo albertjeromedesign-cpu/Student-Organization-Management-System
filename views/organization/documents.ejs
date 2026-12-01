@@ -2,6 +2,7 @@
 <% const formatDocumentDate = function(document) { return new Date(document.updated_at || document.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); }; %>
 <% const formatDocumentUploadDate = function(document) { return new Date(document.created_at || document.updated_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); }; %>
 <% const formatDocumentTimestamp = function(document) { const date = new Date(document.created_at || document.updated_at); return Number.isNaN(date.getTime()) ? '' : date.toISOString(); }; %>
+<% const isSystemAdmin = locals.isSystemAdmin === true; const academicYears = Array.isArray(locals.academicYears) ? locals.academicYears : []; %>
 <% const documentSearchFilters = [
   { id: 'organization-document-category-filter', name: 'category', label: 'Folder / Category', value: 'all', resetValue: 'all', dataAttribute: 'data-document-category-filter', local: 'category', options: [{ value: 'all', label: 'All folders' }, ...documentCategories.map(function(category) { return { value: category.value, label: category.label }; })] },
   { id: 'organization-document-type-filter', name: 'type', label: 'File Type', value: 'all', resetValue: 'all', dataAttribute: 'data-document-type-filter', local: 'type', options: [{ value: 'all', label: 'All file types' }, { value: 'pdf', label: 'PDF' }, { value: 'image', label: 'Images' }, { value: 'word', label: 'Word documents' }, { value: 'spreadsheet', label: 'Spreadsheets' }, { value: 'other', label: 'Other' }] },
@@ -19,6 +20,9 @@
           <div class="workspace-form__grid">
             <div class="workspace-field"><label for="document-file">File (PDF, PNG, JPEG, DOC, DOCX, XLS, or XLSX; max <%= Math.ceil(maxFileBytes / 1048576) %> MB)</label><input id="document-file" type="file" name="document" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,application/pdf,image/png,image/jpeg,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></div>
             <div class="workspace-field"><label for="document-category">Category</label><select id="document-category" name="category" required><option value="">Select a category</option><% documentUploadCategories.forEach(function(category) { %><option value="<%= category.value %>"><%= category.label %></option><% }) %></select><span class="caption">Upload requires both View Documents and Upload Documents permissions. Choose any existing category.</span></div>
+            <% if (isSystemAdmin) { %>
+              <div class="workspace-field"><label for="document-academic-year">Academic year</label><select id="document-academic-year" name="academicYearId" required><option value="">Choose an academic year</option><% academicYears.forEach(function(year) { %><option value="<%= year.id %>" <%= Number(year.is_active) === 1 ? 'selected' : '' %>><%= year.name %><%= Number(year.is_active) === 1 ? ' (Active)' : '' %></option><% }) %></select></div>
+            <% } %>
             <div class="workspace-field workspace-field--wide"><label for="document-description">Description (optional)</label><textarea id="document-description" name="description" maxlength="1000" rows="2"></textarea></div>
           </div>
           <button class="button button--primary" type="submit">Upload file</button>
@@ -122,6 +126,14 @@
                   <div class="organization-document-table__actions">
                     <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/documents/<%= document.id %>/download">Download</a>
                     <% if (canManageDocuments) { %><form action="/organizations/<%= organization.id %>/documents/<%= document.id %>/archive" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary button--small" type="submit">Archive</button></form><% } %>
+                    <% if (isSystemAdmin) { %>
+                      <form class="workspace-actions" action="/organizations/<%= organization.id %>/resources/document/<%= document.id %>/academic-year" method="POST">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <label class="sr-only" for="document-year-<%= document.id %>">Assign academic year for <%= document.original_filename %></label>
+                        <select id="document-year-<%= document.id %>" name="academicYearId" required><% academicYears.forEach(function(year) { %><option value="<%= year.id %>" <%= Number(document.academic_year_id) === Number(year.id) ? 'selected' : '' %>><%= year.name %></option><% }) %></select>
+                        <button class="button button--secondary button--small" type="submit"><%= document.academic_year_id ? 'Save year' : 'Assign year' %></button>
+                      </form>
+                    <% } %>
                   </div>
                 </td>
               </tr>

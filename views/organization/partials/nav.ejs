@@ -33,10 +33,10 @@
           <a class="workspace-nav__item" href="/organizations/<%= organization.id %>/members"<% if (activeNav === 'workspace-members') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'users' }) %><span>Org. Directory</span></a>
         </div>
 
-        <% if (locals.canManageMembers) { %>
+        <% if (locals.canManageMembershipApplications) { %>
           <div class="workspace-nav__section">
             <p class="workspace-nav__section-title">Organization Management</p>
-            <% if (locals.canManageMembers) { %><a class="workspace-nav__item" href="/organizations/<%= organization.id %>/applications"<% if (activeNav === 'workspace-applications') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'user-plus' }) %><span>Membership Applications</span></a><% } %>
+            <a class="workspace-nav__item" href="/organizations/<%= organization.id %>/applications"<% if (activeNav === 'workspace-applications') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'user-plus' }) %><span>Membership Applications</span></a>
           </div>
         <% } %>
       </div>

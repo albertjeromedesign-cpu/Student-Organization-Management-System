@@ -6,7 +6,6 @@
     </div>
     <div class="form-actions">
       <% if (canManageOrganizations) { %>
-        <a class="button button--secondary" href="/admin/organization-academic-years">Manage directory school years</a>
         <a class="button button--primary" href="/admin/organizations/create">Create organization</a>
       <% } %>
       <a class="button button--secondary" href="/admin">Back to dashboard</a>
@@ -35,6 +34,7 @@
                   <div class="inline-actions">
                     <% if (canManageOrganizations) { %>
                       <a class="button button--secondary button--small" href="/admin/organizations/<%= org.id %>">Open Profile</a>
+                      <a class="button button--secondary button--small" href="/admin/organizations/<%= org.id %>/members">Manage Members</a>
                       <% if (org.organization_status === 'active') { %>
                         <a class="button button--secondary button--small" href="/organizations/<%= org.id %>/workspace">Open Workspace</a>
                       <% } %>

@@ -143,7 +143,7 @@ function makeSeedDatabase() {
         return [user ? [{ ...user }] : []];
       }
 
-      if (/^SELECT id, organization_id, membership_role/.test(sql)) {
+      if (/^SELECT id, organization_id, position_title/.test(sql)) {
         const [userId] = params;
         return [
           state.memberships.filter(
@@ -249,12 +249,12 @@ function makeSeedDatabase() {
       }
 
       if (/^INSERT INTO organization_members/.test(sql)) {
-        const [organizationId, userId, membershipRole, positionTitle] = params;
+        const [organizationId, userId, positionTitle] = params;
         state.memberships.push({
           id: state.nextMembershipId++,
           organization_id: organizationId,
           user_id: userId,
-          membership_role: membershipRole,
+          membership_role: "member",
           position_title: positionTitle,
           membership_status: "active",
         });
@@ -262,16 +262,32 @@ function makeSeedDatabase() {
       }
 
       if (/^UPDATE organization_members/.test(sql)) {
-        const [membershipRole, positionTitle, id] = params;
+        const [positionTitle, id] = params;
         const membership = state.memberships.find(
           (row) => Number(row.id) === Number(id),
         );
         Object.assign(membership, {
-          membership_role: membershipRole,
           position_title: positionTitle,
           membership_status: "active",
         });
         return [{ affectedRows: 1 }];
+      }
+
+      if (/^SELECT id, position_title, membership_status\s+FROM organization_members/.test(sql)) {
+        const [organizationId, userId] = params;
+        const membership = state.memberships.find(
+          (row) => Number(row.organization_id) === Number(organizationId)
+            && Number(row.user_id) === Number(userId),
+        );
+        return [
+          membership
+            ? [{
+                id: membership.id,
+                position_title: membership.position_title,
+                membership_status: membership.membership_status,
+              }]
+            : [],
+        ];
       }
 
       if (/^SELECT id FROM membership_applications/.test(sql)) {
@@ -415,7 +431,7 @@ test("the seven demo organizations define 70 unique designated accounts without 
     );
     assert.match(account.email, /^[a-z0-9.]+@my\.cspc\.edu\.ph$/);
     assert.ok(account.position);
-    assert.ok(account.membershipRole);
+    assert.equal(Object.hasOwn(account, "membershipRole"), false);
     assert.equal(account.firstName, "Demo");
     if (account.organizationName !== "Supreme Student Council") {
       assert.equal(account.lastName, account.position);
@@ -477,7 +493,7 @@ test("seeding creates approved active memberships and idempotent current-year of
       id,
       organization_id: organization.id,
       user_id: id,
-      membership_role: account.membershipRole,
+      membership_role: "member",
       position_title: account.position,
       membership_status: "active",
     });
@@ -565,7 +581,7 @@ test("seeding creates approved active memberships and idempotent current-year of
       );
     }
     assert.equal(membership.position_title, account.position);
-    assert.equal(membership.membership_role, account.membershipRole);
+    assert.equal(membership.membership_role, "member");
     assert.equal(membership.membership_status, "active");
     assert.equal(application.status, "approved");
     assert.equal(

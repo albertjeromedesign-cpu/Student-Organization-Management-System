@@ -47,6 +47,21 @@ function uploadConnection(positionTitle, calls, permissionsGranted = true, syste
     execute: async (sql, params = []) => {
       calls.push({ sql, params });
       if (sql.includes("r.name = 'system_admin'")) return [systemAdmin ? [{ 1: 1 }] : []];
+      if (sql.includes("FROM organization_year_catalog oy")) {
+        return [[{ id: 2026, name: "2026-2027", start_year: 2026, end_year: 2027, is_active: 1 }]];
+      }
+      if (sql.includes("FROM organization_year_members m")) {
+        return [[{
+          id: 1,
+          position_id: positionTitle ? 3 : null,
+          position_title: positionTitle,
+          membership_role: "officer",
+          position_is_active: 1,
+        }]];
+      }
+      if (sql.includes("FROM organization_year_catalog")) {
+        return [[{ academic_year_id: params[1] }]];
+      }
       if (sql.includes('FROM organizations') && sql.includes("organization_status = 'active'")) {
         return [[{ id: 7 }]];
       }
@@ -89,10 +104,22 @@ test("document archiving no longer checks retired proposal compliance while pres
         return [[{ membership_role: "president", membership_status: "active" }]];
       }
       if (sql.includes("r.name = 'system_admin'")) return [[]];
+      if (sql.includes("FROM organization_year_catalog oy")) {
+        return [[{ id: 2026, name: "2026-2027", start_year: 2026, end_year: 2027, is_active: 1 }]];
+      }
+      if (sql.includes("FROM organization_year_members m")) {
+        return [[{
+          id: 1,
+          position_id: 3,
+          position_title: "President",
+          membership_role: "president",
+          position_is_active: 1,
+        }]];
+      }
       if (sql.includes("FROM organization_permission_grants")) {
         return [[{ permission_key: params[1], effect: "allow", expires_at: null }]];
       }
-      if (sql.includes("FROM organization_documents")) return [[{ id: 31 }]];
+      if (sql.includes("FROM organization_documents")) return [[{ id: 31, academic_year_id: 2026 }]];
       if (sql.includes("FROM event_approved_proposal_documents")) return [[]];
       if (sql.startsWith("UPDATE organization_documents")) return [{ affectedRows: 1 }];
       return [[]];
@@ -173,9 +200,10 @@ test("any active member with both explicit grants can upload to every existing c
     );
     assert.match(insert.sql, /visibility, category, description/);
     assert.equal(insert.params[0], 7);
-    assert.equal(insert.params[1], 40 + index);
-    assert.equal(insert.params[6], category);
-    assert.equal(insert.params[7], "Public category file");
+    assert.equal(insert.params[1], 2026);
+    assert.equal(insert.params[2], 40 + index);
+    assert.equal(insert.params[7], category);
+    assert.equal(insert.params[8], "Public category file");
     assert.deepEqual(
       currentCalls
         .filter(({ sql }) => sql.includes("FROM organization_permission_grants"))
@@ -184,9 +212,9 @@ test("any active member with both explicit grants can upload to every existing c
     );
     assert.match(
       insert.sql,
-      /VALUES \(\?, \?, \?, \?, \?, \?, 'organization', \?, \?\)/,
+      /VALUES \(\?, \?, \?, \?, \?, \?, \?, 'organization', \?, \?\)/,
     );
-    storedPaths.push(path.join(config.documents.storagePath, insert.params[3]));
+    storedPaths.push(path.join(config.documents.storagePath, insert.params[4]));
   }
 
   for (const grants of [
@@ -241,18 +269,19 @@ test("active System Admin can upload organization documents without membership o
       mimetype: "application/pdf",
       size: pdf.length,
     },
-    values: { category: "treasurer_files", description: "Historical record" },
+    values: { category: "treasurer_files", description: "Historical record", academicYearId: "2025" },
   });
 
   const insert = calls.find(({ sql }) => sql.startsWith("INSERT INTO organization_documents"));
   assert.equal(documentId, 31);
   assert.equal(insert.params[0], 7);
-  assert.equal(insert.params[1], 50);
-  assert.equal(insert.params[2], "historical-budget.pdf");
+  assert.equal(insert.params[1], 2025);
+  assert.equal(insert.params[2], 50);
+  assert.equal(insert.params[3], "historical-budget.pdf");
   assert.equal(calls.some(({ sql }) => sql.includes("FROM organization_members om")), false);
-  assert.equal(calls.some(({ sql }) => sql.includes("organization_year_catalog")), false);
+  assert.equal(calls.some(({ sql }) => sql.includes("organization_year_catalog")), true);
   assert.equal(calls.some(({ sql }) => sql.includes("organization_year_members")), false);
-  storedPath = path.join(config.documents.storagePath, insert.params[3]);
+  storedPath = path.join(config.documents.storagePath, insert.params[4]);
 });
 
 test("System Admin document archiving preserves the existing event-link integrity guard", async (t) => {
@@ -307,6 +336,21 @@ test("multipart uploads allow every category for any active member with both gra
     rollback: async () => {},
     release: () => {},
     execute: async (sql, params = []) => {
+      if (sql.includes("FROM organization_year_catalog oy")) {
+        return [[{ id: 2026, name: "2026-2027", start_year: 2026, end_year: 2027, is_active: 1 }]];
+      }
+      if (sql.includes("FROM organization_year_members m")) {
+        return [[{
+          id: 1,
+          position_id: currentPosition ? 3 : null,
+          position_title: currentPosition,
+          membership_role: currentPosition ? "officer" : "member",
+          position_is_active: 1,
+        }]];
+      }
+      if (sql.includes("FROM organization_year_catalog")) {
+        return [[{ academic_year_id: params[1] }]];
+      }
       if (sql.includes("FROM organization_members om"))
         return [[{ position_title: currentPosition }]];
       if (sql.includes("r.name = 'system_admin'")) return [[]];
@@ -319,13 +363,14 @@ test("multipart uploads allow every category for any active member with both gra
         insertedDocuments.set(id, {
           id,
           organization_id: params[0],
-          uploaded_by: params[1],
-          original_filename: params[2],
-          stored_filename: params[3],
-          mime_type: params[4],
-          file_size: params[5],
-          category: params[6],
-          description: params[7],
+          academic_year_id: params[1],
+          uploaded_by: params[2],
+          original_filename: params[3],
+          stored_filename: params[4],
+          mime_type: params[5],
+          file_size: params[6],
+          category: params[7],
+          description: params[8],
         });
         return [{ insertId: id }];
       }
@@ -549,10 +594,10 @@ test("organization document uploads preserve extensions for supported office and
       .filter(({ sql }) => sql.startsWith("INSERT INTO organization_documents"))
       .at(-1);
     assert.ok(insert, `Expected ${extension} upload metadata to be stored`);
-    const storedFilename = insert.params[3];
+    const storedFilename = insert.params[4];
     assert.equal(storedFilename, `${storedFilename.slice(0, 36)}${extension}`);
     assert.ok(storedFilename.length > 36);
-    assert.equal(insert.params[4], SUPPORTED_DOCUMENT_TYPES[extension]);
+    assert.equal(insert.params[5], SUPPORTED_DOCUMENT_TYPES[extension]);
     const storedPath = path.join(config.documents.storagePath, storedFilename);
     storedPaths.push(storedPath);
     assert.deepEqual(
@@ -1404,7 +1449,7 @@ test("public document queries include only active-organization public categories
   assert.match(getQuery.sql, /d\.organization_id = \?/);
 });
 
-test("organization document open and download routes enforce role and organization scope", async (t) => {
+test("organization document open and download routes require explicit leadership visibility and organization scope", async (t) => {
   const config = loadConfig();
   const filename = `${randomUUID()}.pdf`;
   const filePath = path.join(config.documents.storagePath, filename);
@@ -1437,7 +1482,9 @@ test("organization document open and download routes enforce role and organizati
       id: 54,
       permissions: req.get("x-disable-document-view")
         ? []
-        : ["organization.document_view"],
+        : req.get("x-disable-leadership-documents")
+          ? ["organization.document_view"]
+          : ["organization.document_view", "organization.document_leadership_view"],
     };
     req.currentOrganizationPermissions = req.currentUser.permissions;
     req.currentMembership = {
@@ -1489,7 +1536,8 @@ test("organization document open and download routes enforce role and organizati
 
   const unauthorized = await request(app)
     .get("/organizations/7/documents/45")
-    .set("x-membership-role", "member");
+    .set("x-membership-role", "officer")
+    .set("x-disable-leadership-documents", "true");
   assert.equal(unauthorized.status, 404);
   assert.equal(queries.length, queryCount + 1);
 

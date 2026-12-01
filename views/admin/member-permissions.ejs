@@ -1,0 +1,35 @@
+<div class="page-admin-member-permissions">
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow"><%= organization.name %></p>
+      <h1 class="page-title">Manage Permissions</h1>
+      <p><strong><%= member.full_name %></strong> · <%= member.email %></p>
+      <p>Current position: <%= member.position_title || 'Organization member' %></p>
+    </div>
+    <div class="form-actions">
+      <a class="button button--secondary" href="/admin/organizations/<%= organization.id %>/members">Back to members</a>
+    </div>
+  </header>
+
+  <section class="panel stack">
+    <form method="POST" action="/admin/organizations/<%= organization.id %>/members/<%= member.membership_id %>/permissions" class="stack">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <fieldset class="admin-permission-list">
+        <legend class="section-heading">Organization permissions</legend>
+        <% permissionKeys.forEach(function(permissionKey) { %>
+          <% const details = permissionDetails[permissionKey]; %>
+          <% const enabled = effectivePermissions.includes(permissionKey); %>
+          <label class="admin-permission-option">
+            <input type="checkbox" name="permissions" value="<%= permissionKey %>" <%= enabled ? 'checked' : '' %>>
+            <span>
+              <strong><%= details.label %></strong>
+              <code><%= permissionKey %></code>
+              <small><%= details.description %></small>
+            </span>
+          </label>
+        <% }); %>
+      </fieldset>
+      <button type="submit" class="button button--primary">Save Changes</button>
+    </form>
+  </section>
+</div>

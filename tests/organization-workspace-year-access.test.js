@@ -46,6 +46,7 @@ function installDatabaseMock(t, {
         id: assignment.id,
         position_id: assignment.position_id,
         position_title: assignment.position_title,
+        membership_role: assignment.membership_role,
         position_is_active: assignment.position_is_active,
       }))];
     }
@@ -105,6 +106,7 @@ test('workspace access requires a current-year officer assignment and uses its p
       user_id: 44,
       position_id: 3,
       position_title: 'Secretary',
+      membership_role: 'officer',
       position_is_active: 1,
     }],
   });
@@ -113,6 +115,96 @@ test('workspace access requires a current-year officer assignment and uses its p
   assert.equal(result.nextCalled, true);
   assert.equal(result.req.currentOrganization.id, 7);
   assert.equal(result.req.currentMembership.position_title, 'Secretary');
+});
+
+test('active current-year assignment grants workspace entry independent of legacy membership role', async (t) => {
+  installDatabaseMock(t, {
+    membershipRole: 'officer',
+    assignments: [{
+      id: 20,
+      organization_id: 7,
+      academic_year_id: 2026,
+      user_id: 44,
+      position_id: 8,
+      position_title: 'SSC President',
+      membership_role: 'president',
+      position_is_active: 1,
+    }],
+  });
+
+  const result = await checkWorkspaceAccess();
+  assert.equal(result.nextCalled, true);
+  assert.equal(result.req.currentMembership.position_title, 'SSC President');
+  assert.equal(Object.hasOwn(result.req.currentMembership, 'membership_role'), false);
+});
+
+test('active assignment does not depend on a president or officer title', async (t) => {
+  installDatabaseMock(t, {
+    membershipRole: 'president',
+    assignments: [{
+      id: 21,
+      organization_id: 7,
+      academic_year_id: 2026,
+      user_id: 44,
+      position_id: 9,
+      position_title: 'Vice President for Internal Affairs',
+      membership_role: 'officer',
+      position_is_active: 1,
+    }],
+  });
+
+  const result = await checkWorkspaceAccess();
+  assert.equal(result.nextCalled, true);
+  assert.equal(result.req.currentMembership.position_title, 'Vice President for Internal Affairs');
+});
+
+test('president-like position names do not add authorization context', async (t) => {
+  installDatabaseMock(t, {
+    membershipRole: 'president',
+    assignments: [{
+      id: 23,
+      organization_id: 7,
+      academic_year_id: 2026,
+      user_id: 44,
+      position_id: 11,
+      position_title: 'Organization President',
+      position_is_active: 1,
+    }],
+  });
+
+  const result = await checkWorkspaceAccess();
+  assert.equal(result.nextCalled, true);
+  assert.equal(result.req.currentMembership.position_title, 'Organization President');
+  assert.equal(Object.hasOwn(result.req.currentMembership, 'membership_role'), false);
+});
+
+test('a former President without a current-year assignment cannot access the workspace', async (t) => {
+  installDatabaseMock(t, { membershipRole: 'president', assignments: [] });
+
+  const result = await checkWorkspaceAccess();
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.statusCode, 403);
+  assert.match(result.responseBody.message, /current academic year/i);
+});
+
+test('an inactive current-year position cannot authorize workspace access', async (t) => {
+  installDatabaseMock(t, {
+    membershipRole: 'president',
+    assignments: [{
+      id: 22,
+      organization_id: 7,
+      academic_year_id: 2026,
+      user_id: 44,
+      position_id: 10,
+      position_title: 'Governor',
+      membership_role: 'president',
+      position_is_active: 0,
+    }],
+  });
+
+  const result = await checkWorkspaceAccess();
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.statusCode, 403);
 });
 
 test('a former-year officer is denied while their historical assignment remains available', async (t) => {
@@ -132,6 +224,7 @@ test('a former-year officer is denied while their historical assignment remains 
       user_id: 44,
       position_id: 3,
       position_title: 'Public Relations Officer',
+      membership_role: 'officer',
       position_is_active: 1,
     }],
     historicalMembers: history,
@@ -147,6 +240,27 @@ test('a former-year officer is denied while their historical assignment remains 
   assert.equal(queries.some(({ sql }) => /^\s*(DELETE|UPDATE)\s/i.test(sql)), false);
 });
 
+test('switching the active year immediately denies officers assigned only to the previous year', async (t) => {
+  installDatabaseMock(t, {
+    currentYearId: 2027,
+    assignments: [{
+      id: 9,
+      organization_id: 7,
+      academic_year_id: 2026,
+      user_id: 44,
+      position_id: 3,
+      position_title: 'President',
+      membership_role: 'president',
+      position_is_active: 1,
+    }],
+  });
+
+  const result = await checkWorkspaceAccess();
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.statusCode, 403);
+  assert.match(result.responseBody.message, /current academic year/i);
+});
+
 test('a newly assigned officer can access the same organization workspace', async (t) => {
   installDatabaseMock(t, {
     userId: 55,
@@ -157,6 +271,7 @@ test('a newly assigned officer can access the same organization workspace', asyn
       user_id: 55,
       position_id: 5,
       position_title: 'Treasurer',
+      membership_role: 'officer',
       position_is_active: 1,
     }],
   });

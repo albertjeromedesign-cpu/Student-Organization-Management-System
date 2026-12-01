@@ -1,3 +1,4 @@
+<% const isSystemAdmin = locals.isSystemAdmin === true; const academicYears = Array.isArray(locals.academicYears) ? locals.academicYears : []; %>
 <% const minuteYears = Array.from(new Set(minutes.map(function(item) { return item.meeting_date instanceof Date ? item.meeting_date.toISOString().slice(0, 4) : String(item.meeting_date).slice(0, 4); }))).sort().reverse(); %>
 <% const minuteUploaders = Array.from(new Set(minutes.map(function(item) { return item.creator_name || 'Former account'; }))).sort(); %>
 <% const minuteSearchFilters = [
@@ -27,7 +28,7 @@
       </div>
       <div class="workspace-table-wrap">
         <table class="workspace-table">
-          <thead><tr><th scope="col">Meeting</th><th scope="col">Meeting date</th><th scope="col">Document</th><th scope="col">Uploaded by</th><th scope="col">Actions</th></tr></thead>
+          <thead><tr><th scope="col">Meeting</th><th scope="col">Meeting date</th><th scope="col">Academic year</th><th scope="col">Document</th><th scope="col">Uploaded by</th><th scope="col">Actions</th></tr></thead>
           <tbody>
             <% minutes.forEach(function(item) { %>
               <% const meetingDate = item.meeting_date instanceof Date ? item.meeting_date.toISOString().slice(0, 10) : String(item.meeting_date).slice(0, 10); %>
@@ -35,6 +36,7 @@
               <tr data-searchable-meeting-minute data-meeting-date-year="<%= meetingDate.slice(0, 4) %>" data-meeting-uploader="<%= item.creator_name || 'Former account' %>" data-meeting-search-text="<%= [item.title, item.original_filename || 'Legacy text record', meetingDate, meetingDateLabel, item.creator_name || 'Former account', item.created_at || '', item.updated_at || ''].join(' ') %>">
                 <td><strong><%= item.title %></strong></td>
                 <td><%= meetingDate %></td>
+                <td><%= (academicYears.find(function(year) { return Number(year.id) === Number(item.academic_year_id); }) || {}).name || (item.academic_year_id ? 'Unavailable' : 'Unassigned') %></td>
                 <td><%= item.original_filename || 'Legacy text record' %></td>
                 <td><%= item.creator_name || 'Former account' %></td>
                 <td>
@@ -43,6 +45,14 @@
                     <% if (item.document_path) { %>
                       <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/minutes/<%= item.id %>/document">Open document</a>
                       <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/minutes/<%= item.id %>/document/download">Download document</a>
+                    <% } %>
+                    <% if (isSystemAdmin) { %>
+                      <form action="/organizations/<%= organization.id %>/resources/minutes/<%= item.id %>/academic-year" method="POST">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <label class="sr-only" for="minutes-year-<%= item.id %>">Assign academic year for <%= item.title %></label>
+                        <select id="minutes-year-<%= item.id %>" name="academicYearId" required><% academicYears.forEach(function(year) { %><option value="<%= year.id %>" <%= Number(item.academic_year_id) === Number(year.id) ? 'selected' : '' %>><%= year.name %></option><% }) %></select>
+                        <button class="button button--secondary button--small" type="submit"><%= item.academic_year_id ? 'Save year' : 'Assign year' %></button>
+                      </form>
                     <% } %>
                   </div>
                 </td>

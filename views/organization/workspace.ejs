@@ -26,7 +26,7 @@
 
   <section class="workspace-metrics" aria-label="Organization summary">
     <article class="bento-card metric-card" data-magic-bento-card><span>Active members</span><strong><%= counts.activeMembers.toLocaleString() %></strong><a href="/organizations/<%= organization.id %>/members">View members</a></article>
-    <% if (canManageMembers) { %><article class="bento-card metric-card" data-magic-bento-card><span>Pending applications</span><strong><%= counts.pendingApplications.toLocaleString() %></strong><a href="/organizations/<%= organization.id %>/applications">Review applications</a></article><% } %>
+    <% if (canManageMembershipApplications) { %><article class="bento-card metric-card" data-magic-bento-card><span>Pending applications</span><strong><%= counts.pendingApplications.toLocaleString() %></strong><a href="/organizations/<%= organization.id %>/applications">Review applications</a></article><% } %>
     <article class="bento-card metric-card" data-magic-bento-card><span>Upcoming activities</span><strong><%= counts.upcomingActivities.toLocaleString() %></strong><a href="/student/activities?orgId=<%= organization.id %>">View activities</a></article>
     <% if (canViewDocuments) { %><article class="bento-card metric-card" data-magic-bento-card><span>Shared documents</span><strong><%= counts.documents.toLocaleString() %></strong><a href="/organizations/<%= organization.id %>/documents">Browse documents</a></article><% } %>
   </section>

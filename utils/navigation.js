@@ -12,7 +12,7 @@ function resolveActiveNav(pathname) {
   if (
     isPathWithin(path, '/admin/organization-academic-years')
     || /^\/admin\/organizations\/\d+\/academic-years(?:\/|$)/.test(path)
-  ) return 'admin-organization-academic-years';
+  ) return 'admin-organizations';
   if (isPathWithin(path, '/admin/organizations')) return 'admin-organizations';
   if (isPathWithin(path, '/admin/users')) return 'admin-users';
   if (path === '/admin') return 'admin-dashboard';

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 const ejs = require('ejs');
 const express = require('express');
 const request = require('supertest');
@@ -82,9 +83,11 @@ function createConnection(options = {}) {
 
 function makeSearchApp(user) {
   const app = express();
+  app.use(express.urlencoded({ extended: false }));
   app.use((req, res, next) => {
     req.currentUser = user;
     req.session = {};
+    res.renderPage = (view, data) => res.status(200).json({ view, data });
     next();
   });
   app.use('/admin', adminRoutes);
@@ -93,6 +96,381 @@ function makeSearchApp(user) {
   });
   return app;
 }
+
+test('Manage Members selects only the requested organization academic year and its officers', async (t) => {
+  const organization = {
+    id: 7,
+    name: 'CSPC Council',
+    logo_path: null,
+    organization_status: 'active',
+  };
+  const years = [
+    { id: 12, name: '2026-2027', start_year: 2026, end_year: 2027, is_active: 1 },
+    { id: 10, name: '2025-2026', start_year: 2025, end_year: 2026, is_active: 0 },
+  ];
+  const selectedIds = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('FROM organizations ORDER BY name')) return [[organization], []];
+    if (sql.includes('FROM organization_year_catalog oy') && sql.includes('oy.is_active = 1')) {
+      return [[years[0]], []];
+    }
+    if (sql.includes('FROM organization_year_catalog oy') && sql.includes('AND oy.academic_year_id = ?')) {
+      selectedIds.push(Number(params[1]));
+      return [[years.find((year) => Number(year.id) === Number(params[1]))], []];
+    }
+    if (sql.includes('FROM organization_year_catalog oy')) return [years, []];
+    if (sql.includes('FROM organizations WHERE id = ?')) return [[organization], []];
+    if (sql.includes('FROM organization_year_positions p')) {
+      return [[{
+        id: 45,
+        title: `Officer for ${params[1]}`,
+        membership_role: 'president',
+        sort_order: 1,
+        is_active: 1,
+        assignment_id: 50 + Number(params[1]),
+        assigned_user_id: 90 + Number(params[1]),
+        assigned_first_name: `Member${params[1]}`,
+        assigned_last_name: 'Officer',
+      }], []];
+    }
+    if (sql.startsWith('SELECT u.id, u.first_name')) return [[], []];
+    throw new Error(`Unexpected Manage Members query: ${sql}`);
+  });
+
+  const app = makeSearchApp({
+    id: 1,
+    roles: ['system_admin'],
+    permissions: ['system.organization_manage'],
+  });
+
+  const defaultPage = await request(app).get('/admin/organizations/7/members').expect(200);
+  assert.equal(defaultPage.body.view, 'admin/organization-members');
+  assert.equal(defaultPage.body.data.academicYear.id, 12);
+  assert.equal(defaultPage.body.data.positions[0].assigned_user_id, 102);
+
+  const historicalPage = await request(app)
+    .get('/admin/organizations/7/members?academicYearId=10')
+    .expect(200);
+  assert.equal(historicalPage.body.data.academicYear.id, 10);
+  assert.equal(historicalPage.body.data.positions[0].assigned_user_id, 100);
+  assert.deepEqual(selectedIds, [12, 10]);
+});
+
+test('Manage Members does not choose an academic year automatically when multiple are marked active', async (t) => {
+  const years = [
+    { id: 22, name: '2027-2028', start_year: 2027, end_year: 2028, is_active: 1 },
+    { id: 12, name: '2026-2027', start_year: 2026, end_year: 2027, is_active: 1 },
+  ];
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('FROM organizations ORDER BY name')) {
+      return [[{ id: 7, name: 'CSPC Council', organization_status: 'active' }], []];
+    }
+    if (sql.includes('FROM organization_year_catalog oy') && sql.includes('oy.is_active = 1')) {
+      return [years, []];
+    }
+    if (sql.includes('FROM organization_year_catalog oy')) return [years, []];
+    throw new Error(`Unexpected multiple-active-years query: ${sql}`);
+  });
+
+  const app = makeSearchApp({
+    id: 5,
+    roles: ['system_admin'],
+    permissions: ['system.organization_manage'],
+  });
+  const response = await request(app).get('/admin/organizations/7/members').expect(200);
+  assert.equal(response.body.data.academicYear, null);
+  assert.equal(response.body.data.activeAcademicYearCount, 2);
+});
+
+test('Manage Members view uses layered edit dialogs and a non-wrapping actions column', async () => {
+  const [html, organizationCss, responsiveCss, yearAdminScript] = await Promise.all([
+    ejs.renderFile(path.join(root, 'views', 'admin', 'organization-members.ejs'), {
+      organization: { id: 7, name: 'CSPC Council' },
+      academicYears: [
+        { id: 12, name: '2026-2027', is_active: 0 },
+        { id: 10, name: '2025-2026', is_active: 1 },
+      ],
+      academicYear: { id: 12, name: '2026-2027', is_active: 0 },
+      activeAcademicYearCount: 1,
+      positions: [{
+        id: 45,
+        title: 'President',
+        sort_order: 1,
+        is_active: 1,
+        assignment_id: null,
+      }, {
+        id: 46,
+        title: 'Secretary',
+        sort_order: 2,
+        is_active: 1,
+        assignment_id: 82,
+        assigned_user_id: 44,
+        assigned_first_name: 'Demo',
+        assigned_middle_name: 'Chief Ethical Standards',
+        assigned_last_name: 'Officer',
+        assigned_membership_id: 501,
+      }],
+      candidates: [{
+        id: 44,
+        first_name: 'Demo',
+        middle_name: 'Chief Ethical Standards',
+        last_name: 'Officer',
+      }],
+      directoryPath: '/admin/organizations/7/academic-years/12',
+      csrfToken: 'test-token',
+    }),
+    fs.readFile(path.join(root, 'public', 'css', 'organization.css'), 'utf8'),
+    fs.readFile(path.join(root, 'public', 'css', 'responsive.css'), 'utf8'),
+    fs.readFile(path.join(root, 'public', 'js', 'organization-year-admin.js'), 'utf8'),
+  ]);
+
+  assert.match(html, /<h1 class="page-title">Manage Members<\/h1>[\s\S]*?CSPC Council/);
+  assert.match(html, /href="\/admin\/organizations\/7">← Back to Organization Overview<\/a>/);
+  assert.match(html, /role="tab"[\s\S]*?2026-2027[\s\S]*?\+ Create AY/);
+  assert.match(html, /aria-label="Active Academic Year">ACTIVE/);
+  assert.match(html, /Selected Academic Year: <strong>2026-2027<\/strong>/);
+  assert.match(html, /data-confirm-title="Set 2026-2027 as active\?"/);
+  assert.match(html, /Set as Active/);
+  assert.match(html, /<th scope="col">POSITION<\/th><th scope="col">ASSIGNED OFFICER<\/th><th scope="col">ACTIONS<\/th>/);
+  assert.equal((html.match(/<td\b/g) || []).length, 6);
+  assert.match(html, /data-open-position-dialog="position-edit-45"[^>]*>[\s\S]*?Edit Position/);
+  assert.match(html, /<dialog id="position-edit-45"[^>]*>[\s\S]*?name="title"[\s\S]*?Save[\s\S]*?Cancel/);
+  assert.doesNotMatch(html, /name="membershipRole"|Membership role/);
+  assert.doesNotMatch(html, /<details class="organization-year-admin__position-edit">/);
+  assert.match(html, /data-open-officer-dialog="officer-assignment-45"[^>]*>[\s\S]*?Assign Officer/);
+  assert.match(html, /data-open-officer-dialog="officer-assignment-46"[^>]*>[\s\S]*?Change Officer/);
+  assert.match(html, /<dialog id="officer-assignment-46"[^>]*>[\s\S]*?Unassign Officer/);
+  assert.match(html, /Demo Chief Ethical Standards Officer/);
+  assert.doesNotMatch(html, /<dialog id="officer-assignment-45"[^>]* open/);
+  assert.match(html, /data-open-add-position-dialog="add-position-dialog"[^>]*aria-haspopup="dialog"[\s\S]*?\+ Add Position/);
+  assert.match(html, /<dialog id="add-position-dialog"[^>]*aria-labelledby="add-position-dialog-title">[\s\S]*?data-add-position-form[\s\S]*?id="add-position-dialog-title"[^>]*>Add New Position[\s\S]*?Position Name[\s\S]*?data-cancel-add-position[^>]*>Cancel[\s\S]*?data-save-add-position[^>]*>Save Position/);
+  assert.match(html, /aria-label="Close Add New Position dialog"[^>]*data-close-add-position-dialog>×/);
+  assert.equal((html.match(/<table\b/g) || []).length, 1);
+  assert.doesNotMatch(html, /Member name|Account information|Current position/);
+  assert.match(html, /href="\/admin\/organizations\/7\/members\/501\/permissions"[\s\S]*?Manage Permission/);
+  assert.match(html, /disabled title="Assign an active organization member before managing permissions."[\s\S]*?Manage Permission/);
+  assert.doesNotMatch(html, /<button[^>]*>\s*Archive\s*<\/button>/);
+  assert.match(organizationCss, /\.organization-year-admin__member-positions \.organization-year-admin__positions-table\s*\{[^}]*min-width:\s*1120px;[^}]*table-layout:\s*fixed/);
+  assert.match(organizationCss, /\.organization-year-admin__member-row-actions\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*white-space:\s*nowrap/);
+  assert.match(organizationCss, /\.organization-year-admin__position-dialog\s*\{[^}]*max-height:\s*min\(90vh, 760px\)/);
+  assert.match(organizationCss, /\.organization-year-admin__add-position-dialog\s*\{[^}]*max-height:\s*min\(90vh, 760px\)/);
+  assert.match(organizationCss, /\.organization-year-admin__add-position-dialog::backdrop\s*\{/);
+  assert.match(organizationCss, /\.organization-year-admin__add-position-form\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(organizationCss, /\.organization-year-admin__add-position-form \.field input,[\s\S]*?min-height:\s*44px/);
+  assert.match(organizationCss, /\.organization-year-admin__add-position-actions\s*\{[^}]*justify-content:\s*flex-end/);
+  assert.match(organizationCss, /@media \(max-width: 760px\)[\s\S]*?\.organization-year-admin__add-position-dialog\s*\{[^}]*width:\s*calc\(100vw - 24px\)/);
+  assert.match(organizationCss, /\.organization-year-admin__officer-dialog[\s\S]*?\.organization-year-admin__member-picker > input\[type="text"\]\s*\{[^}]*width:\s*100%/);
+  assert.match(yearAdminScript, /event\.target === dialog\) dialog\.close\(\)/);
+  assert.match(yearAdminScript, /form\.dataset\.submitting === 'true'/);
+  assert.match(responsiveCss, /@media \(max-width: 1024px\) \{[\s\S]*?\.is-enhanced \.nav-toggle/);
+  assert.doesNotMatch(responsiveCss, /@media \(max-width: 1280px\) \{[\s\S]*?\.is-enhanced \.nav-toggle/);
+});
+
+test('Add Position modal opens, closes without saving, and blocks repeated submissions', async () => {
+  const script = await fs.readFile(
+    path.join(root, 'public', 'js', 'organization-year-admin.js'),
+    'utf8'
+  );
+  const handlers = {};
+  let resetCount = 0;
+  let focusCount = 0;
+  let inputFocusCount = 0;
+  let preventedCount = 0;
+  let showCount = 0;
+  let closeCount = 0;
+  const titleInput = { focus() { inputFocusCount += 1; } };
+  const openButton = {
+    dataset: { openAddPositionDialog: 'add-position-dialog' },
+    focus() { focusCount += 1; },
+    addEventListener(name, handler) { handlers[`opener:${name}`] = handler; },
+  };
+  const cancelButton = {
+    disabled: false,
+    addEventListener(name, handler) { handlers[`cancel:${name}`] = handler; },
+  };
+  const closeButton = {
+    disabled: false,
+    addEventListener(name, handler) { handlers[`close:${name}`] = handler; },
+  };
+  const submitButton = {
+    disabled: false,
+    attributes: {},
+    setAttribute(name, value) { this.attributes[name] = value; },
+    removeAttribute(name) { delete this.attributes[name]; },
+  };
+  const form = {
+    dataset: {},
+    reset() { resetCount += 1; },
+    addEventListener(name, handler) { handlers[`form:${name}`] = handler; },
+    querySelector(selector) {
+      return {
+        '[data-cancel-add-position]': cancelButton,
+        '[data-save-add-position]': submitButton,
+      }[selector] || null;
+    },
+  };
+  const dialog = {
+    open: false,
+    showModal() { this.open = true; showCount += 1; },
+    close() {
+      this.open = false;
+      closeCount += 1;
+      handlers['dialog:close']();
+    },
+    addEventListener(name, handler) { handlers[`dialog:${name}`] = handler; },
+    querySelector(selector) {
+      return {
+        '[data-add-position-form]': form,
+        'input[name="title"]': titleInput,
+      }[selector] || null;
+    },
+    querySelectorAll(selector) {
+      return selector === '[data-close-add-position-dialog]' ? [closeButton] : [];
+    },
+  };
+  const document = {
+    querySelectorAll(selector) {
+      return selector === '[data-open-add-position-dialog]' ? [openButton] : [];
+    },
+    getElementById(id) { return id === 'add-position-dialog' ? dialog : null; },
+  };
+
+  vm.runInNewContext(script, { document, console });
+
+  handlers['opener:click']();
+  assert.equal(dialog.open, true);
+  assert.equal(showCount, 1);
+  assert.equal(inputFocusCount, 1);
+  handlers['cancel:click']();
+  assert.equal(dialog.open, false);
+  assert.equal(closeCount, 1);
+  assert.equal(resetCount, 1);
+  assert.equal(focusCount, 1);
+
+  handlers['opener:click']();
+  const escapeEvent = { preventDefault() { preventedCount += 1; } };
+  handlers['dialog:cancel'](escapeEvent);
+  assert.equal(preventedCount, 0);
+  dialog.close();
+  assert.equal(resetCount, 2);
+
+  handlers['opener:click']();
+  handlers['close:click']();
+  assert.equal(dialog.open, false);
+  assert.equal(resetCount, 3);
+
+  handlers['opener:click']();
+  const repeatedSubmit = { preventDefault() { preventedCount += 1; } };
+  handlers['form:submit']({ preventDefault() { preventedCount += 1; } });
+  handlers['form:submit'](repeatedSubmit);
+  handlers['dialog:cancel'](escapeEvent);
+  assert.equal(form.dataset.submitting, 'true');
+  assert.equal(submitButton.disabled, true);
+  assert.equal(cancelButton.disabled, true);
+  assert.equal(closeButton.disabled, true);
+  assert.equal(submitButton.attributes['aria-busy'], 'true');
+  assert.equal(preventedCount, 2);
+});
+
+test('Create AY saves without copying officers and opens the new year tab', async (t) => {
+  const statements = [];
+  const connection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, params = []) {
+      statements.push({ sql, params });
+      if (sql.includes('SELECT id FROM organizations')) return [[{ id: 7 }], []];
+      if (sql.includes('SELECT id FROM organization_academic_years')) return [[], []];
+      if (sql.includes('INSERT INTO organization_academic_years')) return [{ insertId: 22 }, []];
+      if (sql.includes('INSERT INTO organization_year_catalog')) return [{ insertId: 31 }, []];
+      if (sql.includes('FROM organization_position_templates')) return [{ affectedRows: 2 }, []];
+      return [[], []];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(pool, 'execute', async () => [[], []]);
+
+  const app = makeSearchApp({
+    id: 1,
+    roles: ['system_admin'],
+    permissions: ['system.organization_manage'],
+  });
+  const response = await request(app)
+    .post('/admin/organizations/7/members/academic-years')
+    .type('form')
+    .send({ startYear: '2027', endYear: '2028' })
+    .expect(302);
+
+  assert.equal(response.headers.location, '/admin/organizations/7/members?academicYearId=22');
+  const positionCopy = statements.find((entry) => entry.sql.includes('FROM organization_position_templates'));
+  assert.deepEqual(positionCopy.params, [22, 7]);
+  assert.equal(statements.some((entry) => entry.sql.includes('INSERT INTO organization_year_members')), false);
+  const catalogInsert = statements.find((entry) => entry.sql.includes('INSERT INTO organization_year_catalog'));
+  assert.match(catalogInsert.sql, /academic_year_id, is_active, created_by, updated_by/);
+  assert.match(catalogInsert.sql, /VALUES \(\?, \?, 0, \?, \?\)/);
+});
+
+test('active AY activation requires organization-management permission and records the selected scope', async (t) => {
+  const activationCalls = [];
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('INSERT INTO audit_logs')) return [{ insertId: 99 }, []];
+    return [[], []];
+  });
+  t.mock.method(directoryService, 'activateOrganizationAcademicYear', async (options) => {
+    activationCalls.push(options);
+    return { changed: true, academicYearName: '2027-2028' };
+  });
+
+  const unauthorizedApp = makeSearchApp({
+    id: 8,
+    roles: ['system_admin'],
+    permissions: [],
+  });
+  await request(unauthorizedApp)
+    .post('/admin/organizations/7/members/academic-years/22/activate')
+    .expect(403);
+  assert.equal(activationCalls.length, 0);
+
+  const authorizedApp = makeSearchApp({
+    id: 5,
+    roles: ['system_admin'],
+    permissions: ['system.organization_manage'],
+  });
+  await request(authorizedApp)
+    .post('/admin/organizations/7/members/academic-years/22/activate')
+    .expect(302)
+    .expect('Location', '/admin/organizations/7/members?academicYearId=22');
+  const { ipAddress, ...activationRequest } = activationCalls[0];
+  assert.deepEqual(activationRequest, {
+    organizationId: '7',
+    academicYearId: '22',
+    actorId: 5,
+  });
+  assert.equal(typeof ipAddress, 'string');
+});
+
+test('Create AY remains restricted to authorized System Administrators', async (t) => {
+  const statements = [];
+  t.mock.method(pool, 'execute', async (sql) => {
+    statements.push(sql);
+    return [[], []];
+  });
+  const app = makeSearchApp({
+    id: 2,
+    roles: ['system_admin'],
+    permissions: [],
+  });
+
+  await request(app)
+    .post('/admin/organizations/7/members/academic-years')
+    .type('form')
+    .send({ startYear: '2027', endYear: '2028' })
+    .expect(403);
+  assert.equal(statements.some((sql) => sql.includes('INSERT INTO organization_academic_years')), false);
+  assert.equal(statements.some((sql) => sql.includes('SELECT id FROM organization_academic_years')), false);
+});
 
 function createAutocompleteHarness(fetchImpl) {
   class Element {
@@ -315,7 +693,7 @@ test('current position list is scoped to the latest active organization school y
 
   assert.equal(result.academicYear.name, '2025-2026');
   assert.deepEqual(result.positions, [{ id: 5, title: 'President', sort_order: 1 }]);
-  assert.match(queries[0].sql, /oy\.is_active = 1[\s\S]*ORDER BY y\.start_year DESC, y\.id DESC[\s\S]*LIMIT 1/);
+  assert.match(queries[0].sql, /oy\.is_active = 1[\s\S]*ORDER BY y\.start_year DESC, y\.id DESC[\s\S]*LIMIT 2/);
   assert.match(queries[1].sql, /p\.organization_id = \? AND p\.academic_year_id = \? AND p\.is_active = 1/);
   assert.match(
     queries[1].sql,

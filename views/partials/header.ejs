@@ -103,12 +103,11 @@
               <li><a class="site-nav__link" href="/admin" data-nav="admin-dashboard"<% if (activeNav === 'admin-dashboard') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'dashboard' }) %>Admin Dashboard</a></li>
               <% if (canViewUserAdministration || canManageOrganizations) { %>
               <li class="site-nav__group">
-                <details class="site-nav__group-details"<% if (activeNav && ['admin-organizations', 'admin-organization-academic-years', 'admin-users'].includes(activeNav)) { %> open<% } %>>
-                  <summary class="site-nav__link site-nav__workspace-trigger<% if (activeNav && ['admin-organizations', 'admin-organization-academic-years', 'admin-users'].includes(activeNav)) { %> is-active<% } %>">Administration<%- include('nav-icon', { name: 'chevron-down' }) %></summary>
+                <details class="site-nav__group-details"<% if (activeNav && ['admin-organizations', 'admin-users'].includes(activeNav)) { %> open<% } %>>
+                  <summary class="site-nav__link site-nav__workspace-trigger<% if (activeNav && ['admin-organizations', 'admin-users'].includes(activeNav)) { %> is-active<% } %>">Administration<%- include('nav-icon', { name: 'chevron-down' }) %></summary>
                   <div class="site-nav__workspace-menu site-nav__group-menu" aria-label="Administration">
                     <% if (canManageOrganizations) { %>
                       <a class="site-nav__link" href="/admin/organizations" data-nav="admin-organizations"<% if (activeNav === 'admin-organizations') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'organization' }) %>Organizations</a>
-                      <a class="site-nav__link" href="/admin/organization-academic-years" data-nav="admin-organization-academic-years"<% if (activeNav === 'admin-organization-academic-years') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'organization' }) %>Organization Positions &amp; Academic Years</a>
                     <% } %>
                     <% if (canViewUserAdministration) { %>
                       <a class="site-nav__link" href="/admin/users" data-nav="admin-users"<% if (activeNav === 'admin-users') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'users' }) %>User Accounts &amp; Roles</a>

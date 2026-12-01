@@ -183,6 +183,7 @@
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
                 <button type="submit" class="button button--danger button--small">Remove</button>
               </form>
+              <a class="button button--secondary button--small" href="/admin/organizations/<%= organization.id %>/members/<%= member.membership_id %>/permissions">Manage Permission</a>
             </div>
           </article>
         <% }); %>

@@ -1,3 +1,4 @@
+<% const isSystemAdmin = locals.isSystemAdmin === true; const academicYears = Array.isArray(locals.academicYears) ? locals.academicYears : []; %>
 <div class="workspace-page workspace-page--with-nav">
   <header class="workspace-page__heading">
     <div>
@@ -5,6 +6,14 @@
       <h1><%= minutes.title %></h1>
     </div>
     <div class="workspace-actions">
+      <% if (isSystemAdmin) { %>
+        <form action="/organizations/<%= organization.id %>/resources/minutes/<%= minutes.id %>/academic-year" method="POST">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <label class="sr-only" for="minutes-detail-year">Academic year</label>
+          <select id="minutes-detail-year" name="academicYearId" required><% academicYears.forEach(function(year) { %><option value="<%= year.id %>" <%= Number(minutes.academic_year_id) === Number(year.id) ? 'selected' : '' %>><%= year.name %></option><% }) %></select>
+          <button class="button button--secondary button--small" type="submit"><%= minutes.academic_year_id ? 'Save year' : 'Assign year' %></button>
+        </form>
+      <% } %>
       <% if (minutes.document_path) { %>
         <a class="button button--primary" href="/organizations/<%= organization.id %>/minutes/<%= minutes.id %>/document">Open minutes</a>
         <a class="button button--secondary" href="/organizations/<%= organization.id %>/minutes/<%= minutes.id %>/document/download">Download minutes</a>
@@ -14,7 +23,7 @@
   </header>
 
   <article class="bento-card workspace-panel">
-    <div class="workspace-panel__heading"><div><p class="eyebrow">Official record</p><h2>Meeting details</h2><span class="caption">Uploaded by <%= minutes.creator_name || 'Former account' %> • <%= minutes.created_at.toLocaleString() %></span></div></div>
+    <div class="workspace-panel__heading"><div><p class="eyebrow">Official record</p><h2>Meeting details</h2><span class="caption">Academic year: <%= (academicYears.find(function(year) { return Number(year.id) === Number(minutes.academic_year_id); }) || {}).name || (minutes.academic_year_id ? 'Unavailable' : 'Unassigned') %> · Uploaded by <%= minutes.creator_name || 'Former account' %> • <%= minutes.created_at.toLocaleString() %></span></div></div>
     <% if (minutes.document_path) { %>
       <p><strong>Document:</strong> <%= minutes.original_filename %></p>
       <p><strong>File size:</strong> <%= (Number(minutes.file_size) / 1048576).toFixed(2) %> MB</p>

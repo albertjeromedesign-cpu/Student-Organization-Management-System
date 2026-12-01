@@ -1,4 +1,5 @@
 <div class="workspace-page workspace-page--with-nav">
+  <% const isSystemAdmin = locals.isSystemAdmin === true; const academicYears = Array.isArray(locals.academicYears) ? locals.academicYears : []; %>
   <% const isPrimaryOrganization = Number(event.organization_id) === Number(organization.id); %>
   <% const eventCollaborators = typeof collaborators !== 'undefined' && Array.isArray(collaborators)
     ? collaborators
@@ -54,6 +55,7 @@
           <% } else { %><em>No Approved Event Document is attached.</em><% } %>
         </dd>
         <dt>Schedule</dt><dd><%= event.start_at ? event.start_at.toLocaleString() : 'Not scheduled' %> – <%= event.end_at ? event.end_at.toLocaleString() : 'Not set' %></dd>
+        <dt>Academic year</dt><dd><%= (academicYears.find(function(year) { return Number(year.id) === Number(event.academic_year_id); }) || {}).name || (event.academic_year_id ? 'Unavailable' : 'Unassigned') %></dd>
         <dt>Registration</dt>
         <dd>
           <% if (event.registration_opens_at && event.registration_closes_at) { %>
@@ -66,6 +68,14 @@
         <dt>Created by</dt><dd><%= event.creator_name || 'Former account' %></dd>
       </dl>
       <div class="workspace-actions">
+        <% if (isSystemAdmin && isPrimaryOrganization) { %>
+          <form action="/organizations/<%= organization.id %>/resources/event/<%= event.id %>/academic-year" method="POST">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <label class="sr-only" for="event-academic-year">Assign event academic year</label>
+            <select id="event-academic-year" name="academicYearId" required><% academicYears.forEach(function(year) { %><option value="<%= year.id %>" <%= Number(event.academic_year_id) === Number(year.id) ? 'selected' : '' %>><%= year.name %></option><% }) %></select>
+            <button class="button button--secondary button--small" type="submit"><%= event.academic_year_id ? 'Save year' : 'Assign year' %></button>
+          </form>
+        <% } %>
         <% if (canEditEvent && ['draft', 'published'].includes(event.status)) { %>
           <button class="button button--secondary" type="button" data-open-event-edit-modal
             data-update-url="/organizations/<%= organization.id %>/events/<%= event.id %>/update"

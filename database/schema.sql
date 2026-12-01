@@ -180,12 +180,15 @@ CREATE TABLE IF NOT EXISTS `organization_year_catalog` (
   `organization_id` INT NOT NULL,
   `academic_year_id` BIGINT NOT NULL,
   `display_name` VARCHAR(20) NULL,
-  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 0,
+  `active_organization_id` INT GENERATED ALWAYS AS
+    (CASE WHEN `is_active` = 1 THEN `organization_id` ELSE NULL END) STORED,
   `created_by` BIGINT NULL,
   `updated_by` BIGINT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY `uq_organization_year_catalog_scope` (`organization_id`, `academic_year_id`),
+  UNIQUE KEY `uq_organization_year_catalog_one_active` (`active_organization_id`),
   CONSTRAINT `fk_organization_year_catalog_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_organization_year_catalog_year` FOREIGN KEY (`academic_year_id`) REFERENCES `organization_academic_years` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_organization_year_catalog_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
@@ -210,6 +213,7 @@ CREATE TABLE IF NOT EXISTS `organization_year_positions` (
   `organization_id` INT NOT NULL,
   `academic_year_id` BIGINT NOT NULL,
   `title` VARCHAR(100) NOT NULL,
+  `membership_role` ENUM('member', 'officer', 'president', 'vice_president', 'secretary', 'treasurer', 'adviser') NULL DEFAULT NULL,
   `sort_order` INT UNSIGNED NOT NULL,
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -245,6 +249,27 @@ CREATE TABLE IF NOT EXISTS `organization_year_members` (
   CONSTRAINT `fk_org_year_member_updater` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `organization_year_member_assignment_history` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `prior_assignment_id` BIGINT NOT NULL,
+  `organization_id` INT NOT NULL,
+  `academic_year_id` BIGINT NOT NULL,
+  `user_id` BIGINT NULL,
+  `member_name` VARCHAR(255) NULL,
+  `position_id` BIGINT NULL,
+  `position_title` VARCHAR(100) NULL,
+  `change_type` ENUM('reassigned', 'unassigned') NOT NULL,
+  `changed_by` BIGINT NULL,
+  `changed_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_org_year_assignment_history` (`organization_id`, `academic_year_id`, `prior_assignment_id`),
+  CONSTRAINT `fk_org_year_assignment_history_org`
+    FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_org_year_assignment_history_year`
+    FOREIGN KEY (`academic_year_id`) REFERENCES `organization_academic_years` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_org_year_assignment_history_actor`
+    FOREIGN KEY (`changed_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 6b. User permissions table for granular admin and role-based controls
 CREATE TABLE IF NOT EXISTS `user_permissions` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -275,6 +300,26 @@ CREATE TABLE IF NOT EXISTS `organization_permission_grants` (
   CONSTRAINT `fk_org_permission_grants_updater` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `organization_member_permission_overrides` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `membership_id` BIGINT NOT NULL,
+  `permission_key` VARCHAR(100) NOT NULL,
+  `effect` ENUM('allow', 'deny') NOT NULL,
+  `expires_at` DATETIME NULL,
+  `granted_by` BIGINT NULL,
+  `updated_by` BIGINT NULL,
+  `granted_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_member_permission_override` (`membership_id`, `permission_key`),
+  INDEX `idx_member_permission_override_expiry` (`membership_id`, `permission_key`, `expires_at`),
+  CONSTRAINT `fk_member_permission_override_membership`
+    FOREIGN KEY (`membership_id`) REFERENCES `organization_members` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_member_permission_override_grantor`
+    FOREIGN KEY (`granted_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_member_permission_override_updater`
+    FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 7. Audit logs table (security and authorization events)
 CREATE TABLE IF NOT EXISTS `audit_logs` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -295,6 +340,7 @@ CREATE TABLE IF NOT EXISTS `audit_logs` (
 CREATE TABLE IF NOT EXISTS `organization_meeting_minutes` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
   `organization_id` INT NOT NULL,
+  `academic_year_id` BIGINT NULL,
   `created_by` BIGINT NULL,
   `title` VARCHAR(255) NOT NULL,
   `meeting_date` DATE NOT NULL,
@@ -308,8 +354,11 @@ CREATE TABLE IF NOT EXISTS `organization_meeting_minutes` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX `idx_org_minutes_org_date` (`organization_id`, `meeting_date`),
+  INDEX `idx_org_minutes_org_year_date` (`organization_id`, `academic_year_id`, `meeting_date`),
   INDEX `idx_org_minutes_correction` (`correction_of_id`),
   CONSTRAINT `fk_org_minutes_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_org_minutes_year_scope` FOREIGN KEY (`organization_id`, `academic_year_id`)
+    REFERENCES `organization_year_catalog` (`organization_id`, `academic_year_id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_org_minutes_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_org_minutes_corrected_record` FOREIGN KEY (`correction_of_id`) REFERENCES `organization_meeting_minutes` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -322,6 +371,7 @@ CREATE TABLE IF NOT EXISTS `organization_meeting_minutes` (
 CREATE TABLE IF NOT EXISTS `events` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
   `organization_id` INT NOT NULL,
+  `academic_year_id` BIGINT NULL,
   `created_by` BIGINT NULL,
   `deleted_at` TIMESTAMP NULL DEFAULT NULL,
   `title` VARCHAR(255) NULL,
@@ -346,9 +396,12 @@ CREATE TABLE IF NOT EXISTS `events` (
   INDEX `idx_events_published_at` (`published_at`),
   INDEX `idx_events_start_at` (`start_at`),
   INDEX `idx_events_org` (`organization_id`),
+  INDEX `idx_events_org_year` (`organization_id`, `academic_year_id`, `deleted_at`),
   UNIQUE KEY `uq_events_id_org` (`id`, `organization_id`),
   INDEX `idx_events_category` (`category`),
   CONSTRAINT `fk_events_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_events_year_scope` FOREIGN KEY (`organization_id`, `academic_year_id`)
+    REFERENCES `organization_year_catalog` (`organization_id`, `academic_year_id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_events_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -483,6 +536,7 @@ CREATE TABLE IF NOT EXISTS `schema_migrations` (
 CREATE TABLE IF NOT EXISTS `organization_documents` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
   `organization_id` INT NOT NULL,
+  `academic_year_id` BIGINT NULL,
   `uploaded_by` BIGINT NULL,
   `original_filename` VARCHAR(255) NOT NULL,
   `stored_filename` VARCHAR(255) NOT NULL UNIQUE,
@@ -495,11 +549,26 @@ CREATE TABLE IF NOT EXISTS `organization_documents` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX `idx_org_documents_org` (`organization_id`, `archived_at`, `created_at`),
+  INDEX `idx_org_documents_org_year` (`organization_id`, `academic_year_id`, `archived_at`),
   INDEX `idx_org_documents_public_category` (`organization_id`, `category`, `visibility`, `archived_at`),
   UNIQUE KEY `uq_org_documents_id_org` (`id`, `organization_id`),
   CONSTRAINT `fk_org_documents_org` FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_org_documents_year_scope` FOREIGN KEY (`organization_id`, `academic_year_id`)
+    REFERENCES `organization_year_catalog` (`organization_id`, `academic_year_id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_org_documents_uploader` FOREIGN KEY (`uploaded_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('056_historical_resource_academic_years');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('057_member_permission_overrides');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('058_organization_year_assignment_history');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('059_organization_active_academic_year');
 
 CREATE TABLE IF NOT EXISTS `event_approved_proposal_documents` (
   `event_id` BIGINT NOT NULL PRIMARY KEY,

@@ -13,27 +13,24 @@ afterEach(() => {
 
 test("SSC demo definitions match the ten requested email and position pairs", () => {
   const expected = [
-    ["ssc.president@my.cspc.edu.ph", "SSC President", "president"],
+    ["ssc.president@my.cspc.edu.ph", "SSC President"],
     [
       "ssc.vp.internal@my.cspc.edu.ph",
       "Vice President for Internal Affairs",
-      "officer",
     ],
     [
       "ssc.vp.external@my.cspc.edu.ph",
       "Vice President for External Affairs",
-      "officer",
     ],
-    ["ssc.secretary@my.cspc.edu.ph", "Executive Secretary", "officer"],
-    ["ssc.finance@my.cspc.edu.ph", "Chief Finance Officer", "officer"],
-    ["ssc.deputy.finance@my.cspc.edu.ph", "Deputy Finance Officer", "officer"],
-    ["ssc.audit@my.cspc.edu.ph", "Audit Commissioner", "member"],
-    ["ssc.business@my.cspc.edu.ph", "Business Manager", "officer"],
-    ["ssc.pro@my.cspc.edu.ph", "Public Relations Officer", "officer"],
+    ["ssc.secretary@my.cspc.edu.ph", "Executive Secretary"],
+    ["ssc.finance@my.cspc.edu.ph", "Chief Finance Officer"],
+    ["ssc.deputy.finance@my.cspc.edu.ph", "Deputy Finance Officer"],
+    ["ssc.audit@my.cspc.edu.ph", "Audit Commissioner"],
+    ["ssc.business@my.cspc.edu.ph", "Business Manager"],
+    ["ssc.pro@my.cspc.edu.ph", "Public Relations Officer"],
     [
       "ssc.ethics@my.cspc.edu.ph",
       "Chief Ethical Standards Officer",
-      "member",
     ],
   ];
   const expectedDisplayNames = new Map([
@@ -54,7 +51,6 @@ test("SSC demo definitions match the ten requested email and position pairs", ()
     SSC_DEMO_ACCOUNTS.map((account) => [
       account.email,
       account.position,
-      account.membershipRole,
     ]),
     expected,
   );
@@ -63,6 +59,7 @@ test("SSC demo definitions match the ten requested email and position pairs", ()
       (account) =>
         account.firstName === "Demo" &&
         account.lastName === expectedDisplayNames.get(account.email) &&
+        !Object.hasOwn(account, "membershipRole") &&
         !Object.hasOwn(account, "permissions") &&
         !Object.hasOwn(account, "positionPermissionSet"),
     ),

@@ -45,16 +45,7 @@ function resolvePostLoginRedirect(rawReturnTo, roles = [], memberships = []) {
   const activeMemberships = memberships.filter(
     (membership) =>
       membership.membership_status === "active" &&
-      membership.organization_status === "active" &&
-      [
-        "member",
-        "officer",
-        "president",
-        "adviser",
-        "vice_president",
-        "secretary",
-        "treasurer",
-      ].includes(membership.membership_role),
+      membership.organization_status === "active",
   );
   const isSscDestination =
     requestedDestination && /^\/ssc(?:[/?]|$)/.test(requestedDestination);

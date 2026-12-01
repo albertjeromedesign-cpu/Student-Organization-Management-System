@@ -16,7 +16,7 @@ test('SSC and College Council dashboards run the same queries within their own o
   });
 
   for (const organizationId of [4, 7]) {
-    await getDashboard(organizationId, 'president', 55, [
+    await getDashboard(organizationId, [
       'organization.membership_manage',
       'organization.document_view',
       'organization.event_view',
@@ -42,7 +42,7 @@ test('workspace upcoming activities query returns the three nearest future publi
     return [[]];
   });
 
-  const dashboard = await getDashboard(4, 'president', 55, ['organization.event_view']);
+  const dashboard = await getDashboard(4, ['organization.event_view']);
 
   const activitiesQuery = queries.find((sql) => sql.includes('SELECT e.id, e.title'));
   assert.ok(activitiesQuery);

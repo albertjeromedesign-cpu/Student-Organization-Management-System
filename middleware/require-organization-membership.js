@@ -8,7 +8,9 @@ const {
   getEffectiveOrganizationPermissions,
   isActiveSystemAdministrator,
 } = require('../services/organization-authorization-policy');
-const { getCurrentOrganizationYearAssignment } = require('../services/organization-academic-year.service');
+const {
+  getCurrentOrganizationYearAssignment,
+} = require('../services/organization-academic-year.service');
 const { sanitizeReturnUrl } = require('../utils/validation');
 
 /**
@@ -17,10 +19,9 @@ const { sanitizeReturnUrl } = require('../utils/validation');
  * 1. The user is authenticated.
  * 2. The organization exists and is active.
  * 3. The user has an active membership record unless the route opts into System Admin access.
- * 4. The user's membership role matches one of the allowed roles.
+ * 4. The user has an assignment in the organization's active academic year.
  */
 function requireOrganizationMembership({
-  allowedRoles = ['officer', 'president'],
   paramName = 'orgId',
   allowSystemAdmin = false,
 } = {}) {
@@ -163,49 +164,14 @@ function requireOrganizationMembership({
         });
       }
 
-      if (allowedRoles.length > 0 && !allowedRoles.includes(membership.membership_role)) {
-        await logAuditEvent({
-          actorUserId: req.currentUser.id,
-          action: 'auth.access_denied',
-          targetType: 'organization',
-          targetId: orgId,
-          details: {
-            reason: 'insufficient_membership_role',
-            requiredRoles: allowedRoles,
-            assignedRole: membership.membership_role,
-          },
-          ipAddress: req.ip,
-        });
-
-        res.status(403);
-        if (req.accepts(['html', 'json']) === 'json') {
-          return res.json({
-            status: 'error',
-            message: 'Your membership role does not authorize this action.',
-          });
-        }
-        return res.renderPage('pages/403', {
-          pageTitle: 'Access Denied | CSPC ORBIT',
-          forbiddenTitle: 'Insufficient Membership Role',
-          forbiddenMessage:
-            'Your current organization membership role does not grant permission for this workspace action.',
-        });
-      }
-
       const currentYearAssignment = await getCurrentOrganizationYearAssignment(orgId, req.currentUser.id);
-      if (
-        !currentYearAssignment
-        || (membership.membership_role !== 'member' && currentYearAssignment.position_id === null)
-      ) {
+      if (!currentYearAssignment) {
         await logAuditEvent({
           actorUserId: req.currentUser.id,
           action: 'auth.access_denied',
           targetType: 'organization',
           targetId: orgId,
-          details: {
-            reason: 'no_current_academic_year_assignment',
-            membershipRole: membership.membership_role,
-          },
+          details: { reason: 'no_current_academic_year_assignment' },
           ipAddress: req.ip,
         });
 
@@ -225,9 +191,12 @@ function requireOrganizationMembership({
 
       // Attach verified organization context to request
       req.currentOrganization = organization;
-      req.currentMembership = currentYearAssignment
-        ? { ...membership, position_title: currentYearAssignment.position_title }
-        : membership;
+      const membershipContext = { ...membership };
+      delete membershipContext.membership_role;
+      req.currentMembership = {
+        ...membershipContext,
+        position_title: currentYearAssignment.position_title,
+      };
       req.isSystemAdminForOrganization = false;
       req.currentOrganizationPermissions = await getEffectiveOrganizationPermissions(
         pool,

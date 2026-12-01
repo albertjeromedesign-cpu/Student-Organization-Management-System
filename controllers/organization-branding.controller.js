@@ -6,10 +6,7 @@ const { randomUUID } = require('crypto');
 const { loadConfig } = require('../config/env');
 const { multipartCsrfProtection } = require('../middleware/csrf');
 const { logAuditEvent } = require('../services/audit.service');
-const {
-  isPublicRelationsOfficer,
-  updateOrganizationImage,
-} = require('../services/organization-branding.service');
+const { updateOrganizationImage } = require('../services/organization-branding.service');
 const { sanitizeReturnUrl } = require('../utils/validation');
 const {
   MAX_ORGANIZATION_IMAGE_BYTES,
@@ -140,8 +137,7 @@ async function requireBrandingPermission(req, res, next) {
   const hasPermission = (req.currentOrganizationPermissions || []).includes('organization.branding_manage');
   const isSystemAdmin = req.isSystemAdminForOrganization === true
     && Number(req.currentOrganization?.id) === Number(req.params.organizationId);
-  const hasPosition = isPublicRelationsOfficer(req.currentMembership?.position_title);
-  if (hasPermission && (isSystemAdmin || hasPosition)) {
+  if (hasPermission && (isSystemAdmin || req.currentMembership?.membership_status === 'active')) {
     return next();
   }
 
@@ -152,14 +148,12 @@ async function requireBrandingPermission(req, res, next) {
     targetId: req.currentOrganization.id,
     details: {
       permission: 'organization.branding_manage',
-      requiredPosition: 'Public Relations Officer',
       hasPermission,
-      actualPosition: req.currentMembership?.position_title || null,
       requestedPath: req.originalUrl,
     },
     ipAddress: req.ip,
   });
-  const error = new Error('Branding permission and the active Public Relations Officer position are both required.');
+  const error = new Error('Active organization membership and branding permission are required.');
   error.status = 403;
   return next(error);
 }

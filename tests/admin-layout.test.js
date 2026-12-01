@@ -10,6 +10,7 @@ test('all administrator pages use their dedicated page layout classes', () => {
     'dashboard.ejs': 'page-admin-dashboard',
     'organizations.ejs': 'page-admin-organizations',
     'organization-detail.ejs': 'page-admin-organization-detail',
+    'organization-members.ejs': 'page-admin-organization-members',
     'organization-create.ejs': 'page-admin-organization-create',
     'users.ejs': 'page-admin-users',
     'user-detail.ejs': 'page-admin-user-detail',
@@ -67,7 +68,6 @@ test('system administrator dashboard separates snapshot and quick actions into r
   for (const [label, href] of [
     ['User Management', '/admin/users'],
     ['Organization Management', '/admin/organizations'],
-    ['Organization Positions &amp; Academic Years', '/admin/organization-academic-years'],
   ]) {
     assert.match(dashboard, new RegExp(`href="${href}"[^>]*>${label}`));
   }
