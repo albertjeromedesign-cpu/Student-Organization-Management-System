@@ -2,7 +2,7 @@
   <%- include('partials/branding-header', { organization, canManageBranding, brandingAction: canManageBranding ? `/organizations/${organization.id}/branding` : '', brandingReturnTo: `/organizations/${organization.id}/workspace` }) %>
   <header class="bento-card workspace-hero" data-magic-bento-card>
     <div>
-      <p class="eyebrow">Recognized organization workspace • <%= organization.organization_code %></p>
+      <p class="eyebrow">Recognized organization workspace</p>
       <h1><%= organization.name %></h1>
       <p class="workspace-copy"><%= organization.description || 'Manage your organization from one place.' %></p>
     </div>

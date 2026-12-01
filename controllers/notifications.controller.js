@@ -1,5 +1,7 @@
 const {
-  getUserNotifications,
+  InvalidNotificationCursorError,
+  getUserNotificationBatch,
+  groupNotificationsByDate,
   getUserNotificationById,
   getUnreadNotificationCount,
   markNotificationAsRead,
@@ -9,23 +11,52 @@ const {
 
 async function listNotifications(req, res, next) {
   try {
-    const data = await getUserNotifications(req.currentUser.id, {
-      page: req.query.page,
-      limit: 15,
-    });
+    const data = await getUserNotificationBatch(req.currentUser.id);
 
     res.renderPage('student/notifications', {
       pageTitle: 'Notifications',
       activeNav: 'notifications',
       extraStyles: ['/css/organization.css'],
+      extraScripts: ['/js/notifications.js'],
       notifications: data.notifications,
-      totalCount: data.totalCount,
+      notificationGroups: groupNotificationsByDate(data.notifications),
+      hasMore: data.hasMore,
+      nextCursor: data.nextCursor,
       unreadCount: data.unreadCount,
-      page: data.page,
-      totalPages: data.totalPages,
     });
   } catch (error) {
     next(error);
+  }
+}
+
+async function loadMoreNotifications(req, res, next) {
+  try {
+    const data = await getUserNotificationBatch(req.currentUser.id, {
+      cursor: {
+        createdAt: req.query.cursorCreatedAt,
+        id: req.query.cursorId,
+      },
+    });
+    const notificationGroups = groupNotificationsByDate(data.notifications);
+
+    res.render('student/partials/notification-groups', {
+      notificationGroups,
+      csrfToken: res.locals.csrfToken || '',
+    }, (renderError, html) => {
+      if (renderError) return next(renderError);
+      res.set('Cache-Control', 'no-store');
+      return res.json({
+        html,
+        hasMore: data.hasMore,
+        nextCursor: data.nextCursor,
+      });
+    });
+  } catch (error) {
+    if (error instanceof InvalidNotificationCursorError) {
+      res.set('Cache-Control', 'no-store');
+      return res.status(400).json({ error: 'Invalid notification cursor.' });
+    }
+    return next(error);
   }
 }
 
@@ -133,6 +164,7 @@ async function processMarkAllAsRead(req, res, next) {
 
 module.exports = {
   listNotifications,
+  loadMoreNotifications,
   getUnreadCount,
   getRecentNotifications,
   processMarkAsRead,

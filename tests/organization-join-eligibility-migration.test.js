@@ -32,7 +32,22 @@ test('fresh schemas define matching join eligibility fields, index, and self-ref
     assert.match(schema, /VALUES \('052_organization_join_eligibility'\)/);
     assert.doesNotMatch(schema, /`organization_type`|`idx_orgs_type`/);
     assert.match(schema, /VALUES \('053_remove_organization_type'\)/);
+    assert.doesNotMatch(schema, /`organization_code`/);
+    assert.match(schema, /VALUES \('054_remove_organization_code'\)/);
   }
+});
+
+test('organization-code migration removes only the column and exact matching name suffixes', () => {
+  const migration = fs.readFileSync(
+    path.join(root, 'database', 'migrations', '054_remove_organization_code.sql'),
+    'utf8'
+  );
+
+  assert.match(migration, /COLUMN_NAME = 'organization_code'/);
+  assert.match(migration, /BINARY RIGHT\(`name`[\s\S]*BINARY CONCAT/);
+  assert.match(migration, /ALTER TABLE `organizations` DROP COLUMN `organization_code`/);
+  assert.match(migration, /VALUES \('054_remove_organization_code'\)/);
+  assert.doesNotMatch(migration, /DELETE\s+FROM|TRUNCATE|DROP\s+TABLE/i);
 });
 
 test('council seeds initialize department-only restrictions without resetting existing settings', () => {
@@ -42,7 +57,7 @@ test('council seeds initialize department-only restrictions without resetting ex
   assert.match(seedFunction, /org\.joinEligibility/);
   assert.doesNotMatch(seedFunction, /organization_type|org\.type/);
   assert.match(seedFunction, /join_eligibility, join_department_id/);
-  assert.match(seedFunction, /SET join_department_id = id/);
+  assert.match(seedFunction, /join_department_id = id/);
   assert.doesNotMatch(seedFunction, /ON DUPLICATE KEY UPDATE[^;]*join_eligibility/i);
 });
 

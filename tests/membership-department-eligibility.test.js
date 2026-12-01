@@ -9,7 +9,6 @@ const { submitApplication } = require('../services/membership-application.servic
 
 function createApplicationConnection({
   organizationId = 6,
-  organizationCode = 'CAS-CSC',
   departmentId = 6,
   joinEligibility = 'department_only',
   joinDepartmentId = organizationId,
@@ -20,9 +19,9 @@ function createApplicationConnection({
   let committed = false;
   let rolledBack = false;
   const departmentRows = departments || [
-    { id: organizationId, organization_code: organizationCode, name: 'College of Arts and Sciences' },
+    { id: organizationId, name: 'College of Arts and Sciences' },
     ...(departmentId && Number(departmentId) !== Number(organizationId)
-      ? [{ id: departmentId, organization_code: 'CCS-SC', name: 'College of Computer Studies' }]
+      ? [{ id: departmentId, name: 'College of Computer Studies' }]
       : []),
   ];
   const connection = {
@@ -35,7 +34,6 @@ function createApplicationConnection({
         return [[{
           id: organizationId,
           name: 'Test Organization',
-          organization_code: organizationCode,
           join_eligibility: joinEligibility,
           join_department_id: joinDepartmentId,
           organization_status: 'active',
@@ -80,21 +78,17 @@ test('student can apply to the College Council matching their department', async
   assert.equal(fake.rolledBack, false);
 });
 
-test('CCS students can apply to the CCS council and CAS students can apply to the CAS council', async (t) => {
+test('students can apply to a College Council matching their saved department', async (t) => {
   const ccs = createApplicationConnection({
     organizationId: 5,
-    organizationCode: 'CCS-SC',
     departmentId: 5,
-    departmentCode: 'CCS-SC',
   });
   t.mock.method(pool, 'getConnection', async () => ccs.connection);
   assert.equal((await submitApplication(5, 88)).status, 'pending');
 
   const cas = createApplicationConnection({
     organizationId: 3,
-    organizationCode: 'CAS-CSC',
     departmentId: 3,
-    departmentCode: 'CAS-CSC',
   });
   t.mock.method(pool, 'getConnection', async () => cas.connection);
   assert.equal((await submitApplication(3, 88)).status, 'pending');
@@ -140,7 +134,6 @@ test('students from all six departments can apply to SSC regardless of departmen
   t.mock.method(pool, 'getConnection', async () => {
     currentFake = createApplicationConnection({
       organizationId: 1,
-      organizationCode: 'SSC',
       departmentId: applications.length + 10,
       joinEligibility: 'all_students',
       joinDepartmentId: null,
@@ -164,7 +157,6 @@ test('students from all six departments can apply to SSC regardless of departmen
 test('All Students organizations accept students from other departments', async (t) => {
   const fake = createApplicationConnection({
     organizationId: 21,
-    organizationCode: 'STUDENT-ORG',
     departmentId: 9,
     joinEligibility: 'all_students',
     joinDepartmentId: null,
@@ -183,7 +175,6 @@ test('organization cards open public pages while application eligibility remains
   const cardTemplate = path.join(__dirname, '..', 'views', 'student', 'partials', 'organization-card.ejs');
   const council = {
     id: 6,
-    organization_code: 'CAS-CSC',
     join_eligibility: 'department_only',
     join_department_id: 6,
     join_department_name: 'College of Arts and Sciences',
@@ -222,7 +213,6 @@ test('organization cards open public pages while application eligibility remains
     organization: {
       ...council,
       id: 1,
-      organization_code: 'SSC',
       join_eligibility: 'all_students',
       join_department_id: null,
       user_college_department_id: 7,

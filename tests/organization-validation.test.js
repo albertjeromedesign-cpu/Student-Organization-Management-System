@@ -81,7 +81,6 @@ test('organization date helpers reject impossible calendar times and format SQL 
 test('organization workspace pages render their empty and populated states', async (t) => {
   const organization = {
     id: 4,
-    organization_code: 'TEST_ORG',
     name: 'Test Organization',
     description: 'A test organization.',
     organization_status: 'active',
@@ -157,7 +156,6 @@ test('organization workspace pages render their empty and populated states', asy
           ...locals.organization,
           id: 4,
           name: 'Supreme Student Council',
-          organization_code: 'SSC',
         },
         currentUser: {
           ...locals.currentUser,

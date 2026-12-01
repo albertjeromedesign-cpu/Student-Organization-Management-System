@@ -46,7 +46,7 @@ async function findUserById(id) {
 
 async function findUserProfileById(id) {
   const [rows] = await pool.execute(
-    `SELECT u.*, department.organization_code AS college_department_organization_code
+    `SELECT u.*, department.name AS college_department_organization_name
      FROM users u
      LEFT JOIN organizations department ON department.id = u.college_department_id
      WHERE u.id = ? LIMIT 1`,
@@ -55,7 +55,7 @@ async function findUserProfileById(id) {
   const user = rows[0] || null;
   if (user) {
     user.college_department_name = getCollegeDepartmentName({
-      organization_code: user.college_department_organization_code,
+      name: user.college_department_organization_name,
     });
   }
   return user;
@@ -317,7 +317,6 @@ async function getUserMemberships(userId) {
        om.position_title,
        om.membership_status,
        om.joined_at,
-       o.organization_code,
        o.name AS organization_name,
        o.logo_path,
        o.organization_status

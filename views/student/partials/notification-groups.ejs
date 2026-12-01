@@ -1,0 +1,12 @@
+<div class="notification-date-groups" data-notification-groups>
+  <% notificationGroups.forEach(function(group) { %>
+    <section class="notification-date-group" data-notification-group="<%= group.key %>">
+      <h2 class="eyebrow"><%= group.label %></h2>
+      <div class="workspace-grid workspace-grid--single" data-notification-group-grid>
+        <% group.notifications.forEach(function(notification) { %>
+          <%- include('notification-card', { notification, csrfToken }) %>
+        <% }); %>
+      </div>
+    </section>
+  <% }); %>
+</div>

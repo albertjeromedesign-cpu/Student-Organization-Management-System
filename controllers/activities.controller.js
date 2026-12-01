@@ -14,18 +14,18 @@ async function listActivities(req, res, next) {
       availability,
       sort,
       page,
-      limit: 9,
       currentUserId: req.currentUser?.id || null,
     });
 
     res.renderPage('student/activities', {
       pageTitle: 'Campus Activities & Events',
       activeNav: 'activities',
-      extraStyles: ['/css/organization.css'],
       events: data.events,
       totalCount: data.totalCount,
       page: data.page,
       totalPages: data.totalPages,
+      rangeStart: data.rangeStart,
+      rangeEnd: data.rangeEnd,
       categories: data.categories,
       organizations: data.organizations,
       filters: {
@@ -33,7 +33,7 @@ async function listActivities(req, res, next) {
         orgId: orgId || '',
         category: category || '',
         availability: availability || '',
-        sort: sort || 'soonest',
+        sort: data.sort,
       },
     });
   } catch (error) {

@@ -13,6 +13,7 @@ const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publi
 const { isPublicRelationsOfficer } = require('./organization-branding.service');
 
 const LEADERSHIP_ROLES = ['officer', 'president'];
+const ORGANIZATION_EVENT_PAGE_SIZE = 5;
 
 class EventManagementError extends Error {
   constructor(message, status = 400) {
@@ -166,14 +167,74 @@ async function validateAndReplaceEventCollaborators(connection, eventId, primary
 
 async function getEventCollaborators(eventId) {
   const [rows] = await pool.execute(
-    `SELECT o.id, o.name, o.organization_code, o.logo_path
+    `SELECT o.id, o.name, o.logo_path
      FROM event_collaborators ec
      INNER JOIN organizations o ON o.id = ec.organization_id
-     WHERE ec.event_id = ? AND o.organization_status = 'active'
+     WHERE ec.event_id = ?
      ORDER BY ec.created_at ASC, ec.id ASC`,
     [eventId]
   );
   return Array.isArray(rows) ? rows : [];
+}
+
+async function attachOrganizationEventCollaborators(events) {
+  if (!events.length) return events;
+  const eventIds = [...new Set(events.map((event) => Number(event.id)))];
+  const placeholders = eventIds.map(() => '?').join(', ');
+  const [rows] = await pool.execute(
+    `SELECT ec.event_id, o.id, o.name, o.logo_path
+     FROM event_collaborators ec
+     INNER JOIN organizations o ON o.id = ec.organization_id
+     WHERE ec.event_id IN (${placeholders})
+     ORDER BY ec.event_id ASC, ec.created_at ASC, ec.id ASC`,
+    eventIds
+  );
+  const collaboratorsByEventId = new Map();
+  for (const row of rows) {
+    const eventId = Number(row.event_id);
+    if (!collaboratorsByEventId.has(eventId)) collaboratorsByEventId.set(eventId, []);
+    collaboratorsByEventId.get(eventId).push({
+      id: row.id,
+      name: row.name,
+      logo_path: row.logo_path || null,
+    });
+  }
+  return events.map((event) => ({
+    ...event,
+    collaborators: collaboratorsByEventId.get(Number(event.id)) || [],
+  }));
+}
+
+async function lockEditableOrganizationEvent(connection, eventId, organizationId) {
+  const [rows] = await connection.execute(
+    `SELECT e.id, e.organization_id, e.status, e.poster_path
+     FROM events e
+     WHERE e.id = ? AND e.deleted_at IS NULL
+       AND (
+         e.organization_id = ?
+         OR EXISTS (
+           SELECT 1 FROM event_collaborators ec
+           WHERE ec.event_id = e.id AND ec.organization_id = ?
+         )
+       )
+     FOR UPDATE`,
+    [eventId, organizationId, organizationId]
+  );
+  if (!rows.length) throw new EventManagementError('Event not found.', 404);
+  return rows[0];
+}
+
+async function getCurrentApprovedEventDocumentId(connection, eventId, eventOrganizationId) {
+  const [rows] = await connection.execute(
+    `SELECT d.id
+     FROM event_approved_proposal_documents event_document
+     INNER JOIN organization_documents d
+       ON d.id = event_document.document_id AND d.organization_id = event_document.organization_id
+     WHERE event_document.event_id = ? AND event_document.organization_id = ?
+       AND d.archived_at IS NULL LIMIT 1 FOR UPDATE`,
+    [eventId, eventOrganizationId]
+  );
+  return rows[0]?.id || null;
 }
 
 function assertCompleteEventDetails(values) {
@@ -198,13 +259,15 @@ function assertCompleteEventDetails(values) {
   }
 }
 
-async function listOrganizationEvents(organizationId, month = null, statusFilter = null) {
+async function listOrganizationEvents(organizationId, month = null, statusFilter = null, paginationOptions = null) {
   if (statusFilter !== null && statusFilter !== 'draft') {
     throw new EventManagementError('Choose a valid event status filter.');
   }
   let monthFilter = '';
   let orderBy = 'e.updated_at DESC, e.id DESC';
-  const params = [organizationId];
+  let eventFilters = null;
+  let filterClause = '';
+  const params = [organizationId, organizationId];
   let limitClause = '';
   const statusClause = statusFilter === 'draft' ? "AND e.status = 'draft'" : '';
   if (month !== null) {
@@ -221,6 +284,121 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
     params.push(nextMonthStart, monthStart, nextMonthStart, monthStart);
     orderBy = 'e.start_at ASC, e.id ASC';
     limitClause = ' LIMIT 500';
+  }
+  if (paginationOptions) {
+    const rawOrganizationId = paginationOptions.orgId;
+    const normalizedOrganizationId = typeof rawOrganizationId === 'number'
+      ? String(rawOrganizationId)
+      : rawOrganizationId;
+    const organizationFilterId = typeof normalizedOrganizationId === 'string' &&
+      /^[1-9]\d*$/.test(normalizedOrganizationId) &&
+      Number.isSafeInteger(Number(normalizedOrganizationId))
+      ? normalizedOrganizationId
+      : '';
+    const search = typeof paginationOptions.search === 'string'
+      ? paginationOptions.search.trim().slice(0, 100)
+      : '';
+    const category = typeof paginationOptions.category === 'string'
+      ? paginationOptions.category.trim().slice(0, 100)
+      : '';
+    const availability = ['upcoming', 'open', 'past'].includes(paginationOptions.availability)
+      ? paginationOptions.availability
+      : '';
+    const sort = ['recent', 'published', 'soonest', 'title_asc', 'title_desc'].includes(paginationOptions.sort)
+      ? paginationOptions.sort
+      : 'recent';
+    const filterConditions = [];
+    const filterParams = [];
+
+    if (search) {
+      const searchTerm = `%${search}%`;
+      filterConditions.push(`(
+        e.title LIKE ? OR e.description LIKE ? OR e.summary LIKE ?
+        OR e.location LIKE ? OR e.category LIKE ?
+        OR EXISTS (
+          SELECT 1 FROM organizations search_primary
+          WHERE search_primary.id = e.organization_id AND search_primary.name LIKE ?
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM event_collaborators search_ec
+          INNER JOIN organizations search_collaborator ON search_collaborator.id = search_ec.organization_id
+          WHERE search_ec.event_id = e.id AND search_collaborator.name LIKE ?
+        )
+      )`);
+      filterParams.push(...Array(7).fill(searchTerm));
+    }
+    if (organizationFilterId) {
+      filterConditions.push(`(
+        e.organization_id = ?
+        OR EXISTS (
+          SELECT 1 FROM event_collaborators selected_ec
+          WHERE selected_ec.event_id = e.id AND selected_ec.organization_id = ?
+        )
+      )`);
+      filterParams.push(Number(organizationFilterId), Number(organizationFilterId));
+    }
+    if (category) {
+      filterConditions.push('e.category = ?');
+      filterParams.push(category);
+    }
+    if (availability === 'upcoming') {
+      filterConditions.push('e.start_at >= CURRENT_TIMESTAMP');
+    } else if (availability === 'past') {
+      filterConditions.push('e.end_at < CURRENT_TIMESTAMP');
+    } else if (availability === 'open') {
+      filterConditions.push('e.start_at >= CURRENT_TIMESTAMP');
+      filterConditions.push('(e.registration_opens_at IS NULL OR e.registration_opens_at <= CURRENT_TIMESTAMP)');
+      filterConditions.push('(e.registration_closes_at IS NULL OR e.registration_closes_at >= CURRENT_TIMESTAMP)');
+    }
+    if (filterConditions.length) filterClause = ` AND ${filterConditions.join(' AND ')}`;
+    params.push(...filterParams);
+
+    const sortOrders = {
+      recent: 'e.updated_at DESC, e.id DESC',
+      published: 'e.published_at DESC, e.id DESC',
+      soonest: '(e.start_at IS NULL) ASC, e.start_at ASC, e.id ASC',
+      title_asc: 'e.title ASC, e.id ASC',
+      title_desc: 'e.title DESC, e.id DESC',
+    };
+    orderBy = sortOrders[sort];
+    eventFilters = {
+      search,
+      orgId: organizationFilterId,
+      availability,
+      category,
+      sort,
+    };
+  }
+  const whereClause = `(
+       e.organization_id = ?
+       OR EXISTS (
+         SELECT 1 FROM event_collaborators ec
+         WHERE ec.event_id = e.id AND ec.organization_id = ?
+       )
+     )
+       AND e.deleted_at IS NULL ${statusClause} ${monthFilter}${filterClause}`;
+  let queryParams = params;
+  let pageDetails = null;
+  if (paginationOptions) {
+    const [countRows] = await pool.execute(
+      `SELECT COUNT(*) AS total FROM events e WHERE ${whereClause}`,
+      params
+    );
+    const totalCount = Number(countRows[0]?.total || 0);
+    const totalPages = Math.ceil(totalCount / ORGANIZATION_EVENT_PAGE_SIZE);
+    const pageValue = typeof paginationOptions.page === 'number'
+      ? String(paginationOptions.page)
+      : paginationOptions.page;
+    const parsedPage = typeof pageValue === 'string' && /^[1-9]\d*$/.test(pageValue)
+      ? Number(pageValue)
+      : 1;
+    const requestedPage = Number.isSafeInteger(parsedPage) ? parsedPage : 1;
+    const page = totalPages > 0 ? Math.min(requestedPage, totalPages) : 1;
+    const offset = (page - 1) * ORGANIZATION_EVENT_PAGE_SIZE;
+    pageDetails = { totalCount, page, totalPages, filters: eventFilters };
+    queryParams = [...params, ORGANIZATION_EVENT_PAGE_SIZE, offset];
+    limitClause = ' LIMIT ? OFFSET ?';
   }
   const [rows] = await pool.execute(
     `SELECT e.id, e.organization_id, e.title,
@@ -239,11 +417,65 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
        AND event_document.organization_id = e.organization_id
      LEFT JOIN organization_documents approved_document ON approved_document.id = event_document.document_id
        AND approved_document.organization_id = event_document.organization_id
-     WHERE e.organization_id = ? AND e.deleted_at IS NULL ${statusClause} ${monthFilter}
+     WHERE ${whereClause}
      ORDER BY ${orderBy}${limitClause}`,
-    params
+    queryParams
   );
-  return rows;
+  const events = await attachOrganizationEventCollaborators(rows);
+  return pageDetails ? { ...pageDetails, events } : events;
+}
+
+async function getOrganizationEventFilterOptions(organizationId) {
+  const [organizationRows] = await pool.execute(
+    `SELECT DISTINCT participating_organization.id, participating_organization.name
+     FROM (
+       SELECT e.organization_id AS organization_id
+       FROM events e
+       WHERE e.deleted_at IS NULL
+         AND (
+           e.organization_id = ?
+           OR EXISTS (
+             SELECT 1 FROM event_collaborators workspace_ec
+             WHERE workspace_ec.event_id = e.id AND workspace_ec.organization_id = ?
+           )
+         )
+       UNION
+       SELECT ec.organization_id
+       FROM events e
+       INNER JOIN event_collaborators ec ON ec.event_id = e.id
+       WHERE e.deleted_at IS NULL
+         AND (
+           e.organization_id = ?
+           OR EXISTS (
+             SELECT 1 FROM event_collaborators workspace_ec
+             WHERE workspace_ec.event_id = e.id AND workspace_ec.organization_id = ?
+           )
+         )
+     ) event_organizations
+     INNER JOIN organizations participating_organization
+       ON participating_organization.id = event_organizations.organization_id
+     ORDER BY participating_organization.name ASC, participating_organization.id ASC`,
+    [organizationId, organizationId, organizationId, organizationId]
+  );
+  const [categoryRows] = await pool.execute(
+    `SELECT DISTINCT e.category
+     FROM events e
+     WHERE e.deleted_at IS NULL
+       AND (
+         e.organization_id = ?
+         OR EXISTS (
+           SELECT 1 FROM event_collaborators ec
+           WHERE ec.event_id = e.id AND ec.organization_id = ?
+         )
+       )
+       AND e.category IS NOT NULL AND TRIM(e.category) <> ''
+     ORDER BY e.category ASC`,
+    [organizationId, organizationId]
+  );
+  return {
+    organizations: organizationRows,
+    categories: categoryRows.map(({ category }) => category),
+  };
 }
 
 async function getOrganizationEvent(organizationId, eventId) {
@@ -256,6 +488,8 @@ async function getOrganizationEvent(organizationId, eventId) {
             e.registration_required,
             e.status, e.published_at, e.created_at, e.updated_at,
             CONCAT(u.first_name, ' ', u.last_name) AS creator_name,
+            event_organization.name AS event_organization_name,
+            event_organization.logo_path AS event_organization_logo_path,
             event_document.document_id AS approved_proposal_document_id,
             approved_document.original_filename AS approved_proposal_document_name,
             approved_document.mime_type AS approved_proposal_document_mime_type,
@@ -263,12 +497,21 @@ async function getOrganizationEvent(organizationId, eventId) {
             ${EVENT_PUBLICATION_VISIBILITY_CONDITION} AS publication_document_available
      FROM events e
      LEFT JOIN users u ON u.id = e.created_by
+     INNER JOIN organizations event_organization ON event_organization.id = e.organization_id
      LEFT JOIN event_approved_proposal_documents event_document ON event_document.event_id = e.id
        AND event_document.organization_id = e.organization_id
      LEFT JOIN organization_documents approved_document ON approved_document.id = event_document.document_id
        AND approved_document.organization_id = event_document.organization_id
-     WHERE e.id = ? AND e.organization_id = ? AND e.deleted_at IS NULL LIMIT 1`,
-    [safeEventId, organizationId]
+     WHERE e.id = ? AND e.deleted_at IS NULL
+       AND (
+         e.organization_id = ?
+         OR EXISTS (
+           SELECT 1 FROM event_collaborators ec
+           WHERE ec.event_id = e.id AND ec.organization_id = ?
+         )
+       )
+     LIMIT 1`,
+    [safeEventId, organizationId, organizationId]
   );
   if (!rows.length) return null;
   const collaborators = await getEventCollaborators(safeEventId);
@@ -278,7 +521,7 @@ async function getOrganizationEvent(organizationId, eventId) {
      FROM event_review_history h LEFT JOIN users u ON u.id = h.actor_user_id
      WHERE h.event_id = ? AND h.organization_id = ?
      ORDER BY h.created_at DESC LIMIT 50`,
-    [safeEventId, organizationId]
+    [safeEventId, rows[0].organization_id]
   );
   return { event: rows[0], collaborators, history };
 }
@@ -321,48 +564,51 @@ async function saveOrganizationEvent({
       eventId ? 'edit events' : 'create and publish events'
     );
     assertCompleteEventDetails(values);
+    let savedEventId = eventId;
+    let previousPosterPath = null;
+    let previousStatus = 'draft';
+    let eventOrganizationId = organizationId;
+    let existingDocumentId = null;
+    let current = null;
+
+    if (eventId) {
+      current = await lockEditableOrganizationEvent(connection, eventId, organizationId);
+      if (!canEditEvent(current.status)) {
+        throw new EventManagementError('This event cannot be edited in its current status.', 409);
+      }
+      eventOrganizationId = current.organization_id;
+      previousStatus = current.status;
+      previousPosterPath = current.poster_path;
+      existingDocumentId = await getCurrentApprovedEventDocumentId(connection, eventId, eventOrganizationId);
+
+      if (
+        Number(eventOrganizationId) !== Number(organizationId)
+        && approvedEventDocumentId
+        && Number(approvedEventDocumentId) !== Number(existingDocumentId)
+      ) {
+        throw new EventManagementError('Only the primary organizing organization can replace the approved event document.', 403);
+      }
+      if (Number(eventOrganizationId) !== Number(organizationId)) approvedEventDocumentId = null;
+    }
+
     if (approvedEventDocumentId) {
       const [selectedDocuments] = await connection.execute(
         `SELECT id FROM organization_documents
          WHERE id = ? AND organization_id = ? AND archived_at IS NULL
          LIMIT 1 FOR UPDATE`,
-        [approvedEventDocumentId, organizationId]
+        [approvedEventDocumentId, eventOrganizationId]
       );
       if (!selectedDocuments.length) {
         throw new EventManagementError('Select a document from this organization’s repository.', 400);
       }
     }
-    let savedEventId = eventId;
-    let previousPosterPath = null;
-    let previousStatus = 'draft';
-    let currentDocumentId = approvedEventDocumentId;
+
+    let currentDocumentId = approvedEventDocumentId || existingDocumentId;
     if (!eventId && !approvedEventDocumentId) {
       throw new EventManagementError('Select a document from this organization’s repository before publishing the event.', 400);
     }
 
     if (eventId) {
-      const [rows] = await connection.execute(
-        `SELECT id, status, poster_path FROM events
-         WHERE id = ? AND organization_id = ? AND deleted_at IS NULL FOR UPDATE`,
-        [eventId, organizationId]
-      );
-      if (!rows.length) throw new EventManagementError('Event not found.', 404);
-      const current = rows[0];
-      if (!canEditEvent(current.status)) {
-        throw new EventManagementError('This event cannot be edited in its current status.', 409);
-      }
-      previousStatus = current.status;
-      previousPosterPath = current.poster_path;
-      const [currentDocuments] = await connection.execute(
-        `SELECT d.id
-         FROM event_approved_proposal_documents event_document
-         INNER JOIN organization_documents d
-           ON d.id = event_document.document_id AND d.organization_id = event_document.organization_id
-         WHERE event_document.event_id = ? AND event_document.organization_id = ?
-           AND d.archived_at IS NULL LIMIT 1 FOR UPDATE`,
-        [eventId, organizationId]
-      );
-      currentDocumentId = approvedEventDocumentId || currentDocuments[0]?.id || null;
       if (!currentDocumentId) {
         throw new EventManagementError('Select a document from this organization’s repository before publishing the event.', 400);
       }
@@ -378,14 +624,18 @@ async function saveOrganizationEvent({
           toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
           values.capacity, values.waitlistEnabled ? 1 : 0, values.registrationRequired ? 1 : 0,
-          posterPath, eventId, organizationId,
+          posterPath, eventId, eventOrganizationId,
         ]
       );
       await logAuditEvent({
         actorUserId: actorId, action: 'organization.event.edited', targetType: 'event',
-        targetId: eventId, details: { organizationId, previousStatus: current.status, status: 'published' }, ipAddress, connection,
+        targetId: eventId,
+        details: { organizationId, eventOrganizationId, previousStatus: current.status, status: 'published' },
+        ipAddress, connection,
       });
-      await validateAndReplaceEventCollaborators(connection, eventId, organizationId, collaboratorOrganizationIds);
+      if (Number(eventOrganizationId) === Number(organizationId)) {
+        await validateAndReplaceEventCollaborators(connection, eventId, eventOrganizationId, collaboratorOrganizationIds);
+      }
     } else {
       const [result] = await connection.execute(
         `INSERT INTO events
@@ -415,7 +665,7 @@ async function saveOrganizationEvent({
       `SELECT d.id, d.stored_filename, d.original_filename, d.mime_type
        FROM organization_documents d
        WHERE d.id = ? AND d.organization_id = ? AND d.archived_at IS NULL FOR UPDATE`,
-      [currentDocumentId, organizationId]
+      [currentDocumentId, eventOrganizationId]
     );
     if (!documents.length || !Object.values(DOCUMENT_TYPES).includes(documents[0].mime_type)) {
       throw new EventManagementError('The selected organization document is missing or invalid.', 400);
@@ -436,24 +686,27 @@ async function saveOrganizationEvent({
       }
       throw error;
     }
-    if (currentDocumentId) {
+    if (
+      currentDocumentId
+      && (!eventId || Number(eventOrganizationId) === Number(organizationId))
+    ) {
       await connection.execute(
         `INSERT INTO event_approved_proposal_documents
            (event_id, organization_id, document_id, linked_by)
          VALUES (?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE document_id = VALUES(document_id), linked_by = VALUES(linked_by),
            linked_at = CURRENT_TIMESTAMP`,
-        [savedEventId, organizationId, currentDocumentId, actorId]
+        [savedEventId, eventOrganizationId, currentDocumentId, actorId]
       );
     }
     await recordEventHistory(connection, {
-      eventId: savedEventId, organizationId, actorId, action: 'published',
+      eventId: savedEventId, organizationId: eventOrganizationId, actorId, action: 'published',
       previousStatus, newStatus: 'published',
       comment: `Approved Event Document #${currentDocumentId} attached.`,
     });
     if (!eventId || previousStatus !== 'published') {
       await notifyOrganizationFollowers({
-        organizationId,
+        organizationId: eventOrganizationId,
         contentType: 'event',
         contentId: savedEventId,
         contentTitle: values.title,
@@ -500,31 +753,42 @@ async function saveOrganizationEventDraft({
       actorId,
       'save event drafts'
     );
+
+    let savedEventId = eventId;
+    let eventOrganizationId = organizationId;
+    let existingDocumentId = null;
+    let existingEvent = null;
+    if (eventId) {
+      existingEvent = await lockEditableOrganizationEvent(connection, eventId, organizationId);
+      if (existingEvent.status !== 'draft') {
+        throw new EventManagementError('Only an event draft can be saved as a draft.', 409);
+      }
+      eventOrganizationId = existingEvent.organization_id;
+      existingDocumentId = await getCurrentApprovedEventDocumentId(connection, eventId, eventOrganizationId);
+      if (
+        Number(eventOrganizationId) !== Number(organizationId)
+        && approvedEventDocumentId
+        && Number(approvedEventDocumentId) !== Number(existingDocumentId)
+      ) {
+        throw new EventManagementError('Only the primary organizing organization can replace the approved event document.', 403);
+      }
+      if (Number(eventOrganizationId) !== Number(organizationId)) approvedEventDocumentId = null;
+    }
+
     if (approvedEventDocumentId) {
       const [documents] = await connection.execute(
         `SELECT id FROM organization_documents
          WHERE id = ? AND organization_id = ? AND archived_at IS NULL
          LIMIT 1 FOR UPDATE`,
-        [approvedEventDocumentId, organizationId]
+        [approvedEventDocumentId, eventOrganizationId]
       );
       if (!documents.length) {
         throw new EventManagementError('Select a document from this organization’s repository.', 400);
       }
     }
 
-    let previousPosterPath = null;
-    let savedEventId = eventId;
+    let previousPosterPath = existingEvent?.poster_path || null;
     if (eventId) {
-      const [rows] = await connection.execute(
-        `SELECT id, status, poster_path FROM events
-         WHERE id = ? AND organization_id = ? AND deleted_at IS NULL FOR UPDATE`,
-        [eventId, organizationId]
-      );
-      if (!rows.length) throw new EventManagementError('Event not found.', 404);
-      if (rows[0].status !== 'draft') {
-        throw new EventManagementError('Only an event draft can be saved as a draft.', 409);
-      }
-      previousPosterPath = rows[0].poster_path;
       await connection.execute(
         `UPDATE events
          SET title = ?, description = ?, location = ?, category = ?,
@@ -537,10 +801,12 @@ async function saveOrganizationEventDraft({
           toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
           values.capacity, values.waitlistEnabled ? 1 : 0, values.registrationRequired ? 1 : 0,
-          posterPath, eventId, organizationId,
+          posterPath, eventId, eventOrganizationId,
         ]
       );
-      await validateAndReplaceEventCollaborators(connection, eventId, organizationId, collaboratorOrganizationIds);
+      if (Number(eventOrganizationId) === Number(organizationId)) {
+        await validateAndReplaceEventCollaborators(connection, eventId, eventOrganizationId, collaboratorOrganizationIds);
+      }
     } else {
       const [result] = await connection.execute(
         `INSERT INTO events
@@ -567,13 +833,13 @@ async function saveOrganizationEventDraft({
          VALUES (?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE document_id = VALUES(document_id), linked_by = VALUES(linked_by),
            linked_at = CURRENT_TIMESTAMP`,
-        [savedEventId, organizationId, approvedEventDocumentId, actorId]
+        [savedEventId, eventOrganizationId, approvedEventDocumentId, actorId]
       );
     }
 
     await recordEventHistory(connection, {
       eventId: savedEventId,
-      organizationId,
+      organizationId: eventOrganizationId,
       actorId,
       action: 'draft_saved',
       previousStatus: eventId ? 'draft' : null,
@@ -587,7 +853,7 @@ async function saveOrganizationEventDraft({
       action: eventId ? 'organization.event.draft_updated' : 'organization.event.draft_created',
       targetType: 'event',
       targetId: savedEventId,
-      details: { organizationId, status: 'draft' },
+      details: { organizationId, eventOrganizationId, status: 'draft' },
       ipAddress,
       connection,
     });
@@ -809,6 +1075,7 @@ async function cancelOrganizationEvent({ organizationId, eventId, actorId, ipAdd
 module.exports = {
   EventManagementError,
   listOrganizationEvents,
+  getOrganizationEventFilterOptions,
   getOrganizationEvent,
   getEventCollaborators,
   getEligibleEventDocuments,

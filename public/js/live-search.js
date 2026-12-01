@@ -14,11 +14,35 @@ document.addEventListener('DOMContentLoaded', () => {
       ?.classList.toggle('is-active', activeFilters.length > 0);
   }
 
+  function initializeExclusiveSearchPanels(controls) {
+    const filterPanel = controls.querySelector('.system-search-filter');
+    const sortControl = controls.querySelector('[data-live-search-sort]');
+    if (!filterPanel || !sortControl) return;
+
+    let openPanel = null;
+    filterPanel.addEventListener('toggle', () => {
+      if (filterPanel.open) {
+        openPanel = 'filters';
+        sortControl.blur();
+      } else if (openPanel === 'filters') {
+        openPanel = null;
+      }
+    });
+    sortControl.addEventListener('focus', () => {
+      openPanel = 'sort';
+      filterPanel.open = false;
+    });
+    sortControl.addEventListener('blur', () => {
+      if (openPanel === 'sort') openPanel = null;
+    });
+  }
+
   function syncLinkedForms(form) {
     document.querySelectorAll('[data-live-search-sync-form]').forEach((linkedForm) => {
       const sourceControls = [
         ...form.querySelectorAll('[data-live-search-input]'),
         ...form.querySelectorAll('[data-live-search-filter]'),
+        ...form.querySelectorAll('[data-live-search-sort]'),
       ];
       sourceControls.forEach((source) => {
         Array.from(linkedForm.elements)
@@ -32,7 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function syncFormFromUrl(form, url) {
     const params = new URL(url, window.location.href).searchParams;
-    form.querySelectorAll('[data-live-search-input], [data-live-search-filter]').forEach((control) => {
+    form.querySelectorAll('[data-live-search-input], [data-live-search-filter], [data-live-search-sort]').forEach((control) => {
       control.value = params.get(control.name) || control.dataset.resetValue || '';
     });
     form.querySelectorAll('[data-system-search-controls]').forEach(updateFilterIndicator);
@@ -135,7 +159,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (event.target.matches('[data-live-search-input]')) scheduleUpdate(form);
     });
     form.addEventListener('change', (event) => {
-      if (event.target.matches('[data-live-search-filter]')) scheduleUpdate(form);
+      if (event.target.matches('[data-live-search-filter], [data-live-search-sort]')) scheduleUpdate(form);
       const controls = event.target.closest('[data-system-search-controls]');
       if (controls) updateFilterIndicator(controls);
     });
@@ -143,18 +167,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.addEventListener('change', (event) => {
     const controls = event.target.closest('[data-system-search-controls]');
-    if (!controls || !event.target.matches('[data-live-search-filter]')) return;
+    if (!controls || !event.target.matches('[data-live-search-filter], [data-live-search-sort]')) return;
     updateFilterIndicator(controls);
   });
 
-  document.querySelectorAll('[data-system-search-controls]').forEach(updateFilterIndicator);
+  document.querySelectorAll('[data-system-search-controls]').forEach((controls) => {
+    updateFilterIndicator(controls);
+    initializeExclusiveSearchPanels(controls);
+  });
 
   document.addEventListener('click', (event) => {
     const reset = event.target.closest('[data-live-search-reset]');
     if (!reset) return;
     const controls = reset.closest('[data-system-search-controls]');
     if (!controls) return;
-    controls.querySelectorAll('[data-live-search-filter]').forEach((filter) => {
+    controls.querySelectorAll('[data-live-search-filter], [data-live-search-sort]').forEach((filter) => {
       const defaultValue = filter.dataset.resetValue || '';
       if (filter.value === defaultValue) return;
       filter.value = defaultValue;

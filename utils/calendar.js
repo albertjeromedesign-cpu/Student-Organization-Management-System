@@ -34,20 +34,25 @@ function buildCalendarCells(month, items, dateField = 'calendar_date') {
   const [year, monthNumber] = month.split('-').map(Number);
   const firstDay = new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay();
   const dayCount = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const lastDate = `${month}-${String(dayCount).padStart(2, '0')}`;
+  const lastWeekday = new Date(`${lastDate}T00:00:00Z`).getUTCDay();
+  const gridStart = shiftCalendarDate(`${month}-01`, -firstDay);
+  const totalDays = firstDay + dayCount + (6 - lastWeekday);
   const byDate = new Map();
   for (const item of items) {
     const date = item[dateField];
     if (!byDate.has(date)) byDate.set(date, []);
     byDate.get(date).push(item);
   }
-  return [
-    ...Array(firstDay).fill(null),
-    ...Array.from({ length: dayCount }, (_, index) => {
-      const day = index + 1;
-      const date = `${month}-${String(day).padStart(2, '0')}`;
-      return { day, date, items: byDate.get(date) || [] };
-    }),
-  ];
+  return Array.from({ length: totalDays }, (_, index) => {
+    const date = shiftCalendarDate(gridStart, index);
+    return {
+      day: Number(date.slice(-2)),
+      date,
+      isCurrentMonth: date.slice(0, 7) === month,
+      items: byDate.get(date) || [],
+    };
+  });
 }
 
 function buildCalendarWeekCells(weekStart, items, dateField = 'calendar_date') {

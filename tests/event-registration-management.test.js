@@ -168,7 +168,7 @@ test('registration export fetches all matching rows for the scoped event and esc
 test('registration page renders a clear empty state and supported details', async () => {
   const viewPath = path.join(__dirname, '..', 'views', 'organization', 'event-registrations.ejs');
   const html = await ejs.renderFile(viewPath, {
-    organization: { id: 9, name: 'Student Council', organization_code: 'SC' },
+    organization: { id: 9, name: 'Student Council' },
     membership: { membership_role: 'officer', position_title: 'Public Relations Officer' },
     canViewEvents: true,
     currentUser: { id: 5 },
@@ -218,7 +218,7 @@ test('registration table exposes its server-adaptive page size', async () => {
 test('event list only exposes registration management for users with event-view permission', async () => {
   const viewPath = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
   const locals = {
-    organization: { id: 9, name: 'Student Council', organization_code: 'SC' },
+    organization: { id: 9, name: 'Student Council' },
     membership: { membership_role: 'officer', position_title: 'Officer' },
     events: [{
       id: 22,
@@ -263,7 +263,7 @@ test('Organization Workspace calendar links to details while All Events retains 
     status: 'published',
   };
   const locals = {
-    organization: { id: 9, name: 'Student Council', organization_code: 'SC' },
+    organization: { id: 9, name: 'Student Council' },
     membership: { membership_role: 'officer', position_title: 'Officer' },
     month: '2026-10',
     view: 'month',
@@ -315,7 +315,6 @@ test('the mounted Organization Workspace renders the calendar action and serves 
       return [[{
         id: Number(params[0]),
         name: 'Student Council',
-        organization_code: 'SC',
         organization_status: 'active',
       }]];
     }

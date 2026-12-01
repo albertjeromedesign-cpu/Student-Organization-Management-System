@@ -11,6 +11,7 @@
 <% const formatPublicDocumentSize = function(bytes) { const size = Number(bytes) || 0; if (size >= 1048576) return `${(size / 1048576).toFixed(1)} MB`; if (size >= 1024) return `${(size / 1024).toFixed(0)} KB`; return `${size} B`; }; %>
 <% const formatPublicDocumentDate = function(document) { return new Date(document.updated_at || document.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); }; %>
 <% const formatPublicDocumentTimestamp = function(document) { const date = new Date(document.updated_at || document.created_at); return Number.isNaN(date.getTime()) ? '' : date.toISOString(); }; %>
+<% const upcomingPublicEvents = Array.isArray(organization.upcomingEvents) ? organization.upcomingEvents.slice(0, 3) : []; %>
 <% const publicDocumentSearchFilters = [
   { id: 'public-organization-document-category-filter', name: 'category', label: 'Folder / Category', value: 'all', resetValue: 'all', dataAttribute: 'data-document-category-filter', local: 'category', options: [{ value: 'all', label: 'All folders' }, ...documentCategories.map(function(category) { return { value: category.value, label: category.label }; })] },
   { id: 'public-organization-document-type-filter', name: 'type', label: 'File Type', value: 'all', resetValue: 'all', dataAttribute: 'data-document-type-filter', local: 'type', options: [{ value: 'all', label: 'All file types' }, { value: 'pdf', label: 'PDF' }, { value: 'image', label: 'Images' }, { value: 'word', label: 'Word documents' }, { value: 'spreadsheet', label: 'Spreadsheets' }, { value: 'other', label: 'Other' }] },
@@ -65,10 +66,29 @@
         <% } %>
       <% } %>
     </article>
-    <section class="bento-card workspace-panel" data-magic-bento-card>
-      <h2>Upcoming activities</h2>
-      <% if (organization.upcomingEvents.length) { %>
-        <ul class="workspace-list"><% organization.upcomingEvents.forEach(function(event) { %><li><img class="event-poster event-poster--compact" src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>"><div><strong><a class="text-link" href="/student/activities/<%= event.id %>"><%= event.title %></a></strong><% if (event.description) { %><span><%= event.description.slice(0, 220) %><%= event.description.length > 220 ? '…' : '' %></span><% } %><span><%= event.category || 'General' %> · <%= event.location %> · <%= new Date(event.start_at).toLocaleString() %></span></div></li><% }) %></ul>
+    <section class="bento-card workspace-panel organization-profile-upcoming" aria-labelledby="organization-upcoming-heading" data-magic-bento-card>
+      <h2 id="organization-upcoming-heading">Upcoming activities</h2>
+      <% if (upcomingPublicEvents.length) { %>
+        <ul class="workspace-list organization-profile-upcoming__list">
+          <% upcomingPublicEvents.forEach(function(event) { %>
+            <li class="organization-profile-upcoming__item">
+              <img
+                class="event-poster event-poster--compact organization-profile-upcoming__image"
+                src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>"
+                alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>"
+              >
+              <div class="organization-profile-upcoming__content">
+                <strong class="organization-profile-upcoming__title">
+                  <a class="text-link" href="/student/activities/<%= event.id %>"><%= event.title %></a>
+                </strong>
+                <% if (event.description) { %>
+                  <span class="organization-profile-upcoming__description"><%= event.description.slice(0, 220) %><%= event.description.length > 220 ? '…' : '' %></span>
+                <% } %>
+                <span class="organization-profile-upcoming__meta"><%= event.category || 'General' %> · <%= event.location %> · <%= new Date(event.start_at).toLocaleString() %></span>
+              </div>
+            </li>
+          <% }); %>
+        </ul>
       <% } else { %><p class="workspace-empty">No events available yet.</p><% } %>
     </section>
   </section>

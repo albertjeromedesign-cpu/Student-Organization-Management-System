@@ -20,13 +20,24 @@ test('shared live search debounces combined filters and intercepts pagination', 
     name: 'status',
     value: 'active',
     dataset: { resetValue: '' },
-    matches: (selector) => selector === '[data-live-search-filter]',
+    matches: (selector) => selector === '[data-live-search-filter]'
+      || selector === '[data-live-search-filter], [data-live-search-sort]',
+  };
+  const sort = {
+    name: 'sort',
+    value: 'soonest',
+    dataset: { resetValue: 'soonest' },
+    matches: (selector) => selector === '[data-live-search-sort]'
+      || selector === '[data-live-search-filter], [data-live-search-sort]',
+    closest: (selector) => selector === '[data-system-search-controls]' ? controls : null,
   };
   const badge = { hidden: true, textContent: '' };
   const trigger = { classList: { toggle(_name, enabled) { this.active = enabled; } } };
   const controls = {
     querySelectorAll(selector) {
-      return selector === '[data-live-search-filter]' ? [filter] : [];
+      if (selector === '[data-live-search-filter]') return [filter];
+      if (selector === '[data-live-search-filter], [data-live-search-sort]') return [filter, sort];
+      return [];
     },
     querySelector(selector) {
       if (selector === '[data-live-search-filter-count]') return badge;
@@ -49,6 +60,8 @@ test('shared live search debounces combined filters and intercepts pagination', 
     querySelectorAll(selector) {
       if (selector === '[data-live-search-input]') return [input];
       if (selector === '[data-live-search-filter]') return [filter];
+      if (selector === '[data-live-search-sort]') return [sort];
+      if (selector === '[data-live-search-input], [data-live-search-filter], [data-live-search-sort]') return [input, filter, sort];
       return [];
     },
     querySelector(selector) {
@@ -94,6 +107,7 @@ test('shared live search debounces combined filters and intercepts pagination', 
     forEach(callback) {
       callback(input.value, input.name);
       callback(filter.value, filter.name);
+      callback(sort.value, sort.name);
       callback(pageSizeInput.value, 'pageSize');
     }
   }
@@ -135,6 +149,7 @@ test('shared live search debounces combined filters and intercepts pagination', 
   assert.equal(requests.length, 1);
   assert.equal(requests[0].searchParams.get('keyword'), 'council');
   assert.equal(requests[0].searchParams.get('status'), 'active');
+  assert.equal(requests[0].searchParams.get('sort'), 'soonest');
   assert.equal(historyUpdates.at(-1).type, 'replace');
 
   const pageLink = {
@@ -187,4 +202,103 @@ test('shared live search debounces combined filters and intercepts pagination', 
   assert.equal(requests[4].searchParams.get('page'), null);
   assert.equal(requests[4].searchParams.get('keyword'), 'updated council');
   assert.equal(historyUpdates.at(-1).type, 'replace');
+
+  sort.value = 'title_desc';
+  formHandlers.change({ target: sort });
+  assert.equal(timers.at(-1).delay, 300);
+  await timers.at(-1).callback();
+  assert.equal(requests.length, 6);
+  assert.equal(requests[5].searchParams.get('page'), null);
+  assert.equal(requests[5].searchParams.get('keyword'), 'updated council');
+  assert.equal(requests[5].searchParams.get('status'), 'active');
+  assert.equal(requests[5].searchParams.get('sort'), 'title_desc');
+  assert.equal(historyUpdates.at(-1).type, 'replace');
+});
+
+test('filter and sort panels are mutually exclusive without changing selections', () => {
+  const documentHandlers = {};
+  const filter = {
+    value: 'Academic',
+    dataset: { resetValue: '' },
+  };
+  const badge = { hidden: true, textContent: '' };
+  const trigger = { classList: { toggle() {} } };
+  const filterDetails = {
+    listeners: {},
+    _open: false,
+    addEventListener(type, callback) {
+      this.listeners[type] = callback;
+    },
+    get open() {
+      return this._open;
+    },
+    set open(value) {
+      const changed = this._open !== value;
+      this._open = value;
+      if (changed) this.listeners.toggle?.();
+    },
+  };
+  const sort = {
+    value: 'title_desc',
+    focused: false,
+    listeners: {},
+    addEventListener(type, callback) {
+      this.listeners[type] = callback;
+    },
+    focus() {
+      this.focused = true;
+      this.listeners.focus?.();
+    },
+    blur() {
+      if (!this.focused) return;
+      this.focused = false;
+      this.listeners.blur?.();
+    },
+  };
+  const controls = {
+    querySelectorAll(selector) {
+      return selector === '[data-live-search-filter]' ? [filter] : [];
+    },
+    querySelector(selector) {
+      if (selector === '[data-live-search-filter-count]') return badge;
+      if (selector === '.system-search-filter__trigger') return trigger;
+      if (selector === '.system-search-filter') return filterDetails;
+      if (selector === '[data-live-search-sort]') return sort;
+      return null;
+    },
+  };
+  const document = {
+    addEventListener(type, callback) {
+      documentHandlers[type] = callback;
+      if (type === 'DOMContentLoaded') callback();
+    },
+    querySelectorAll(selector) {
+      return selector === '[data-system-search-controls]' ? [controls] : [];
+    },
+  };
+  const context = {
+    document,
+    window: { addEventListener() {} },
+  };
+
+  vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'live-search.js'), 'utf8'),
+    context
+  );
+
+  filterDetails.open = true;
+  assert.equal(filterDetails.open, true);
+
+  sort.focus();
+  assert.equal(filterDetails.open, false);
+  assert.equal(sort.focused, true);
+
+  filterDetails.open = true;
+  assert.equal(filterDetails.open, true);
+  assert.equal(sort.focused, false);
+
+  filterDetails.open = false;
+  assert.equal(filterDetails.open, false);
+  assert.equal(filter.value, 'Academic');
+  assert.equal(sort.value, 'title_desc');
 });

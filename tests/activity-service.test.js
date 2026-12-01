@@ -1,12 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { pool, closePool } = require('../config/database');
-const { getActivityById } = require('../services/activity.service');
+const { getActivityById, getPublishedActivities } = require('../services/activity.service');
 
 test('a registered user can open a cancelled activity notice without exposing it publicly', async (t) => {
   let executedQuery;
   let queryParameters;
   t.mock.method(pool, 'execute', async (query, parameters) => {
+    if (!query.includes('FROM events e')) return [[]];
     executedQuery = query;
     queryParameters = parameters;
     return [[{
@@ -77,6 +78,129 @@ test('activities configured without registration show no registration availabili
   assert.equal(availability.registrationRequired, false);
   assert.equal(availability.canRegister, false);
   assert.equal(availability.badge, 'No Registration Required');
+});
+
+test('public activity pagination uses filtered counts, six-item pages, and safe page bounds', async (t) => {
+  let totalCount = 0;
+  const dataQueries = [];
+  let organizationOptionsQuery;
+  const organizationOptions = [
+    { id: 9, name: 'Arts Council' },
+    { id: 12, name: 'Campus Volunteers' },
+  ];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('COUNT(*) AS total')) return [[{ total: totalCount }]];
+    if (sql.includes('SELECT\n      e.id, e.organization_id')) {
+      dataQueries.push({ sql, params });
+      return [[]];
+    }
+    if (sql.includes('SELECT DISTINCT e.category')) return [[{ category: 'Academic' }]];
+    if (sql.includes('SELECT o.id, o.name')) {
+      organizationOptionsQuery = sql;
+      return [organizationOptions];
+    }
+    return [[]];
+  });
+
+  for (const count of [0, 1, 6, 7, 12, 13]) {
+    totalCount = count;
+    const result = await getPublishedActivities();
+    assert.equal(result.totalPages, Math.ceil(count / 6));
+    assert.equal(result.page, 1);
+    assert.equal(result.rangeStart, count ? 1 : 0);
+    assert.equal(result.rangeEnd, Math.min(count, 6));
+    assert.deepEqual(dataQueries.at(-1).params.slice(-2), [6, 0]);
+  }
+
+  totalCount = 14;
+  const filteredPage = await getPublishedActivities({
+    keyword: 'campus',
+    orgId: '9',
+    category: 'Academic',
+    availability: 'upcoming',
+    sort: 'latest',
+    page: '2',
+    currentUserId: 42,
+  });
+  const filteredQuery = dataQueries.at(-1);
+  assert.equal(filteredPage.totalCount, 14);
+  assert.equal(filteredPage.totalPages, 3);
+  assert.equal(filteredPage.page, 2);
+  assert.equal(filteredPage.rangeStart, 7);
+  assert.equal(filteredPage.rangeEnd, 12);
+  assert.deepEqual(filteredPage.organizations, organizationOptions);
+  assert.match(organizationOptionsQuery, /FROM organizations o\s+ORDER BY o\.name ASC, o\.id ASC/);
+  assert.doesNotMatch(organizationOptionsQuery, /JOIN events|status = 'published'|deleted_at/);
+  assert.match(filteredQuery.sql, /e\.title LIKE \?/);
+  assert.match(filteredQuery.sql, /e\.organization_id = \?[\s\S]*event_collaborators/);
+  assert.match(filteredQuery.sql, /e\.category = \?/);
+  assert.match(filteredQuery.sql, /e\.start_at >= CURRENT_TIMESTAMP/);
+  assert.match(filteredQuery.sql, /ORDER BY e\.published_at DESC, e\.id DESC/);
+  assert.deepEqual(filteredQuery.params.slice(0, 2), [42, 42]);
+  assert.deepEqual(filteredQuery.params.slice(-2), [6, 6]);
+
+  for (const invalidPage of ['0', '-2', 'invalid', '9007199254740992']) {
+    const result = await getPublishedActivities({ page: invalidPage });
+    assert.equal(result.page, 1);
+    assert.deepEqual(dataQueries.at(-1).params.slice(-2), [6, 0]);
+  }
+
+  const outOfRangePage = await getPublishedActivities({ page: 999 });
+  assert.equal(outOfRangePage.page, 3);
+  assert.equal(outOfRangePage.rangeStart, 13);
+  assert.equal(outOfRangePage.rangeEnd, 14);
+  assert.deepEqual(dataQueries.at(-1).params.slice(-2), [6, 12]);
+});
+
+test('public activity filters work independently and title sorting supports both directions', async (t) => {
+  const dataQueries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('COUNT(*) AS total')) return [[{ total: 0 }]];
+    if (sql.includes('SELECT\n      e.id, e.organization_id')) {
+      dataQueries.push({ sql, params });
+      return [[]];
+    }
+    return [[]];
+  });
+
+  const individualFilters = [
+    [{ keyword: 'festival' }, /e\.title LIKE \?/],
+    [{ orgId: '9' }, /e\.organization_id = \?[\s\S]*event_collaborators/],
+    [{ category: 'Academic' }, /e\.category = \?/],
+    [{ availability: 'upcoming' }, /e\.start_at >= CURRENT_TIMESTAMP/],
+    [{ availability: 'past' }, /e\.end_at < CURRENT_TIMESTAMP/],
+    [{ availability: 'open' }, /e\.registration_opens_at IS NULL/],
+  ];
+  for (const [filters, expectedCondition] of individualFilters) {
+    await getPublishedActivities(filters);
+    assert.match(dataQueries.at(-1).sql, expectedCondition);
+  }
+
+  const ascending = await getPublishedActivities({ sort: 'title_asc' });
+  assert.equal(ascending.sort, 'title_asc');
+  assert.match(dataQueries.at(-1).sql, /ORDER BY e\.title ASC, e\.id ASC/);
+
+  const descending = await getPublishedActivities({ sort: 'title_desc' });
+  assert.equal(descending.sort, 'title_desc');
+  assert.match(dataQueries.at(-1).sql, /ORDER BY e\.title DESC, e\.id DESC/);
+
+  const legacyTitleSort = await getPublishedActivities({ sort: 'title' });
+  assert.equal(legacyTitleSort.sort, 'title_asc');
+  assert.match(dataQueries.at(-1).sql, /ORDER BY e\.title ASC, e\.id ASC/);
+
+  await getPublishedActivities({
+    keyword: 'festival',
+    orgId: '9',
+    category: 'Academic',
+    availability: 'open',
+    sort: 'title_desc',
+  });
+  const combinedQuery = dataQueries.at(-1).sql;
+  assert.match(combinedQuery, /e\.title LIKE \?/);
+  assert.match(combinedQuery, /e\.organization_id = \?[\s\S]*event_collaborators/);
+  assert.match(combinedQuery, /e\.category = \?/);
+  assert.match(combinedQuery, /e\.registration_closes_at IS NULL/);
+  assert.match(combinedQuery, /ORDER BY e\.title DESC, e\.id DESC/);
 });
 
 test.after(async () => {

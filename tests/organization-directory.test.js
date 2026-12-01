@@ -1,23 +1,28 @@
 const assert = require('node:assert/strict');
 const ejs = require('ejs');
+const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { pool } = require('../config/database');
 const { getOrganizationsDirectory } = require('../services/organization.service');
 const root = path.join(__dirname, '..');
 
-test('organization directory searches and paginates all active organizations without a type filter', async () => {
+test('organization directory searches and paginates active organizations six at a time', async () => {
   const originalExecute = pool.execute;
   const queries = [];
   pool.execute = async (sql, params) => {
     queries.push({ sql, params });
     if (sql.includes('COUNT(*) AS total')) {
-      return [[{ total: 11 }], []];
+      return [[{ total: 14 }], []];
     }
     if (sql.includes('FROM organizations o')) {
       return [[
-        { id: 1, organization_code: 'SSC', name: 'Supreme Student Council' },
-        { id: 12, organization_code: 'CAS-CSC', name: 'College Council' },
+        { id: 7, name: 'Arts Council' },
+        { id: 8, name: 'Business Council' },
+        { id: 9, name: 'College Council' },
+        { id: 10, name: 'Education Council' },
+        { id: 11, name: 'Engineering Council' },
+        { id: 12, name: 'Science Council' },
       ], []];
     }
     throw new Error(`Unexpected query: ${sql}`);
@@ -27,26 +32,157 @@ test('organization directory searches and paginates all active organizations wit
     const result = await getOrganizationsDirectory({
       keyword: 'council',
       page: 2,
-      limit: 9,
       currentUserId: 42,
     });
 
-    assert.equal(result.totalCount, 11);
-    assert.equal(result.totalPages, 2);
+    assert.equal(result.totalCount, 14);
+    assert.equal(result.totalPages, 3);
     assert.equal(result.page, 2);
+    assert.equal(result.rangeStart, 7);
+    assert.equal(result.rangeEnd, 12);
     assert.equal(result.sscOrganization, undefined);
     assert.equal(result.organizationTypes, undefined);
     assert.equal(result.filters, undefined);
-    assert.deepEqual(result.organizations.map((organization) => organization.organization_code), ['SSC', 'CAS-CSC']);
+    assert.deepEqual(result.organizations.map((organization) => organization.name), [
+      'Arts Council',
+      'Business Council',
+      'College Council',
+      'Education Council',
+      'Engineering Council',
+      'Science Council',
+    ]);
     assert.equal(queries.length, 2);
     assert.doesNotMatch(queries[1].sql, /organization_type/);
     assert.match(queries[1].sql, /user_college_department_id/);
     assert.deepEqual(queries[1].params.slice(0, 4), [42, 42, 42, 42]);
-    assert.deepEqual(queries[1].params.slice(4, 7), ['%council%', '%council%', '%council%']);
-    assert.deepEqual(queries[1].params.slice(-2), [9, 9]);
+    assert.deepEqual(queries[1].params.slice(4, 6), ['%council%', '%council%']);
+    assert.deepEqual(queries[1].params.slice(-2), [6, 6]);
   } finally {
     pool.execute = originalExecute;
   }
+});
+
+test('organization directory calculates page counts from filtered results and normalizes page values', async () => {
+  const originalExecute = pool.execute;
+  let totalCount = 0;
+  const queryParams = [];
+  pool.execute = async (sql, params) => {
+    if (sql.includes('COUNT(*) AS total')) {
+      return [[{ total: totalCount }], []];
+    }
+    queryParams.push(params);
+    return [[], []];
+  };
+
+  try {
+    for (let count = 0; count <= 13; count += 1) {
+      totalCount = count;
+      const result = await getOrganizationsDirectory();
+      assert.equal(result.totalPages, Math.ceil(count / 6));
+      assert.equal(result.page, 1);
+      assert.equal(result.rangeStart, count ? 1 : 0);
+      assert.equal(result.rangeEnd, Math.min(count, 6));
+    }
+
+    totalCount = 14;
+    for (const invalidPage of ['0', '-2', 'abc', '9007199254740992']) {
+      const result = await getOrganizationsDirectory({ page: invalidPage });
+      assert.equal(result.page, 1);
+      assert.deepEqual(queryParams.pop().slice(-2), [6, 0]);
+    }
+
+    const lastPage = await getOrganizationsDirectory({ page: 999 });
+    assert.equal(lastPage.page, 3);
+    assert.equal(lastPage.totalPages, 3);
+    assert.equal(lastPage.rangeStart, 13);
+    assert.equal(lastPage.rangeEnd, 14);
+    assert.deepEqual(queryParams.pop().slice(-2), [6, 12]);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
+test('organization directory renders page numbers and disables boundary controls', async () => {
+  const file = path.join(root, 'views', 'student', 'organizations.ejs');
+  const firstPage = await ejs.renderFile(file, {
+    keyword: 'arts & sciences',
+    totalCount: 14,
+    page: 1,
+    totalPages: 3,
+    rangeStart: 1,
+    rangeEnd: 6,
+    organizations: [
+      { id: 1, name: 'Arts Council', description: 'College council.', active_members_count: 12 },
+      { id: 2, name: 'Science Council', description: 'College council.', active_members_count: 5 },
+      { id: 3, name: 'Business Council', description: 'College council.', active_members_count: 7 },
+      { id: 4, name: 'Education Council', description: 'College council.', active_members_count: 4 },
+      { id: 5, name: 'Engineering Council', description: 'College council.', active_members_count: 3 },
+      { id: 6, name: 'Health Council', description: 'College council.', active_members_count: 6 },
+    ],
+  });
+  const lastPage = await ejs.renderFile(file, {
+    keyword: 'arts & sciences',
+    totalCount: 14,
+    page: 3,
+    totalPages: 3,
+    rangeStart: 13,
+    rangeEnd: 14,
+    organizations: [
+      { id: 13, name: 'Natural Sciences Council', description: '', active_members_count: 1 },
+      { id: 14, name: 'Student Council', description: '', active_members_count: 2 },
+    ],
+  });
+  const onePage = await ejs.renderFile(file, {
+    keyword: '',
+    totalCount: 1,
+    page: 1,
+    totalPages: 1,
+    rangeStart: 1,
+    rangeEnd: 1,
+    organizations: [{ id: 1, name: 'Arts Council', description: '', active_members_count: 1 }],
+  });
+  const emptyPage = await ejs.renderFile(file, {
+    keyword: '',
+    totalCount: 0,
+    page: 1,
+    totalPages: 0,
+    rangeStart: 0,
+    rangeEnd: 0,
+    organizations: [],
+  });
+
+  assert.equal((firstPage.match(/class="bento-card workspace-panel organization-card/g) || []).length, 6);
+  const gridIndex = firstPage.indexOf('<div class="workspace-grid organization-directory__grid">');
+  const paginationIndex = firstPage.indexOf('<div class="organization-directory__pagination">');
+  const lastCardEnd = firstPage.lastIndexOf('</article>', paginationIndex);
+  const gridEnd = firstPage.indexOf('</div>', lastCardEnd);
+  assert.ok(gridIndex >= 0);
+  assert.ok(gridEnd > gridIndex && gridEnd < paginationIndex);
+  assert.ok(paginationIndex > gridEnd);
+  assert.ok(firstPage.indexOf('Showing 1&ndash;6 of 14 organizations') > paginationIndex);
+  assert.ok(firstPage.indexOf('<nav class="workspace-actions organization-directory__pagination-controls"') > paginationIndex);
+  assert.match(firstPage, /<button[^>]*disabled[^>]*>[\s\S]*?Previous/);
+  assert.match(firstPage, /aria-current="page">1<\/span>/);
+  assert.match(firstPage, /href="\/student\/organizations\?keyword=arts\+%26\+sciences&amp;page=2"/);
+  assert.match(firstPage, /aria-label="Page 3"/);
+  assert.doesNotMatch(firstPage, /href="\/student\/organizations\?keyword=arts\+%26\+sciences&amp;page=1"/);
+
+  assert.equal((lastPage.match(/class="bento-card workspace-panel organization-card/g) || []).length, 2);
+  assert.match(lastPage, /Showing 13&ndash;14 of 14 organizations/);
+  assert.match(lastPage, /href="\/student\/organizations\?keyword=arts\+%26\+sciences&amp;page=2"/);
+  assert.match(lastPage, /<button[^>]*disabled[^>]*>Next/);
+  assert.match(lastPage, /aria-current="page">3<\/span>/);
+  assert.match(onePage, /Showing 1&ndash;1 of 1 organization/);
+  assert.match(onePage, /class="organization-directory__pagination"/);
+  assert.doesNotMatch(onePage, /Organization pages/);
+  assert.doesNotMatch(emptyPage, /Organization pages|disabled/);
+  assert.doesNotMatch(emptyPage, /Showing 0&ndash;0 of 0 organizations/);
+  assert.match(emptyPage, /No organizations found/);
+
+  const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
+  assert.match(styles, /\.organization-directory__pagination\s*\{[^}]*width:\s*100%;[^}]*align-items:\s*center;[^}]*justify-content:\s*space-between;[^}]*margin-top:\s*24px;/);
+  assert.match(styles, /\.organization-directory__pagination-controls > \.button\s*\{[^}]*height:\s*42px;[^}]*min-height:\s*42px;/);
+  assert.match(styles, /\.organization-directory__page-number\s*\{[^}]*width:\s*42px;[^}]*min-width:\s*42px;/);
 });
 
 test('organization directory and admin views render without type controls or fields', async () => {
@@ -54,7 +190,9 @@ test('organization directory and admin views render without type controls or fie
     organizations: [],
     totalCount: 0,
     page: 1,
-    totalPages: 1,
+    totalPages: 0,
+    rangeStart: 0,
+    rangeEnd: 0,
     keyword: '',
   });
   const adminListHtml = await ejs.renderFile(path.join(root, 'views', 'admin', 'organizations.ejs'), {
@@ -70,7 +208,7 @@ test('organization directory and admin views render without type controls or fie
   assert.doesNotMatch(studentHtml, /organization-type-filter|organizationType|Organization type/i);
   assert.doesNotMatch(studentHtml, /class="system-search-filter"/);
   assert.match(adminListHtml, /<th>Status<\/th>/);
-  assert.match(adminListHtml, /colspan="4"/);
+  assert.match(adminListHtml, /colspan="3"/);
   assert.doesNotMatch(adminListHtml, /<th>Type<\/th>|organization_type/i);
   assert.doesNotMatch(adminDetailSource, /organization_type|<dt>Type<\/dt>/i);
 });

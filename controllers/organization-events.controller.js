@@ -36,6 +36,7 @@ const {
 const {
   EventManagementError,
   listOrganizationEvents,
+  getOrganizationEventFilterOptions,
   getOrganizationEvent,
   getEventCollaborators,
   getEligibleEventDocuments,
@@ -154,6 +155,8 @@ function eventFormValues(event) {
     waitlistEnabled: event.waitlist_enabled ? '1' : '0',
     registrationRequired: Number(event.registration_required) === 0 ? '0' : '1',
     approvedEventDocumentId: event.approved_proposal_document_id || '',
+    collaboratorOrganizationIds: (Array.isArray(event.collaborators) ? event.collaborators : [])
+      .map((organization) => String(organization.id)),
   };
 }
 
@@ -288,15 +291,29 @@ async function showEvents(req, res, next) {
     const locals = baseLocals(req);
     const canEditEvents = locals.canCreateEvent || locals.canEditEvent;
     const eventPage = req.query.section === 'drafts' ? 'drafts' : 'all';
-    const [listedEvents, eligibleEventDocuments, activeOrganizations] = await Promise.all([
-      listOrganizationEvents(
-        req.currentOrganization.id,
-        null,
-        eventPage === 'drafts' ? 'draft' : null
-      ),
+    const isAllEventsPage = eventPage === 'all';
+    const [eventListing, eligibleEventDocuments, activeOrganizations, eventFilterOptions] = await Promise.all([
+      isAllEventsPage
+        ? listOrganizationEvents(req.currentOrganization.id, null, null, {
+            page: req.query.page,
+            search: req.query.search,
+            orgId: req.query.orgId,
+            availability: req.query.availability,
+            category: req.query.category,
+            sort: req.query.sort,
+          })
+        : listOrganizationEvents(
+            req.currentOrganization.id,
+            null,
+            'draft'
+          ),
       canEditEvents ? getEligibleEventDocuments(req.currentOrganization.id) : [],
       listActiveOrganizations(),
+      isAllEventsPage
+        ? getOrganizationEventFilterOptions(req.currentOrganization.id)
+        : Promise.resolve({ organizations: [], categories: [] }),
     ]);
+    const listedEvents = isAllEventsPage ? eventListing.events : eventListing;
     const events = listedEvents.map((event) => ({
       ...event,
       formValues: eventFormValues(event),
@@ -306,9 +323,17 @@ async function showEvents(req, res, next) {
       eventPage,
       drafts: events.filter((event) => event.status === 'draft'),
       events,
+      page: isAllEventsPage ? eventListing.page : 1,
+      totalPages: isAllEventsPage ? eventListing.totalPages : 0,
+      eventFilters: isAllEventsPage ? eventListing.filters : null,
+      eventFilterOrganizations: eventFilterOptions.organizations,
+      eventFilterCategories: eventFilterOptions.categories,
       eligibleEventDocuments,
+      activeOrganizations: (Array.isArray(activeOrganizations) ? activeOrganizations : [])
+        .filter((organization) => Number(organization.id) !== Number(req.currentOrganization.id)),
       maxPosterBytes: MAX_EVENT_POSTER_BYTES,
       extraScripts: [
+        ...(isAllEventsPage ? ['/js/organization-events-search.js'] : []),
         ...(canEditEvents
           ? ['/js/calendar-event-modal.js', '/js/event-poster-preview.js', '/js/event-document-selector.js', '/js/event-collaboration.js']
           : []),
@@ -434,6 +459,7 @@ async function showCalendar(req, res, next) {
     const eligibleEventDocuments = canEditEvents
       ? await getEligibleEventDocuments(req.currentOrganization.id)
       : [];
+    const activeOrganizations = canEditEvents ? await listActiveOrganizations() : [];
     const monthStart = `${month}-01`;
     const undatedDrafts = events.filter((event) => event.status === 'draft' && !event.calendar_date);
     const eventDateRangeStart = view === 'week' ? weekStart : monthStart;
@@ -466,6 +492,8 @@ async function showCalendar(req, res, next) {
       drafts: events.filter((event) => event.status === 'draft'),
       undatedDrafts,
       eligibleEventDocuments,
+      activeOrganizations: (Array.isArray(activeOrganizations) ? activeOrganizations : [])
+        .filter((organization) => Number(organization.id) !== Number(req.currentOrganization.id)),
       month,
       view,
       cells: calendarCells,
@@ -512,7 +540,7 @@ async function showEditEvent(req, res, next) {
     if (!canEditEvent(result.event.status)) {
       throw new EventManagementError('This event cannot be edited in its current status.', 409);
     }
-    return res.redirect(`/organizations/${req.currentOrganization.id}/events/${result.event.id}`);
+    return await renderEventDetail(req, res, result, { openEditModal: true });
   } catch (error) {
     return next(error);
   }
@@ -536,20 +564,27 @@ async function renderEventDetail(req, res, result, {
 } = {}) {
   const locals = baseLocals(req);
   const canEditEvents = locals.canCreateEvent || locals.canEditEvent;
-  const eligibleEventDocuments = canEditEvents
-    ? await getEligibleEventDocuments(req.currentOrganization.id)
+  const isCollaboratorEditor = Number(result.event.organization_id) !== Number(req.currentOrganization.id);
+  const event = { ...result.event, collaborators: result.collaborators || [] };
+  const eligibleEventDocuments = canEditEvents && !isCollaboratorEditor
+    ? await getEligibleEventDocuments(event.organization_id)
     : [];
-  const activeOrganizations = await listActiveOrganizations();
+  const activeOrganizations = canEditEvents && !isCollaboratorEditor
+    ? await listActiveOrganizations()
+    : [];
   return res.status(status).renderPage('organization/event-detail', {
     ...locals,
     ...result,
-    eventFormValues: eventFormValues(result.event),
+    event,
+    eventFormValues: eventFormValues(event),
     eventEditValues: values,
     eventEditErrors: errors,
     eventEditOpen: openEditModal,
     eligibleEventDocuments,
-    activeOrganizations: (Array.isArray(activeOrganizations) ? activeOrganizations : []).filter((organization) => organization.id !== req.currentOrganization.id),
+    activeOrganizations: (Array.isArray(activeOrganizations) ? activeOrganizations : [])
+      .filter((organization) => Number(organization.id) !== Number(event.organization_id)),
     collaboratorOrganizationIds: (Array.isArray(result.collaborators) ? result.collaborators : []).map((organization) => organization.id),
+    isCollaboratorEditor,
     maxPosterBytes: MAX_EVENT_POSTER_BYTES,
     extraScripts: [
       ...(canEditEvents

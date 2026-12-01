@@ -17,21 +17,16 @@
     align-items: flex-start;
   }
 
+  .published-event-organizers__summary {
+    align-items: flex-start;
+  }
+
   .published-event-organizers__names {
     line-height: 1.5;
   }
 
-  .published-event-card__category,
-  .published-event-card__status {
-    top: 8px;
-  }
-
-  .published-event-card__category {
-    left: 8px;
-  }
-
-  .published-event-card__status {
-    right: 8px;
+  .published-event-card__badges {
+    inset: 8px;
   }
 }
 

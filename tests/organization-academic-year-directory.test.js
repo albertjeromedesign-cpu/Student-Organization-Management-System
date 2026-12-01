@@ -639,7 +639,7 @@ test('year directory candidates include active students and active members of th
   const statements = [];
   t.mock.method(pool, 'execute', async (sql, params) => {
     statements.push({ sql, params });
-    if (sql.includes('FROM organizations WHERE id = ?')) return [[{ id: 7, organization_code: 'CAS-CSC', name: 'CAS Council' }]];
+    if (sql.includes('FROM organizations WHERE id = ?')) return [[{ id: 7, name: 'CAS Council' }]];
     if (sql.includes('FROM organization_year_catalog oy')) {
       return [[{ id: 12, name: '2026-2027', start_year: 2026, end_year: 2027, is_active: 1 }]];
     }
@@ -894,7 +894,7 @@ test('public directory renders a clear empty state when no real school years exi
   const html = await ejs.renderFile(
     path.join(__dirname, '..', 'views', 'student', 'organization-members.ejs'),
     {
-      organization: { id: 7, organization_code: 'SSC', name: 'Supreme Student Council' },
+      organization: { id: 7, name: 'Supreme Student Council' },
       academicYears: [],
       selectedAcademicYear: null,
       members: [],
@@ -909,7 +909,7 @@ test('public directory renders year tabs and aligned officer/member cards with i
   const html = await ejs.renderFile(
     path.join(__dirname, '..', 'views', 'student', 'organization-members.ejs'),
     {
-      organization: { id: 7, organization_code: 'SSC', name: 'Supreme Student Council' },
+      organization: { id: 7, name: 'Supreme Student Council' },
       academicYears: [
         { id: 12, name: '2026-2027' },
         { id: 11, name: '2025-2026' },
@@ -1023,7 +1023,6 @@ test('member directory search filters only the selected organization-year cards 
 test('public directory year links switch the selected year and its organization-scoped members', async (t) => {
   const organization = {
     id: 7,
-    organization_code: 'SSC',
     name: 'Supreme Student Council',
     description: 'Student council',
     organization_status: 'active',
@@ -1150,7 +1149,6 @@ test('authorized administrator can reach the academic-year catalog and organizat
   const year = { id: 12, name: '2025-2026', start_year: 2025, end_year: 2026 };
   const organization = {
     id: 7,
-    organization_code: 'SSC',
     name: 'Supreme Student Council',
     logo_path: null,
     organization_status: 'active',

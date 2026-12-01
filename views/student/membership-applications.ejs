@@ -5,7 +5,7 @@
       <% applications.forEach(function(application) { %>
         <article class="bento-card workspace-panel list-action-row">
           <div class="list-action-row__content">
-            <div class="workspace-panel__heading"><div><h2><a class="text-link" href="/student/organizations/<%= application.organization_id %>"><%= application.organization_name %></a></h2><span class="caption"><%= application.organization_code %> · Submitted <%= new Date(application.submitted_at).toLocaleString() %></span></div><span class="pill"><%= application.status.replace('_', ' ') %></span></div>
+            <div class="workspace-panel__heading"><div><h2><a class="text-link" href="/student/organizations/<%= application.organization_id %>"><%= application.organization_name %></a></h2><span class="caption">Submitted <%= new Date(application.submitted_at).toLocaleString() %></span></div><span class="pill"><%= application.status.replace('_', ' ') %></span></div>
             <% if (application.message) { %><p><%= application.message %></p><% } %>
             <% if (application.review_note) { %><p><strong>Review note:</strong> <%= application.review_note %></p><% } %>
             <% if (application.reviewed_at) { %><p class="caption">Reviewed <%= new Date(application.reviewed_at).toLocaleString() %></p><% } %>

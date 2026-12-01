@@ -106,7 +106,7 @@ test('calendar context stays focused on date selection and selected-day events',
     path.join(root, 'views', 'organization', 'partials', 'context-panel.ejs'),
     {
       context: {
-        organization: { id: 7, name: 'College Council', organization_code: 'CSC' },
+        organization: { id: 7, name: 'College Council' },
         canViewEvents: true,
         calendarHref: '/organizations/7/calendar',
         previousMonthHref: '/organizations/7/workspace?workspaceMonth=2026-02',

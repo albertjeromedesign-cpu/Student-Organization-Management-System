@@ -15,41 +15,6 @@ const {
 } = require('../utils/document-files');
 
 const LEADERSHIP_ROLES = ['officer', 'president'];
-const MEMBER_DIRECTORY_POSITION_PRIORITIES = Object.freeze({
-  SSC: Object.freeze([
-    Object.freeze({ priority: 1, titles: ['SSC President'] }),
-    Object.freeze({ priority: 2, titles: ['VP for Internal Affairs', 'Vice President for Internal Affairs'] }),
-    Object.freeze({ priority: 3, titles: ['VP for External Affairs', 'Vice President for External Affairs'] }),
-    Object.freeze({ priority: 4, titles: ['Executive Secretary'] }),
-    Object.freeze({ priority: 5, titles: ['Chief Finance Officer'] }),
-    Object.freeze({ priority: 6, titles: ['Deputy Finance Officer'] }),
-    Object.freeze({ priority: 7, titles: ['Audit Commissioner'] }),
-    Object.freeze({ priority: 8, titles: ['Business Manager'] }),
-    Object.freeze({ priority: 9, titles: ['Public Relations Officer'] }),
-    Object.freeze({ priority: 10, titles: ['Chief Ethical Standards Officer'] }),
-  ]),
-  'COLLEGE_COUNCIL': Object.freeze([
-    Object.freeze({ priority: 1, titles: ['Governor'] }),
-    Object.freeze({ priority: 2, titles: ['Vice Governor'] }),
-    Object.freeze({ priority: 3, titles: ['Executive Secretary'] }),
-    Object.freeze({ priority: 4, titles: ['Deputy Secretary'] }),
-    Object.freeze({ priority: 5, titles: ['Chief Finance Officer'] }),
-    Object.freeze({ priority: 6, titles: ['Deputy Finance Officer'] }),
-    Object.freeze({ priority: 7, titles: ['Auditor'] }),
-    Object.freeze({ priority: 8, titles: ['Business Manager'] }),
-    Object.freeze({ priority: 9, titles: ['Public Relations Officer'] }),
-    Object.freeze({ priority: 10, titles: ['Chief Ethical Standards Officer'] }),
-    Object.freeze({ priority: 11, titles: ['Council Adviser'] }),
-  ]),
-});
-const COLLEGE_COUNCIL_ORGANIZATION_CODES = Object.freeze([
-  'CAS-CSC',
-  'CCS-SC',
-  'CEA-CSC',
-  'CTDE-CSC',
-  'CTHBM-CSC',
-  'CHS-SC',
-]);
 const DOCUMENT_CATEGORIES = Object.freeze([
   { value: 'treasurer_files', label: 'Treasurer Files' },
   { value: 'legislative_files', label: 'Legislative Files' },
@@ -87,21 +52,30 @@ function pagination(page, limit = 20) {
   return { page: safePage, limit, offset: (safePage - 1) * limit };
 }
 
-function sqlPositionPriorityCase(positionMap) {
-  const branches = positionMap.flatMap(({ priority, titles }) => titles.map((title) => (
-    `WHEN '${title.toLowerCase().replace(/'/g, "''")}' THEN ${priority}`
-  )));
-  return `CASE LOWER(TRIM(COALESCE(om.position_title, ''))) ${branches.join(' ')} ELSE 100 END`;
-}
-
 function memberDirectoryPositionPrioritySql() {
-  const branches = [
-    `WHEN 'SSC' THEN ${sqlPositionPriorityCase(MEMBER_DIRECTORY_POSITION_PRIORITIES.SSC)}`,
-    ...COLLEGE_COUNCIL_ORGANIZATION_CODES.map((code) => (
-      `WHEN '${code}' THEN ${sqlPositionPriorityCase(MEMBER_DIRECTORY_POSITION_PRIORITIES.COLLEGE_COUNCIL)}`
-    )),
-  ];
-  return `CASE o.organization_code ${branches.join(' ')} ELSE 100 END`;
+  return `COALESCE((
+    SELECT current_position.sort_order
+    FROM organization_year_positions current_position
+    INNER JOIN organization_year_catalog current_year
+      ON current_year.organization_id = current_position.organization_id
+      AND current_year.academic_year_id = current_position.academic_year_id
+      AND current_year.is_active = 1
+    INNER JOIN organization_academic_years academic_year
+      ON academic_year.id = current_year.academic_year_id
+    WHERE current_position.organization_id = o.id
+      AND current_position.is_active = 1
+      AND LOWER(TRIM(current_position.title)) = LOWER(TRIM(COALESCE(om.position_title, '')))
+    ORDER BY academic_year.start_year DESC, academic_year.id DESC,
+      current_position.sort_order, current_position.id
+    LIMIT 1
+  ), (
+    SELECT opt.sort_order
+    FROM organization_position_templates opt
+    WHERE opt.organization_id = o.id
+      AND opt.is_active = 1
+      AND LOWER(TRIM(opt.title)) = LOWER(TRIM(COALESCE(om.position_title, '')))
+    LIMIT 1
+  ), 100)`;
 }
 
 async function requireActorRole(connection, organizationId, actorId, roles) {
@@ -143,9 +117,13 @@ async function getDashboard(organizationId, membershipRole, userId, permissions 
       ? pool.execute("SELECT COUNT(*) AS count FROM membership_applications WHERE organization_id = ? AND status = 'pending'", [organizationId])
       : emptyCount,
     canViewEvents ? pool.execute(`SELECT COUNT(*) AS count FROM events e
-      WHERE e.organization_id = ? AND e.status = 'published' AND e.deleted_at IS NULL
+      WHERE (e.organization_id = ? OR EXISTS (
+          SELECT 1 FROM event_collaborators ec
+          WHERE ec.event_id = e.id AND ec.organization_id = ?
+        ))
+        AND e.status = 'published' AND e.deleted_at IS NULL
         AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
-        AND e.end_at >= CURRENT_TIMESTAMP`, [organizationId]) : emptyCount,
+        AND e.end_at >= CURRENT_TIMESTAMP`, [organizationId, organizationId]) : emptyCount,
     canViewDocuments ? pool.execute(
       `SELECT COUNT(*) AS count FROM organization_documents
        WHERE organization_id = ? AND archived_at IS NULL AND (visibility = 'organization' OR ? = 1)`,
@@ -155,11 +133,16 @@ async function getDashboard(organizationId, membershipRole, userId, permissions 
       `SELECT e.id, e.title, e.poster_path,
               COALESCE(NULLIF(e.description, ''), e.summary) AS description,
               e.location, e.start_at, e.end_at, e.status
-       FROM events e WHERE e.organization_id = ? AND e.status = 'published' AND e.deleted_at IS NULL
+       FROM events e
+       WHERE (e.organization_id = ? OR EXISTS (
+           SELECT 1 FROM event_collaborators ec
+           WHERE ec.event_id = e.id AND ec.organization_id = ?
+         ))
+         AND e.status = 'published' AND e.deleted_at IS NULL
          AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
-         AND e.end_at >= CURRENT_TIMESTAMP
-       ORDER BY e.start_at ASC LIMIT 5`,
-      [organizationId]
+         AND e.start_at >= CURRENT_TIMESTAMP
+       ORDER BY e.start_at ASC, e.id ASC LIMIT 3`,
+      [organizationId, organizationId]
     ) : emptyRows,
     canViewDocuments ? pool.execute(
       `SELECT id, original_filename, visibility, updated_at

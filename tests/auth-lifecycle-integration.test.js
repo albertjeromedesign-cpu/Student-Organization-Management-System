@@ -26,7 +26,7 @@ test("post-login routing returns to safe requested destinations and uses role de
   const sscMembership = [
     {
       organization_id: 4,
-      organization_code: "SSC",
+      organization_name: "Supreme Student Council",
       membership_role: "officer",
       membership_status: "active",
       organization_status: "active",
@@ -48,7 +48,6 @@ test("post-login routing returns to safe requested destinations and uses role de
       [
         {
           organization_id: 9,
-          organization_code: "CSC",
           membership_role: "officer",
           membership_status: "active",
           organization_status: "active",
@@ -60,6 +59,16 @@ test("post-login routing returns to safe requested destinations and uses role de
   assert.equal(
     resolvePostLoginRedirect("/ssc/dashboard", ["organization_member"], sscMembership),
     "/organizations/4/workspace",
+  );
+  assert.equal(
+    resolvePostLoginRedirect("/ssc/dashboard", ["student", "organization_member"], [{
+      organization_id: 9,
+      organization_name: "Another Organization",
+      membership_role: "officer",
+      membership_status: "active",
+      organization_status: "active",
+    }]),
+    "/student/dashboard",
   );
   assert.equal(
     resolvePostLoginRedirect(
@@ -307,7 +316,6 @@ test("successful logins honor safe return destinations and use role destinations
         memberships: [
           {
             organization_id: 12,
-            organization_code: "CAS-CSC",
             membership_role: "member",
             membership_status: "active",
             organization_status: "active",

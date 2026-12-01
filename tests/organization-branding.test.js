@@ -263,7 +263,6 @@ test('public organization profile displays branding controls only for the record
     if (sql.includes('FROM organizations o')) {
       return [[{
         id: 8,
-        organization_code: 'TEST_ORG',
         name: 'Test Organization',
         description: 'Council',
         organization_status: 'active',
@@ -333,7 +332,7 @@ test('multipart branding upload validates CSRF, updates only its organization im
 
   pool.execute = async (sql, params = []) => {
     if (sql.includes('FROM organizations WHERE id = ?')) {
-      return [[{ id: Number(params[0]), organization_status: 'active', organization_code: 'TEST_ORG' }], []];
+      return [[{ id: Number(params[0]), organization_status: 'active' }], []];
     }
     if (sql.includes('FROM organization_members om')) {
       if (Number(params[0]) !== 8) return [[], []];

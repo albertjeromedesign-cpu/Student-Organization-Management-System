@@ -4,6 +4,7 @@
   <% const availableEventDocuments = eligibleEventDocuments || []; %>
   <% const availableOrganizations = locals.activeOrganizations || []; %>
   <% const selectedCollaboratorIds = (locals.collaboratorOrganizationIds || []).map(String); %>
+  <% const readOnlyCollaboration = locals.isCollaboratorEditor && event; %>
   <% const eventCategories = locals.eventCategories || ['Academic','Sports','Cultural','Social','Leadership','Community Service','Organizational','Others']; %>
   <div class="workspace-field workspace-field--wide">
     <label for="<%= eventFieldId('title') %>">Event title</label>
@@ -74,35 +75,48 @@
   </div>
   <fieldset class="workspace-field workspace-field--wide event-collaboration-field" data-event-collaboration>
     <legend>Event Collaboration <span class="caption">Optional</span></legend>
-    <p class="caption">Select other organizations participating as co-hosts. Leave this section empty if your organization is organizing the event independently.</p>
+    <p class="caption"><%= readOnlyCollaboration ? 'Collaboration is managed by the primary organizing organization.' : 'Select other organizations participating as co-hosts. Leave this section empty if your organization is organizing the event independently.' %></p>
     <div class="event-collaboration-primary">
       <span class="event-collaboration-primary__label">Organizing Organization</span>
       <span class="event-collaboration-org">
-        <% if (organization.logo_path) { %><img src="<%= organization.logo_path %>" alt="" class="event-collaboration-org__logo"><% } %>
-        <strong><%= organization.name %></strong>
+        <% const primaryLogoPath = event && event.event_organization_logo_path ? event.event_organization_logo_path : organization.logo_path; %>
+        <% const primaryOrganizationName = event && event.event_organization_name ? event.event_organization_name : organization.name; %>
+        <% if (primaryLogoPath) { %><img src="<%= primaryLogoPath %>" alt="" class="event-collaboration-org__logo"><% } %>
+        <strong><%= primaryOrganizationName %></strong>
         <span class="pill pill--small">Primary Organizer</span>
       </span>
     </div>
-    <label for="<%= eventFieldId('collaborator-search') %>">Collaborating Organizations</label>
-    <input id="<%= eventFieldId('collaborator-search') %>" type="search" placeholder="Search organizations" data-event-collaborator-search>
-    <div class="event-collaboration-options" data-event-collaborator-options>
-      <% availableOrganizations.forEach(function(collaborator) { %>
-        <label class="event-collaboration-option" data-event-collaboration-option data-organization-name="<%= collaborator.name.toLowerCase() %>">
-          <input type="checkbox" name="collaboratorOrganizationIds" value="<%= collaborator.id %>" <%= selectedCollaboratorIds.includes(String(collaborator.id)) ? 'checked' : '' %>>
-          <% if (collaborator.logo_path) { %><img src="<%= collaborator.logo_path %>" alt="" class="event-collaboration-org__logo"><% } %>
-          <span><%= collaborator.name %></span>
-        </label>
-      <% }) %>
-    </div>
-    <div class="event-collaboration-selected" data-event-collaboration-selected aria-label="Selected collaborating organizations">
-      <% availableOrganizations.filter(function(collaborator) { return selectedCollaboratorIds.includes(String(collaborator.id)); }).forEach(function(collaborator) { %>
-        <span class="event-collaboration-chip" data-event-collaboration-chip>
-          <% if (collaborator.logo_path) { %><img src="<%= collaborator.logo_path %>" alt="" class="event-collaboration-org__logo"><% } %>
-          <span><%= collaborator.name %></span>
-          <button type="button" data-remove-event-collaborator="<%= collaborator.id %>" aria-label="Remove <%= collaborator.name %>">×</button>
-        </span>
-      <% }) %>
-    </div>
+    <% if (readOnlyCollaboration) { %>
+      <div class="event-collaboration-selected" data-event-collaborator-selected aria-label="Collaborating organizations">
+        <% (Array.isArray(event.collaborators) ? event.collaborators : []).forEach(function(collaborator) { %>
+          <span class="event-collaboration-chip">
+            <% if (collaborator.logo_path) { %><img src="<%= collaborator.logo_path %>" alt="" class="event-collaboration-org__logo"><% } %>
+            <span><%= collaborator.name %></span>
+          </span>
+        <% }) %>
+      </div>
+    <% } else { %>
+      <label for="<%= eventFieldId('collaborator-search') %>">Collaborating Organizations</label>
+      <input id="<%= eventFieldId('collaborator-search') %>" type="search" placeholder="Search organizations" data-event-collaborator-search>
+      <div class="event-collaboration-options" data-event-collaborator-options>
+        <% availableOrganizations.forEach(function(collaborator) { %>
+          <label class="event-collaboration-option" data-event-collaboration-option data-organization-name="<%= collaborator.name.toLowerCase() %>">
+            <input type="checkbox" name="collaboratorOrganizationIds" value="<%= collaborator.id %>" <%= selectedCollaboratorIds.includes(String(collaborator.id)) ? 'checked' : '' %>>
+            <% if (collaborator.logo_path) { %><img src="<%= collaborator.logo_path %>" alt="" class="event-collaboration-org__logo"><% } %>
+            <span><%= collaborator.name %></span>
+          </label>
+        <% }) %>
+      </div>
+      <div class="event-collaboration-selected" data-event-collaborator-selected aria-label="Selected collaborating organizations">
+        <% availableOrganizations.filter(function(collaborator) { return selectedCollaboratorIds.includes(String(collaborator.id)); }).forEach(function(collaborator) { %>
+          <span class="event-collaboration-chip" data-event-collaboration-chip>
+            <% if (collaborator.logo_path) { %><img src="<%= collaborator.logo_path %>" alt="" class="event-collaboration-org__logo"><% } %>
+            <span><%= collaborator.name %></span>
+            <button type="button" data-remove-event-collaborator="<%= collaborator.id %>" aria-label="Remove <%= collaborator.name %>">×</button>
+          </span>
+        <% }) %>
+      </div>
+    <% } %>
   </fieldset>
   <div class="workspace-field workspace-field--wide event-poster-field">
     <label for="<%= eventFieldId('poster-input') %>">Event poster <span class="caption">Optional · landscape 16:9</span></label>
@@ -116,12 +130,17 @@
   </div>
   <div class="workspace-field workspace-field--wide">
     <p class="event-document-label"><strong>Approved Document</strong> <span class="caption">Required</span></p>
-    <% if (event && event.approved_proposal_document_name) { %>
+    <% if (readOnlyCollaboration) { %>
+      <p class="event-document-current">
+        <% if (event.approved_proposal_document_name) { %>Currently attached: <strong><%= event.approved_proposal_document_name %></strong><% } else { %><em>No Approved Event Document is attached.</em><% } %>
+        <span class="caption">The primary organizing organization manages this document.</span>
+      </p>
+    <% } else if (event && event.approved_proposal_document_name) { %>
       <p class="event-document-current">Currently attached: <strong><%= event.approved_proposal_document_name %></strong>
-        <% if (event.approved_proposal_document_id) { %><a class="text-link" href="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id %>" target="_blank" rel="noopener">Open current document</a><% } %>
+        <% if (event.approved_proposal_document_id) { %><a class="text-link" href="/organizations/<%= event.organization_id %>/documents/<%= event.approved_proposal_document_id %>" target="_blank" rel="noopener">Open current document</a><% } %>
       </p>
     <% } %>
-    <% if (availableEventDocuments.length) { %>
+    <% if (!readOnlyCollaboration && availableEventDocuments.length) { %>
       <label for="<%= eventFieldId('approved-event-document-id') %>">Select a document from this organization's Organization Documents</label>
       <select id="<%= eventFieldId('approved-event-document-id') %>" name="approvedEventDocumentId" data-approved-document-select>
         <option value=""><%= event && event.approved_proposal_document_id ? 'Keep the current document' : 'Choose a document' %></option>
@@ -138,7 +157,7 @@
           </li>
         <% }) %>
       </ul>
-    <% } else { %>
+    <% } else if (!readOnlyCollaboration) { %>
       <p class="caption">No documents available in this organization's repository.</p>
     <% } %>
     <span id="<%= eventFieldId('approved-event-document-error') %>" class="form-error" role="alert"><%= errors.approvedEventDocument || '' %></span>

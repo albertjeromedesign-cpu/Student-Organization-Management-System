@@ -4,6 +4,7 @@ const { hashPassword } = require("../utils/password");
 const { logAuditEvent } = require("../services/audit.service");
 const { SYSTEM_ROLES, SYSTEM_ROLE_NAMES } = require("../config/system-roles");
 const { syncOrganizationMemberRole } = require("../services/system-role.service");
+const { getCollegeDepartmentName } = require("../services/college-department.service");
 
 const INITIAL_ROLES = SYSTEM_ROLES;
 
@@ -61,12 +62,12 @@ const COLLEGE_COUNCIL_POSITIONS = Object.freeze([
   },
 ]);
 const COLLEGE_COUNCIL_DEMO_ORGANIZATIONS = Object.freeze([
-  { code: "CAS-CSC", usernameCode: "cas_csc", emailCode: "cas.csc" },
-  { code: "CCS-SC", usernameCode: "ccs_sc", emailCode: "ccs.sc" },
-  { code: "CEA-CSC", usernameCode: "cea_csc", emailCode: "cea.csc" },
-  { code: "CTDE-CSC", usernameCode: "ctde_csc", emailCode: "ctde.csc" },
-  { code: "CTHBM-CSC", usernameCode: "cthbm_csc", emailCode: "cthbm.csc" },
-  { code: "CHS-SC", usernameCode: "chs_sc", emailCode: "chs.sc" },
+  { name: "College of Arts and Sciences – College Student Council" },
+  { name: "College of Computer Studies – Student Council" },
+  { name: "College of Engineering and Architecture – College Student Council" },
+  { name: "College of Technological and Developmental Education – College Student Council" },
+  { name: "College of Tourism, Hospitality and Business Management – College Student Council" },
+  { name: "College of Health Sciences – Student Council" },
 ]);
 const SSC_DEMO_ACCOUNTS = [
   {
@@ -141,42 +142,52 @@ const SSC_DEMO_ACCOUNTS = [
   },
 ];
 
-const DEMO_ACCOUNT_ORGANIZATION_CODES = Object.freeze([
-  "SSC",
-  ...COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.map((organization) => organization.code),
+const DEMO_ACCOUNT_ORGANIZATION_NAMES = Object.freeze([
+  "Supreme Student Council",
+  ...COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.map((organization) => organization.name),
 ]);
 
-function getOrganizationDemoAccounts(organizationCodes = DEMO_ACCOUNT_ORGANIZATION_CODES) {
-  const requestedCodes = new Set(organizationCodes);
+function getOrganizationAccountAlias(organizationName) {
+  const departmentName = getCollegeDepartmentName({ name: organizationName }) || organizationName;
+  return departmentName
+    .toLowerCase()
+    .replace(/^college of\s+/, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 16)
+    .replace(/_+$/g, "");
+}
+
+function getOrganizationDemoAccounts(organizationNames = DEMO_ACCOUNT_ORGANIZATION_NAMES) {
+  const requestedNames = new Set(organizationNames);
   const accounts = [];
 
-  if (requestedCodes.has("SSC")) {
+  if (requestedNames.has("Supreme Student Council")) {
     SSC_DEMO_ACCOUNTS.forEach((account, index) => {
       accounts.push({
         ...account,
-        organizationCode: "SSC",
+        organizationName: "Supreme Student Council",
         username: null,
-        legacyEmail: account.email.replace("@my.cspc.edu.ph", "@cspc-orbit.test"),
-        collegeDepartmentCode: null,
+        isCollegeDepartmentOrganization: false,
         sortOrder: index + 1,
       });
     });
   }
 
   for (const organization of COLLEGE_COUNCIL_DEMO_ORGANIZATIONS) {
-    if (!requestedCodes.has(organization.code)) continue;
+    if (!requestedNames.has(organization.name)) continue;
+    const accountAlias = getOrganizationAccountAlias(organization.name);
     COLLEGE_COUNCIL_POSITIONS.forEach((position, index) => {
-      const username = `${organization.usernameCode}_${position.key}`;
+      const username = `${accountAlias}_${position.key}`;
       accounts.push({
         firstName: "Demo",
         lastName: position.title,
-        email: `${organization.emailCode}.${position.key.replace(/_/g, ".")}@my.cspc.edu.ph`,
-        legacyEmail: `${username}@cspc-orbit.test`,
+        email: `council.${accountAlias.replace(/_/g, ".")}.${position.key.replace(/_/g, ".")}@my.cspc.edu.ph`,
         username,
-        organizationCode: organization.code,
+        organizationName: organization.name,
         position: position.title,
         membershipRole: position.membershipRole,
-        collegeDepartmentCode: organization.code,
+        isCollegeDepartmentOrganization: true,
         sortOrder: index + 1,
       });
     });
@@ -185,23 +196,23 @@ function getOrganizationDemoAccounts(organizationCodes = DEMO_ACCOUNT_ORGANIZATI
   return accounts;
 }
 
-function createDemoSeedResult(organizationCodes) {
+function createDemoSeedResult(organizationNames) {
   return {
     created: 0,
     updated: 0,
     alreadyPresent: 0,
     byOrganization: Object.fromEntries(
-      organizationCodes.map((code) => [
-        code,
+      organizationNames.map((name) => [
+        name,
         { created: 0, updated: 0, alreadyPresent: 0 },
       ]),
     ),
   };
 }
 
-function recordDemoSeedOutcome(result, organizationCode, outcome) {
+function recordDemoSeedOutcome(result, organizationName, outcome) {
   result[outcome] += 1;
-  result.byOrganization[organizationCode][outcome] += 1;
+  result.byOrganization[organizationName][outcome] += 1;
 }
 
 function isExpectedDemoAccount(account, user, memberships, organizationId) {
@@ -215,57 +226,51 @@ function isExpectedDemoAccount(account, user, memberships, organizationId) {
       (membership.position_title === account.position ||
         membership.position_title === null),
   );
-  const matchesEmail =
-    user.email === account.email || user.email === account.legacyEmail;
+  const matchesEmail = user.email === account.email;
 
-  return (
-    matchesEmail &&
-    (matchesName || matchesUsername || matchesMembership)
-  ) || (
-    Boolean(matchesUsername) &&
-    (matchesName || matchesMembership)
-  );
+  return (matchesName && matchesMembership)
+    || (matchesEmail && matchesUsername);
 }
 
 async function seedOrganizationDemoAccounts(
   isProduction,
-  organizationCodes = DEMO_ACCOUNT_ORGANIZATION_CODES,
+  organizationNames = DEMO_ACCOUNT_ORGANIZATION_NAMES,
 ) {
   if (isProduction) {
     console.log(
       "[seed] Production environment detected: skipping organization demo accounts.",
     );
-    return createDemoSeedResult(organizationCodes);
+    return createDemoSeedResult(organizationNames);
   }
 
-  const accounts = getOrganizationDemoAccounts(organizationCodes);
-  if (accounts.length !== organizationCodes.length * 10) {
+  const accounts = getOrganizationDemoAccounts(organizationNames);
+  if (accounts.length !== organizationNames.length * 10) {
     throw new Error("[seed] Every demo organization must define exactly ten officer accounts.");
   }
 
-  const result = createDemoSeedResult(organizationCodes);
+  const result = createDemoSeedResult(organizationNames);
   const connection = await pool.getConnection();
   let transactionStarted = false;
   try {
     await connection.beginTransaction();
     transactionStarted = true;
 
-    const placeholders = organizationCodes.map(() => "?").join(",");
+    const placeholders = organizationNames.map(() => "?").join(",");
     const [organizationRows] = await connection.execute(
-      `SELECT id, organization_code, organization_status
+      `SELECT id, name, organization_status
        FROM organizations
-       WHERE organization_code IN (${placeholders})
+       WHERE name IN (${placeholders})
        FOR UPDATE`,
-      organizationCodes,
+      organizationNames,
     );
-    const organizationByCode = new Map(
+    const organizationByName = new Map(
       organizationRows.map((organization) => [
-        organization.organization_code,
+        organization.name,
         organization,
       ]),
     );
-    const missingOrganizations = organizationCodes.filter((code) => {
-      const organization = organizationByCode.get(code);
+    const missingOrganizations = organizationNames.filter((name) => {
+      const organization = organizationByName.get(name);
       return (
         !organization ||
         organization.organization_status !== "active"
@@ -277,8 +282,8 @@ async function seedOrganizationDemoAccounts(
       );
     }
 
-    const organizationIds = organizationCodes.map(
-      (code) => Number(organizationByCode.get(code).id),
+    const organizationIds = organizationNames.map(
+      (name) => Number(organizationByName.get(name).id),
     );
     const [activeYearRows] = await connection.execute(
       `SELECT organization_id, academic_year_id
@@ -290,18 +295,18 @@ async function seedOrganizationDemoAccounts(
     );
     const academicYearByOrganization = new Map();
     for (const row of activeYearRows) {
-      const code = organizationCodes.find(
-        (organizationCode) =>
-          Number(organizationByCode.get(organizationCode).id) ===
+      const name = organizationNames.find(
+        (organizationName) =>
+          Number(organizationByName.get(organizationName).id) ===
           Number(row.organization_id),
       );
-      if (!code) continue;
-      const yearIds = academicYearByOrganization.get(code) || [];
+      if (!name) continue;
+      const yearIds = academicYearByOrganization.get(name) || [];
       yearIds.push(Number(row.academic_year_id));
-      academicYearByOrganization.set(code, yearIds);
+      academicYearByOrganization.set(name, yearIds);
     }
-    const invalidActiveYears = organizationCodes.filter(
-      (code) => (academicYearByOrganization.get(code) || []).length !== 1,
+    const invalidActiveYears = organizationNames.filter(
+      (name) => (academicYearByOrganization.get(name) || []).length !== 1,
     );
     if (invalidActiveYears.length) {
       throw new Error(
@@ -322,11 +327,11 @@ async function seedOrganizationDemoAccounts(
     }
 
     const positionIds = new Map();
-    for (const code of organizationCodes) {
-      const organizationId = Number(organizationByCode.get(code).id);
-      const academicYearId = academicYearByOrganization.get(code)[0];
+    for (const organizationName of organizationNames) {
+      const organizationId = Number(organizationByName.get(organizationName).id);
+      const academicYearId = academicYearByOrganization.get(organizationName)[0];
       const organizationAccounts = accounts.filter(
-        (account) => account.organizationCode === code,
+        (account) => account.organizationName === organizationName,
       );
       for (const account of organizationAccounts) {
         await connection.execute(
@@ -343,11 +348,11 @@ async function seedOrganizationDemoAccounts(
         );
         if (!positionRows.length || Number(positionRows[0].is_active) !== 1) {
           throw new Error(
-            `[seed] Active academic-year position "${account.position}" is unavailable for ${code}.`,
+            `[seed] Active academic-year position "${account.position}" is unavailable for ${organizationName}.`,
           );
         }
         positionIds.set(
-          `${code}:${account.position}`,
+          `${organizationName}:${account.position}`,
           Number(positionRows[0].id),
         );
       }
@@ -355,12 +360,12 @@ async function seedOrganizationDemoAccounts(
 
     for (const account of accounts) {
       const organizationId = Number(
-        organizationByCode.get(account.organizationCode).id,
+        organizationByName.get(account.organizationName).id,
       );
       const academicYearId =
-        academicYearByOrganization.get(account.organizationCode)[0];
+        academicYearByOrganization.get(account.organizationName)[0];
       const positionId = positionIds.get(
-        `${account.organizationCode}:${account.position}`,
+        `${account.organizationName}:${account.position}`,
       );
       await seedOrganizationDemoAccount({
         connection,
@@ -407,10 +412,22 @@ async function seedOrganizationDemoAccount({
     `SELECT id, username, email, first_name, last_name, password_hash,
             account_status, college_department_id
      FROM users
-     WHERE email IN (?, ?) OR username = ?
+     WHERE email = ? OR username = ?
      FOR UPDATE`,
-    [account.email, account.legacyEmail, account.username],
+    [account.email, account.username || account.email],
   );
+  if (!userRows.length) {
+    const [existingPositionRows] = await connection.execute(
+      `SELECT u.id, u.username, u.email, u.first_name, u.last_name,
+              u.password_hash, u.account_status, u.college_department_id
+       FROM organization_members om
+       INNER JOIN users u ON u.id = om.user_id
+       WHERE om.organization_id = ? AND om.position_title = ?
+       FOR UPDATE`,
+      [organizationId, account.position],
+    );
+    userRows.push(...existingPositionRows);
+  }
   if (userRows.length > 1) {
     throw new Error(
       `[seed] Conflicting existing identities were found for demo account ${account.email}.`,
@@ -447,7 +464,7 @@ async function seedOrganizationDemoAccount({
     }
 
     const desiredUsername = account.username || user.username;
-    const desiredDepartmentId = account.collegeDepartmentCode
+    const desiredDepartmentId = account.isCollegeDepartmentOrganization
       ? organizationId
       : user.college_department_id;
     changed =
@@ -486,7 +503,7 @@ async function seedOrganizationDemoAccount({
         account.lastName,
         account.email,
         demoPasswordHash,
-        account.collegeDepartmentCode ? organizationId : null,
+        account.isCollegeDepartmentOrganization ? organizationId : null,
       ],
     );
     user = {
@@ -515,7 +532,7 @@ async function seedOrganizationDemoAccount({
     )
   ) {
     throw new Error(
-      `[seed] The ${account.position} position in ${account.organizationCode} is already assigned to another account.`,
+      `[seed] The ${account.position} position in ${account.organizationName} is already assigned to another account.`,
     );
   }
 
@@ -528,7 +545,7 @@ async function seedOrganizationDemoAccount({
   );
   if (membershipRows.length > 1) {
     throw new Error(
-      `[seed] Duplicate membership records were found for ${account.email} in ${account.organizationCode}.`,
+      `[seed] Duplicate membership records were found for ${account.email} in ${account.organizationName}.`,
     );
   }
   if (membershipRows.length) {
@@ -612,7 +629,7 @@ async function seedOrganizationDemoAccount({
     Number(positionAssignment.user_id) !== userId
   ) {
     throw new Error(
-      `[seed] The ${account.position} directory position in ${account.organizationCode} is already assigned to another account.`,
+      `[seed] The ${account.position} directory position in ${account.organizationName} is already assigned to another account.`,
     );
   }
   if (
@@ -665,9 +682,9 @@ async function seedOrganizationDemoAccount({
       targetId: userId,
       details: {
         email: account.email,
-        organizationCode: account.organizationCode,
+        organizationName: account.organizationName,
         position: account.position,
-        collegeDepartmentCode: account.collegeDepartmentCode,
+        isCollegeDepartmentOrganization: account.isCollegeDepartmentOrganization,
       },
       connection,
     });
@@ -675,7 +692,7 @@ async function seedOrganizationDemoAccount({
 
   recordDemoSeedOutcome(
     result,
-    account.organizationCode,
+    account.organizationName,
     created ? "created" : changed ? "updated" : "alreadyPresent",
   );
 }
@@ -709,46 +726,39 @@ async function seedRoles() {
 
 const COUNCIL_ORGANIZATIONS = [
   {
-    code: "SSC",
     name: "Supreme Student Council",
     description: "Supreme Student Council governing body",
     joinEligibility: "all_students",
   },
   {
-    code: "CAS-CSC",
-    name: "College of Arts and Sciences – College Student Council (CAS-CSC)",
+    name: "College of Arts and Sciences – College Student Council",
     description: "College of Arts and Sciences – College Student Council",
     joinEligibility: "department_only",
   },
   {
-    code: "CCS-SC",
-    name: "College of Computer Studies – Student Council (CCS-SC)",
+    name: "College of Computer Studies – Student Council",
     description: "College of Computer Studies – Student Council",
     joinEligibility: "department_only",
   },
   {
-    code: "CEA-CSC",
-    name: "College of Engineering and Architecture – College Student Council (CEA-CSC)",
+    name: "College of Engineering and Architecture – College Student Council",
     description:
       "College of Engineering and Architecture – College Student Council",
     joinEligibility: "department_only",
   },
   {
-    code: "CHS-SC",
-    name: "College of Health Sciences – Student Council (CHS-SC)",
+    name: "College of Health Sciences – Student Council",
     description: "College of Health Sciences – Student Council",
     joinEligibility: "department_only",
   },
   {
-    code: "CTDE-CSC",
-    name: "College of Technological and Developmental Education – College Student Council (CTDE-CSC)",
+    name: "College of Technological and Developmental Education – College Student Council",
     description:
       "College of Technological and Developmental Education – College Student Council",
     joinEligibility: "department_only",
   },
   {
-    code: "CTHBM-CSC",
-    name: "College of Tourism, Hospitality and Business Management – College Student Council (CTHBM-CSC)",
+    name: "College of Tourism, Hospitality and Business Management – College Student Council",
     description:
       "College of Tourism, Hospitality and Business Management – College Student Council",
     joinEligibility: "department_only",
@@ -761,12 +771,22 @@ async function seedOrganizations() {
   }
   console.log("[seed] Seeding demo organizations...");
   for (const org of DEMO_ORGANIZATIONS) {
-    await pool.execute(
-      `INSERT INTO organizations (organization_code, name, description, organization_status)
-       VALUES (?, ?, ?, 'active')
-       ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description)`,
-      [org.code, org.name, org.description],
+    const [existingRows] = await pool.execute(
+      "SELECT id FROM organizations WHERE name = ? LIMIT 1",
+      [org.name],
     );
+    if (existingRows.length) {
+      await pool.execute(
+        "UPDATE organizations SET description = ? WHERE id = ?",
+        [org.description, existingRows[0].id],
+      );
+    } else {
+      await pool.execute(
+        `INSERT INTO organizations (name, description, organization_status)
+         VALUES (?, ?, 'active')`,
+        [org.name, org.description],
+      );
+    }
   }
   console.log(
     `[seed] ${DEMO_ORGANIZATIONS.length} demo organizations verified.`,
@@ -776,33 +796,35 @@ async function seedOrganizations() {
 async function seedCouncilOrganizations() {
   console.log("[seed] Seeding council organizations...");
   for (const org of COUNCIL_ORGANIZATIONS) {
-    await pool.execute(
-      `INSERT INTO organizations
-       (organization_code, name, description, organization_status, join_eligibility, join_department_id)
-       VALUES (?, ?, ?, 'active', ?, NULL)
-       ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description)`,
-      [org.code, org.name, org.description, org.joinEligibility],
+    const [organizationRows] = await pool.execute(
+      "SELECT id FROM organizations WHERE name = ? LIMIT 1",
+      [org.name],
     );
+    let organizationId;
+    if (organizationRows.length) {
+      organizationId = Number(organizationRows[0].id);
+      await pool.execute(
+        "UPDATE organizations SET description = ? WHERE id = ?",
+        [org.description, organizationId],
+      );
+    } else {
+      const [result] = await pool.execute(
+        `INSERT INTO organizations
+         (name, description, organization_status, join_eligibility, join_department_id)
+         VALUES (?, ?, 'active', ?, NULL)`,
+        [org.name, org.description, org.joinEligibility],
+      );
+      organizationId = Number(result.insertId);
+    }
 
     if (org.joinEligibility === "department_only") {
-      const [organizationRows] = await pool.execute(
-        `SELECT id
-         FROM organizations
-         WHERE organization_code = ?
-           AND join_eligibility = 'department_only'
-           AND join_department_id IS NULL
-         LIMIT 1`,
-        [org.code],
+      await pool.execute(
+        `UPDATE organizations
+         SET join_eligibility = 'department_only',
+             join_department_id = id
+         WHERE id = ?`,
+        [organizationId],
       );
-      if (organizationRows.length) {
-        await pool.execute(
-          `UPDATE organizations
-           SET join_department_id = id
-           WHERE id = ? AND join_eligibility = 'department_only'
-             AND join_department_id IS NULL`,
-          [organizationRows[0].id],
-        );
-      }
     }
   }
   console.log(
@@ -817,10 +839,10 @@ async function seedCouncilAccounts(isProduction) {
 }
 
 async function seedCollegeCouncilPositionAccounts(isProduction) {
-  const organizationCodes = COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.map(
-    (organization) => organization.code,
+  const organizationNames = COLLEGE_COUNCIL_DEMO_ORGANIZATIONS.map(
+    (organization) => organization.name,
   );
-  return seedOrganizationDemoAccounts(isProduction, organizationCodes);
+  return seedOrganizationDemoAccounts(isProduction, organizationNames);
 }
 
 async function seedEvents() {
@@ -1007,7 +1029,7 @@ module.exports = {
   SSC_DEMO_ACCOUNTS,
   COLLEGE_COUNCIL_DEMO_ORGANIZATIONS,
   COLLEGE_COUNCIL_POSITIONS,
-  DEMO_ACCOUNT_ORGANIZATION_CODES,
+  DEMO_ACCOUNT_ORGANIZATION_NAMES,
   getOrganizationDemoAccounts,
   seedOrganizations,
   seedEvents,

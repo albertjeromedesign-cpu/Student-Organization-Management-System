@@ -97,6 +97,7 @@ test('official meeting minutes validation requires a title and actual date', () 
 test('organization calendar month navigation reuses an organization-scoped event query', async (t) => {
   let captured;
   t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('SELECT ec.event_id, o.id')) return [[]];
     captured = { sql, params };
     return [[{
       id: 8,
@@ -116,16 +117,39 @@ test('organization calendar month navigation reuses an organization-scoped event
   assert.equal(shiftCalendarMonth('2026-06', -1), '2026-05');
   assert.deepEqual(captured.params, [
     7,
+    7,
     '2026-07-01 00:00:00',
     '2026-06-01 00:00:00',
     '2026-07-01 00:00:00',
     '2026-06-01 00:00:00',
   ]);
+  assert.match(captured.sql, /EXISTS\s*\(\s*SELECT 1 FROM event_collaborators/s);
   assert.match(captured.sql, /e\.organization_id = \?/);
   assert.match(captured.sql, /e\.start_at IS NULL AND e\.status = 'draft'/);
   assert.match(captured.sql, /e\.status = 'draft' AND e\.start_at >= \? AND e\.start_at < \?/);
   assert.match(captured.sql, /e\.start_at < \? AND e\.end_at > \?/);
   assert.deepEqual(buildCalendarCells('2026-06', events)[15].items.map((event) => event.id), [8]);
+});
+
+test('monthly calendar cells fill complete Sunday-first weeks across month boundaries', () => {
+  const december = buildCalendarCells('2026-12', []);
+  assert.equal(december.length, 35);
+  assert.equal(december[0].date, '2026-11-29');
+  assert.equal(december[1].date, '2026-11-30');
+  assert.equal(december[33].date, '2027-01-01');
+  assert.equal(december[34].date, '2027-01-02');
+  assert.equal(december.filter((cell) => cell.isCurrentMonth).length, 31);
+
+  const february = buildCalendarCells('2026-02', []);
+  assert.equal(february.length, 28);
+  assert.equal(february[0].date, '2026-02-01');
+  assert.equal(february[27].date, '2026-02-28');
+
+  const may = buildCalendarCells('2026-05', []);
+  assert.equal(may.length, 42);
+  assert.equal(may[0].date, '2026-04-26');
+  assert.equal(may[41].date, '2026-06-06');
+  assert.equal(may.filter((cell) => cell.isCurrentMonth).length, 31);
 });
 
 test('meeting minutes permissions remain explicitly assignable', async () => {
@@ -410,7 +434,6 @@ test('the meeting document route serves the same organization file to two office
       const organizationId = Number(params[0]);
       return [[{
         id: organizationId,
-        organization_code: organizationId === 7 ? 'CSC' : 'SSC',
         name: organizationId === 7 ? 'Council' : 'SSC',
         organization_status: 'active',
       }]];
@@ -594,7 +617,7 @@ test('minutes upload rejects a file whose content does not match its declared PD
 test('organization settings endpoints are removed for active members', async (t) => {
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     if (sql.includes('SELECT * FROM organizations WHERE id')) {
-      return [[{ id: Number(params[0]), organization_status: 'active', organization_code: 'CSC', name: 'Council' }]];
+      return [[{ id: Number(params[0]), organization_status: 'active', name: 'Council' }]];
     }
     if (sql.includes('SELECT om.*, o.name AS organization_name')) {
       return [[{ organization_id: 7, user_id: 54, membership_status: 'active', membership_role: 'officer' }]];
@@ -619,8 +642,8 @@ test('organization settings endpoints are removed for active members', async (t)
 
 test('direct HTTP requests cannot bypass minutes or branding permission checks', async (t) => {
   const organizations = new Map([
-    [7, { id: 7, organization_code: 'CSC', name: 'Council', organization_status: 'active' }],
-    [8, { id: 8, organization_code: 'SSC', name: 'SSC', organization_status: 'active' }],
+    [7, { id: 7, name: 'Council', organization_status: 'active' }],
+    [8, { id: 8, name: 'SSC', organization_status: 'active' }],
   ]);
   const accessChecks = [];
   const membershipStatus = 'active';
@@ -749,7 +772,7 @@ test('minutes upload page and route authorization depend on permissions, not pos
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     queries.push({ sql, params });
     if (sql.includes('SELECT * FROM organizations WHERE id')) {
-      return [[{ id: Number(params[0]), organization_code: 'CSC', name: 'Council', organization_status: 'active' }]];
+      return [[{ id: Number(params[0]), name: 'Council', organization_status: 'active' }]];
     }
     if (sql.includes('SELECT om.*, o.name AS organization_name')) {
       return [[{
@@ -821,7 +844,7 @@ test('minutes upload page and route authorization depend on permissions, not pos
 
 test('workspace navigation and minutes render from the existing organization context', async () => {
   const common = {
-    organization: { id: 7, name: 'Council', organization_code: 'CSC', organization_status: 'active' },
+    organization: { id: 7, name: 'Council', organization_status: 'active' },
     membership: { membership_role: 'officer' },
     currentUser: { id: 54, roles: [], permissions: ['organization.minutes_view', 'organization.minutes_manage'] },
     canViewEvents: true,
@@ -936,7 +959,8 @@ test('workspace navigation and minutes render from the existing organization con
     }
   );
   assert.match(taskMonthCalendar, /Council assembly/);
-  assert.match(taskMonthCalendar, /<a class="organization-calendar__card-action" href="\/organizations\/7\/events\/8">Details<\/a>/);
+  assert.match(taskMonthCalendar, /class="governance-calendar__item organization-calendar__event-card organization-calendar__month-event" href="\/organizations\/7\/events\/8"/);
+  assert.doesNotMatch(taskMonthCalendar, /organization-calendar__card-actions|>Details<\/a>/);
   assert.doesNotMatch(taskMonthCalendar, /href="\/organizations\/7\/events\/8\/registrations">Manage registrations/);
   const taskWeekCalendar = await ejs.renderFile(
     path.join(root, 'views', 'organization', 'calendar.ejs'),

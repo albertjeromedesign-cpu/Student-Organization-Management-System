@@ -1434,7 +1434,7 @@ main > [class^="page-admin-"] {
 }
 
 .page-admin-organization-detail .organization-overview-card__grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
 
@@ -1472,19 +1472,6 @@ main > [class^="page-admin-"] {
   line-height: 1.6;
 }
 
-@media (max-width: 900px) {
-  .page-admin-organization-detail .organization-overview-card__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .page-admin-organization-detail .organization-overview-card__item:nth-child(3) {
-    grid-column: 1 / -1;
-    padding: 16px 0;
-    border-top: 1px solid var(--color-border);
-    border-left: 0;
-  }
-}
-
 @media (max-width: 560px) {
   .page-admin-organization-detail .organization-overview-card .organization-overview-card__header {
     flex-direction: row;
@@ -1505,9 +1492,7 @@ main > [class^="page-admin-"] {
     border-top: 0;
   }
 
-  .page-admin-organization-detail .organization-overview-card__item:nth-child(3) {
-    grid-column: auto;
-  }
+
 
   .page-admin-organization-detail .organization-overview-card__description {
     margin-top: 8px;
@@ -1537,14 +1522,14 @@ main > [class^="page-admin-"] {
 
 .page-admin-users .system-search-controls__row {
   display: grid;
-  grid-template-columns: minmax(0, 420px) max-content;
+  grid-template-columns: minmax(0, 1fr) max-content;
   align-items: center;
   gap: 12px;
 }
 
 .page-admin-users .system-search-input {
   width: 100%;
-  max-width: 420px;
+  max-width: none;
 }
 
 .page-admin-users .table-scroll,

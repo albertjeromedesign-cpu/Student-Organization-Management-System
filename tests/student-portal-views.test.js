@@ -68,18 +68,27 @@ test('student portal views render their populated and empty states', async () =>
     registration_required: 1,
     user_is_interested: false,
     organization_logo_path: null,
-    participatingOrganizations: [{ id: 4, name: 'Test Organization', logo_path: null }],
+    participatingOrganizations: [
+      { id: 4, name: 'Test Organization', logo_path: null },
+      { id: 5, name: 'Partner Organization', logo_path: '/uploads/organizations/partner-logo.png' },
+      { id: 6, name: 'CSPC Student Council', logo_path: null },
+      {
+        id: 7,
+        name: 'The Organization for Academic Research, Community Development, and Student Engagement',
+        logo_path: '/uploads/organizations/research-logo.png',
+      },
+    ],
     collaborators: [],
-    organization_code: 'TEST_ORG', availability: {
+    availability: {
       badge: 'Registration Open', badgeType: 'success', canRegister: true, isFull: false,
       capacity: 20, seatsRemaining: 12,
     }, user_registration_status: null,
   };
   const pages = [
-    ['activities', { ...common, events: [event], totalCount: 1, page: 1, totalPages: 1, categories: ['Academic'], organizations: [{ id: 4, name: 'Test Organization' }], filters: { keyword: '', orgId: '', category: '', availability: '', sort: 'soonest' } }],
-    ['activities', { ...common, events: [], totalCount: 0, page: 1, totalPages: 1, categories: [], organizations: [], filters: { keyword: '', orgId: '', category: '', availability: '', sort: 'soonest' } }],
+    ['activities', { ...common, events: [event], totalCount: 1, page: 1, totalPages: 1, rangeStart: 1, rangeEnd: 1, categories: ['Academic'], organizations: [{ id: 4, name: 'Test Organization' }, { id: 8, name: 'Organization Without Listed Events' }], filters: { keyword: '', orgId: '', category: '', availability: '', sort: 'soonest' } }],
+    ['activities', { ...common, events: [], totalCount: 0, page: 1, totalPages: 0, categories: [], organizations: [], filters: { keyword: '', orgId: '', category: '', availability: '', sort: 'soonest' } }],
     ['event-detail', { ...common, event }],
-    ['organizations', { ...common, organizations: [{ id: 4, organization_code: 'TEST_ORG', name: 'Test Organization', description: 'A student group.', membership_applications_open: 1, active_members_count: 5 }], totalCount: 1, page: 1, totalPages: 1, keyword: '' }],
+    ['organizations', { ...common, organizations: [{ id: 4, name: 'Test Organization', description: 'A student group.', membership_applications_open: 1, active_members_count: 5 }], totalCount: 1, page: 1, totalPages: 1, rangeStart: 1, rangeEnd: 1, keyword: '' }],
     ['organization-detail', {
       ...common,
       directoryUrl: '/student/organizations/4/members',
@@ -89,11 +98,11 @@ test('student portal views render their populated and empty states', async () =>
         { value: 'secretary_files', label: 'Secretary Files' },
       ],
       documents: [],
-      organization: { id: 4, organization_code: 'TEST_ORG', name: 'Test Organization', description: 'A student group.', join_eligibility: 'all_students', join_department_id: null, membership_applications_open: 1, active_members_count: 5, upcomingEvents: [event] },
+      organization: { id: 4, name: 'Test Organization', description: 'A student group.', join_eligibility: 'all_students', join_department_id: null, membership_applications_open: 1, active_members_count: 5, upcomingEvents: [event] },
     }],
     ['organization-members', {
       ...common,
-      organization: { id: 4, organization_code: 'TEST_ORG', name: 'Test Organization' },
+      organization: { id: 4, name: 'Test Organization' },
       academicYears: [{ id: 3, name: '2025-2026', start_year: 2025, end_year: 2026 }],
       selectedAcademicYear: { id: 3, name: '2025-2026' },
       members: [{
@@ -105,14 +114,14 @@ test('student portal views render their populated and empty states', async () =>
         profile_image_path: null,
       }],
     }],
-    ['membership-applications', { ...common, applications: [{ organization_id: 4, organization_name: 'Test Organization', organization_code: 'TEST_ORG', message: 'Please consider my application.', status: 'pending', submitted_at: date }] }],
+    ['membership-applications', { ...common, applications: [{ organization_id: 4, organization_name: 'Test Organization', message: 'Please consider my application.', status: 'pending', submitted_at: date }] }],
     ['membership-applications', { ...common, applications: [] }],
-    ['notifications', { ...common, notifications: [{ id: 2, type: 'account_update', title: 'Profile updated', message: 'Your profile was updated.', created_at: date, read_at: null }], totalCount: 1, unreadCount: 1, page: 1, totalPages: 1 }],
-    ['notifications', { ...common, notifications: [], totalCount: 0, unreadCount: 0, page: 1, totalPages: 1 }],
+    ['notifications', { ...common, notifications: [{ id: 2, type: 'account_update', title: 'Profile updated', message: 'Your profile was updated.', created_at: date, read_at: null }], notificationGroups: [{ key: 'today', label: 'Today', notifications: [{ id: 2, type: 'account_update', title: 'Profile updated', message: 'Your profile was updated.', created_at: date, read_at: null }] }], hasMore: false, nextCursor: null, unreadCount: 1 }],
+    ['notifications', { ...common, notifications: [], notificationGroups: [], hasMore: false, nextCursor: null, unreadCount: 0 }],
     ['profile', { ...common, user: { firstName: 'Test', middleName: '', lastName: 'Student', studentId: '', email: 'test@cspc.edu.ph' }, errors: {} }],
     ['participation', { ...common, participationRecords: [
-      { event_id: 10, event_title: 'Campus workshop', organization_name: 'Test Organization', organization_code: 'TEST_ORG', participation_status: 'Registered', category: 'Academic', location: 'Academic Hall', start_at: date },
-      { event_id: 11, event_title: 'Open campus gathering', organization_name: 'Test Organization', organization_code: 'TEST_ORG', participation_status: 'Interested', category: 'Social', location: 'Main Lawn', start_at: date },
+      { event_id: 10, event_title: 'Campus workshop', organization_name: 'Test Organization', participation_status: 'Registered', category: 'Academic', location: 'Academic Hall', start_at: date },
+      { event_id: 11, event_title: 'Open campus gathering', organization_name: 'Test Organization', participation_status: 'Interested', category: 'Social', location: 'Main Lawn', start_at: date },
     ] }],
     ['participation', { ...common, participationRecords: [] }],
   ];
@@ -124,6 +133,9 @@ test('student portal views render their populated and empty states', async () =>
     if (view === 'activities' && locals.events.length === 0) {
       assert.match(html, /No events available yet/);
     }
+    if (view === 'notifications' && !locals.hasMore) {
+      assert.doesNotMatch(html, /data-notification-load-more/);
+    }
     if ((view === 'activities' && locals.events.length) || view === 'event-detail' || view === 'organization-detail') {
       assert.match(html, /event-poster-placeholder\.svg/);
     }
@@ -131,6 +143,25 @@ test('student portal views render their populated and empty states', async () =>
       assert.match(html, /href="\/student\/activities\/10"/);
       assert.match(html, /Learn by doing\./);
       assert.doesNotMatch(html, /Deprecated short event summary\./);
+      assert.match(html, /All Organizations/);
+      assert.match(html, /Organization Without Listed Events/);
+      assert.match(html, /Event Title \(A–Z\)/);
+      assert.match(html, /Event Title \(Z–A\)/);
+      const filterPanel = html.match(/<div class="system-search-filter__panel">([\s\S]*?)<\/div>/)?.[1];
+      assert.ok(filterPanel);
+      assert.doesNotMatch(filterPanel, /activity-sort-filter/);
+      assert.match(html, /<label class="system-search-sort" for="activity-sort-filter">/);
+    }
+    if (view === 'event-detail') {
+      const organizationList = html.match(/<ul class="workspace-list event-organization-list">([\s\S]*?)<\/ul>/)?.[1];
+      assert.ok(organizationList);
+      assert.equal((organizationList.match(/class="event-organization-list__content"/g) || []).length, 4);
+      assert.equal((organizationList.match(/class="event-organization-list__avatar"/g) || []).length, 4);
+      assert.match(organizationList, /Partner Organization/);
+      assert.match(
+        organizationList,
+        /The Organization for Academic Research, Community Development, and Student Engagement/
+      );
     }
     if (view === 'organization-detail') {
       assert.match(html, /Learn by doing\./);
@@ -175,6 +206,8 @@ test('student portal views render their populated and empty states', async () =>
       assert.match(html, /class="public-event-detail__layout"/);
       assert.doesNotMatch(html, /event-(?:feedback|evaluation)|evaluation-responses/i);
       assert.match(html, /href="\/student\/organizations\/4"/);
+      assert.match(html, /Partner Organization/);
+      assert.match(html, /src="\/uploads\/organizations\/partner-logo\.png"/);
       assert.match(html, /Event Completed/);
 
       const populatedEventHtml = await ejs.renderFile(file, {
@@ -256,6 +289,205 @@ test('student portal views render their populated and empty states', async () =>
   }
 });
 
+test('student activity cards compactly summarize collaborators and bound cover badges', async () => {
+  const file = path.join(root, 'views', 'student', 'activities.ejs');
+  const primaryName = 'The Supreme Council for Student Leadership, Academic Outreach, Research, and Community Partnerships';
+  const renderCard = async (collaboratorCount) => {
+    const collaborators = Array.from({ length: collaboratorCount }, (_, index) => ({
+      id: index + 2,
+      name: `The Collaborating Organization ${index + 1} for Community-Based Academic Research, Leadership, and Development`,
+      logo_path: null,
+    }));
+    const primaryOrganization = { id: 1, name: primaryName, logo_path: null };
+    const participatingOrganizations = [primaryOrganization, ...collaborators];
+    const html = await ejs.renderFile(file, {
+      events: [{
+        id: 42,
+        title: 'Campus Partnership Forum',
+        description: 'A campus activity.',
+        location: 'Academic Hall',
+        start_at: new Date('2026-12-27T09:00:00.000Z'),
+        poster_path: null,
+        category: 'Academic Leadership and Community Development',
+        primaryOrganization,
+        collaborators,
+        participatingOrganizations,
+        availability: { badge: 'No Registration Required', badgeType: 'info' },
+      }],
+      totalCount: 1,
+      page: 1,
+      totalPages: 1,
+      rangeStart: 1,
+      rangeEnd: 1,
+      categories: [],
+      organizations: [],
+      filters: { keyword: '', orgId: '', category: '', availability: '', sort: 'soonest' },
+    });
+    const card = html.match(/<article class="published-event-card">([\s\S]*?)<\/article>/)?.[1];
+    assert.ok(card);
+    return card;
+  };
+
+  for (const collaboratorCount of [1, 2, 4, 7]) {
+    const card = await renderCard(collaboratorCount);
+    const participantCount = collaboratorCount + 1;
+    const logoStack = card.match(/<div class="published-event-organizers__logos">([\s\S]*?)<\/div>/)?.[1];
+    const organizationSummary = card.match(/<div class="published-event-organizers__names">([\s\S]*?)<\/div>/)?.[1];
+    assert.ok(logoStack);
+    assert.ok(organizationSummary);
+    assert.equal((logoStack.match(/<img\b/g) || []).length, Math.min(4, participantCount));
+    if (participantCount > 4) {
+      assert.match(logoStack, new RegExp(`>\\+${participantCount - 4}<`));
+    } else {
+      assert.doesNotMatch(logoStack, /published-event-organizers__overflow/);
+    }
+    assert.match(organizationSummary, new RegExp(`${primaryName} \\+ ${collaboratorCount} organization${collaboratorCount === 1 ? '' : 's'}`));
+    assert.doesNotMatch(organizationSummary, /Collaborating Organization/);
+    assert.ok(card.indexOf('In collaboration') < card.indexOf('published-event-organizers__summary'));
+    assert.match(card, /Academic Leadership and Community Development/);
+    assert.match(card, /No Registration Required/);
+  }
+
+  const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
+  const responsiveStyles = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
+  assert.match(styles, /\.published-event-grid\s*\{[^}]*align-items:\s*stretch;/);
+  assert.match(styles, /\.published-event-card\s*\{[^}]*height:\s*100%;/);
+  assert.match(styles, /\.published-event-card__body\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;/);
+  assert.match(styles, /\.published-event-organizers__logos\s*\{[^}]*flex:\s*0 0 auto;[^}]*max-width:\s*130px;/);
+  assert.match(styles, /\.published-event-organizers__names\s*\{[^}]*min-width:\s*0;/);
+  assert.match(styles, /\.published-event-card__badges\s*\{[^}]*inset:\s*12px;/);
+  assert.match(styles, /\.published-event-card__description\s*\{[^}]*line-clamp:\s*5;[^}]*-webkit-line-clamp:\s*5;/);
+  assert.match(styles, /\.published-event-card__meta\s*\{[^}]*margin:\s*auto 0 0;/);
+  assert.match(responsiveStyles, /\.published-event-card__badges\s*\{[^}]*inset:\s*8px;/);
+});
+
+test('student activity cards keep content order and preserve descriptions for five-line clamping', async () => {
+  const file = path.join(root, 'views', 'student', 'activities.ejs');
+  const primaryOrganization = { id: 1, name: 'Student Council', logo_path: null };
+  const longDescription = `${Array(80).fill('Long description content for a campus event.').join(' ')} FINAL_DESCRIPTION_MARKER`;
+  const events = [
+    { id: 51, title: 'Short description', description: 'One-line description.', location: 'Academic Hall' },
+    { id: 52, title: 'Multi-line description', description: Array(24).fill('A medium-length description for this event.').join(' '), location: 'Main Campus' },
+    { id: 53, title: 'Very long description', description: longDescription },
+  ].map((event) => ({
+    ...event,
+    start_at: new Date('2026-12-27T09:00:00.000Z'),
+    poster_path: null,
+    category: 'Academic',
+    primaryOrganization,
+    collaborators: [],
+    participatingOrganizations: [primaryOrganization],
+    availability: { badge: 'Registration Open', badgeType: 'success' },
+  }));
+  const html = await ejs.renderFile(file, {
+    events,
+    totalCount: events.length,
+    page: 1,
+    totalPages: 1,
+    rangeStart: 1,
+    rangeEnd: events.length,
+    categories: [],
+    organizations: [],
+    filters: { keyword: '', orgId: '', category: '', availability: '', sort: 'soonest' },
+  });
+  const cards = html.match(/<article class="published-event-card">[\s\S]*?<\/article>/g) || [];
+  assert.equal(cards.length, 3);
+
+  for (const card of cards) {
+    const sectionIndexes = [
+      card.indexOf('published-event-card__cover'),
+      card.indexOf('<h2>'),
+      card.indexOf('published-event-organizers'),
+      card.indexOf('published-event-card__description'),
+      card.indexOf('published-event-card__meta'),
+      card.indexOf('published-event-card__action'),
+    ];
+    assert.ok(sectionIndexes.every((index) => index >= 0));
+    assert.deepEqual(sectionIndexes, [...sectionIndexes].sort((a, b) => a - b));
+  }
+
+  assert.ok(html.includes(longDescription));
+  assert.match(cards[2], /Venue to be announced/);
+  assert.match(cards[0], /Academic Hall/);
+
+  const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
+  assert.match(styles, /\.published-event-grid\s*\{[^}]*align-items:\s*stretch;/);
+  assert.match(styles, /\.published-event-card\s*\{[^}]*height:\s*100%;/);
+  assert.match(styles, /\.published-event-card__body\s*\{[^}]*flex:\s*1 1 auto;/);
+  assert.match(styles, /\.published-event-card__description\s*\{[^}]*-webkit-line-clamp:\s*5;/);
+  assert.match(styles, /\.published-event-card__meta\s*\{[^}]*margin:\s*auto 0 0;/);
+});
+
+test('student activity listing paginates six filtered events with organization-style controls', async () => {
+  const file = path.join(root, 'views', 'student', 'activities.ejs');
+  const primaryOrganization = { id: 1, name: 'Student Council', logo_path: null };
+  const makeEvent = (id) => ({
+    id,
+    title: `Campus event ${id}`,
+    description: 'Activity description.',
+    location: 'Academic Hall',
+    start_at: new Date('2026-12-27T09:00:00.000Z'),
+    poster_path: null,
+    category: 'Academic',
+    primaryOrganization,
+    collaborators: [],
+    participatingOrganizations: [primaryOrganization],
+    availability: { badge: 'Registration Open', badgeType: 'success' },
+  });
+  const renderListing = (events, totalCount, page, totalPages, rangeStart, rangeEnd) => ejs.renderFile(file, {
+    events,
+    totalCount,
+    page,
+    totalPages,
+    rangeStart,
+    rangeEnd,
+    categories: ['Academic'],
+    organizations: [{ id: 9, name: 'Arts Council' }],
+    filters: {
+      keyword: 'forum',
+      orgId: '9',
+      category: 'Academic',
+      availability: 'upcoming',
+      sort: 'latest',
+    },
+  });
+  const events = Array.from({ length: 14 }, (_, index) => makeEvent(index + 1));
+  const firstPage = await renderListing(events.slice(0, 6), 14, 1, 3, 1, 6);
+  const secondPage = await renderListing(events.slice(6, 12), 14, 2, 3, 7, 12);
+  const lastPage = await renderListing(events.slice(12), 14, 3, 3, 13, 14);
+  const onePage = await renderListing(events.slice(0, 5), 5, 1, 1, 1, 5);
+  const emptyPage = await renderListing([], 0, 1, 0, 0, 0);
+
+  assert.equal((firstPage.match(/class="published-event-card"/g) || []).length, 6);
+  assert.match(firstPage, /Showing 1&ndash;6 of 14 events/);
+  assert.match(firstPage, /class="organization-directory__pagination"/);
+  assert.match(firstPage, /aria-label="Activity pages"/);
+  assert.match(firstPage, /class="[^"]*organization-directory__page-control"[^>]*disabled/);
+  assert.match(firstPage, /aria-current="page">1<\/span>/);
+  assert.match(firstPage, /href="\/student\/activities\?keyword=forum&amp;orgId=9&amp;category=Academic&amp;availability=upcoming&amp;sort=latest&amp;page=2"/);
+  const gridIndex = firstPage.indexOf('<div class="published-event-grid">');
+  const paginationIndex = firstPage.indexOf('<div class="organization-directory__pagination">');
+  const gridEnd = firstPage.indexOf('</div>', firstPage.lastIndexOf('</article>', paginationIndex));
+  assert.ok(gridIndex >= 0 && gridEnd > gridIndex && gridEnd < paginationIndex);
+
+  assert.equal((secondPage.match(/class="published-event-card"/g) || []).length, 6);
+  assert.match(secondPage, /Showing 7&ndash;12 of 14 events/);
+  assert.match(secondPage, /aria-current="page">2<\/span>/);
+  assert.equal((lastPage.match(/class="published-event-card"/g) || []).length, 2);
+  assert.match(lastPage, /Showing 13&ndash;14 of 14 events/);
+  assert.match(lastPage, /class="[^"]*organization-directory__page-control"[^>]*disabled>Next/);
+  assert.match(onePage, /Showing 1&ndash;5 of 5 events/);
+  assert.doesNotMatch(onePage, /Activity pages/);
+  assert.match(emptyPage, /No activities found/);
+  assert.doesNotMatch(emptyPage, /organization-directory__pagination|Activity pages/);
+
+  const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
+  const responsiveStyles = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
+  assert.match(styles, /\.published-event-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(responsiveStyles, /@media\s*\(max-width:\s*1024px\)\s*\{[^}]*\.published-event-grid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(responsiveStyles, /@media\s*\(max-width:\s*640px\)\s*\{[^}]*\.published-event-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+});
+
 test('all public organization profiles use the shared dynamic identity layout', async () => {
   const file = path.join(root, 'views', 'student', 'organization-detail.ejs');
   const documentCategories = [
@@ -267,7 +499,6 @@ test('all public organization profiles use the shared dynamic identity layout', 
   for (const organization of [
     {
       id: 2,
-      organization_code: 'CAS-CSC',
       name: 'Arts and Sciences Council',
       description: 'Supporting Arts and Sciences students.',
       logo_path: '/uploads/organizations/arts-logo.png',
@@ -275,7 +506,6 @@ test('all public organization profiles use the shared dynamic identity layout', 
     },
     {
       id: 8,
-      organization_code: 'CIS-CDSO',
       name: 'College of Interdisciplinary Studies and Community Development Student Organization',
       description: 'Supporting interdisciplinary studies and community development.',
       logo_path: '/uploads/organizations/computing-logo.png',
@@ -309,7 +539,7 @@ test('all public organization profiles use the shared dynamic identity layout', 
     assert.match(html, new RegExp(`<p>${organization.description}<\\/p>`));
     assert.match(html, new RegExp(`src="${organization.cover_path}"`));
     assert.match(html, new RegExp(`src="${organization.logo_path}"`));
-    assert.doesNotMatch(html, new RegExp(`<p class="eyebrow">${organization.organization_code}<\\/p>`));
+    assert.doesNotMatch(html, /data-organization-code|organization_code/i);
     assert.match(html, /class="organization-profile-summary"/);
     assert.match(html, /class="workspace-grid"/);
     assert.match(html, /About the organization/);
@@ -337,29 +567,30 @@ test('all public organization profiles use the shared dynamic identity layout', 
 
 test('list action rows reserve a right-side column and remain responsive', async () => {
   const date = new Date('2026-11-10T09:00:00.000Z');
+  const notificationItems = [{
+    id: 1,
+    title: 'A deliberately long notification title that wraps onto multiple lines',
+    type: 'account_update',
+    message: 'A longer message to verify that the action area stays independent of variable content width.',
+    created_at: date,
+    read_at: null,
+  }, {
+    id: 2,
+    title: 'Short notice',
+    type: 'account_update',
+    message: 'Read item.',
+    created_at: date,
+    read_at: date,
+  }];
   const notifications = await ejs.renderFile(
     path.join(root, 'views', 'student', 'notifications.ejs'),
     {
       pageTitle: 'Notifications',
-      notifications: [{
-        id: 1,
-        title: 'A deliberately long notification title that wraps onto multiple lines',
-        type: 'account_update',
-        message: 'A longer message to verify that the action area stays independent of variable content width.',
-        created_at: date,
-        read_at: null,
-      }, {
-        id: 2,
-        title: 'Short notice',
-        type: 'account_update',
-        message: 'Read item.',
-        created_at: date,
-        read_at: date,
-      }],
+      notifications: notificationItems,
+      notificationGroups: [{ key: 'today', label: 'Today', notifications: notificationItems }],
       unreadCount: 1,
-      totalPages: 1,
-      page: 1,
-      totalCount: 1,
+      hasMore: true,
+      nextCursor: { createdAt: date.toISOString(), id: '2' },
       csrfToken: 'test-token',
     }
   );
@@ -367,6 +598,8 @@ test('list action rows reserve a right-side column and remain responsive', async
   assert.match(notifications, /class="list-action-row__content"/);
   assert.equal((notifications.match(/class="workspace-actions list-action-row__actions"/g) || []).length, 2);
   assert.equal((notifications.match(/action="\/notifications\/\d+\/read"/g) || []).length, 1);
+  assert.match(notifications, /data-notification-group="today"/);
+  assert.match(notifications, /data-notification-load-more/);
 
   const applications = await ejs.renderFile(
     path.join(root, 'views', 'student', 'membership-applications.ejs'),
@@ -375,7 +608,6 @@ test('list action rows reserve a right-side column and remain responsive', async
       applications: [{
         organization_id: 4,
         organization_name: 'A very long organization name that may wrap',
-        organization_code: 'LONG',
         message: 'Application details of varying lengths.',
         status: 'pending',
         submitted_at: date,
@@ -394,10 +626,62 @@ test('list action rows reserve a right-side column and remain responsive', async
   assert.match(responsiveCss, /@media \(max-width:\s*640px\)\s*\{[\s\S]*?\.list-action-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
 });
 
+test('public organization profile keeps upcoming activity cards bounded and limited to three', async () => {
+  const file = path.join(root, 'views', 'student', 'organization-detail.ejs');
+  const organization = {
+    id: 4,
+    name: 'Test Organization',
+    description: 'A student group.',
+    join_eligibility: 'all_students',
+    join_department_id: null,
+    membership_applications_open: 1,
+    active_members_count: 5,
+    upcomingEvents: [],
+  };
+  const locals = {
+    pageTitle: 'Organization test',
+    csrfToken: 'test-token',
+    documentCategories: [],
+    documents: [],
+    organization,
+  };
+
+  for (const availableCount of [0, 1, 2, 3, 5]) {
+    organization.upcomingEvents = Array.from({ length: availableCount }, (_, index) => ({
+      id: index + 1,
+      title: index === 0 ? 'A long activity title that should wrap naturally' : `Activity ${index + 1}`,
+      description: index === 0 ? 'Description with an unusuallylongunbrokenwordthatmustnotoverflow the activity card.' : `Description ${index + 1}`,
+      poster_path: null,
+      category: 'Academic',
+      location: 'Academic Hall',
+      start_at: new Date('2026-12-02T09:00:00.000Z'),
+    }));
+
+    const html = await ejs.renderFile(file, locals);
+    const renderedRows = html.match(/class="organization-profile-upcoming__item"/g) || [];
+    assert.equal(renderedRows.length, Math.min(availableCount, 3));
+    if (availableCount === 0) {
+      assert.match(html, /No events available yet\./);
+    } else {
+      assert.match(html, /organization-profile-upcoming__image/);
+      assert.match(html, /event-poster-placeholder\.svg/);
+      assert.match(html, /A long activity title that should wrap naturally/);
+      assert.match(html, /unusuallylongunbrokenwordthatmustnotoverflow/);
+    }
+  }
+
+  const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
+  assert.match(styles, /\.organization-profile-page \.workspace-grid\s*\{[^}]*align-items:\s*start;/);
+  assert.match(styles, /\.organization-profile-page \.organization-profile-upcoming__item\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*120px\)\s+minmax\(0,\s*1fr\);/);
+  assert.match(styles, /\.organization-profile-page \.organization-profile-upcoming__image\s*\{[^}]*width:\s*120px;[^}]*height:\s*80px;[^}]*object-fit:\s*cover;/);
+  assert.match(styles, /\.organization-profile-page \.organization-profile-upcoming__content\s*\{[^}]*min-width:\s*0;/);
+  assert.match(styles, /\.organization-profile-upcoming__description[\s\S]*?overflow-wrap:\s*anywhere;/);
+  assert.match(styles, /@media \(max-width:\s*420px\)\s*\{[\s\S]*?\.organization-profile-page \.organization-profile-upcoming__item\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+});
+
 test('student organization views show the disabled membership state when applications are closed', async () => {
   const organization = {
     id: 4,
-    organization_code: 'TEST_ORG',
     name: 'Test Organization',
     description: 'A student group.',
     membership_applications_open: 0,
@@ -467,21 +751,22 @@ test('student dashboard renders live metrics, cards, and navigation destinations
   assert.doesNotMatch(populated, /\p{Extended_Pictographic}/u);
 });
 
-test('organization directory lists every organization in the same paginated grid', async () => {
+test('organization directory renders only the current page in the organization grid', async () => {
   const file = path.join(root, 'views', 'student', 'organizations.ejs');
   const html = await ejs.renderFile(file, {
     keyword: '',
-    totalCount: 7,
+    totalCount: 14,
     page: 1,
-    totalPages: 1,
+    totalPages: 3,
+    rangeStart: 1,
+    rangeEnd: 6,
     organizations: [
-      { id: 1, organization_code: 'SSC', name: 'Supreme Student Council', description: 'Organization council.', active_members_count: 12 },
-      { id: 2, organization_code: 'CAS-CSC', name: 'Arts and Sciences Council', description: 'College council.', active_members_count: 5 },
-      { id: 3, organization_code: 'CCS-SC', name: 'Computer Studies Council', description: 'College council.', active_members_count: 7 },
-      { id: 4, organization_code: 'CEA-CSC', name: 'Engineering Council', description: 'College council.', active_members_count: 4 },
-      { id: 5, organization_code: 'CHS-SC', name: 'Health Council', description: 'College council.', active_members_count: 3 },
-      { id: 6, organization_code: 'CTDE-CSC', name: 'Education Council', description: 'College council.', active_members_count: 6 },
-      { id: 7, organization_code: 'CTHBM-CSC', name: 'Hospitality Council', description: 'College council.', active_members_count: 2 },
+      { id: 1, name: 'Supreme Student Council', description: 'Organization council.', active_members_count: 12 },
+      { id: 2, name: 'Arts and Sciences Council', description: 'College council.', active_members_count: 5 },
+      { id: 3, name: 'Computer Studies Council', description: 'College council.', active_members_count: 7 },
+      { id: 4, name: 'Engineering Council', description: 'College council.', active_members_count: 4 },
+      { id: 5, name: 'Health Council', description: 'College council.', active_members_count: 3 },
+      { id: 6, name: 'Education Council', description: 'College council.', active_members_count: 6 },
     ],
   });
 
@@ -491,35 +776,23 @@ test('organization directory lists every organization in the same paginated grid
   assert.match(html, /<div class="workspace-grid organization-directory__grid">/);
   assert.match(html, /aria-live="polite"/);
   assert.doesNotMatch(html, /organization-card--featured/);
+  assert.match(html, /Showing 1&ndash;6 of 14 organizations/);
   assert.match(html, /Arts and Sciences Council/);
-  assert.match(html, /Computer Studies Council/);
-  assert.match(html, /Engineering Council/);
-  assert.match(html, /Health Council/);
-  assert.match(html, /Education Council/);
-  assert.match(html, /Hospitality Council/);
+  assert.match(html, /Computer Studies Council|Engineering Council|Health Council|Education Council/);
+  assert.doesNotMatch(html, /Hospitality Council/);
   assert.match(html, /href="\/student\/organizations\/1"/);
   assert.ok(html.indexOf('Supreme Student Council') > regularGridIndex);
-  const organizationCodes = [
-    'SSC',
-    'CAS-CSC',
-    'CCS-SC',
-    'CEA-CSC',
-    'CHS-SC',
-    'CTDE-CSC',
-    'CTHBM-CSC',
-  ];
   const organizationCards = html.match(/<article\b[^>]*class="[^"]*organization-card[^"]*"[^>]*>[\s\S]*?<\/article>/g) || [];
-  assert.equal((html.match(/>View Organization<\/a>/g) || []).length, 7);
-  for (const organizationId of [1, 2, 3, 4, 5, 6, 7]) {
+  assert.equal(organizationCards.length, 6);
+  assert.equal((html.match(/>View Organization<\/a>/g) || []).length, 6);
+  assert.match(html, /aria-current="page">1<\/span>/);
+  assert.match(html, /href="\/student\/organizations\?keyword=&amp;page=3"/);
+  for (const organizationId of [1, 2, 3, 4, 5, 6]) {
     assert.match(html, new RegExp(`href="/student/organizations/${organizationId}">View Organization<\\/a>`));
   }
   const organizationStyles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
-  for (const code of organizationCodes) {
-    const card = organizationCards.find((markup) => markup.includes(code));
-    assert.ok(card, `${code} has a directory card`);
-    assert.ok(card.includes(`data-organization-code="${code}"`), `${code} card is keyed by its organization code`);
-  }
-  assert.equal((html.match(/class="bento-card workspace-panel organization-card/g) || []).length, 7);
+  assert.doesNotMatch(html, /data-organization-code|organization_code/i);
+  assert.equal((html.match(/class="bento-card workspace-panel organization-card/g) || []).length, 6);
   assert.match(organizationStyles, /\.organization-directory \.workspace-page__heading\s*\{\s*justify-content:\s*flex-start;/);
   assert.match(organizationStyles, /\.organization-directory__grid\s*\{\s*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
   assert.match(organizationStyles, /@media\s*\(max-width:\s*1000px\)\s*\{[^}]*\.organization-directory__grid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
@@ -533,9 +806,9 @@ test('public homepage presents organizations without a singled-out organization'
   const html = await ejs.renderFile(file, {
     currentUser: null,
     organizations: [
-      { id: 1, organization_code: 'SSC', name: 'Supreme Student Council', logo_path: '/ssc.png' },
-      { id: 2, organization_code: 'CAS-CSC', name: 'Arts Council', logo_path: '/arts.png' },
-      { id: 3, organization_code: 'CEA-CSC', name: 'Engineering Council', logo_path: '/engineering.png' },
+      { id: 1, name: 'Supreme Student Council', logo_path: '/ssc.png' },
+      { id: 2, name: 'Arts Council', logo_path: '/arts.png' },
+      { id: 3, name: 'Engineering Council', logo_path: '/engineering.png' },
     ],
     upcomingActivities: [],
     homeContentUnavailable: false,
@@ -668,6 +941,12 @@ test('notification navigation badge shows unread counts and hides at zero', asyn
   assert.match(unreadHtml, /action="\/notifications\/5\/read"/);
   assert.match(unreadHtml, /href="\/notifications"/);
   assert.match(caughtUpHtml, /data-notification-badge[^>]*hidden[^>]*>0<\/span>/);
+
+  const styles = fs.readFileSync(path.join(root, 'public', 'css', 'components.css'), 'utf8');
+  const unreadRule = styles.match(/\.notification-menu__item\.is-unread\s*\{([^}]*)\}/)?.[1];
+  assert.ok(unreadRule);
+  assert.match(unreadRule, /background:\s*var\(--color-brand-soft\);/);
+  assert.doesNotMatch(unreadRule, /border/);
 });
 
 test('student profile renders the unified details card and interactive Campus ID', async () => {
@@ -720,6 +999,7 @@ test('student account pages require authentication', async (t) => {
     '/student/notifications',
     '/student/notifications/unread-count',
     '/notifications',
+    '/notifications/load-more',
     '/notifications/unread-count',
     '/student/profile',
     '/student/participation',

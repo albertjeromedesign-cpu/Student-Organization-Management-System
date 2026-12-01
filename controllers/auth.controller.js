@@ -60,11 +60,11 @@ function resolvePostLoginRedirect(rawReturnTo, roles = [], memberships = []) {
     requestedDestination && /^\/ssc(?:[/?]|$)/.test(requestedDestination);
 
   if (isSscDestination) {
-    const sscMembership = activeMemberships.find(
-      (membership) => membership.organization_code === "SSC",
+    const workspaceMembership = activeMemberships.find(
+      (membership) => membership.organization_name === "Supreme Student Council",
     );
-    if (sscMembership) {
-      return `/organizations/${sscMembership.organization_id}/workspace`;
+    if (workspaceMembership) {
+      return `/organizations/${workspaceMembership.organization_id}/workspace`;
     }
     return isStudent ? "/student/dashboard" : "/";
   }

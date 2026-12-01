@@ -11,6 +11,7 @@ const {
 } = require('../config/permission-keys');
 const requireUserPermission = require('../middleware/require-user-permission');
 const { canEditEvent, getEventTransition } = require('../utils/event-workflow');
+const { buildCalendarCells } = require('../utils/calendar');
 
 test('event action permissions are independently configurable', () => {
   for (const permission of [
@@ -96,8 +97,8 @@ test('event management controls render only for assigned actions', async () => {
     membership: { membership_role: 'officer' },
     isPresident: false,
     csrfToken: 'csrf',
-    events: [{ id: 4, title: 'Draft Event', location: 'Hall', start_at: date, status: 'draft', poster_path: null }],
-    drafts: [{ id: 4, title: 'Draft Event', location: 'Hall', start_at: date, status: 'draft', poster_path: null }],
+    events: [{ id: 4, organization_id: 3, title: 'Draft Event', location: 'Hall', start_at: date, status: 'draft', poster_path: null }],
+    drafts: [{ id: 4, organization_id: 3, title: 'Draft Event', location: 'Hall', start_at: date, status: 'draft', poster_path: null }],
     canCreateEvent: false,
     canEditEvent: false,
     canDeleteEvent: false,
@@ -119,9 +120,10 @@ test('All Events includes every status while Drafts shows only saved drafts', as
     membership: { membership_role: 'officer' },
     csrfToken: 'csrf',
     events: [
-      { id: 31, title: 'Genuine saved draft', status: 'draft', start_at: null },
+      { id: 31, organization_id: 3, title: 'Genuine saved draft', status: 'draft', start_at: null },
       {
         id: 32,
+        organization_id: 3,
         title: 'Already published event',
         status: 'published',
         start_at: null,
@@ -156,6 +158,7 @@ test('All Events cards render the requested information and preserve published a
   const view = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
   const event = {
     id: 64,
+    organization_id: 3,
     title: 'SIKLAB 2026',
     description: 'This description should not appear on the card.',
     location: 'CSC Campus',
@@ -238,6 +241,129 @@ test('All Events cards render the requested information and preserve published a
   assert.ok(actionRules.every((rule) => !/\bborder(?:-(?:left|top))?\s*:/.test(rule)));
 });
 
+test('All Events pagination stays below the list and disables boundary controls', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
+  const makeEvent = (id) => ({
+    id,
+    organization_id: 3,
+    title: `Workspace event ${id}`,
+    location: 'Campus',
+    start_at: new Date(`2026-12-${String(id).padStart(2, '0')}T09:00:00.000Z`),
+    status: 'published',
+  });
+  const renderPage = (events, page, totalPages) => ejs.renderFile(view, {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer' },
+    csrfToken: 'csrf',
+    eventPage: 'all',
+    events,
+    page,
+    totalPages,
+    canCreateEvent: false,
+    canEditEvent: false,
+    canDeleteEvent: false,
+    canSubmitEvent: false,
+    canCancelEvent: false,
+  });
+  const firstPage = await renderPage(Array.from({ length: 5 }, (_, i) => makeEvent(i + 1)), 1, 3);
+  const lastPage = await renderPage([makeEvent(11), makeEvent(12)], 3, 3);
+  const onePage = await renderPage([makeEvent(1), makeEvent(2)], 1, 1);
+  const emptyPage = await renderPage([], 1, 0);
+  const styles = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'organization.css'), 'utf8');
+
+  assert.equal((firstPage.match(/class="bento-card workspace-panel organization-event-card"/g) || []).length, 5);
+  const listEnd = firstPage.indexOf('</section>', firstPage.indexOf('<section class="workspace-grid workspace-grid--single">'));
+  const paginationIndex = firstPage.indexOf('<nav class="workspace-pagination organization-events-pagination"');
+  assert.ok(paginationIndex > listEnd);
+  assert.match(firstPage, /class="button button--secondary button--small" type="button" disabled[^>]*>[\s\S]*?Previous/);
+  assert.match(firstPage, /href="\/organizations\/3\/events\?page=2"[^>]*>Next/);
+  assert.match(firstPage, /Page 1 of 3/);
+
+  assert.equal((lastPage.match(/class="bento-card workspace-panel organization-event-card"/g) || []).length, 2);
+  assert.match(lastPage, /href="\/organizations\/3\/events\?page=2"[^>]*>[\s\S]*?Previous/);
+  assert.match(lastPage, /type="button" disabled[^>]*>Next/);
+  assert.match(onePage, /type="button" disabled[^>]*>[\s\S]*?Previous/);
+  assert.match(onePage, /type="button" disabled[^>]*>Next/);
+  assert.doesNotMatch(emptyPage, /organization-events-pagination|Event pages/);
+  assert.match(styles, /\.organization-events-pagination\s*\{[^}]*width:\s*100%;[^}]*margin-top:\s*24px;/);
+});
+
+test('All Events search controls preserve filters, sorting, and page state without changing draft listings', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
+  const shared = {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer' },
+    csrfToken: 'csrf',
+    eventPage: 'all',
+    events: [{
+      id: 41,
+      organization_id: 3,
+      title: 'Campus Arts Festival',
+      status: 'published',
+      start_at: new Date('2026-12-27T09:00:00.000Z'),
+    }],
+    page: 2,
+    totalPages: 3,
+    eventFilters: {
+      search: 'campus',
+      orgId: '9',
+      availability: 'upcoming',
+      category: 'Academic',
+      sort: 'soonest',
+    },
+    eventFilterOrganizations: [
+      { id: 3, name: 'Test Organization' },
+      { id: 9, name: 'Partner Organization' },
+    ],
+    eventFilterCategories: ['Academic', 'Community Service'],
+    canCreateEvent: false,
+    canEditEvent: false,
+    canDeleteEvent: false,
+    canSubmitEvent: false,
+    canCancelEvent: false,
+  };
+  const html = await ejs.renderFile(view, shared);
+  const form = html.match(/<form[^>]*data-organization-events-search[\s\S]*?<\/form>/)?.[0];
+  assert.ok(form);
+  assert.match(form, /action="\/organizations\/3\/events"/);
+  assert.doesNotMatch(form, /data-live-search-form/);
+  assert.match(form, /placeholder="Search events\.\.\."/);
+  assert.match(form, /name="search" value="campus"/);
+  assert.match(form, /name="orgId" data-live-search-filter[\s\S]*?<option value="9" selected>Partner Organization/);
+  assert.match(form, /name="availability" data-live-search-filter[\s\S]*?<option value="upcoming" selected>Upcoming/);
+  assert.match(form, /name="category" data-live-search-filter[\s\S]*?<option value="Academic" selected>Academic/);
+  assert.match(form, /name="sort" data-live-search-sort[\s\S]*?<option value="soonest" selected>Soonest/);
+  assert.match(form, /Recently Published/);
+  assert.match(form, /data-live-search-reset/);
+  assert.match(html, /id="organization-events-results"/);
+
+  const previousHref = html.match(/href="([^"]*page=1[^"]*)"/)?.[1];
+  assert.ok(previousHref);
+  const previousUrl = new URL(previousHref.replace(/&amp;|&#38;/g, '&'), 'http://localhost');
+  assert.equal(previousUrl.searchParams.get('search'), 'campus');
+  assert.equal(previousUrl.searchParams.get('orgId'), '9');
+  assert.equal(previousUrl.searchParams.get('availability'), 'upcoming');
+  assert.equal(previousUrl.searchParams.get('category'), 'Academic');
+  assert.equal(previousUrl.searchParams.get('sort'), 'soonest');
+
+  const filteredEmpty = await ejs.renderFile(view, {
+    ...shared,
+    events: [],
+    page: 1,
+    totalPages: 0,
+  });
+  assert.match(filteredEmpty, /No events match your search or filters/);
+  assert.doesNotMatch(filteredEmpty, /No events available yet/);
+
+  const drafts = await ejs.renderFile(view, {
+    ...shared,
+    eventPage: 'drafts',
+    events: [{ id: 42, organization_id: 3, title: 'Draft', status: 'draft' }],
+    drafts: [{ id: 42, organization_id: 3, title: 'Draft', status: 'draft' }],
+  });
+  assert.doesNotMatch(drafts, /data-organization-events-search/);
+});
+
 test('organization calendar remains available to authorized members without management controls', async () => {
   const view = path.join(__dirname, '..', 'views', 'organization', 'calendar.ejs');
   const html = await ejs.renderFile(view, {
@@ -267,12 +393,13 @@ test('organization calendar remains available to authorized members without mana
     organization: { id: 3, name: 'Test Organization' },
     membership: { membership_role: 'officer', position_title: 'Public Relations Officer' },
     month: '2026-11',
-    view: 'month',
+    view: 'week',
     cells: [{
       day: 10,
       date: '2026-11-10',
       items: [{
         id: 21,
+        organization_id: 3,
         title: 'Student Forum',
         status: 'draft',
         start_at: new Date('2026-11-10T09:00:00.000Z'),
@@ -303,7 +430,7 @@ test('organization calendar remains available to authorized members without mana
     createEventErrors: {},
     maxPosterBytes: 5 * 1024 * 1024,
   });
-  assert.match(proHtml, /<span aria-hidden="true">\+<\/span> Create Event/);
+  assert.match(proHtml, /<span aria-hidden="true">\+<\/span>&nbsp;Create Event/);
   assert.match(proHtml, /href="\/organizations\/3\/events\/new"[^>]*>.*Create Event<\/a>/);
   assert.doesNotMatch(proHtml, /data-event-create-dialog|data-open-event-modal|event-create-dialog--create/);
   assert.match(proHtml, /data-event-edit-dialog/);
@@ -316,10 +443,61 @@ test('organization calendar remains available to authorized members without mana
   assert.match(proHtml, /No documents available in this organization's repository\./);
 });
 
+test('monthly event entries stay compact, link to details, and expose overflowing events', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'calendar.ejs');
+  const date = '2026-12-03';
+  const events = Array.from({ length: 4 }, (_, index) => ({
+    id: 101 + index,
+    organization_id: 7,
+    title: index === 0 ? 'UNSPACEDCAMPUSLEADERSHIPANDCOMMUNITYDEVELOPMENT' : `Event ${index + 2}`,
+    location: 'CSPC',
+    status: 'published',
+    start_at: new Date(`2026-12-03T${String(9 + index).padStart(2, '0')}:00:00.000Z`),
+    calendar_date: date,
+  }));
+  const renderMonth = (calendarEvents) => ejs.renderFile(view, {
+    organization: { id: 7, name: 'Student Council' },
+    membership: { membership_role: 'officer' },
+    csrfToken: 'csrf',
+    events: calendarEvents,
+    month: '2026-12',
+    view: 'month',
+    previousMonth: '2026-11',
+    nextMonth: '2027-01',
+    canCreateEvent: false,
+    canEditEvent: false,
+    canDeleteEvent: false,
+    canManageRegistrations: true,
+    cells: buildCalendarCells('2026-12', calendarEvents),
+  });
+  const html = await renderMonth(events);
+  const dayCell = html.match(new RegExp(`<section class="[^"]*" aria-label="${date}, 4 scheduled items">([\\s\\S]*?)<\\/section>`))?.[1];
+  assert.ok(dayCell);
+  assert.equal((dayCell.match(/organization-calendar__month-event/g) || []).length, 2);
+  assert.match(dayCell, /<strong class="organization-calendar__type organization-calendar__type--event">EVENT<\/strong>/);
+  assert.match(dayCell, /<time class="organization-calendar__event-time">/);
+  assert.match(dayCell, /UNSPACEDCAMPUSLEADERSHIPANDCOMMUNITYDEVELOPMENT/);
+  assert.match(dayCell, /href="\/organizations\/7\/events\/101"/);
+  assert.doesNotMatch(dayCell, /CSPC|Published|Details/);
+  assert.match(dayCell, /href="\/organizations\/7\/calendar\?month=2026-12&view=list"[^>]*>[\s\S]*?\+2 more/);
+
+  const singleEventHtml = await renderMonth(events.slice(0, 1));
+  const singleEventCell = singleEventHtml.match(new RegExp(`<section class="[^"]*" aria-label="${date}, 1 scheduled items">([\\s\\S]*?)<\\/section>`))?.[1];
+  assert.ok(singleEventCell);
+  assert.equal((singleEventCell.match(/organization-calendar__month-event/g) || []).length, 1);
+  assert.doesNotMatch(singleEventCell, /organization-calendar__more-events/);
+  assert.match(singleEventCell, /aria-label="Open event details for UNSPACEDCAMPUSLEADERSHIPANDCOMMUNITYDEVELOPMENT"/);
+
+  const styles = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'organization.css'), 'utf8');
+  assert.match(styles, /\.organization-calendar \.organization-calendar__month-event \.organization-calendar__type--event,[\s\S]*?white-space:\s*nowrap;/);
+  assert.match(styles, /\.organization-calendar \.organization-calendar__month-event \.organization-calendar__card-title\s*\{[^}]*display:\s*-webkit-box;[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(styles, /\.organization-calendar \.governance-calendar__day--outside-month\s*\{[^}]*background:\s*var\(--color-surface-secondary\);/);
+});
+
 test('undated drafts remain accessible from the organization workspace', async () => {
   const eventView = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
   const calendarView = path.join(__dirname, '..', 'views', 'organization', 'calendar.ejs');
-  const draft = { id: 91, title: null, location: null, start_at: null, status: 'draft' };
+  const draft = { id: 91, organization_id: 3, title: null, location: null, start_at: null, status: 'draft' };
   const shared = {
     organization: { id: 3, name: 'Test Organization' },
     membership: { membership_role: 'officer', position_title: 'Public Relations Officer' },
@@ -367,6 +545,7 @@ test('only the assigned Public Relations Officer sees event management controls'
     eventPage: 'all',
     events: [{
       id: 4,
+      organization_id: 3,
       title: 'Draft Event',
       location: 'Hall',
       start_at: new Date('2026-11-03T08:00:00.000Z'),
@@ -376,6 +555,7 @@ test('only the assigned Public Relations Officer sees event management controls'
     }],
     drafts: [{
       id: 4,
+      organization_id: 3,
       title: 'Draft Event',
       location: 'Hall',
       start_at: new Date('2026-11-03T08:00:00.000Z'),
@@ -414,6 +594,7 @@ test('authorized organization officers see draft deletion while members do not',
     eventPage: 'drafts',
     events: [{
       id: 4,
+      organization_id: 3,
       title: 'Draft Event',
       location: 'Hall',
       start_at: new Date('2026-11-03T08:00:00.000Z'),
@@ -422,6 +603,7 @@ test('authorized organization officers see draft deletion while members do not',
     }],
     drafts: [{
       id: 4,
+      organization_id: 3,
       title: 'Draft Event',
       location: 'Hall',
       start_at: new Date('2026-11-03T08:00:00.000Z'),
@@ -455,6 +637,7 @@ test('draft event details render a confirmed delete action only for authorized o
     csrfToken: 'csrf',
     event: {
       id: 4,
+      organization_id: 3,
       title: 'Draft Event',
       description: '',
       location: '',
@@ -487,6 +670,7 @@ test('draft event details render a confirmed delete action only for authorized o
 test('cancelled events can be deleted from every management view only with delete authorization', async () => {
   const event = {
     id: 64,
+    organization_id: 3,
     title: 'Cancelled Forum',
     description: '',
     location: 'Academic Hall',
@@ -554,7 +738,14 @@ test('cancelled events can be deleted from every management view only with delet
       canDeleteEvent,
     }
   );
-  const authorizedViews = [['All Events', eventList], ...calendarViews, ['Event Details', eventDetail]];
+  const monthCalendar = calendarViews.find(([viewName]) => viewName === 'calendar month')[1];
+  assert.match(monthCalendar, /href="\/organizations\/3\/events\/64"/);
+  assert.doesNotMatch(monthCalendar, /action="\/organizations\/3\/events\/64\/delete"/);
+  const authorizedViews = [
+    ['All Events', eventList],
+    ...calendarViews.filter(([viewName]) => viewName !== 'calendar month'),
+    ['Event Details', eventDetail],
+  ];
   for (const [viewName, html] of authorizedViews) {
     assert.match(html, /action="\/organizations\/3\/events\/64\/delete"/, `${viewName} should expose deletion`);
     assert.match(html, /data-confirm-title="Delete this event\?"/, `${viewName} should use the event confirmation`);
@@ -603,7 +794,7 @@ test('cancelled events can be deleted from every management view only with delet
   assert.doesNotMatch(unauthorizedDetail, /\/events\/64\/delete/);
 });
 
-test('organization calendar renders saved draft events with a Draft label', async () => {
+test('monthly calendar renders saved drafts as compact links while other views retain draft actions', async () => {
   const view = path.join(__dirname, '..', 'views', 'organization', 'calendar.ejs');
   const locals = {
     organization: { id: 3, name: 'Test Organization' },
@@ -615,6 +806,7 @@ test('organization calendar renders saved draft events with a Draft label', asyn
       day: 10,
       items: [{
         id: 22,
+        organization_id: 3,
         title: 'Saved Draft',
         status: 'draft',
         start_at: new Date('2026-11-10T09:00:00'),
@@ -623,6 +815,7 @@ test('organization calendar renders saved draft events with a Draft label', asyn
     }],
     events: [{
       id: 22,
+      organization_id: 3,
       title: 'Saved Draft',
       status: 'draft',
       start_at: new Date('2026-11-10T09:00:00'),
@@ -639,25 +832,25 @@ test('organization calendar renders saved draft events with a Draft label', asyn
   };
   const html = await ejs.renderFile(view, locals);
   assert.match(html, /Saved Draft/);
-  assert.match(html, /<span>Draft<\/span>|Draft/);
-  assert.match(html, /action="\/organizations\/3\/events\/22\/delete"/);
-  assert.match(html, /name="returnTo" value="calendar"/);
-  assert.doesNotMatch(html, /onsubmit=/);
+  assert.match(html, /href="\/organizations\/3\/events\/22" aria-label="Open event details for Saved Draft"/);
+  assert.doesNotMatch(html, /<span>Draft<\/span>|card-meta|organization-calendar__card-actions|\/events\/22\/delete/);
 
   const undatedHtml = await ejs.renderFile(view, {
     ...locals,
-    undatedDrafts: [{ id: 23, title: 'Undated Draft', status: 'draft' }],
+    undatedDrafts: [{ id: 23, organization_id: 3, title: 'Undated Draft', status: 'draft' }],
     cells: [],
     events: [],
   });
   assert.match(undatedHtml, /action="\/organizations\/3\/events\/23\/delete"/);
+  assert.match(undatedHtml, /name="returnTo" value="calendar"/);
+  assert.doesNotMatch(undatedHtml, /onsubmit=/);
 
   const listHtml = await ejs.renderFile(view, {
     ...locals,
     view: 'list',
     events: [
-      { id: 24, title: 'Listed Draft', status: 'draft', location: null, start_at: null, end_at: null },
-      { id: 25, title: 'Published Event', status: 'published', location: null, start_at: null, end_at: null },
+      { id: 24, organization_id: 3, title: 'Listed Draft', status: 'draft', location: null, start_at: null, end_at: null },
+      { id: 25, organization_id: 3, title: 'Published Event', status: 'published', location: null, start_at: null, end_at: null },
     ],
   });
   assert.match(listHtml, /action="\/organizations\/3\/events\/24\/delete"/);

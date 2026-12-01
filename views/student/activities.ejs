@@ -11,39 +11,61 @@
       searchPlaceholder: 'Activity, topic, or location',
       searchValue: filters.keyword,
       searchFilters: [
-        { id: 'activity-organization-filter', name: 'orgId', label: 'Organization', value: filters.orgId, options: [{ value: '', label: 'All organizations' }, ...organizations.map(function(organization) { return { value: organization.id, label: organization.name }; })] },
+        { id: 'activity-organization-filter', name: 'orgId', label: 'Organization', value: filters.orgId, options: [{ value: '', label: 'All Organizations' }, ...organizations.map(function(organization) { return { value: organization.id, label: organization.name }; })] },
         { id: 'activity-category-filter', name: 'category', label: 'Category', value: filters.category, options: [{ value: '', label: 'All categories' }, ...categories.map(function(category) { return { value: category, label: category }; })] },
         { id: 'activity-availability-filter', name: 'availability', label: 'Availability', value: filters.availability, options: [{ value: '', label: 'Any time' }, { value: 'upcoming', label: 'Upcoming' }, { value: 'open', label: 'Registration open' }, { value: 'past', label: 'Past' }] },
-        { id: 'activity-sort-filter', name: 'sort', label: 'Sort by', value: filters.sort || 'soonest', resetValue: 'soonest', options: [{ value: 'soonest', label: 'Soonest' }, { value: 'latest', label: 'Recently published' }, { value: 'title', label: 'Title' }] },
       ],
+      sortControl: {
+        id: 'activity-sort-filter',
+        name: 'sort',
+        label: 'Sort by',
+        value: filters.sort || 'soonest',
+        resetValue: 'soonest',
+        options: [
+          { value: 'soonest', label: 'Soonest' },
+          { value: 'latest', label: 'Recently published' },
+          { value: 'title_asc', label: 'Event Title (A–Z)' },
+          { value: 'title_desc', label: 'Event Title (Z–A)' },
+        ],
+      },
     }) %>
   </form>
 
   <section id="activity-search-results" data-live-search-results aria-live="polite">
-    <p class="caption"><%= Number(totalCount).toLocaleString() %> published activit<%= totalCount === 1 ? 'y' : 'ies' %></p>
     <% if (events.length) { %>
       <div class="published-event-grid">
         <% events.forEach(function(event) { %>
+          <% const collaborators = Array.isArray(event.collaborators) ? event.collaborators : []; %>
+          <% const participatingOrganizations = Array.isArray(event.participatingOrganizations) ? event.participatingOrganizations : []; %>
+          <% const primaryOrganization = event.primaryOrganization || participatingOrganizations[0] || { name: event.organization_name || 'Organization', logo_path: event.organization_logo_path }; %>
+          <% const organizationsToDisplay = participatingOrganizations.length ? participatingOrganizations : [primaryOrganization, ...collaborators]; %>
           <article class="published-event-card">
             <div class="published-event-card__cover">
               <img src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= event.poster_path ? `Cover for ${event.title}` : 'Event cover placeholder' %>">
-              <span class="published-event-card__category"><%= event.category || 'General' %></span>
-              <span class="published-event-card__status pill--<%= event.availability.badgeType %>"><%= event.availability.badge %></span>
+              <div class="published-event-card__badges">
+                <span class="published-event-card__category"><%= event.category || 'General' %></span>
+                <span class="published-event-card__status pill--<%= event.availability.badgeType %>"><%= event.availability.badge %></span>
+              </div>
             </div>
             <div class="published-event-card__body">
+              <h2><a href="/student/activities/<%= event.id %>"><%= event.title %></a></h2>
               <div class="published-event-organizers">
-                <div class="published-event-organizers__logos" aria-label="Participating organizations">
-                  <% event.participatingOrganizations.forEach(function(organization) { %>
+                <% if (collaborators.length) { %><p class="published-event-card__collaboration">In collaboration</p><% } %>
+                <div class="published-event-organizers__summary">
+                  <div class="published-event-organizers__logos">
+                    <% organizationsToDisplay.slice(0, 4).forEach(function(organization) { %>
                     <img src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.name %> logo">
-                  <% }) %>
-                </div>
-                <div class="published-event-organizers__names">
-                  <% event.participatingOrganizations.forEach(function(organization, index) { %><span><%= organization.name %></span><% if (index < event.participatingOrganizations.length - 1) { %><b aria-hidden="true">·</b><% } %><% }) %>
+                    <% }) %>
+                    <% if (organizationsToDisplay.length > 4) { %>
+                      <span class="published-event-organizers__overflow" aria-label="<%= organizationsToDisplay.length - 4 %> more organizations">+<%= organizationsToDisplay.length - 4 %></span>
+                    <% } %>
+                  </div>
+                  <div class="published-event-organizers__names">
+                    <span><%= primaryOrganization.name || 'Organization' %><% if (collaborators.length) { %> + <%= collaborators.length %> organization<%= collaborators.length === 1 ? '' : 's' %><% } %></span>
+                  </div>
                 </div>
               </div>
-              <% if (event.collaborators.length) { %><p class="published-event-card__collaboration">In collaboration</p><% } %>
-              <h2><a href="/student/activities/<%= event.id %>"><%= event.title %></a></h2>
-              <p class="published-event-card__description"><%= event.description ? `${event.description.slice(0, 220)}${event.description.length > 220 ? '…' : ''}` : 'Details and registration information are available on the activity page.' %></p>
+              <p class="published-event-card__description"><%= event.description || 'Details and registration information are available on the activity page.' %></p>
               <dl class="published-event-card__meta">
                 <div><dt><%- include('../partials/nav-icon', { name: 'map-pin' }) %><span class="sr-only">Location</span></dt><dd><%= event.location || 'Venue to be announced' %></dd></div>
                 <div><dt><%- include('../partials/nav-icon', { name: 'calendar' }) %><span class="sr-only">Date</span></dt><dd><time datetime="<%= new Date(event.start_at).toISOString() %>"><%= new Date(event.start_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) %></time></dd></div>
@@ -54,13 +76,18 @@
           </article>
         <% }) %>
       </div>
+      <div class="organization-directory__pagination">
+        <p class="caption">Showing <%= Number(rangeStart).toLocaleString() %>&ndash;<%= Number(rangeEnd).toLocaleString() %> of <%= Number(totalCount).toLocaleString() %> event<%= totalCount === 1 ? '' : 's' %></p>
       <% if (totalPages > 1) { %>
-        <nav class="workspace-actions" aria-label="Activity pages">
-          <% if (page > 1) { %><a class="button button--secondary" data-live-search-page href="/student/activities?<%= new URLSearchParams({ ...filters, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %>
-          <span class="caption">Page <%= page %> of <%= totalPages %></span>
-          <% if (page < totalPages) { %><a class="button button--secondary" data-live-search-page href="/student/activities?<%= new URLSearchParams({ ...filters, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %>
+        <nav class="workspace-actions organization-directory__pagination-controls" aria-label="Activity pages">
+          <% if (page > 1) { %><a class="button button--secondary organization-directory__page-control" data-live-search-page href="/student/activities?<%= new URLSearchParams({ ...filters, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } else { %><button class="button button--secondary organization-directory__page-control" type="button" disabled><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</button><% } %>
+          <% for (let pageNumber = 1; pageNumber <= totalPages; pageNumber += 1) { %>
+            <% if (pageNumber === page) { %><span class="button button--primary organization-directory__page-number" aria-current="page"><%= pageNumber %></span><% } else { %><a class="button button--secondary organization-directory__page-number" data-live-search-page aria-label="Page <%= pageNumber %>" href="/student/activities?<%= new URLSearchParams({ ...filters, page: String(pageNumber) }).toString() %>"><%= pageNumber %></a><% } %>
+          <% } %>
+          <% if (page < totalPages) { %><a class="button button--secondary organization-directory__page-control" data-live-search-page href="/student/activities?<%= new URLSearchParams({ ...filters, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } else { %><button class="button button--secondary organization-directory__page-control" type="button" disabled>Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></button><% } %>
         </nav>
       <% } %>
+      </div>
     <% } else if (Number(totalCount) === 0 && !filters.keyword && !filters.orgId && !filters.category && !filters.availability) { %>
       <section class="bento-card workspace-empty"><h2>No events available yet</h2><p>Published events will appear here when organizations make them available.</p></section>
     <% } else { %>

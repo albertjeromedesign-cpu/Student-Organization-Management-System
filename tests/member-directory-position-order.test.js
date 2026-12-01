@@ -3,7 +3,7 @@ const test = require('node:test');
 const { pool } = require('../config/database');
 const { getMembers, getPublicOrganizationMembers } = require('../services/organization-workspace.service');
 
-test('member directory applies SSC and college position hierarchies to all matching members', async (t) => {
+test('member directory sorts positions using each organization’s configured templates', async (t) => {
   let memberQuery;
   t.mock.method(pool, 'execute', async (sql, params) => {
     memberQuery = { sql, params };
@@ -34,29 +34,20 @@ test('member directory applies SSC and college position hierarchies to all match
   assert.equal(result.totalCount, 2);
   assert.deepEqual(memberQuery.params, [7, '%Lee%', '%Lee%', '%Lee%']);
   assert.match(memberQuery.sql, /INNER JOIN organizations o ON o\.id = om\.organization_id/);
-  assert.match(memberQuery.sql, /CASE o\.organization_code WHEN 'SSC' THEN CASE LOWER/);
-  for (const [title, priority] of [
-    ['ssc president', 1],
-    ['vice president for internal affairs', 2],
-    ['governor', 1],
-    ['vice governor', 2],
-    ['audit commissioner', 7],
-    ['auditor', 7],
-    ['public relations officer', 9],
-    ['chief ethical standards officer', 10],
-    ['council adviser', 11],
-  ]) {
-    assert.match(memberQuery.sql, new RegExp(`WHEN '${title}' THEN ${priority}`));
-  }
-  for (const code of ['CAS-CSC', 'CCS-SC', 'CEA-CSC', 'CTDE-CSC', 'CTHBM-CSC', 'CHS-SC']) {
-    assert.ok(memberQuery.sql.includes(`WHEN '${code}' THEN CASE LOWER`), `${code} should use the college-council hierarchy`);
-  }
+  assert.match(memberQuery.sql, /FROM organization_year_positions current_position/);
+  assert.match(memberQuery.sql, /current_year\.is_active = 1/);
+  assert.match(memberQuery.sql, /current_position\.organization_id = o\.id/);
+  assert.match(memberQuery.sql, /FROM organization_position_templates opt/);
+  assert.match(memberQuery.sql, /opt\.organization_id = o\.id/);
+  assert.match(memberQuery.sql, /opt\.is_active = 1/);
+  assert.match(memberQuery.sql, /LOWER\(TRIM\(opt\.title\)\) = LOWER\(TRIM\(COALESCE\(om\.position_title, ''\)\)\)/);
+  assert.doesNotMatch(memberQuery.sql, /organization_code|SSC President|Governor/);
   assert.match(
     memberQuery.sql,
     /ORDER BY position_priority,\s*CASE WHEN position_priority = 100 THEN LOWER\(TRIM\(COALESCE\(om\.position_title, ''\)\)\) ELSE '' END,\s*LOWER\(u\.last_name\), LOWER\(u\.first_name\), om\.user_id, om\.id\s*$/
   );
   assert.match(memberQuery.sql, /WHERE om\.organization_id = \?/);
-  assert.doesNotMatch(memberQuery.sql, /LIMIT|OFFSET/);
+  assert.doesNotMatch(memberQuery.sql, /LIMIT\s+\?|OFFSET\s+\?/);
 });
 
 test('member directory preserves exact stored titles and uses name tie-breakers', async (t) => {
@@ -78,6 +69,8 @@ test('member directory preserves exact stored titles and uses name tie-breakers'
 
   const { members } = await getMembers(4);
   assert.equal(members[0].position_title, 'Vice President for Internal Affairs');
+  assert.match(memberQuery, /FROM organization_year_positions current_position/);
+  assert.match(memberQuery, /FROM organization_position_templates opt/);
   assert.match(memberQuery, /LOWER\(u\.last_name\), LOWER\(u\.first_name\)/);
   assert.match(memberQuery, /om\.user_id, om\.id/);
 });
@@ -111,7 +104,7 @@ test('member directory combines validated role and status filters with its searc
   assert.equal(queries.length, 1);
   assert.deepEqual(queries[0].params, expectedParams);
   assert.match(queries[0].sql, /om\.membership_role = \? AND om\.membership_status = \?/);
-  assert.doesNotMatch(queries[0].sql, /LIMIT|OFFSET/);
+  assert.doesNotMatch(queries[0].sql, /LIMIT\s+\?|OFFSET\s+\?/);
 });
 
 test('public members directory filters inactive records and sorts positions before members', async (t) => {
@@ -130,7 +123,9 @@ test('public members directory filters inactive records and sorts positions befo
   assert.match(memberQuery, /INNER JOIN organizations o ON o\.id = om\.organization_id/);
   assert.match(memberQuery, /om\.organization_id = \? AND om\.membership_status = 'active'/);
   assert.match(memberQuery, /u\.account_status = 'active' AND o\.organization_status = 'active'/);
-  assert.match(memberQuery, /CASE o\.organization_code WHEN 'SSC' THEN CASE LOWER/);
+  assert.match(memberQuery, /FROM organization_year_positions current_position/);
+  assert.match(memberQuery, /FROM organization_position_templates opt/);
+  assert.doesNotMatch(memberQuery, /organization_code/);
   assert.match(memberQuery, /WHEN 'president' THEN 1[\s\S]*WHEN 'officer' THEN 3[\s\S]*ELSE 100/);
   assert.match(
     memberQuery,

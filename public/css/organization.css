@@ -5,6 +5,16 @@
   padding: var(--section-space) 0;
 }
 
+.notification-date-groups,
+.notification-date-group {
+  display: grid;
+  gap: var(--gap);
+}
+
+.notification-date-group > .eyebrow {
+  margin: 0;
+}
+
 .workspace-nav a[aria-current="page"] .nav-icon {
   color: inherit;
 }
@@ -444,10 +454,6 @@
   flex-direction: column;
   align-items: stretch;
   gap: 24px;
-}
-
-.organization-year-directory__search .system-search-input {
-  width: min(100%, 560px);
 }
 
 .organization-year-directory__tabs {
@@ -1245,6 +1251,61 @@
   margin-top: auto;
 }
 
+.organization-directory__pagination {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.organization-directory__pagination > .caption {
+  margin: 0;
+}
+
+.organization-directory__pagination-controls {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.organization-directory__pagination-controls > .button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 42px;
+  min-height: 42px;
+  box-sizing: border-box;
+  align-items: center;
+}
+
+.organization-directory__page-control {
+  min-width: 96px;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+}
+
+.organization-directory__page-number {
+  width: 42px;
+  min-width: 42px;
+  justify-content: center;
+  padding: 0;
+}
+
+@media (max-width: 640px) {
+  .organization-directory__pagination {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .organization-directory__pagination-controls {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
 .organization-card {
   overflow: hidden;
 }
@@ -1690,6 +1751,7 @@
 
 .published-event-card {
   display: flex;
+  height: 100%;
   min-width: 0;
   flex-direction: column;
   overflow: hidden;
@@ -1714,12 +1776,24 @@
   object-fit: cover;
 }
 
-.published-event-card__category,
-.published-event-card__status {
+.published-event-card__badges {
   position: absolute;
   z-index: 2;
-  top: 12px;
-  max-width: calc(50% - 18px);
+  inset: 12px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.published-event-card__category,
+.published-event-card__status {
+  position: static;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: calc(50% - 4px);
+  box-sizing: border-box;
   padding: 5px 9px;
   border: 1px solid rgb(255 255 255 / 28%);
   border-radius: 999px;
@@ -1732,19 +1806,20 @@
 }
 
 .published-event-card__category {
-  left: 12px;
+  text-align: left;
 }
 
 .published-event-card__status {
-  right: 12px;
   background: var(--color-surface);
   color: var(--color-text);
+  text-align: right;
 }
 
 .published-event-card__body {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
   gap: 12px;
   padding: 16px;
@@ -1766,10 +1841,24 @@
   color: var(--color-text-muted);
   font-size: var(--text-small);
   line-height: 1.55;
+  display: -webkit-box;
+  overflow: hidden;
+  line-clamp: 5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
 }
 
 .published-event-organizers {
   display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.published-event-organizers__summary {
+  display: flex;
+  width: 100%;
   min-width: 0;
   align-items: center;
   gap: 9px;
@@ -1779,10 +1868,15 @@
   display: flex;
   flex: 0 0 auto;
   align-items: center;
+  max-width: 130px;
+  min-width: 0;
+  overflow: visible;
   padding-left: 0;
 }
 
 .published-event-organizers__logos img {
+  display: block;
+  flex: 0 0 34px;
   width: 34px;
   height: 34px;
   border: 2px solid var(--color-surface);
@@ -1795,7 +1889,25 @@
   margin-left: -10px;
 }
 
+.published-event-organizers__overflow {
+  display: grid;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  margin-left: -10px;
+  border: 2px solid var(--color-surface);
+  border-radius: 50%;
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
 .published-event-organizers__names {
+  flex: 1 1 auto;
   min-width: 0;
   color: var(--color-text);
   font-size: 0.8125rem;
@@ -1804,17 +1916,8 @@
   overflow-wrap: anywhere;
 }
 
-.published-event-organizers__names span {
-  display: inline;
-}
-
-.published-event-organizers__names b {
-  margin: 0 5px;
-  color: var(--color-text-muted);
-}
-
 .published-event-card__collaboration {
-  margin: -6px 0 0;
+  margin: 0;
   color: var(--color-text-muted);
   font-size: 0.75rem;
   font-weight: 600;
@@ -1896,6 +1999,35 @@
   flex: 0 0 34px;
   border-radius: 50%;
   object-fit: cover;
+}
+
+.workspace-list.event-organization-list > li {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 12px;
+}
+
+.event-organization-list .event-organization-list__avatar {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface-secondary);
+  object-fit: contain;
+}
+
+.workspace-list.event-organization-list > li > .event-organization-list__content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.event-organization-list__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .event-collaboration-options {
@@ -2299,6 +2431,21 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.organization-events-pagination {
+  width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 24px;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+.organization-events-pagination .button {
+  min-width: 104px;
+  justify-content: center;
 }
 
 .workspace-empty {
@@ -3087,7 +3234,7 @@
 
 .registration-filters {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) minmax(180px, 0.6fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: end;
   gap: 14px;
   padding: 16px;
@@ -4321,6 +4468,14 @@
   background: var(--color-brand-soft);
 }
 
+.organization-calendar .governance-calendar__day--outside-month {
+  background: var(--color-surface-secondary);
+}
+
+.organization-calendar .governance-calendar__day--outside-month .organization-calendar__day-number {
+  color: var(--color-text-muted);
+}
+
 .organization-calendar__day-number {
   align-self: flex-start;
   color: var(--color-text);
@@ -4351,6 +4506,11 @@
   background: var(--color-brand-soft);
 }
 
+.organization-calendar .organization-calendar__month-event {
+  gap: 4px;
+  padding: 5px;
+}
+
 .organization-calendar__card-top,
 .organization-calendar__card-actions {
   display: flex;
@@ -4379,6 +4539,18 @@
   color: var(--color-brand);
 }
 
+.organization-calendar .organization-calendar__month-event .organization-calendar__card-top {
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+
+.organization-calendar .organization-calendar__month-event .organization-calendar__type--event,
+.organization-calendar .organization-calendar__month-event .organization-calendar__event-time {
+  flex: 0 0 auto;
+  font-size: 0.58rem;
+  white-space: nowrap;
+}
+
 .organization-calendar__card-title {
   display: -webkit-box;
   min-width: 0;
@@ -4395,6 +4567,36 @@
 
 .organization-calendar a.organization-calendar__card-title:hover {
   color: var(--color-brand);
+  text-decoration: underline;
+}
+
+.organization-calendar .organization-calendar__month-event .organization-calendar__card-title {
+  display: -webkit-box;
+  margin-top: 0;
+  color: var(--color-text);
+  font-size: 0.73rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.organization-calendar a.organization-calendar__month-event:hover .organization-calendar__card-title {
+  color: var(--color-brand);
+  text-decoration: underline;
+}
+
+.organization-calendar__more-events {
+  display: block;
+  min-width: 0;
+  padding: 2px 4px;
+  color: var(--color-brand);
+  font-size: 0.68rem;
+  font-weight: 650;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.organization-calendar__more-events:hover {
   text-decoration: underline;
 }
 
@@ -4530,7 +4732,9 @@
 
 .system-search-controls {
   display: grid;
+  width: 100%;
   min-width: 0;
+  flex: 1 1 100%;
   gap: 6px;
 }
 
@@ -4544,7 +4748,8 @@
 .system-search-input {
   display: flex;
   min-width: 0;
-  width: min(100%, 360px);
+  flex: 1 1 240px;
+  width: auto;
   min-height: 38px;
   align-items: center;
   gap: 9px;
@@ -4572,6 +4777,18 @@
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 1.7;
+}
+
+.system-search-input > .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+  border: 0;
 }
 
 .system-search-input > input {
@@ -4639,6 +4856,29 @@
   border-color: var(--color-brand-border);
   background: var(--color-brand-soft);
   color: var(--color-brand);
+}
+
+.system-search-sort {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.system-search-sort > select {
+  min-width: 155px;
+  min-height: 38px;
+  padding: 6px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-small);
 }
 
 .system-search-filter__active {
@@ -5185,6 +5425,15 @@
     width: auto;
   }
 
+  .system-search-sort {
+    flex: 1 1 180px;
+  }
+
+  .system-search-sort > select {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
   .system-search-filter__panel {
     right: 0;
     left: auto;
@@ -5291,7 +5540,71 @@
 
 .organization-profile-page .workspace-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: stretch;
+  align-items: start;
+}
+
+.organization-profile-page .organization-profile-upcoming {
+  min-width: 0;
+  align-self: start;
+}
+
+.organization-profile-page .organization-profile-upcoming__list {
+  gap: 0;
+  min-width: 0;
+  margin: 0;
+}
+
+.organization-profile-page .organization-profile-upcoming__item {
+  display: grid;
+  grid-template-columns: minmax(0, 120px) minmax(0, 1fr);
+  align-items: start;
+  justify-content: initial;
+  gap: 16px;
+  min-width: 0;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.organization-profile-page .organization-profile-upcoming__item:first-child {
+  padding-top: 0;
+}
+
+.organization-profile-page .organization-profile-upcoming__item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.organization-profile-page .organization-profile-upcoming__image {
+  display: block;
+  width: 120px;
+  max-width: 100%;
+  height: 80px;
+  flex: 0 0 auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+}
+
+.organization-profile-page .organization-profile-upcoming__content {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+}
+
+.organization-profile-page .organization-profile-upcoming__title,
+.organization-profile-page .organization-profile-upcoming__description,
+.organization-profile-page .organization-profile-upcoming__meta {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.organization-profile-page .organization-profile-upcoming__description,
+.organization-profile-page .organization-profile-upcoming__meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  line-height: 1.55;
 }
 
 @media (max-width: 1000px) and (min-width: 761px) {
@@ -5337,6 +5650,20 @@
   .organization-profile-heading__actions {
     width: 100%;
     justify-content: flex-end;
+  }
+}
+
+@media (max-width: 420px) {
+  .organization-profile-page .organization-profile-upcoming__item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .organization-profile-page .organization-profile-upcoming__image {
+    width: 100%;
+    height: auto;
+    max-height: 200px;
+    aspect-ratio: 16 / 9;
   }
 }
 

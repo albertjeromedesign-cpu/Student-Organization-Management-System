@@ -1,8 +1,10 @@
 const { pool } = require('../config/database');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
 
+const ORGANIZATION_DIRECTORY_PAGE_SIZE = 6;
+
 const ORGANIZATION_COLUMNS = `
-  id, organization_code, name, description, contact_email, contact_phone,
+  id, name, description, contact_email, contact_phone,
   website_url, address, logo_path, cover_path, membership_applications_open,
   join_eligibility, join_department_id, organization_status, created_at, updated_at
 `;
@@ -19,22 +21,11 @@ async function findOrganizationById(id) {
 }
 
 /**
- * Finds an organization by its unique code (e.g. "DEMO_CSPS").
- */
-async function findOrganizationByCode(code) {
-  const [rows] = await pool.execute(
-    `SELECT ${ORGANIZATION_COLUMNS} FROM organizations WHERE organization_code = ? LIMIT 1`,
-    [code]
-  );
-  return rows[0] || null;
-}
-
-/**
  * Retrieves the specific membership record of a user in an organization.
  */
 async function getUserOrganizationMembership(orgId, userId) {
   const [rows] = await pool.execute(
-    `SELECT om.*, o.name AS organization_name, o.organization_code, o.organization_status
+    `SELECT om.*, o.name AS organization_name, o.organization_status
      FROM organization_members om
      INNER JOIN organizations o ON o.id = om.organization_id
      WHERE om.organization_id = ? AND om.user_id = ?
@@ -49,7 +40,7 @@ async function getUserOrganizationMembership(orgId, userId) {
  */
 async function listActiveOrganizations() {
   const [rows] = await pool.execute(
-    "SELECT id, organization_code, name, description, logo_path, cover_path, organization_status FROM organizations WHERE organization_status = 'active' ORDER BY name ASC"
+    "SELECT id, name, description, logo_path, cover_path, organization_status FROM organizations WHERE organization_status = 'active' ORDER BY name ASC"
   );
   return rows;
 }
@@ -61,20 +52,21 @@ async function listActiveOrganizations() {
 async function getOrganizationsDirectory({
   keyword = '',
   page = 1,
-  limit = 9,
   currentUserId = null,
 } = {}) {
-  const safePage = Math.max(1, parseInt(page, 10) || 1);
-  const safeLimit = Math.min(30, Math.max(1, parseInt(limit, 10) || 9));
-  const offset = (safePage - 1) * safeLimit;
+  const pageValue = typeof page === 'number' ? String(page) : page;
+  const parsedPage = typeof pageValue === 'string' && /^[1-9]\d*$/.test(pageValue)
+    ? Number(pageValue)
+    : 1;
+  const requestedPage = Number.isSafeInteger(parsedPage) ? parsedPage : 1;
 
   const conditions = ["o.organization_status = 'active'"];
   const params = [];
 
   if (keyword && typeof keyword === 'string' && keyword.trim()) {
-    conditions.push('(o.name LIKE ? OR o.organization_code LIKE ? OR o.description LIKE ?)');
+    conditions.push('(o.name LIKE ? OR o.description LIKE ?)');
     const searchTerm = `%${keyword.trim()}%`;
-    params.push(searchTerm, searchTerm, searchTerm);
+    params.push(searchTerm, searchTerm);
   }
 
   const whereClause = conditions.join(' AND ');
@@ -83,7 +75,12 @@ async function getOrganizationsDirectory({
     `SELECT COUNT(*) AS total FROM organizations o WHERE ${whereClause}`,
     params
   );
-  const totalCount = countRows[0].total;
+  const totalCount = Number(countRows[0]?.total || 0);
+  const totalPages = Math.ceil(totalCount / ORGANIZATION_DIRECTORY_PAGE_SIZE);
+  const safePage = totalPages > 0 ? Math.min(requestedPage, totalPages) : 1;
+  const offset = (safePage - 1) * ORGANIZATION_DIRECTORY_PAGE_SIZE;
+  const rangeStart = totalCount > 0 ? offset + 1 : 0;
+  const rangeEnd = Math.min(offset + ORGANIZATION_DIRECTORY_PAGE_SIZE, totalCount);
 
   let userSelect = 'NULL AS user_membership_role, NULL AS user_membership_status, NULL AS user_has_pending_app, NULL AS user_college_department_id';
   const queryParams = [...params];
@@ -100,14 +97,14 @@ async function getOrganizationsDirectory({
 
   const selectSql = `
     SELECT
-      o.id, o.organization_code, o.name, o.description, o.logo_path, o.cover_path,
+      o.id, o.name, o.description, o.logo_path, o.cover_path,
       o.membership_applications_open, o.organization_status, o.created_at,
       (SELECT COUNT(*) FROM organization_members om WHERE om.organization_id = o.id AND om.membership_status = 'active') AS active_members_count,
       ${userSelect}
     FROM organizations o
   `;
 
-  const directoryParams = [...queryParams, safeLimit, offset];
+  const directoryParams = [...queryParams, ORGANIZATION_DIRECTORY_PAGE_SIZE, offset];
   const [rows] = await pool.execute(
     `${selectSql}
      WHERE ${whereClause}
@@ -120,7 +117,9 @@ async function getOrganizationsDirectory({
     organizations: rows,
     totalCount,
     page: safePage,
-    totalPages: Math.ceil(totalCount / safeLimit) || 1,
+    totalPages,
+    rangeStart,
+    rangeEnd,
   };
 }
 
@@ -153,7 +152,7 @@ async function getOrganizationDetailsById(orgId, { currentUserId = null } = {}) 
 
   const sql = `
     SELECT
-      o.id, o.organization_code, o.name, o.description, o.logo_path, o.cover_path,
+      o.id, o.name, o.description, o.logo_path, o.cover_path,
       o.membership_applications_open, ${joinEligibilitySelect},
       o.organization_status, o.created_at,
       (SELECT COUNT(*) FROM organization_members om WHERE om.organization_id = o.id AND om.membership_status = 'active') AS active_members_count,
@@ -174,12 +173,16 @@ async function getOrganizationDetailsById(orgId, { currentUserId = null } = {}) 
             COALESCE(NULLIF(e.description, ''), e.summary) AS description,
             e.location, e.category, e.start_at, e.end_at, e.capacity, e.waitlist_enabled
      FROM events e
-     WHERE e.organization_id = ? AND e.status = 'published' AND e.deleted_at IS NULL
+     WHERE (e.organization_id = ? OR EXISTS (
+         SELECT 1 FROM event_collaborators ec
+         WHERE ec.event_id = e.id AND ec.organization_id = ?
+       ))
+       AND e.status = 'published' AND e.deleted_at IS NULL
        AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
        AND e.end_at >= CURRENT_TIMESTAMP
      ORDER BY e.start_at ASC
-     LIMIT 5`,
-    [safeId]
+       LIMIT 3`,
+    [safeId, safeId]
   );
 
   organization.upcomingEvents = eventRows;
@@ -188,7 +191,6 @@ async function getOrganizationDetailsById(orgId, { currentUserId = null } = {}) 
 
 module.exports = {
   findOrganizationById,
-  findOrganizationByCode,
   getUserOrganizationMembership,
   listActiveOrganizations,
   getOrganizationsDirectory,

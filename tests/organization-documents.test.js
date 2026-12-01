@@ -557,7 +557,6 @@ test("student organization page uses workspace document browsing patterns for pu
     ],
     organization: {
       id: 7,
-      organization_code: "SSC",
       name: "Supreme Student Council",
       description: "Student organization",
       membership_applications_open: 1,
@@ -670,7 +669,6 @@ test("organization document workspace renders real category folders, recent file
     organization: {
       id: 7,
       name: "Supreme Student Council",
-      organization_code: "SSC",
     },
     membership: { membership_role: "officer", position_title: "Secretary" },
     currentUser: { id: 10 },
@@ -991,7 +989,7 @@ test("document upload controls require both grants and expose all categories ind
   assert.equal(allowed, true);
 
   const common = {
-    organization: { id: 7, name: "College Council", organization_code: "CSC", organization_status: "active" },
+    organization: { id: 7, name: "College Council", organization_status: "active" },
     membership: { membership_role: "member", position_title: "Treasurer" },
     currentUser: { id: 40, roles: [], permissions: [] },
     activeNav: "workspace-documents",

@@ -18,7 +18,6 @@
       <table class="data-table" data-adaptive-min-page-size="5">
         <thead>
           <tr>
-            <th>Code</th>
             <th>Name</th>
             <th>Status</th>
             <th>Actions</th>
@@ -28,7 +27,6 @@
           <% if (Array.isArray(organizations) && organizations.length) { %>
             <% organizations.forEach(function(org) { %>
               <tr>
-                <td><strong><%= org.organization_code %></strong></td>
                 <td><%= org.name %></td>
                 <td>
                   <span class="status-badge status-badge--<%= org.organization_status %>"><%= org.organization_status %></span>
@@ -48,7 +46,7 @@
             <% }); %>
           <% } else { %>
             <tr>
-              <td colspan="4" class="empty-cell">No organizations exist yet.</td>
+              <td colspan="3" class="empty-cell">No organizations exist yet.</td>
             </tr>
           <% } %>
         </tbody>

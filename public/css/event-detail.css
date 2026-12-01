@@ -199,6 +199,35 @@
   overflow-wrap: anywhere;
 }
 
+.workspace-list.event-organization-list > li {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 12px;
+}
+
+.event-organization-list .event-organization-list__avatar {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface-secondary);
+  object-fit: contain;
+}
+
+.workspace-list.event-organization-list > li > .event-organization-list__content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.event-organization-list__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .public-event-detail__availability {
   display: flex;
   align-items: center;

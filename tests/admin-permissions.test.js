@@ -36,10 +36,11 @@ test('user detail renders account status and supported direct permission grants'
     }
     if (sql.includes('FROM organization_members')) return [[], []];
     if (sql.includes('FROM user_permissions WHERE user_id')) return [[], []];
-    if (sql.includes('SELECT name, organization_code FROM organizations WHERE id = ?')) return [[{ name: 'CAS Council', organization_code: 'CAS-CSC' }], []];
-    if (sql.includes('organization_code IN') && sql.includes('SELECT id, organization_code, name')) return [[{ id: 6, organization_code: 'CCS-SC', name: 'College of Computer Studies – Student Council (CCS-SC)' }], []];
+    if (sql.includes('SELECT name FROM organizations WHERE id = ?')) return [[{ name: 'College of Computer Studies' }], []];
+    if (sql.includes('SELECT id, name FROM organizations WHERE id = ?')) return [[{ id: 6, name: 'CAS Council' }], []];
+    if (sql.includes('SELECT id, name') && sql.includes('join_department_id = id')) return [[{ id: 6, name: 'College of Computer Studies – Student Council' }], []];
     if (sql.includes('SELECT DISTINCT o.id')) return [[], []];
-    if (sql === 'SELECT id, organization_code, name FROM organizations ORDER BY name') return [[], []];
+    if (sql === 'SELECT id, name FROM organizations ORDER BY name') return [[], []];
     if (sql.startsWith('SELECT id, name, description FROM roles WHERE name IN')) {
       roleQueries.push({ sql, params: [...params] });
       return [[{ id: 2, name: 'student', description: 'Student' }], []];
@@ -117,17 +118,27 @@ test('user detail renders account status and supported direct permission grants'
 });
 
 test('organization deletion is blocked with a clear message while assigned as a user department', async (t) => {
-  t.mock.method(pool, 'execute', async (sql) => {
-    if (sql.startsWith('SELECT id, name FROM organizations')) return [[{ id: 6, name: 'School of Education' }], []];
-    if (sql.startsWith('SELECT id FROM organization_members')) return [[], []];
-    if (sql.startsWith('SELECT id FROM users WHERE college_department_id')) return [[{ id: 42 }], []];
-    throw new Error(`Unexpected query: ${sql}`);
-  });
+  let rolledBack = false;
+  const connection = {
+    async beginTransaction() {},
+    async execute(sql) {
+      if (sql.startsWith('SELECT id, name, join_department_id FROM organizations')) {
+        return [[{ id: 6, name: 'School of Education', join_department_id: null }], []];
+      }
+      if (sql.startsWith('SELECT id FROM organization_members')) return [[], []];
+      if (sql.startsWith('SELECT id FROM users WHERE college_department_id')) return [[{ id: 42 }], []];
+      throw new Error(`Unexpected query: ${sql}`);
+    },
+    async rollback() { rolledBack = true; },
+    release() {},
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
 
   const req = { params: { orgId: '6' }, session: {} };
   let redirect;
   await deleteOrganization(req, { redirect: (path) => { redirect = path; } }, (error) => { throw error; });
   assert.equal(redirect, '/admin/organizations/6');
+  assert.equal(rolledBack, true);
   assert.deepEqual(req.session.flash, {
     type: 'error',
     message: 'Reassign users to another College Department before deleting this organization.',
@@ -143,7 +154,7 @@ test('admin can update a user department only to an active College Council', asy
     beginTransaction: async () => {},
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
-      if (sql.includes('SELECT id, organization_code FROM organizations')) return [[{ id: 6, organization_code: 'CCS-SC' }], []];
+      if (sql.includes('SELECT id, join_eligibility, join_department_id FROM organizations')) return [[{ id: 6, join_eligibility: 'department_only', join_department_id: 6 }], []];
       if (sql.includes('SELECT id, college_department_id FROM users')) {
         return [[{ id: 42, college_department_id: null }], []];
       }
@@ -186,7 +197,7 @@ test('admin department update rejects inactive or non-council organizations with
   const connection = {
     beginTransaction: async () => {},
     execute: async (sql) => {
-      if (sql.includes('SELECT id, organization_code FROM organizations')) return [[], []];
+      if (sql.includes('SELECT id, join_eligibility, join_department_id FROM organizations')) return [[], []];
       if (sql.startsWith('UPDATE users SET college_department_id')) userUpdated = true;
       return [{ affectedRows: 1 }, []];
     },

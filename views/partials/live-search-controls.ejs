@@ -29,6 +29,16 @@
         </div>
       </details>
     <% } %>
+    <% if (locals.sortControl) { %>
+      <label class="system-search-sort" for="<%= sortControl.id %>">
+        <span><%= sortControl.label %></span>
+        <select id="<%= sortControl.id %>" name="<%= sortControl.name %>" data-live-search-sort data-reset-value="<%= sortControl.resetValue || '' %>">
+          <% (sortControl.options || []).forEach(function(option) { %>
+            <option value="<%= option.value %>"<% if (String(sortControl.value || '') === String(option.value)) { %> selected<% } %>><%= option.label %></option>
+          <% }); %>
+        </select>
+      </label>
+    <% } %>
   </div>
   <span class="system-search-controls__status" role="status" aria-live="polite" data-live-search-status></span>
 </div>

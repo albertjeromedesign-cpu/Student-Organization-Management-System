@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { afterEach, test } = require("node:test");
 const { pool } = require("../config/database");
 const {
-  DEMO_ACCOUNT_ORGANIZATION_CODES,
+  DEMO_ACCOUNT_ORGANIZATION_NAMES,
   getOrganizationDemoAccounts,
   seedOrganizationDemoAccounts,
 } = require("../database/seed");
@@ -16,12 +16,12 @@ afterEach(() => {
 
 function makeSeedDatabase() {
   let state = {
-    organizations: DEMO_ACCOUNT_ORGANIZATION_CODES.map((code, index) => ({
+    organizations: DEMO_ACCOUNT_ORGANIZATION_NAMES.map((name, index) => ({
       id: index + 10,
-      organization_code: code,
+      name,
       organization_status: "active",
     })),
-    years: DEMO_ACCOUNT_ORGANIZATION_CODES.map((code, index) => ({
+    years: DEMO_ACCOUNT_ORGANIZATION_NAMES.map((name, index) => ({
       organization_id: index + 10,
       academic_year_id: index + 501,
       is_active: 1,
@@ -60,11 +60,11 @@ function makeSeedDatabase() {
     },
     release() {},
     async execute(sql, params = []) {
-      if (/^SELECT id, organization_code/.test(sql)) {
-        const codes = params;
+      if (/^SELECT id, name, organization_status/.test(sql)) {
+        const names = params;
         return [
           state.organizations.filter((row) =>
-            codes.includes(row.organization_code),
+            names.includes(row.name),
           ),
         ];
       }
@@ -128,6 +128,19 @@ function makeSeedDatabase() {
               (username && user.username === username),
           ),
         ];
+      }
+
+      if (/^SELECT u\.id, u\.username, u\.email/.test(sql)) {
+        const [organizationId, positionTitle] = params;
+        const membership = state.memberships.find(
+          (row) =>
+            Number(row.organization_id) === Number(organizationId) &&
+            row.position_title === positionTitle,
+        );
+        const user = membership
+          ? state.users.find((row) => Number(row.id) === Number(membership.user_id))
+          : null;
+        return [user ? [{ ...user }] : []];
       }
 
       if (/^SELECT id, organization_id, membership_role/.test(sql)) {
@@ -392,56 +405,39 @@ function makeSeedDatabase() {
   };
 }
 
-test("the seven demo organizations define exactly 70 unique designated accounts", () => {
+test("the seven demo organizations define 70 unique designated accounts without organization codes", () => {
   const accounts = getOrganizationDemoAccounts();
   const counts = new Map();
-  const emailPrefixes = new Map([
-    ["CAS-CSC", "cas.csc"],
-    ["CCS-SC", "ccs.sc"],
-    ["CEA-CSC", "cea.csc"],
-    ["CTDE-CSC", "ctde.csc"],
-    ["CTHBM-CSC", "cthbm.csc"],
-    ["CHS-SC", "chs.sc"],
-  ]);
   for (const account of accounts) {
     counts.set(
-      account.organizationCode,
-      (counts.get(account.organizationCode) || 0) + 1,
+      account.organizationName,
+      (counts.get(account.organizationName) || 0) + 1,
     );
     assert.match(account.email, /^[a-z0-9.]+@my\.cspc\.edu\.ph$/);
     assert.ok(account.position);
     assert.ok(account.membershipRole);
     assert.equal(account.firstName, "Demo");
-    if (account.organizationCode !== "SSC") {
+    if (account.organizationName !== "Supreme Student Council") {
       assert.equal(account.lastName, account.position);
-      assert.equal(
-        account.email,
-        `${emailPrefixes.get(account.organizationCode)}.${account.position
-          .toLowerCase()
-          .replace(/ /g, ".")}@my.cspc.edu.ph`,
-      );
     }
     assert.ok(!Object.hasOwn(account, "password"));
     assert.ok(!Object.hasOwn(account, "permissions"));
+    assert.ok(!Object.hasOwn(account, "organizationCode"));
+    assert.ok(!Object.hasOwn(account, "collegeDepartmentCode"));
   }
 
   assert.equal(accounts.length, 70);
   assert.equal(new Set(accounts.map((account) => account.email)).size, 70);
-  assert.deepEqual([...counts.entries()].sort(), [
-    ["CAS-CSC", 10],
-    ["CCS-SC", 10],
-    ["CEA-CSC", 10],
-    ["CHS-SC", 10],
-    ["CTDE-CSC", 10],
-    ["CTHBM-CSC", 10],
-    ["SSC", 10],
-  ]);
+  assert.deepEqual(
+    [...counts.entries()].sort(),
+    DEMO_ACCOUNT_ORGANIZATION_NAMES.map((name) => [name, 10]).sort(),
+  );
   assert.equal(
-    accounts.filter((account) => account.collegeDepartmentCode === null).length,
+    accounts.filter((account) => !account.isCollegeDepartmentOrganization).length,
     10,
   );
   assert.equal(
-    accounts.filter((account) => account.collegeDepartmentCode !== null).length,
+    accounts.filter((account) => account.isCollegeDepartmentOrganization).length,
     60,
   );
 });
@@ -454,26 +450,26 @@ test("seeding creates approved active memberships and idempotent current-year of
   );
   const legacyHash = await hashPassword("PreviousDemoCredential2025!");
   const legacyAccounts = [
-    accounts.find((account) => account.organizationCode === "SSC"),
-    accounts.find((account) => account.organizationCode === "CAS-CSC"),
+    accounts.find((account) => account.organizationName === "Supreme Student Council"),
+    accounts.find((account) => account.isCollegeDepartmentOrganization),
   ];
   const legacyIds = new Set();
 
   legacyAccounts.forEach((account, index) => {
     const organization = database.state.organizations.find(
-      (row) => row.organization_code === account.organizationCode,
+      (row) => row.name === account.organizationName,
     );
     const id = index + 1;
     legacyIds.add(id);
     database.state.users.push({
       id,
       username: account.username,
-      email: account.legacyEmail,
-      first_name: "Legacy",
-      last_name: "Demo Officer",
+      email: account.email,
+      first_name: account.firstName,
+      last_name: account.lastName,
       password_hash: legacyHash,
       account_status: "active",
-      college_department_id: account.collegeDepartmentCode
+      college_department_id: account.isCollegeDepartmentOrganization
         ? organization.id
         : null,
     });
@@ -510,8 +506,8 @@ test("seeding creates approved active memberships and idempotent current-year of
   );
   assert.deepEqual(database.roleLookup.params, SYSTEM_ROLE_NAMES);
   assert.ok(database.roleLookup.params.every((name) => typeof name === "string"));
-  for (const code of DEMO_ACCOUNT_ORGANIZATION_CODES) {
-    assert.equal(firstResult.byOrganization[code].created + firstResult.byOrganization[code].updated, 10);
+  for (const name of DEMO_ACCOUNT_ORGANIZATION_NAMES) {
+    assert.equal(firstResult.byOrganization[name].created + firstResult.byOrganization[name].updated, 10);
   }
 
   const state = database.state;
@@ -532,7 +528,7 @@ test("seeding creates approved active memberships and idempotent current-year of
   for (const account of accounts) {
     const user = state.users.find((row) => row.email === account.email);
     const organization = state.organizations.find(
-      (row) => row.organization_code === account.organizationCode,
+      (row) => row.name === account.organizationName,
     );
     const membership = state.memberships.find(
       (row) =>
@@ -591,7 +587,7 @@ test("seeding creates approved active memberships and idempotent current-year of
     );
     assert.equal(
       Number(user.college_department_id || 0),
-      account.collegeDepartmentCode ? Number(organization.id) : 0,
+      account.isCollegeDepartmentOrganization ? Number(organization.id) : 0,
     );
 
     const assignedRoles = state.userRoles

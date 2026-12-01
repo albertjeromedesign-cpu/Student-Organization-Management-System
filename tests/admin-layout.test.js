@@ -39,12 +39,10 @@ test('organization overview details use a responsive information layout', () => 
 
   assert.ok(overview);
   assert.match(overview[0], /organization-overview-card__header[\s\S]*?status-badge[\s\S]*?organization-overview-card__grid/);
-  assert.match(overview[0], /organization-overview-card__item"><dt>Code<\/dt>/);
-  assert.match(overview[0], /organization-overview-card__item"><dt>Type<\/dt>/);
+  assert.doesNotMatch(overview[0], /<dt>(?:Code|Type)<\/dt>/);
   assert.match(overview[0], /organization-overview-card__item"><dt>Created<\/dt>/);
   assert.match(overview[0], /organization-overview-card__description"><dt>Description<\/dt>/);
-  assert.match(css, /\.page-admin-organization-detail \.organization-overview-card__grid\s*\{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
-  assert.match(css, /@media \(max-width: 900px\)[\s\S]*?\.organization-overview-card__grid\s*\{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(css, /\.page-admin-organization-detail \.organization-overview-card__grid\s*\{\s*grid-template-columns: minmax\(0, 1fr\)/);
   assert.match(css, /@media \(max-width: 560px\)[\s\S]*?\.organization-overview-card__grid\s*\{\s*grid-template-columns: minmax\(0, 1fr\)/);
   assert.match(css, /@media \(max-width: 560px\)[\s\S]*?\.organization-overview-card \.organization-overview-card__header\s*\{\s*flex-direction: row;/);
 });

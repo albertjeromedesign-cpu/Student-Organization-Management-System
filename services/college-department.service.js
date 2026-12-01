@@ -9,44 +9,31 @@ class InvalidCollegeDepartmentError extends Error {
   }
 }
 
-const COLLEGE_DEPARTMENTS_BY_COUNCIL_CODE = Object.freeze({
-  'CAS-CSC': 'College of Arts and Sciences',
-  'CCS-SC': 'College of Computer Studies',
-  'CEA-CSC': 'College of Engineering and Architecture',
-  'CHS-SC': 'College of Health Sciences',
-  'CTDE-CSC': 'College of Technological and Developmental Education',
-  'CTHBM-CSC': 'College of Tourism, Hospitality and Business Management',
-});
-const COLLEGE_DEPARTMENT_COUNCIL_CODES = Object.freeze(
-  Object.keys(COLLEGE_DEPARTMENTS_BY_COUNCIL_CODE)
-);
-const COLLEGE_DEPARTMENT_CODE_PLACEHOLDERS = COLLEGE_DEPARTMENT_COUNCIL_CODES.map(() => '?').join(', ');
-
-function getCollegeDepartmentName({ organization_code: organizationCode } = {}) {
-  return COLLEGE_DEPARTMENTS_BY_COUNCIL_CODE[organizationCode] || null;
+function getCollegeDepartmentName({ name } = {}) {
+  if (typeof name !== 'string') return null;
+  const departmentName = name.split(/\s+[–—-]\s+/)[0].trim();
+  return departmentName || null;
 }
 
-function isCollegeDepartmentCouncilCode(organizationCode) {
-  return typeof organizationCode === 'string'
-    && Object.prototype.hasOwnProperty.call(COLLEGE_DEPARTMENTS_BY_COUNCIL_CODE, organizationCode);
+function isCollegeDepartmentOrganization(organization = {}) {
+  return organization.join_eligibility === 'department_only'
+    && Number(organization.id) > 0
+    && Number(organization.join_department_id) === Number(organization.id);
 }
 
 async function listCollegeDepartments(executor = pool) {
   const [rows] = await executor.execute(
-    `SELECT id, organization_code, name
+    `SELECT id, name
      FROM organizations
-     WHERE organization_code IN (${COLLEGE_DEPARTMENT_CODE_PLACEHOLDERS})
+     WHERE join_eligibility = 'department_only'
+       AND join_department_id = id
        AND organization_status = 'active'
      ORDER BY name`,
-    COLLEGE_DEPARTMENT_COUNCIL_CODES
   );
-  return rows
-    .filter((row) => isCollegeDepartmentCouncilCode(row.organization_code))
-    .map((row) => ({
-      id: row.id,
-      organization_code: row.organization_code,
-      name: getCollegeDepartmentName(row),
-    }));
+  return rows.map((row) => ({
+    id: row.id,
+    name: getCollegeDepartmentName(row),
+  }));
 }
 
 async function validateCollegeDepartmentId(departmentId, executor = pool) {
@@ -84,9 +71,10 @@ async function backfillMissingCollegeDepartments(connection, chooseIndex = rando
          WHERE om.user_id = ?
            AND om.membership_status = 'active'
            AND o.organization_status = 'active'
-           AND o.organization_code IN (${COLLEGE_DEPARTMENT_CODE_PLACEHOLDERS})
+           AND o.join_eligibility = 'department_only'
+           AND o.join_department_id = o.id
          ORDER BY o.id`,
-        [user.id, ...COLLEGE_DEPARTMENT_COUNCIL_CODES]
+        [user.id]
       );
 
       let departmentId = null;
@@ -111,31 +99,17 @@ async function backfillMissingCollegeDepartments(connection, chooseIndex = rando
            FROM organization_members om
            INNER JOIN organizations o ON o.id = om.organization_id
            WHERE om.user_id = ?
-             AND o.organization_code IN (${COLLEGE_DEPARTMENT_CODE_PLACEHOLDERS})
+             AND o.join_eligibility = 'department_only'
+             AND o.join_department_id = o.id
            LIMIT 1`,
-          [user.id, ...COLLEGE_DEPARTMENT_COUNCIL_CODES]
+          [user.id]
         );
         if (inactiveCouncilRows.length) {
           counts.manualReview += 1;
           continue;
         }
         const protectedAccount = roles.has('system_admin');
-        const [sscMembershipRows] = await connection.execute(
-          `SELECT 1
-           FROM organization_members om
-           INNER JOIN organizations o ON o.id = om.organization_id
-           WHERE om.user_id = ?
-             AND om.membership_status = 'active'
-             AND o.organization_status = 'active'
-             AND o.organization_code = 'SSC'
-           LIMIT 1`,
-          [user.id]
-        );
-        const eligibleForRandomAssignment =
-          !protectedAccount && (
-            roles.has('student') ||
-            sscMembershipRows.length > 0
-          );
+        const eligibleForRandomAssignment = !protectedAccount && roles.has('student');
 
         if (!eligibleForRandomAssignment || !departments.length) {
           counts.manualReview += 1;
@@ -162,10 +136,8 @@ async function backfillMissingCollegeDepartments(connection, chooseIndex = rando
 
 module.exports = {
   InvalidCollegeDepartmentError,
-  COLLEGE_DEPARTMENTS_BY_COUNCIL_CODE,
-  COLLEGE_DEPARTMENT_COUNCIL_CODES,
   getCollegeDepartmentName,
-  isCollegeDepartmentCouncilCode,
+  isCollegeDepartmentOrganization,
   listCollegeDepartments,
   validateCollegeDepartmentId,
   backfillMissingCollegeDepartments,

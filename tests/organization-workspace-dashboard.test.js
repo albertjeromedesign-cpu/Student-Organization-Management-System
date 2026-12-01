@@ -28,22 +28,33 @@ test('SSC and College Council dashboards run the same queries within their own o
   assert.deepEqual(queriedOrganizationIds.slice(6), Array(6).fill(7));
 });
 
-test('workspace upcoming activities query includes row details without changing its published limit', async (t) => {
+test('workspace upcoming activities query returns the three nearest future published events', async (t) => {
   const queries = [];
+  const scheduleEvents = [
+    { id: 12, title: 'Soonest activity', start_at: new Date('2026-12-10T09:00:00.000Z') },
+    { id: 18, title: 'Second activity', start_at: new Date('2026-12-12T09:00:00.000Z') },
+    { id: 23, title: 'Third activity', start_at: new Date('2026-12-15T09:00:00.000Z') },
+  ];
   t.mock.method(pool, 'execute', async (sql) => {
     queries.push(sql);
     if (sql.includes('COUNT(*) AS count')) return [[{ count: 0 }]];
+    if (sql.includes('SELECT e.id, e.title')) return [scheduleEvents];
     return [[]];
   });
 
-  await getDashboard(4, 'president', 55, ['organization.event_view']);
+  const dashboard = await getDashboard(4, 'president', 55, ['organization.event_view']);
 
   const activitiesQuery = queries.find((sql) => sql.includes('SELECT e.id, e.title'));
   assert.ok(activitiesQuery);
+  assert.deepEqual(dashboard.upcomingActivities, scheduleEvents);
   assert.match(activitiesQuery, /COALESCE\(NULLIF\(e\.description,\s*''\),\s*e\.summary\)\s+AS description,\s*e\.location,\s*e\.start_at/);
   assert.match(activitiesQuery, /e\.status = 'published'/);
-  assert.match(activitiesQuery, /e\.end_at >= CURRENT_TIMESTAMP/);
-  assert.match(activitiesQuery, /ORDER BY e\.start_at ASC LIMIT 5/);
+  assert.match(activitiesQuery, /EXISTS\s*\(\s*SELECT 1 FROM event_collaborators ec/s);
+  const eventCountQuery = queries.find((sql) => sql.includes('COUNT(*) AS count') && sql.includes('FROM events e'));
+  assert.ok(eventCountQuery);
+  assert.match(eventCountQuery, /EXISTS\s*\(\s*SELECT 1 FROM event_collaborators ec/s);
+  assert.match(activitiesQuery, /e\.start_at >= CURRENT_TIMESTAMP/);
+  assert.match(activitiesQuery, /ORDER BY e\.start_at ASC,\s*e\.id ASC LIMIT 3/);
 });
 
 test('workspace published schedule card uses responsive horizontal rows', () => {

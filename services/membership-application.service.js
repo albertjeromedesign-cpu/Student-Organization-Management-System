@@ -27,7 +27,7 @@ async function submitApplication(orgId, userId, message = '', { ipAddress = null
 
     // 1. Verify organization exists and is active
     const [orgRows] = await connection.execute(
-      `SELECT id, name, organization_code, join_eligibility, join_department_id,
+      `SELECT id, name, join_eligibility, join_department_id,
               organization_status, membership_applications_open
        FROM organizations WHERE id = ? FOR UPDATE`,
       [safeOrgId]
@@ -145,7 +145,7 @@ async function submitApplication(orgId, userId, message = '', { ipAddress = null
       userId,
       type: 'membership_application',
       title: `Application Submitted: ${org.name}`,
-      message: `Your membership application to ${org.name} (${org.organization_code}) has been submitted and is pending review by organization officers.`,
+      message: `Your membership application to ${org.name} has been submitted and is pending review by organization officers.`,
       targetType: 'organization',
       targetId: String(safeOrgId),
       destinationPath: '/student/membership-applications',
@@ -158,7 +158,7 @@ async function submitApplication(orgId, userId, message = '', { ipAddress = null
         userId: reviewer.id,
         type: 'membership_application_review',
         title: `Membership application: ${org.name}`,
-        message: `A student submitted a membership application to ${org.name} (${org.organization_code}).`,
+        message: `A student submitted a membership application to ${org.name}.`,
         targetType: 'membership_application',
         targetId: applicationId,
         destinationPath: `/organizations/${safeOrgId}/applications`,
@@ -285,7 +285,7 @@ async function getUserMembershipApplications(userId) {
     SELECT
       ma.id, ma.organization_id, ma.message, ma.status,
       ma.submitted_at, ma.reviewed_at, ma.review_note,
-      o.name AS organization_name, o.organization_code, o.organization_status
+      o.name AS organization_name, o.organization_status
     FROM membership_applications ma
     INNER JOIN organizations o ON o.id = ma.organization_id
     WHERE ma.user_id = ?

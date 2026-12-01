@@ -180,7 +180,6 @@ test('primary navigation exposes role-appropriate destinations and route state',
       permissions: [],
       memberships: [{
         organization_id: 4,
-        organization_code: 'SSC',
         membership_role: 'officer',
         organization_name: 'Supreme Student Council',
         membership_status: 'active',
@@ -199,7 +198,6 @@ test('primary navigation exposes role-appropriate destinations and route state',
       memberships: [
         {
           organization_id: 4,
-          organization_code: 'SSC',
           membership_role: 'officer',
           organization_name: 'Supreme Student Council',
           logo_path: '/uploads/organizations/ssc-logo.png',
@@ -208,7 +206,6 @@ test('primary navigation exposes role-appropriate destinations and route state',
         },
         {
           organization_id: 9,
-          organization_code: 'CSC',
           membership_role: 'officer',
           organization_name: 'College Student Council',
           logo_path: '/uploads/organizations/csc-logo.png',
@@ -229,7 +226,6 @@ test('primary navigation exposes role-appropriate destinations and route state',
       permissions: [],
       memberships: [{
         organization_id: 4,
-        organization_code: 'SSC',
         membership_role: 'officer',
         organization_name: 'Supreme Student Council',
         membership_status: 'active',
@@ -248,7 +244,6 @@ test('primary navigation exposes role-appropriate destinations and route state',
       permissions: [],
       memberships: [{
         organization_id: 9,
-        organization_code: 'CCS-SC',
         membership_role: 'officer',
         organization_name: 'College of Computer Studies Student Council',
         membership_status: 'active',
@@ -678,12 +673,11 @@ test('organization workspace fixes both sidebars while the center uses natural p
 
 test('organization profiles render the full primary navbar for SSC and college council members', async (t) => {
   t.mock.method(pool, 'execute', async (sql, params = []) => {
-    if (sql.includes('FROM organizations o') && sql.includes('o.id, o.organization_code')) {
+    if (sql.includes('FROM organizations o') && sql.includes('o.id, o.name')) {
       const organizationId = Number(params[params.length - 1]);
       const isSsc = organizationId === 4;
       return [[{
         id: organizationId,
-        organization_code: isSsc ? 'SSC' : 'CCS-SC',
         name: isSsc ? 'Supreme Student Council' : 'College Council',
         description: 'Organization profile',
         logo_path: isSsc ? '/uploads/organizations/ssc-logo.png' : '/uploads/organizations/ccs-logo.png',
@@ -770,7 +764,7 @@ test('organization profiles render the full primary navbar for SSC and college c
 test('organization workspace navigation groups only working pages and highlights the active module', async () => {
   const file = path.join(root, 'views', 'organization', 'partials', 'nav.ejs');
   const base = {
-    organization: { id: 9, name: 'College Student Council', organization_code: 'CSC' },
+    organization: { id: 9, name: 'College Student Council' },
     membership: { membership_role: 'president' },
     activeNav: 'workspace-events',
     canManageMembers: true,
@@ -827,7 +821,6 @@ test('organization workspace navigation groups only working pages and highlights
     organization: {
       id: 4,
       name: 'Supreme Student Council',
-      organization_code: 'SSC',
       logo_path: '/uploads/organizations/ssc-logo.png',
     },
     membership: { membership_role: 'officer' },
@@ -882,7 +875,7 @@ test('SSC and College Council share all permission-eligible workspace navigation
   };
   const collegeCouncilHtml = await ejs.renderFile(file, {
     ...sharedLocals,
-    organization: { id: 9, name: 'College Council', organization_code: 'CCS-SC' },
+    organization: { id: 9, name: 'College Council' },
     currentUser: {
       id: 44,
       roles: ['organization_member'],
@@ -891,7 +884,7 @@ test('SSC and College Council share all permission-eligible workspace navigation
   });
   const sscHtml = await ejs.renderFile(file, {
     ...sharedLocals,
-    organization: { id: 4, name: 'Supreme Student Council', organization_code: 'SSC' },
+    organization: { id: 4, name: 'Supreme Student Council' },
     currentUser: {
       id: 55,
       roles: ['organization_member'],
@@ -1018,7 +1011,7 @@ test('organization workspace navigation marks exactly the current page', async (
   const organizationNav = await ejs.renderFile(
     path.join(root, 'views', 'organization', 'partials', 'nav.ejs'),
     {
-      organization: { id: 9, name: 'College Student Council', organization_code: 'CSC' },
+      organization: { id: 9, name: 'College Student Council' },
       membership: { membership_role: 'president' },
       activeNav: resolveActiveNav('/organizations/9/events/3/edit'),
       canManageMembers: true,

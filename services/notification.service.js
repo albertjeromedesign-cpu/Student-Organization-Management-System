@@ -1,5 +1,10 @@
 const { pool } = require('../config/database');
 
+const NOTIFICATION_PAGE_SIZE = 10;
+const MAX_NOTIFICATION_ID = 9223372036854775807n;
+
+class InvalidNotificationCursorError extends TypeError {}
+
 /**
  * Creates a notification for a specific user.
  * If a database connection is provided (e.g. inside an active transaction), uses it.
@@ -67,6 +72,123 @@ async function getNotificationNavigationData(userId, { limit = 5 } = {}) {
     notifications: rows,
     unreadCount: Number(countRows[0].unread),
   };
+}
+
+function validateNotificationCursor(cursor) {
+  if (cursor === undefined || cursor === null) return null;
+  if (typeof cursor !== 'object' || Array.isArray(cursor)) {
+    throw new InvalidNotificationCursorError('Notification cursor must include a timestamp and ID.');
+  }
+
+  const { createdAt, id } = cursor;
+  if (typeof createdAt !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(createdAt)) {
+    throw new InvalidNotificationCursorError('Notification cursor timestamp is invalid.');
+  }
+  const timestamp = new Date(createdAt);
+  if (Number.isNaN(timestamp.getTime()) || timestamp.toISOString() !== createdAt) {
+    throw new InvalidNotificationCursorError('Notification cursor timestamp is invalid.');
+  }
+  if (typeof id !== 'string' || !/^[1-9]\d*$/.test(id) || BigInt(id) > MAX_NOTIFICATION_ID) {
+    throw new InvalidNotificationCursorError('Notification cursor ID is invalid.');
+  }
+
+  return { createdAt: timestamp, id };
+}
+
+/**
+ * Retrieves one cursor-based batch for the authenticated user's notification page.
+ */
+async function getUserNotificationBatch(userId, { cursor = null } = {}) {
+  const safeCursor = validateNotificationCursor(cursor);
+  const cursorCondition = safeCursor
+    ? ' AND (created_at < ? OR (created_at = ? AND id < ?))'
+    : '';
+  const params = safeCursor
+    ? [userId, safeCursor.createdAt, safeCursor.createdAt, safeCursor.id, NOTIFICATION_PAGE_SIZE]
+    : [userId, NOTIFICATION_PAGE_SIZE];
+  const [rows] = await pool.execute(
+    `SELECT CAST(id AS CHAR) AS id, type, title, message, target_type, target_id,
+            destination_path, read_at, created_at
+     FROM notifications
+     WHERE user_id = ?${cursorCondition}
+     ORDER BY created_at DESC, id DESC
+     LIMIT ?`,
+    params
+  );
+
+  const notifications = rows;
+  const lastNotification = notifications[notifications.length - 1];
+  let hasMore = false;
+  if (lastNotification) {
+    const [moreRows] = await pool.execute(
+      `SELECT EXISTS (
+         SELECT 1
+         FROM notifications
+         WHERE user_id = ?
+           AND (created_at < ? OR (created_at = ? AND id < ?))
+       ) AS has_more`,
+      [userId, lastNotification.created_at, lastNotification.created_at, lastNotification.id]
+    );
+    hasMore = Number(moreRows[0]?.has_more || 0) === 1;
+  }
+
+  let unreadCount = null;
+  if (!safeCursor) {
+    const [unreadRows] = await pool.execute(
+      'SELECT COUNT(*) AS unread FROM notifications WHERE user_id = ? AND read_at IS NULL',
+      [userId]
+    );
+    unreadCount = Number(unreadRows[0]?.unread || 0);
+  }
+
+  return {
+    notifications,
+    hasMore,
+    unreadCount,
+    nextCursor: hasMore && lastNotification
+      ? {
+        createdAt: new Date(lastNotification.created_at).toISOString(),
+        id: String(lastNotification.id),
+      }
+      : null,
+  };
+}
+
+function getNotificationDateGroupKey(createdAt, now = new Date()) {
+  const date = new Date(createdAt);
+  if (Number.isNaN(date.getTime())) return 'earlier';
+
+  const notificationDay = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (notificationDay === today.getTime()) return 'today';
+
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (notificationDay === yesterday.getTime()) return 'yesterday';
+
+  const startOfWeek = new Date(today);
+  startOfWeek.setDate(startOfWeek.getDate() - ((startOfWeek.getDay() + 6) % 7));
+  if (notificationDay >= startOfWeek.getTime()) return 'this-week';
+
+  return 'earlier';
+}
+
+function groupNotificationsByDate(notifications, now = new Date()) {
+  const groups = [
+    { key: 'today', label: 'Today', notifications: [] },
+    { key: 'yesterday', label: 'Yesterday', notifications: [] },
+    { key: 'this-week', label: 'This Week', notifications: [] },
+    { key: 'earlier', label: 'Earlier', notifications: [] },
+  ];
+  const groupsByKey = new Map(groups.map((group) => [group.key, group]));
+
+  notifications.forEach((notification) => {
+    const key = getNotificationDateGroupKey(notification.created_at, now);
+    groupsByKey.get(key).notifications.push(notification);
+  });
+
+  return groups.filter((group) => group.notifications.length > 0);
 }
 
 /**
@@ -154,7 +276,11 @@ async function markAllNotificationsAsRead(userId) {
 
 module.exports = {
   createNotification,
+  InvalidNotificationCursorError,
   getNotificationNavigationData,
+  getUserNotificationBatch,
+  getNotificationDateGroupKey,
+  groupNotificationsByDate,
   getUserNotifications,
   getUserNotificationById,
   getUnreadNotificationCount,

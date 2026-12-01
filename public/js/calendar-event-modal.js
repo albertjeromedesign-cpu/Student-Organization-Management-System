@@ -30,9 +30,18 @@ document.addEventListener('DOMContentLoaded', () => {
       const eventStatus = button.dataset.eventStatus || 'draft';
       updateActionButtons(eventStatus);
       for (const [name, value] of Object.entries(values)) {
+        if (name === 'collaboratorOrganizationIds') continue;
         const field = editForm.elements.namedItem(name);
         if (field && 'value' in field) field.value = value ?? '';
       }
+      const selectedCollaboratorIds = new Set(
+        (Array.isArray(values.collaboratorOrganizationIds) ? values.collaboratorOrganizationIds : [])
+          .map(String)
+      );
+      editForm.querySelectorAll('input[name="collaboratorOrganizationIds"]').forEach((checkbox) => {
+        checkbox.checked = selectedCollaboratorIds.has(checkbox.value);
+        checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+      });
       const posterInput = editForm.querySelector('[id$="-poster-input"]');
       const posterPreview = editForm.querySelector('[id$="-poster-preview"]');
       if (posterInput) posterInput.value = '';

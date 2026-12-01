@@ -14,6 +14,8 @@ const {
   EventManagementError,
   getEligibleEventDocuments,
   deleteOrganizationEvent,
+  getOrganizationEvent,
+  getOrganizationEventFilterOptions,
   listOrganizationEvents,
   saveOrganizationEvent,
   saveOrganizationEventDraft,
@@ -25,6 +27,7 @@ const {
   getUpcomingRegisteredActivityCount,
 } = require('../services/activity.service');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
+const { getOrganizationDetailsById } = require('../services/organization.service');
 
 function createConnection({
   membershipRows = [{ membership_role: 'officer', position_title: 'Public Relations Officer' }],
@@ -40,6 +43,7 @@ function createConnection({
     status: 'draft',
     organization_name: 'Council',
   }],
+  editableEventRows = null,
   draftRows = [{ id: 21, status: 'draft', poster_path: null }],
   deletableEventRows = [{ id: 21, status: 'draft' }],
   documentRows = [{ id: 52, stored_filename: 'proposal.pdf', original_filename: 'proposal.pdf', mime_type: 'application/pdf' }],
@@ -76,6 +80,12 @@ function createConnection({
         return [typeof permissionRows === 'function' ? permissionRows(params[1]) : permissionRows];
       }
       if (sql.includes('SELECT id FROM organization_documents')) return [selectedDocumentRows];
+      if (sql.includes('SELECT e.id, e.organization_id, e.status, e.poster_path')) {
+        const rows = editableEventRows === null
+          ? [{ id: params[0], organization_id: params[1], status: draftRows[0]?.status || 'draft', poster_path: draftRows[0]?.poster_path || null }]
+          : (typeof editableEventRows === 'function' ? editableEventRows(params) : editableEventRows);
+        return [rows];
+      }
       if (sql.includes("r.name = 'system_admin'")) return [reviewerRows];
       if (sql.includes('COALESCE(NULLIF(e.description, \'\'), e.summary) AS description')) {
         return [eventRows.map((row) => ({
@@ -246,6 +256,149 @@ test('event creation, editing, and deletion require their own action grants beyo
     (error) => error instanceof EventManagementError && error.status === 403,
   );
   assert.ok(!deletion.statements.some(({ sql }) => sql.includes('UPDATE events SET deleted_at')));
+});
+
+test('collaborating organization editors update the shared event without changing its primary-owned relationships', async (t) => {
+  await t.test('published event', async (subtest) => {
+    const { connection, statements } = createConnection({
+      editableEventRows: [{ id: 21, organization_id: 7, status: 'published', poster_path: null }],
+      documentRows: [{
+        id: 52,
+        stored_filename: 'proposal.pdf',
+        original_filename: 'proposal.pdf',
+        mime_type: 'application/pdf',
+      }],
+    });
+    mockConnection(subtest, connection);
+
+    const result = await saveOrganizationEvent({
+      organizationId: 9,
+      eventId: 21,
+      actorId: 33,
+      values: validEventValues,
+    });
+
+    assert.equal(result.eventId, 21);
+    const update = statements.find(({ sql }) => sql.includes('UPDATE events SET title'));
+    assert.deepEqual(update.params.slice(-2), [21, 7]);
+    assert.ok(!statements.some(({ sql }) =>
+      sql.includes('DELETE FROM event_collaborators')
+      || sql.includes('INSERT INTO event_collaborators')
+      || sql.includes('INSERT INTO event_approved_proposal_documents')
+    ));
+    const history = statements.find(({ sql }) => sql.includes('INSERT INTO event_review_history'));
+    assert.equal(history.params[1], 7);
+  });
+
+  await t.test('draft event', async (subtest) => {
+    const { connection, statements } = createConnection({
+      editableEventRows: [{ id: 21, organization_id: 7, status: 'draft', poster_path: null }],
+    });
+    mockConnection(subtest, connection, false);
+
+    const result = await saveOrganizationEventDraft({
+      organizationId: 9,
+      eventId: 21,
+      actorId: 33,
+      values: validEventValues,
+    });
+
+    assert.equal(result.eventId, 21);
+    const update = statements.find(({ sql }) => sql.includes('UPDATE events'));
+    assert.deepEqual(update.params.slice(-2), [21, 7]);
+    assert.ok(!statements.some(({ sql }) =>
+      sql.includes('DELETE FROM event_collaborators')
+      || sql.includes('INSERT INTO event_collaborators')
+      || sql.includes('INSERT INTO event_approved_proposal_documents')
+    ));
+  });
+});
+
+test('an unrelated organization cannot update a shared event', async (t) => {
+  const { connection, statements } = createConnection({ editableEventRows: [] });
+  mockConnection(t, connection, false);
+
+  await assert.rejects(
+    saveOrganizationEvent({
+      organizationId: 11,
+      eventId: 21,
+      actorId: 33,
+      values: validEventValues,
+    }),
+    (error) => error instanceof EventManagementError && error.status === 404
+  );
+  assert.ok(!statements.some(({ sql }) =>
+    sql.includes('UPDATE events SET title')
+    || sql.includes('DELETE FROM event_collaborators')
+    || sql.includes('INSERT INTO event_collaborators')
+  ));
+});
+
+test('collaborating organization can retrieve the same event with both organizations', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('SELECT o.id, o.name, o.logo_path')) {
+      return [[{
+        id: 9,
+        name: 'Partner Organization',
+        logo_path: '/uploads/partner.svg',
+      }]];
+    }
+    if (sql.includes('FROM event_review_history h')) return [[]];
+    if (sql.includes('SELECT e.id, e.organization_id, e.created_by')) {
+      return [[{
+        id: 21,
+        organization_id: 7,
+        title: 'Student Forum',
+        status: 'published',
+        event_organization_name: 'Primary Organization',
+        event_organization_logo_path: '/uploads/primary.svg',
+      }]];
+    }
+    return [[]];
+  });
+
+  const result = await getOrganizationEvent(9, 21);
+  assert.equal(result.event.organization_id, 7);
+  assert.equal(result.collaborators[0].name, 'Partner Organization');
+  const detailQuery = queries.find(({ sql }) => sql.includes('SELECT e.id, e.organization_id, e.created_by'));
+  assert.match(detailQuery.sql, /EXISTS\s*\(\s*SELECT 1 FROM event_collaborators ec/s);
+  assert.deepEqual(detailQuery.params, [21, 9, 9]);
+});
+
+test('public event detail retrieves every collaborating organization and profile image', async (t) => {
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('FROM event_collaborators ec')) {
+      return [[{
+        event_id: 21,
+        id: 9,
+        name: 'Partner Organization',
+        logo_path: '/uploads/partner.svg',
+      }]];
+    }
+    if (sql.includes('WHERE e.id = ?')) {
+      return [[{
+        id: 21,
+        organization_id: 7,
+        title: 'Student Forum',
+        start_at: new Date('2026-11-10T09:00:00Z'),
+        end_at: new Date('2026-11-10T10:00:00Z'),
+        organization_name: 'Primary Organization',
+        organization_logo_path: '/uploads/primary.svg',
+        registered_count: 0,
+        registration_required: 1,
+      }]];
+    }
+    return [[]];
+  });
+
+  const event = await getActivityById(21);
+  assert.deepEqual(event.participatingOrganizations.map((organization) => organization.name), [
+    'Primary Organization',
+    'Partner Organization',
+  ]);
+  assert.equal(event.participatingOrganizations[1].logo_path, '/uploads/partner.svg');
 });
 
 test('saving an event draft does not require a supporting document or publish the event', async (t) => {
@@ -654,6 +807,7 @@ test('eligible document selector returns every active document for the organizat
   let query = '';
   let params = [];
   t.mock.method(pool, 'execute', async (sql, values) => {
+    if (sql.includes('SELECT ec.event_id, o.id')) return [[]];
     query = sql;
     params = values;
     return [[{
@@ -676,6 +830,7 @@ test('organization calendar query includes owner-scoped drafts for the requested
   let query = '';
   let params = [];
   t.mock.method(pool, 'execute', async (sql, values) => {
+    if (sql.includes('SELECT ec.event_id, o.id')) return [[]];
     query = sql;
     params = values;
     return [[{ id: 22, status: 'draft', organization_id: 7 }]];
@@ -691,6 +846,7 @@ test('organization calendar query includes owner-scoped drafts for the requested
   assert.doesNotMatch(query, /e\.status\s*=\s*'published'/);
   assert.deepEqual(params, [
     7,
+    7,
     '2026-12-01 00:00:00',
     '2026-11-01 00:00:00',
     '2026-12-01 00:00:00',
@@ -702,6 +858,7 @@ test('organization event list applies an exact draft status filter in SQL', asyn
   let query = '';
   let params = [];
   t.mock.method(pool, 'execute', async (sql, values) => {
+    if (sql.includes('SELECT ec.event_id, o.id')) return [[]];
     query = sql;
     params = values;
     return [[{ id: 23, status: 'draft', organization_id: 7 }]];
@@ -709,14 +866,170 @@ test('organization event list applies an exact draft status filter in SQL', asyn
 
   const drafts = await listOrganizationEvents(7, null, 'draft');
   assert.equal(drafts[0].status, 'draft');
-  assert.match(query, /e\.organization_id = \? AND e\.deleted_at IS NULL AND e\.status = 'draft'/);
+  assert.match(query, /e\.organization_id = \?[\s\S]*e\.status = 'draft'/);
   assert.doesNotMatch(query, /LIMIT/i);
-  assert.deepEqual(params, [7]);
+  assert.deepEqual(params, [7, 7]);
 
   await listOrganizationEvents(7);
   assert.doesNotMatch(query, /e\.status\s*(?:=|<>)/);
   assert.doesNotMatch(query, /LIMIT/i);
-  assert.deepEqual(params, [7]);
+  assert.deepEqual(params, [7, 7]);
+});
+
+test('organization event listing paginates filtered results by five and clamps invalid pages', async (t) => {
+  let totalCount = 12;
+  const queries = [];
+  const allEvents = Array.from({ length: 12 }, (_, index) => ({
+    id: index + 1,
+    organization_id: 7,
+    title: `Event ${index + 1}`,
+  }));
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('COUNT(*) AS total')) return [[{ total: totalCount }]];
+    if (sql.includes('SELECT ec.event_id, o.id')) return [[]];
+    if (sql.includes('LIMIT ? OFFSET ?')) {
+      const [limit, offset] = params.slice(-2);
+      return [allEvents.slice(0, totalCount).slice(offset, offset + limit)];
+    }
+    return [[]];
+  });
+
+  const pageTwo = await listOrganizationEvents(7, null, null, { page: '2' });
+  assert.equal(pageTwo.totalCount, 12);
+  assert.equal(pageTwo.totalPages, 3);
+  assert.equal(pageTwo.page, 2);
+  assert.deepEqual(pageTwo.events.map((event) => event.id), [6, 7, 8, 9, 10]);
+
+  const listQuery = queries.find(({ sql }) => sql.includes('LIMIT ? OFFSET ?'));
+  assert.ok(listQuery);
+  assert.match(listQuery.sql, /e\.updated_at DESC,\s*e\.id DESC LIMIT \? OFFSET \?/);
+  assert.match(listQuery.sql, /e\.organization_id = \?[\s\S]*e\.deleted_at IS NULL/);
+  assert.match(listQuery.sql, /EXISTS\s*\(\s*SELECT 1 FROM event_collaborators ec/s);
+  assert.deepEqual(listQuery.params, [7, 7, 5, 5]);
+  const countQuery = queries.find(({ sql }) => sql.includes('COUNT(*) AS total'));
+  assert.ok(countQuery);
+  assert.match(countQuery.sql, /e\.organization_id = \?[\s\S]*e\.deleted_at IS NULL/);
+  assert.deepEqual(countQuery.params, [7, 7]);
+
+  const lastPage = await listOrganizationEvents(7, null, null, { page: '99' });
+  assert.equal(lastPage.page, 3);
+  assert.deepEqual(lastPage.events.map((event) => event.id), [11, 12]);
+
+  const invalidPage = await listOrganizationEvents(7, null, null, { page: '0' });
+  assert.equal(invalidPage.page, 1);
+  assert.deepEqual(invalidPage.events.map((event) => event.id), [1, 2, 3, 4, 5]);
+
+  totalCount = 0;
+  const emptyPage = await listOrganizationEvents(7, null, null, { page: '8' });
+  assert.equal(emptyPage.page, 1);
+  assert.equal(emptyPage.totalPages, 0);
+  assert.deepEqual(emptyPage.events, []);
+});
+
+test('workspace event search combines filters before five-item pagination and sorts safely', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('COUNT(*) AS total')) return [[{ total: 12 }]];
+    return [[]];
+  });
+
+  const individualFilters = [
+    [{ search: 'festival' }, /e\.title LIKE \?[\s\S]*e\.description LIKE \?[\s\S]*e\.location LIKE \?/],
+    [{ orgId: '9' }, /e\.organization_id = \?[\s\S]*selected_ec\.organization_id = \?/],
+    [{ category: 'Academic' }, /e\.category = \?/],
+    [{ availability: 'upcoming' }, /e\.start_at >= CURRENT_TIMESTAMP/],
+    [{ availability: 'past' }, /e\.end_at < CURRENT_TIMESTAMP/],
+    [{ availability: 'open' }, /e\.registration_opens_at IS NULL[\s\S]*e\.registration_closes_at IS NULL/],
+  ];
+  for (const [filters, expectedCondition] of individualFilters) {
+    queries.length = 0;
+    await listOrganizationEvents(7, null, null, filters);
+    const listingQuery = queries.find(({ sql }) => sql.includes('LIMIT ? OFFSET ?'));
+    assert.ok(listingQuery);
+    assert.match(listingQuery.sql, expectedCondition);
+  }
+
+  const sortOrders = [
+    ['recent', /ORDER BY e\.updated_at DESC, e\.id DESC/],
+    ['published', /ORDER BY e\.published_at DESC, e\.id DESC/],
+    ['soonest', /ORDER BY \(e\.start_at IS NULL\) ASC, e\.start_at ASC, e\.id ASC/],
+    ['title_asc', /ORDER BY e\.title ASC, e\.id ASC/],
+    ['title_desc', /ORDER BY e\.title DESC, e\.id DESC/],
+  ];
+  for (const [sort, expectedOrder] of sortOrders) {
+    queries.length = 0;
+    await listOrganizationEvents(7, null, null, { sort });
+    const listingQuery = queries.find(({ sql }) => sql.includes('LIMIT ? OFFSET ?'));
+    assert.ok(listingQuery);
+    assert.match(listingQuery.sql, expectedOrder);
+  }
+
+  queries.length = 0;
+  const page = await listOrganizationEvents(7, null, null, {
+    page: '2',
+    search: ' campus ',
+    orgId: '9',
+    availability: 'open',
+    category: 'Academic',
+    sort: 'published',
+  });
+  const countQuery = queries.find(({ sql }) => sql.includes('COUNT(*) AS total'));
+  const listingQuery = queries.find(({ sql }) => sql.includes('LIMIT ? OFFSET ?'));
+  assert.equal(page.totalCount, 12);
+  assert.equal(page.totalPages, 3);
+  assert.equal(page.page, 2);
+  assert.deepEqual(page.filters, {
+    search: 'campus',
+    orgId: '9',
+    availability: 'open',
+    category: 'Academic',
+    sort: 'published',
+  });
+  assert.ok(countQuery);
+  assert.ok(listingQuery);
+  assert.match(countQuery.sql, /e\.title LIKE \?[\s\S]*e\.category = \?[\s\S]*e\.registration_closes_at IS NULL/);
+  assert.match(listingQuery.sql, /e\.title LIKE \?[\s\S]*e\.category = \?[\s\S]*e\.registration_closes_at IS NULL/);
+  assert.match(listingQuery.sql, /ORDER BY e\.published_at DESC, e\.id DESC LIMIT \? OFFSET \?/);
+  assert.deepEqual(listingQuery.params.slice(0, -2), countQuery.params);
+  assert.deepEqual(listingQuery.params.slice(-2), [5, 5]);
+  assert.deepEqual(listingQuery.params.slice(2, 9), Array(7).fill('%campus%'));
+  assert.deepEqual(listingQuery.params.slice(9, 11), [9, 9]);
+  assert.equal(listingQuery.params[11], 'Academic');
+});
+
+test('workspace event filter options come from scoped event organizations and categories', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('participating_organization.id')) {
+      return [[{ id: 7, name: 'Current Organization' }, { id: 9, name: 'Collaborating Organization' }]];
+    }
+    if (sql.includes('SELECT DISTINCT e.category')) {
+      return [[{ category: 'Academic' }, { category: 'Community Service' }]];
+    }
+    return [[]];
+  });
+
+  const options = await getOrganizationEventFilterOptions(7);
+  assert.deepEqual(options, {
+    organizations: [
+      { id: 7, name: 'Current Organization' },
+      { id: 9, name: 'Collaborating Organization' },
+    ],
+    categories: ['Academic', 'Community Service'],
+  });
+  assert.equal(queries.length, 2);
+  assert.ok(queries.every(({ sql, params }) => {
+    assert.match(sql, /e\.deleted_at IS NULL/);
+    assert.match(sql, /event_collaborators/);
+    assert.deepEqual(params.slice(0, 2), [7, 7]);
+    return true;
+  }));
+  assert.match(queries[0].sql, /UNION/);
+  assert.match(queries[0].sql, /participating_organization\.name ASC/);
+  assert.match(queries[1].sql, /SELECT DISTINCT e\.category/);
 });
 
 test('public activity listing and detail queries exclude drafts at the database level', async (t) => {
@@ -736,11 +1049,49 @@ test('public activity listing and detail queries exclude drafts at the database 
 
   const listingEventQueries = listingQueries.filter((query) => query.includes('events e'));
   const detailEventQueries = detailQueries.filter((query) => query.includes('events e'));
-  assert.ok(listingEventQueries.length >= 4);
+  assert.ok(listingEventQueries.length >= 3);
   assert.ok(listingEventQueries.every((query) => query.includes("e.status = 'published'")));
   assert.ok(detailEventQueries.length > 0);
   assert.ok(detailEventQueries.every((query) => query.includes("e.status IN ('published', 'completed')")));
   assert.ok([...listingEventQueries, ...detailEventQueries].every((query) => !query.includes("e.status = 'draft'")));
+});
+
+test('public event listings include collaborative events in organization filters', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('COUNT(*) AS total')) return [[{ total: 0 }]];
+    return [[]];
+  });
+
+  await getPublishedActivities({ orgId: 9 });
+  const listing = queries.find(({ sql }) => sql.includes('SELECT\n      e.id, e.organization_id'));
+  assert.ok(listing);
+  assert.match(listing.sql, /EXISTS\s*\(\s*SELECT 1 FROM event_collaborators ec/s);
+  assert.deepEqual(listing.params, [9, 9, 6, 0]);
+});
+
+test('public organization profiles include events where that organization is a collaborator', async (t) => {
+  let eventsQuery;
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('FROM organizations o')) {
+      return [[{
+        id: 9,
+        name: 'Partner Organization',
+        organization_status: 'active',
+      }]];
+    }
+    if (sql.includes('FROM events e')) {
+      eventsQuery = { sql, params };
+    }
+    return [[]];
+  });
+
+  const organization = await getOrganizationDetailsById(9);
+  assert.equal(organization.id, 9);
+  assert.match(eventsQuery.sql, /EXISTS\s*\(\s*SELECT 1 FROM event_collaborators ec/s);
+  assert.match(eventsQuery.sql, /ORDER BY e\.start_at ASC\s+LIMIT 3/);
+  assert.deepEqual(eventsQuery.params, [9, 9]);
 });
 
 test('event form uses required predefined category options and rejects custom category values in validation', async () => {
@@ -813,6 +1164,121 @@ test('event form shows document name, type, upload date, and an open link withou
   assert.doesNotMatch(html, /name="approvedEventDocument"|Or upload a new supporting document/);
 });
 
+test('collaborator edit form keeps organization relationships and owner documents read-only', async () => {
+  const html = await ejs.renderFile(
+    path.join(__dirname, '..', 'views', 'organization', 'partials', 'event-form-fields.ejs'),
+    {
+      organization: { id: 9, name: 'Partner Organization' },
+      event: {
+        id: 21,
+        organization_id: 7,
+        event_organization_name: 'Primary Organization',
+        event_organization_logo_path: '/uploads/primary.svg',
+        approved_proposal_document_id: 52,
+        approved_proposal_document_name: 'approved-event.pdf',
+        collaborators: [{
+          id: 9,
+          name: 'Partner Organization',
+          logo_path: '/uploads/partner.svg',
+        }],
+      },
+      isCollaboratorEditor: true,
+      values: { category: 'Academic' },
+      errors: {},
+      maxPosterBytes: 5 * 1024 * 1024,
+      eligibleEventDocuments: [{ id: 99, original_filename: 'partner-document.pdf' }],
+      activeOrganizations: [],
+    }
+  );
+
+  assert.match(html, /Primary Organization/);
+  assert.match(html, /Partner Organization/);
+  assert.match(html, /approved-event\.pdf/);
+  assert.doesNotMatch(html, /name="collaboratorOrganizationIds"|data-approved-document-select|partner-document\.pdf/);
+});
+
+test('organization event details render the primary and collaborating organizations', async () => {
+  const viewPath = path.join(__dirname, '..', 'views', 'organization', 'event-detail.ejs');
+  const renderEventDetail = (collaborators) => ejs.renderFile(viewPath, {
+      organization: { id: 9, name: 'Partner Organization' },
+      event: {
+        id: 21,
+        organization_id: 7,
+        title: 'Student Forum',
+        status: 'published',
+        category: 'Academic',
+        event_organization_name: 'Primary Organization',
+        event_organization_logo_path: '/uploads/primary.svg',
+        start_at: new Date('2026-11-10T09:00:00Z'),
+        end_at: new Date('2026-11-10T10:00:00Z'),
+        publication_document_available: 1,
+      },
+      collaborators,
+      history: [],
+      csrfToken: 'test-token',
+      locals: { flash: null },
+      canEditEvent: false,
+      canSubmitEvent: false,
+      canDeleteEvent: false,
+      canCancelEvent: false,
+      canViewDocuments: false,
+    });
+
+  const collaboratorScenarios = [
+    [],
+    [{ id: 9, name: 'Partner Organization', logo_path: '/uploads/partner.svg' }],
+    [
+      { id: 9, name: 'Partner Organization', logo_path: '/uploads/partner.svg' },
+      { id: 10, name: 'CSPC Orbit Student Council', logo_path: null },
+      {
+        id: 11,
+        name: 'The Organization for Academic Research, Community Development, and Student Engagement',
+        logo_path: '/uploads/research.svg',
+      },
+    ],
+  ];
+
+  for (const collaborators of collaboratorScenarios) {
+    const html = await renderEventDetail(collaborators);
+    const organizationList = html.match(/<ul class="workspace-list event-organization-list">([\s\S]*?)<\/ul>/)?.[1];
+    assert.ok(organizationList);
+    assert.equal(
+      (organizationList.match(/class="event-organization-list__content"/g) || []).length,
+      collaborators.length + 1
+    );
+    assert.equal(
+      (organizationList.match(/class="event-organization-list__avatar event-collaboration-org__logo"/g) || []).length,
+      collaborators.length + 1
+    );
+    assert.match(organizationList, /Primary Organization/);
+  }
+
+  const collaborativeHtml = await renderEventDetail(collaboratorScenarios[2]);
+  assert.match(collaborativeHtml, /Partner Organization/);
+  assert.match(collaborativeHtml, /CSPC Orbit Student Council/);
+  assert.match(
+    collaborativeHtml,
+    /The Organization for Academic Research, Community Development, and Student Engagement/
+  );
+  assert.match(collaborativeHtml, /src="\/uploads\/primary\.svg"/);
+  assert.match(collaborativeHtml, /src="\/uploads\/partner\.svg"/);
+
+  const [organizationStyles, studentEventStyles] = await Promise.all([
+    fs.readFile(path.join(__dirname, '..', 'public', 'css', 'organization.css'), 'utf8'),
+    fs.readFile(path.join(__dirname, '..', 'public', 'css', 'event-detail.css'), 'utf8'),
+  ]);
+  for (const stylesheet of [organizationStyles, studentEventStyles]) {
+    assert.match(
+      stylesheet,
+      /\.workspace-list\.event-organization-list\s*>\s*li\s*\{[^}]*justify-content:\s*flex-start;[^}]*align-items:\s*center;[^}]*gap:\s*12px;/s
+    );
+    assert.match(
+      stylesheet,
+      /\.event-organization-list__name\s*\{[^}]*overflow-wrap:\s*anywhere;/s
+    );
+  }
+});
+
 test('event service rejects non-Public Relations Officer create and edit attempts before writes', async (t) => {
   for (const [action, eventId] of [['create', null], ['edit', 21]]) {
     await t.test(`${action} is denied to other organization positions`, async (subtest) => {
@@ -845,7 +1311,7 @@ test('event direct URLs deny other officers while members with event-view access
   let positionTitle = 'Secretary';
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     statements.push({ sql, params });
-    if (sql.includes('SELECT * FROM organizations WHERE id')) {
+    if (sql.includes('FROM organizations WHERE id = ?')) {
       return [[{ id: Number(params[0]), name: 'Council', organization_status: 'active' }]];
     }
     if (sql.includes('SELECT om.*, o.name AS organization_name')) {
@@ -862,6 +1328,7 @@ test('event direct URLs deny other officers while members with event-view access
     if (sql.includes('SELECT e.id, e.organization_id, e.created_by')) {
       return [[{
         id: 21,
+        organization_id: 7,
         title: 'Student Forum',
         description: 'A detailed forum description.',
         location: 'Academic Hall',
@@ -881,7 +1348,10 @@ test('event direct URLs deny other officers while members with event-view access
       }]];
     }
     if (sql.includes('FROM event_review_history h')) return [[]];
-    if (sql.includes('FROM event_collaborators ec')) return [[]];
+    if (
+      sql.includes('SELECT ec.event_id, o.id')
+      || sql.includes('SELECT o.id, o.name, o.logo_path')
+    ) return [[]];
     if (sql.includes('FROM organization_documents d')) return [[]];
     if (sql.startsWith('SELECT COUNT(*) AS total FROM organization_members om')) return [[{ total: 0 }]];
     if (sql.includes('SELECT om.id AS membership_id')) return [[]];
@@ -1055,9 +1525,28 @@ test('event direct URLs deny other officers while members with event-view access
   const proNewDraft = await client.get('/organizations/7/events/new').set('Accept', 'text/html');
   assert.equal(proNewDraft.status, 200);
   const proEditDraft = await client.get('/organizations/7/events/21/edit').set('Accept', 'text/html');
-  assert.equal(proEditDraft.status, 302);
-  assert.equal(proEditDraft.headers.location, '/organizations/7/events/21');
-  assert.doesNotMatch(proEditDraft.text, /event-edit-form/);
+  assert.equal(proEditDraft.status, 200);
+  assert.match(proEditDraft.text, /data-open-on-load="true"/);
+  assert.match(proEditDraft.text, /data-event-edit-dialog/);
+  assignedPermissions = ['organization.event_view'];
+  const collaboratorWithoutEditPermission = await client
+    .get('/organizations/8/events/21/edit')
+    .set('Accept', 'text/html');
+  assert.equal(collaboratorWithoutEditPermission.status, 403);
+  assignedPermissions = [
+    'organization.event_view',
+    'organization.event_create',
+    'organization.event_edit',
+    'organization.event_delete',
+    'organization.event_submit',
+  ];
+  const collaboratorEdit = await client
+    .get('/organizations/8/events/21/edit')
+    .set('Accept', 'text/html');
+  assert.equal(collaboratorEdit.status, 200);
+  assert.match(collaboratorEdit.text, /data-open-on-load="true"/);
+  assert.match(collaboratorEdit.text, /Collaboration is managed by the primary organizing organization/);
+  assert.doesNotMatch(collaboratorEdit.text, /data-approved-document-select/);
   const proEventDetails = await client.get('/organizations/7/events/21').set('Accept', 'text/html');
   assert.equal(proEventDetails.status, 200);
   assert.match(proEventDetails.text, /data-open-event-edit-modal/);
@@ -1336,11 +1825,10 @@ test('direct event publication requests require active membership and explicit g
   t.mock.method(fs, 'access', async () => {});
   t.mock.method(fs, 'readFile', async () => Buffer.from('%PDF-1.7\nApproved document'));
   t.mock.method(pool, 'execute', async (sql, params = []) => {
-    if (sql.includes('SELECT * FROM organizations WHERE id')) {
+    if (sql.includes('FROM organizations WHERE id = ?')) {
       return [[{
         id: Number(params[0]),
         name: Number(params[0]) === 7 ? 'Council' : 'Other Council',
-        organization_code: Number(params[0]) === 7 ? 'CSC' : 'SSC',
         organization_status: 'active',
       }]];
     }

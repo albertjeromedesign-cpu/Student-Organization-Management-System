@@ -695,7 +695,7 @@ async function deleteOrganizationAcademicYear({ organizationId, academicYearId, 
 
 async function listDirectoryOrganizations() {
   const [rows] = await pool.execute(
-    `SELECT id, organization_code, name, logo_path, organization_status
+    `SELECT id, name, logo_path, organization_status
      FROM organizations ORDER BY name`
   );
   return rows;
@@ -707,7 +707,7 @@ async function getOrganizationYearAdminData(organizationId, academicYearId) {
   if (!orgId || !yearId) throw new DirectoryError('Organization or school year not found.', 404);
 
   const [[organizations], [years], [positions], [candidates]] = await Promise.all([
-    pool.execute('SELECT id, organization_code, name, logo_path FROM organizations WHERE id = ? LIMIT 1', [orgId]),
+    pool.execute('SELECT id, name, logo_path FROM organizations WHERE id = ? LIMIT 1', [orgId]),
     pool.execute(
       `SELECT y.id, COALESCE(oy.display_name, y.name) AS name, y.start_year, y.end_year, oy.is_active
        FROM organization_year_catalog oy

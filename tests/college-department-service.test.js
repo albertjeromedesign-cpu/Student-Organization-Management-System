@@ -7,20 +7,19 @@ const {
   backfillMissingCollegeDepartments,
 } = require('../services/college-department.service');
 
-test('department selection loads active College Councils and rejects inactive or nonexistent IDs', async () => {
-  const departmentCodes = ['CAS-CSC', 'CCS-SC', 'CEA-CSC', 'CHS-SC', 'CTDE-CSC', 'CTHBM-CSC'];
+test('department selection loads active self-linked department councils and rejects invalid IDs', async () => {
   const executor = {
-    execute: async (sql, params) => {
-      assert.match(sql, /organization_code IN/);
+    execute: async (sql) => {
+      assert.match(sql, /join_eligibility = 'department_only'/);
+      assert.match(sql, /join_department_id = id/);
       assert.match(sql, /organization_status = 'active'/);
-      assert.deepEqual(params, departmentCodes);
       return [[
-        { id: 3, organization_code: 'CAS-CSC' },
-        { id: 5, organization_code: 'CCS-SC' },
-        { id: 7, organization_code: 'CEA-CSC' },
-        { id: 9, organization_code: 'CHS-SC' },
-        { id: 11, organization_code: 'CTDE-CSC' },
-        { id: 13, organization_code: 'CTHBM-CSC' },
+        { id: 3, name: 'College of Arts and Sciences – College Student Council' },
+        { id: 5, name: 'College of Computer Studies – Student Council' },
+        { id: 7, name: 'College of Engineering and Architecture – College Student Council' },
+        { id: 9, name: 'College of Health Sciences – Student Council' },
+        { id: 11, name: 'College of Technological and Developmental Education – College Student Council' },
+        { id: 13, name: 'College of Tourism, Hospitality and Business Management – College Student Council' },
       ], []];
     },
   };
@@ -49,10 +48,10 @@ test('legacy backfill maps council affiliation, randomizes eligible accounts, an
   const connection = {
     beginTransaction: async () => {},
     execute: async (sql, params = []) => {
-      if (sql.includes('SELECT id, organization_code, name') && sql.includes('organization_code IN')) {
+      if (sql.includes('SELECT id, name') && sql.includes("join_department_id = id")) {
         return [[
-          { id: 5, organization_code: 'CAS-CSC', name: 'CAS Council' },
-          { id: 6, organization_code: 'CCS-SC', name: 'CCS Council' },
+          { id: 5, name: 'College of Arts and Sciences – College Student Council' },
+          { id: 6, name: 'College of Computer Studies – Student Council' },
         ], []];
       }
       if (sql.includes('SELECT id FROM users WHERE college_department_id IS NULL')) {
@@ -69,11 +68,8 @@ test('legacy backfill maps council affiliation, randomizes eligible accounts, an
         if (params[0] === 5) return [[{ name: 'organization_member' }, { name: 'student' }], []];
         if (params[0] === 6) return [[{ name: 'organization_member' }, { name: 'student' }], []];
       }
-      if (sql.includes('o.organization_code IN')) {
+      if (sql.includes('o.join_department_id = o.id') && sql.includes('SELECT 1')) {
         return params[0] === 5 ? [[{ 1: 1 }], []] : [[], []];
-      }
-      if (sql.includes("o.organization_code = 'SSC'")) {
-        return params[0] === 6 ? [[{ 1: 1 }], []] : [[], []];
       }
       if (sql.startsWith('UPDATE users SET college_department_id')) {
         updates.push({ id: params[1], departmentId: params[0] });

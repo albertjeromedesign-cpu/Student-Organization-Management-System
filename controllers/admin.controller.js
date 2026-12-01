@@ -9,6 +9,7 @@ const {
   findPermissionDependencyViolations,
 } = require('../config/permission-keys');
 const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
+const { userHasPermission } = require('../utils/permissions');
 const { removeProfilePhoto } = require('../utils/profile-photo');
 const { syncOrganizationMemberRole } = require('../services/system-role.service');
 const organizationAcademicYearService = require('../services/organization-academic-year.service');
@@ -18,10 +19,9 @@ const {
   createOrganizationMembership,
 } = require('../services/admin-organization-members.service');
 const {
-  COLLEGE_DEPARTMENT_COUNCIL_CODES,
   getCollegeDepartmentName,
   InvalidCollegeDepartmentError,
-  isCollegeDepartmentCouncilCode,
+  isCollegeDepartmentOrganization,
   listCollegeDepartments,
   validateCollegeDepartmentId,
 } = require('../services/college-department.service');
@@ -78,23 +78,6 @@ async function parseOrganizationForm(body) {
   };
 }
 
-async function generateOrganizationCode(name) {
-  const normalizedName = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
-  const base = normalizedName.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'ORG';
-
-  for (let suffixNumber = 1; suffixNumber <= 9999; suffixNumber += 1) {
-    const suffix = suffixNumber === 1 ? '' : `_${suffixNumber}`;
-    const code = `${base.slice(0, 50 - suffix.length)}${suffix}`;
-    const [existing] = await pool.execute(
-      'SELECT id FROM organizations WHERE organization_code = ? LIMIT 1',
-      [code]
-    );
-    if (!existing.length) return code;
-  }
-
-  throw new Error('Unable to generate a unique organization code.');
-}
-
 function setFlash(req, type, message) {
   req.session.flash = { type, message };
 }
@@ -139,7 +122,7 @@ async function fetchUserPermissionKeys(userId, executor = pool) {
 }
 
 function hasPermission(req, permissionKey) {
-  return (req.currentUser.permissions || []).includes(permissionKey);
+  return userHasPermission(req.currentUser, permissionKey);
 }
 
 async function hasOtherActivePermissionManagingAdministrator(executor, userId) {
@@ -196,7 +179,7 @@ async function getUserFull(userId) {
   );
 
   const [membershipRows] = await pool.execute(
-    `SELECT om.id AS membership_id, om.organization_id, o.organization_code, o.name AS organization_name, om.membership_role, om.position_title, om.membership_status, om.joined_at
+    `SELECT om.id AS membership_id, om.organization_id, o.name AS organization_name, om.membership_role, om.position_title, om.membership_status, om.joined_at
      FROM organization_members om
      INNER JOIN organizations o ON o.id = om.organization_id
      WHERE om.user_id = ? ORDER BY o.name`,
@@ -205,14 +188,14 @@ async function getUserFull(userId) {
 
   const currentPermissions = await fetchUserPermissionKeys(userId);
   const [departmentRows] = await pool.execute(
-    `SELECT name, organization_code FROM organizations WHERE id = ?`,
+    `SELECT name FROM organizations WHERE id = ?`,
     [user.college_department_id]
   );
 
   return {
     ...user,
     college_department_name: getCollegeDepartmentName({
-      organization_code: departmentRows[0]?.organization_code,
+      name: departmentRows[0]?.name,
     }),
     roles: roleRows,
     roleNames: roleRows.map((row) => row.name),
@@ -258,9 +241,9 @@ async function listUsers(req, res, next) {
       SELECT u.id, u.first_name, u.last_name, u.username, u.email, u.account_status, u.created_at,
              GROUP_CONCAT(DISTINCT r.name ORDER BY r.name SEPARATOR ', ') AS role_names,
              GROUP_CONCAT(DISTINCT CASE WHEN om.position_title IS NOT NULL
-               THEN CONCAT(o.organization_code, ': ', om.position_title) END
+               THEN CONCAT(o.name, ': ', om.position_title) END
                ORDER BY CASE WHEN om.position_title IS NOT NULL
-                 THEN CONCAT(o.organization_code, ': ', om.position_title) END SEPARATOR ' | ') AS position_titles
+                 THEN CONCAT(o.name, ': ', om.position_title) END SEPARATOR ' | ') AS position_titles
       FROM users u
       LEFT JOIN user_roles ur ON ur.user_id = u.id
       LEFT JOIN roles r ON r.id = ur.role_id
@@ -326,7 +309,7 @@ async function showUser(req, res, next) {
       return res.status(404).renderPage('pages/404', { pageTitle: 'User Not Found' });
     }
 
-    const [orgRows] = await pool.execute('SELECT id, organization_code, name FROM organizations ORDER BY name');
+    const [orgRows] = await pool.execute('SELECT id, name FROM organizations ORDER BY name');
     const collegeDepartmentRows = await listCollegeDepartments();
     const [councilAffiliations] = await pool.execute(
       `SELECT DISTINCT o.id
@@ -335,8 +318,9 @@ async function showUser(req, res, next) {
        WHERE om.user_id = ?
          AND om.membership_status = 'active'
          AND o.organization_status = 'active'
-         AND o.organization_code IN (${COLLEGE_DEPARTMENT_COUNCIL_CODES.map(() => '?').join(', ')})`,
-      [userId, ...COLLEGE_DEPARTMENT_COUNCIL_CODES]
+         AND o.join_eligibility = 'department_only'
+         AND o.join_department_id = o.id`,
+      [userId]
     );
     const roles = await getRoleList();
     const [permissionRows] = await pool.execute('SELECT permission_key FROM user_permissions WHERE user_id = ? ORDER BY permission_key', [userId]);
@@ -378,12 +362,12 @@ async function updateUserCollegeDepartment(req, res, next) {
     transactionStarted = true;
 
     const [departmentRows] = await connection.execute(
-      `SELECT id, organization_code FROM organizations
+      `SELECT id, join_eligibility, join_department_id FROM organizations
        WHERE id = ? AND organization_status = 'active'
        FOR UPDATE`,
       [collegeDepartmentId]
     );
-    if (!departmentRows.length || !isCollegeDepartmentCouncilCode(departmentRows[0].organization_code)) {
+    if (!departmentRows.length || !isCollegeDepartmentOrganization(departmentRows[0])) {
       await connection.rollback();
       transactionStarted = false;
       setFlash(req, 'error', 'The selected College Department does not exist or is inactive.');
@@ -1109,7 +1093,7 @@ async function removeUserMembership(req, res, next) {
 
 async function listOrganizations(req, res, next) {
   try {
-    const [rows] = await pool.execute('SELECT id, organization_code, name, organization_status FROM organizations ORDER BY name');
+    const [rows] = await pool.execute('SELECT id, name, organization_status FROM organizations ORDER BY name');
     res.renderPage('admin/organizations', {
       pageTitle: 'Organization Management',
       organizations: rows,
@@ -1142,20 +1126,18 @@ async function createOrganization(req, res, next) {
     }
 
     const { name, description, status, joinEligibility, joinDepartmentId } = parsed.values;
-    const code = await generateOrganizationCode(name);
-
     await pool.execute(
       `INSERT INTO organizations
-       (organization_code, name, description, organization_status, join_eligibility, join_department_id)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [code, name, description || '', status, joinEligibility, joinDepartmentId]
+       (name, description, organization_status, join_eligibility, join_department_id)
+       VALUES (?, ?, ?, ?, ?)`,
+      [name, description || '', status, joinEligibility, joinDepartmentId]
     );
 
     await logAuditEvent({
       actorUserId: req.currentUser.id,
       action: 'admin.organization.created',
       targetType: 'organization',
-      details: { code, name, status, joinEligibility, joinDepartmentId },
+      details: { name, status, joinEligibility, joinDepartmentId },
     });
 
     setFlash(req, 'success', 'Organization created.');
@@ -1216,7 +1198,7 @@ async function showOrganization(req, res, next) {
   try {
     const orgId = Number(req.params.orgId);
     const [orgRows] = await pool.execute(
-      `SELECT id, organization_code, name, description, logo_path, cover_path,
+      `SELECT id, name, description, logo_path, cover_path,
               join_eligibility, join_department_id, organization_status, created_at
        FROM organizations WHERE id = ? LIMIT 1`,
       [orgId]
@@ -1232,16 +1214,15 @@ async function showOrganization(req, res, next) {
       !collegeDepartments.some((department) => Number(department.id) === Number(organization.join_department_id))
     ) {
       const [savedDepartmentRows] = await pool.execute(
-        `SELECT id, organization_code, name, organization_status
+        `SELECT id, name, join_eligibility, join_department_id, organization_status
          FROM organizations
          WHERE id = ?
          LIMIT 1`,
         [organization.join_department_id]
       );
-      if (savedDepartmentRows.length && isCollegeDepartmentCouncilCode(savedDepartmentRows[0].organization_code)) {
+      if (savedDepartmentRows.length && isCollegeDepartmentOrganization(savedDepartmentRows[0])) {
         collegeDepartments.push({
           id: savedDepartmentRows[0].id,
-          organization_code: savedDepartmentRows[0].organization_code,
           name: getCollegeDepartmentName(savedDepartmentRows[0]),
           inactive: savedDepartmentRows[0].organization_status !== 'active',
         });
@@ -1434,46 +1415,140 @@ async function removeMembership(req, res, next) {
 
 async function deleteOrganization(req, res, next) {
   let orgId;
+  let connection;
+  let transactionStarted = false;
   try {
     orgId = Number(req.params.orgId);
-    const [orgRows] = await pool.execute('SELECT id, name FROM organizations WHERE id = ? LIMIT 1', [orgId]);
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    const [orgRows] = await connection.execute(
+      'SELECT id, name, join_department_id FROM organizations WHERE id = ? LIMIT 1 FOR UPDATE',
+      [orgId]
+    );
     if (!orgRows.length) {
+      await connection.rollback();
+      transactionStarted = false;
       setFlash(req, 'error', 'Organization not found.');
       return res.redirect('/admin/organizations');
     }
 
-    const [memberRows] = await pool.execute('SELECT id FROM organization_members WHERE organization_id = ? LIMIT 1', [orgId]);
+    const [memberRows] = await connection.execute(
+      'SELECT id FROM organization_members WHERE organization_id = ? LIMIT 1',
+      [orgId]
+    );
     if (memberRows.length) {
+      await connection.rollback();
+      transactionStarted = false;
       setFlash(req, 'error', 'Remove all organization memberships before deleting the organization.');
       return res.redirect(`/admin/organizations/${orgId}`);
     }
 
-    const [departmentUsers] = await pool.execute(
+    const [departmentUsers] = await connection.execute(
       'SELECT id FROM users WHERE college_department_id = ? LIMIT 1',
       [orgId]
     );
     if (departmentUsers.length) {
+      await connection.rollback();
+      transactionStarted = false;
       setFlash(req, 'error', 'Reassign users to another College Department before deleting this organization.');
       return res.redirect(`/admin/organizations/${orgId}`);
     }
 
-    await pool.execute('DELETE FROM organizations WHERE id = ?', [orgId]);
+    const [dependentOrganizations] = await connection.execute(
+      'SELECT id FROM organizations WHERE join_department_id = ? AND id <> ? LIMIT 1',
+      [orgId, orgId]
+    );
+    if (dependentOrganizations.length) {
+      await connection.rollback();
+      transactionStarted = false;
+      setFlash(req, 'error', 'Reassign organizations that use this College Department before deleting it.');
+      return res.redirect(`/admin/organizations/${orgId}`);
+    }
+
+    const [organizationFollows] = await connection.execute(
+      'SELECT user_id FROM organization_follows WHERE organization_id = ? LIMIT 1',
+      [orgId]
+    );
+    if (organizationFollows.length) {
+      await connection.rollback();
+      transactionStarted = false;
+      setFlash(req, 'error', 'Remove organization follows before deleting the organization.');
+      return res.redirect(`/admin/organizations/${orgId}`);
+    }
+
+    const [proposalDocuments] = await connection.execute(
+      'SELECT event_id FROM event_approved_proposal_documents WHERE organization_id = ? LIMIT 1',
+      [orgId]
+    );
+    if (proposalDocuments.length) {
+      await connection.rollback();
+      transactionStarted = false;
+      setFlash(req, 'error', 'Preserve or reassign approved proposal-document links before deleting the organization.');
+      return res.redirect(`/admin/organizations/${orgId}`);
+    }
+
+    if (Number(orgRows[0].join_department_id) === orgId) {
+      const [unlinkResult] = await connection.execute(
+        'UPDATE organizations SET join_department_id = NULL WHERE id = ? AND join_department_id = ?',
+        [orgId, orgId]
+      );
+      if (unlinkResult.affectedRows !== 1) {
+        throw new Error('Unable to remove the organization self-reference before deletion.');
+      }
+    }
+
+    const [deleteResult] = await connection.execute('DELETE FROM organizations WHERE id = ?', [orgId]);
+    if (deleteResult.affectedRows !== 1) {
+      throw new Error('Organization deletion did not remove the requested record.');
+    }
     await logAuditEvent({
       actorUserId: req.currentUser.id,
       action: 'admin.organization.deleted',
       targetType: 'organization',
       targetId: orgId,
       details: { organizationId: orgId, name: orgRows[0].name },
+      connection,
     });
 
+    await connection.commit();
+    transactionStarted = false;
     setFlash(req, 'success', 'Organization deleted successfully.');
     return res.redirect('/admin/organizations');
   } catch (err) {
+    if (transactionStarted && connection) {
+      try {
+        await connection.rollback();
+        transactionStarted = false;
+      } catch (rollbackError) {
+        console.error('[admin] Organization deletion failed and its transaction could not be rolled back.', {
+          organizationId: orgId,
+          code: err.code,
+          rollbackError: rollbackError.message,
+        });
+        return next(new AggregateError(
+          [err, rollbackError],
+          'Organization deletion failed and its transaction could not be rolled back.'
+        ));
+      }
+    }
     if (err.code === 'ER_ROW_IS_REFERENCED_2') {
-      setFlash(req, 'error', 'This organization is still referenced by user or historical records and cannot be deleted.');
+      const constraintMatch = typeof err.sqlMessage === 'string'
+        ? err.sqlMessage.match(/CONSTRAINT [`']([^`']+)[`']/i)
+        : null;
+      console.error('[admin] Organization deletion was blocked by a foreign-key constraint.', {
+        organizationId: orgId,
+        code: err.code,
+        sqlState: err.sqlState,
+        constraintName: err.constraint || constraintMatch?.[1] || null,
+      });
+      setFlash(req, 'error', 'Related organization records prevent deletion. Preserve or reassign them before trying again.');
       return res.redirect(orgId ? `/admin/organizations/${orgId}` : '/admin/organizations');
     }
     return next(err);
+  } finally {
+    if (connection) connection.release();
   }
 }
 

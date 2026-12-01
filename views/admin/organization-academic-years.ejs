@@ -17,7 +17,7 @@
         <select name="organizationId" required>
           <option value="">Choose an organization</option>
           <% organizations.forEach(function(organization) { %>
-            <option value="<%= organization.id %>" <%= String(selectedOrganizationId) === String(organization.id) ? 'selected' : '' %>><%= organization.name %> (<%= organization.organization_code %>)</option>
+            <option value="<%= organization.id %>" <%= String(selectedOrganizationId) === String(organization.id) ? 'selected' : '' %>><%= organization.name %></option>
           <% }) %>
         </select>
       </label>

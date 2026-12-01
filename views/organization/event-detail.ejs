@@ -1,7 +1,11 @@
 <div class="workspace-page workspace-page--with-nav">
+  <% const isPrimaryOrganization = Number(event.organization_id) === Number(organization.id); %>
+  <% const eventCollaborators = typeof collaborators !== 'undefined' && Array.isArray(collaborators)
+    ? collaborators
+    : (Array.isArray(event.collaborators) ? event.collaborators : []); %>
   <header class="workspace-page__heading">
     <div>
-      <p class="eyebrow"><%= organization.name %></p>
+      <p class="eyebrow"><%= event.event_organization_name || organization.name %></p>
       <h1><%= event.title || 'Untitled draft' %></h1>
     </div>
     <% if (event.status === 'published') { %>
@@ -20,13 +24,34 @@
       <img class="event-poster" src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= event.poster_path ? `Poster for ${event.title || 'Untitled draft'}` : 'Event poster placeholder' %>">
       <h2>Event details</h2>
       <dl class="workspace-details">
+        <dt>Organizing organizations</dt>
+        <dd>
+          <ul class="workspace-list event-organization-list">
+            <li>
+              <img class="event-organization-list__avatar event-collaboration-org__logo" src="<%= event.event_organization_logo_path || '/images/organization-logo-placeholder.svg' %>" alt="">
+              <div class="event-organization-list__content">
+                <strong class="event-organization-list__name"><%= event.event_organization_name || organization.name %></strong>
+                <span class="caption">Primary Organizer</span>
+              </div>
+            </li>
+            <% eventCollaborators.forEach(function(collaborator) { %>
+              <li>
+                <img class="event-organization-list__avatar event-collaboration-org__logo" src="<%= collaborator.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="">
+                <div class="event-organization-list__content">
+                  <strong class="event-organization-list__name"><%= collaborator.name %></strong>
+                  <span class="caption">Collaborator</span>
+                </div>
+              </li>
+            <% }) %>
+          </ul>
+        </dd>
         <dt>Description</dt><dd><%= event.description || 'Not provided' %></dd>
         <dt>Venue</dt><dd><%= event.location || 'Not set' %></dd>
         <dt>Category</dt><dd><%= event.category %></dd>
         <dt>Approved Event Document</dt>
         <dd>
           <% if (event.approved_proposal_document_id) { %>
-            <% if (canViewDocuments) { %><a class="text-link" href="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id %>/download"><%= event.approved_proposal_document_name %></a><% } else { %><%= event.approved_proposal_document_name %><% } %>
+            <% if (canViewDocuments && isPrimaryOrganization) { %><a class="text-link" href="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id %>/download"><%= event.approved_proposal_document_name %></a><% } else { %><%= event.approved_proposal_document_name %><% } %>
           <% } else { %><em>No Approved Event Document is attached.</em><% } %>
         </dd>
         <dt>Schedule</dt><dd><%= event.start_at ? event.start_at.toLocaleString() : 'Not scheduled' %> – <%= event.end_at ? event.end_at.toLocaleString() : 'Not set' %></dd>
@@ -42,10 +67,10 @@
             data-event-values="<%= JSON.stringify(eventFormValues || {}) %>"
             data-event-status="<%= event.status %>"
             data-document-name="<%= event.approved_proposal_document_name || '' %>"
-            data-document-url="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id || '' %>"
+            data-document-url="<%= isCollaboratorEditor ? '' : `/organizations/${event.organization_id}/documents/${event.approved_proposal_document_id || ''}/download` %>"
             data-poster-path="<%= event.poster_path || '' %>">Edit Event</button>
         <% } %>
-        <% if (canSubmitEvent && event.status === 'draft' && event.approved_proposal_document_id) { %>
+        <% if (isPrimaryOrganization && canSubmitEvent && event.status === 'draft' && event.approved_proposal_document_id) { %>
             <form action="/organizations/<%= organization.id %>/events/<%= event.id %>/submit" method="POST">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <button class="button button--primary" type="submit"
@@ -55,8 +80,8 @@
                 data-confirm-label="Publish event">Publish event</button>
             </form>
         <% } %>
-        <% if (canDeleteEvent && ['draft', 'cancelled'].includes(event.status)) { %><%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: null }) %><% } %>
-        <% if (canCancelEvent && event.status === 'published') { %><form action="/organizations/<%= organization.id %>/events/<%= event.id %>/cancel" method="POST" data-confirm-context="Cancel event" data-confirm-title="Cancel this event?" data-confirm-message="Cancel “<%= event.title || 'Untitled event' %>”? Registered students will be notified." data-confirm-label="Cancel event" data-confirm-variant="danger"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary" type="submit">Cancel event</button></form><% } %>
+        <% if (isPrimaryOrganization && canDeleteEvent && ['draft', 'cancelled'].includes(event.status)) { %><%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: null }) %><% } %>
+        <% if (isPrimaryOrganization && canCancelEvent && event.status === 'published') { %><form action="/organizations/<%= organization.id %>/events/<%= event.id %>/cancel" method="POST" data-confirm-context="Cancel event" data-confirm-title="Cancel this event?" data-confirm-message="Cancel “<%= event.title || 'Untitled event' %>”? Registered students will be notified." data-confirm-label="Cancel event" data-confirm-variant="danger"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary" type="submit">Cancel event</button></form><% } %>
       </div>
       <% if (event.status === 'draft' && !event.approved_proposal_document_id) { %>
         <p class="workspace-note">An Approved Event Document must be attached before this event can be published.</p>

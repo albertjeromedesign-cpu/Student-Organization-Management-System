@@ -29,7 +29,6 @@ function mockOrganizationAuthorization(t, membershipRole, positionTitle) {
     if (sql.includes('SELECT * FROM organizations WHERE id = ? LIMIT 1')) {
       return [[{
         id: 17,
-        organization_code: 'ORG-17',
         name: 'Organization 17',
         organization_status: 'active',
       }]];
@@ -74,7 +73,6 @@ function createStatusConnection(t, {
         return [[{
           id: params[0],
           name: `Organization ${params[0]}`,
-          organization_code: `ORG-${params[0]}`,
           join_eligibility: 'all_students',
           join_department_id: null,
           organization_status: organizationStatus,
@@ -230,7 +228,6 @@ test('students cannot submit applications while an organization is closed', asyn
       return [[{
         id: params[0],
         name: 'Closed Organization',
-        organization_code: 'CLOSED',
         join_eligibility: 'all_students',
         join_department_id: null,
         organization_status: 'active',

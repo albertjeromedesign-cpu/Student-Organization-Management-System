@@ -1,7 +1,23 @@
 <div class="workspace-page workspace-page--with-nav">
   <% const isDraftsPage = locals.eventPage === 'drafts'; %>
+  <% const eventCurrentPage = Number.isSafeInteger(Number(locals.page)) && Number(locals.page) > 0 ? Number(locals.page) : 1; %>
+  <% const eventTotalPages = Number.isSafeInteger(Number(locals.totalPages)) && Number(locals.totalPages) > 0 ? Number(locals.totalPages) : 0; %>
   <% const organizationEvents = (locals.events || []).filter(function(event) { return !isDraftsPage || event.status === 'draft'; }); %>
   <% const organizationDrafts = organizationEvents.filter(function(event) { return event.status === 'draft'; }); %>
+  <% const eventFilters = locals.eventFilters || { search: '', orgId: '', availability: '', category: '', sort: 'recent' }; %>
+  <% const eventFilterOrganizations = Array.isArray(locals.eventFilterOrganizations) ? locals.eventFilterOrganizations : []; %>
+  <% const eventFilterCategories = Array.isArray(locals.eventFilterCategories) ? locals.eventFilterCategories : []; %>
+  <% const hasActiveEventFilters = Boolean(eventFilters.search || eventFilters.orgId || eventFilters.availability || eventFilters.category); %>
+  <% const eventPageUrl = function(pageNumber) {
+    const params = new URLSearchParams();
+    if (eventFilters.search) params.set('search', eventFilters.search);
+    if (eventFilters.orgId) params.set('orgId', eventFilters.orgId);
+    if (eventFilters.availability) params.set('availability', eventFilters.availability);
+    if (eventFilters.category) params.set('category', eventFilters.category);
+    if (eventFilters.sort && eventFilters.sort !== 'recent') params.set('sort', eventFilters.sort);
+    params.set('page', String(pageNumber));
+    return '/organizations/' + organization.id + '/events?' + params.toString();
+  }; %>
   <% const canManageRegistrations = locals.canManageRegistrations || false; %>
   <header class="workspace-page__heading">
     <div><p class="eyebrow"><%= organization.name %></p><h1><%= isDraftsPage ? 'Drafts' : 'All Events' %></h1><p><%= isDraftsPage ? 'Continue editing or publish your saved event drafts.' : 'View and manage all event records for this organization.' %></p></div>
@@ -23,8 +39,8 @@
           </div>
           <div class="workspace-actions list-action-row__actions">
             <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>">Details</a>
-            <% if (canEditEvent) { %><button class="button button--secondary button--small" type="button" data-open-event-edit-modal data-update-url="/organizations/<%= organization.id %>/events/<%= event.id %>/update" data-event-values="<%= JSON.stringify(event.formValues || {}) %>" data-event-status="<%= event.status %>" data-document-name="<%= event.approved_proposal_document_name || '' %>" data-document-url="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id || '' %>" data-poster-path="<%= event.poster_path || '' %>">Edit Event</button><% } %>
-            <% if (canSubmitEvent && event.approved_proposal_document_id) { %>
+            <% if (canEditEvent && Number(event.organization_id) !== Number(organization.id)) { %><a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/edit">Edit Event</a><% } else if (canEditEvent) { %><button class="button button--secondary button--small" type="button" data-open-event-edit-modal data-update-url="/organizations/<%= organization.id %>/events/<%= event.id %>/update" data-event-values="<%= JSON.stringify(event.formValues || {}) %>" data-event-status="<%= event.status %>" data-document-name="<%= event.approved_proposal_document_name || '' %>" data-document-url="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id || '' %>" data-poster-path="<%= event.poster_path || '' %>">Edit Event</button><% } %>
+            <% if (Number(event.organization_id) === Number(organization.id) && canSubmitEvent && event.approved_proposal_document_id) { %>
               <form action="/organizations/<%= organization.id %>/events/<%= event.id %>/submit" method="POST">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                 <button class="button button--primary button--small" type="submit"
@@ -34,11 +50,42 @@
                   data-confirm-label="Publish event">Publish event</button>
               </form>
             <% } %>
-            <% if (canDeleteEvent) { %><%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: 'drafts' }) %><% } %>
+            <% if (Number(event.organization_id) === Number(organization.id) && canDeleteEvent) { %><%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: 'drafts' }) %><% } %>
           </div>
         </article>
       <% }) %>
     </section>
+  <% } %>
+  <% if (!isDraftsPage) { %>
+    <form class="workspace-filter system-search-form organization-events-search" method="GET" action="/organizations/<%= organization.id %>/events" role="search" data-organization-events-search>
+      <%- include('../partials/live-search-controls', {
+        searchId: 'organization-event-search',
+        searchName: 'search',
+        searchLabel: 'Search events',
+        searchPlaceholder: 'Search events...',
+        searchValue: eventFilters.search,
+        searchFilters: [
+          { id: 'organization-event-organization-filter', name: 'orgId', label: 'Organization', value: eventFilters.orgId, options: [{ value: '', label: 'All Organizations' }, ...eventFilterOrganizations.map(function(item) { return { value: item.id, label: item.name }; })] },
+          { id: 'organization-event-availability-filter', name: 'availability', label: 'Availability', value: eventFilters.availability, options: [{ value: '', label: 'Any time' }, { value: 'upcoming', label: 'Upcoming' }, { value: 'open', label: 'Registration open' }, { value: 'past', label: 'Past' }] },
+          { id: 'organization-event-category-filter', name: 'category', label: 'Category', value: eventFilters.category, options: [{ value: '', label: 'All categories' }, ...eventFilterCategories.map(function(category) { return { value: category, label: category }; })] },
+        ],
+        sortControl: {
+          id: 'organization-event-sort',
+          name: 'sort',
+          label: 'Sort by',
+          value: eventFilters.sort,
+          resetValue: 'recent',
+          options: [
+            { value: 'recent', label: 'Recently Updated' },
+            { value: 'published', label: 'Recently Published' },
+            { value: 'soonest', label: 'Soonest' },
+            { value: 'title_asc', label: 'Event Title (A–Z)' },
+            { value: 'title_desc', label: 'Event Title (Z–A)' },
+          ],
+        },
+      }) %>
+    </form>
+    <section id="organization-events-results" aria-live="polite">
   <% } %>
   <% if (!isDraftsPage && organizationEvents.length) { %>
     <section class="workspace-grid workspace-grid--single">
@@ -80,19 +127,21 @@
           </div>
           <div class="organization-event-card__actions">
             <a class="button button--secondary button--small organization-event-card__action" href="/organizations/<%= organization.id %>/events/<%= event.id %>">Details</a>
-            <% if (canEditEvent && ['draft', 'published'].includes(event.status)) { %>
+            <% if (canEditEvent && ['draft', 'published'].includes(event.status) && Number(event.organization_id) !== Number(organization.id)) { %>
+              <a class="button button--secondary button--small organization-event-card__action" href="/organizations/<%= organization.id %>/events/<%= event.id %>/edit">Edit Event</a>
+            <% } else if (canEditEvent && ['draft', 'published'].includes(event.status)) { %>
               <button class="button button--secondary button--small organization-event-card__action" type="button" data-open-event-edit-modal data-update-url="/organizations/<%= organization.id %>/events/<%= event.id %>/update" data-event-values="<%= JSON.stringify(event.formValues || {}) %>" data-event-status="<%= event.status %>" data-document-name="<%= event.approved_proposal_document_name || '' %>" data-document-url="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id || '' %>" data-poster-path="<%= event.poster_path || '' %>">Edit Event</button>
             <% } %>
-            <% if (canManageRegistrations) { %>
+            <% if (Number(event.organization_id) === Number(organization.id) && canManageRegistrations) { %>
               <a class="button button--secondary button--small organization-event-card__action" href="/organizations/<%= organization.id %>/events/<%= event.id %>/registrations">Manage Registrations</a>
             <% } %>
-            <% if (canCancelEvent && event.status === 'published') { %>
+            <% if (Number(event.organization_id) === Number(organization.id) && canCancelEvent && event.status === 'published') { %>
               <form class="organization-event-card__action-form" action="/organizations/<%= organization.id %>/events/<%= event.id %>/cancel" method="POST" data-confirm-context="Cancel event" data-confirm-title="Cancel this event?" data-confirm-message="Cancel “<%= event.title || 'Untitled event' %>”? Registered students will be notified." data-confirm-label="Cancel event" data-confirm-variant="danger">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                 <button class="button button--secondary button--small organization-event-card__action" type="submit">Cancel Event</button>
               </form>
             <% } %>
-            <% if (canSubmitEvent && event.status === 'draft' && event.approved_proposal_document_id) { %>
+            <% if (Number(event.organization_id) === Number(organization.id) && canSubmitEvent && event.status === 'draft' && event.approved_proposal_document_id) { %>
               <form class="organization-event-card__action-form" action="/organizations/<%= organization.id %>/events/<%= event.id %>/submit" method="POST">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                 <button class="button button--primary button--small organization-event-card__action" type="submit"
@@ -102,7 +151,7 @@
                   data-confirm-label="Publish event">Publish event</button>
               </form>
             <% } %>
-            <% if (canDeleteEvent && ['draft', 'cancelled'].includes(event.status)) { %>
+            <% if (Number(event.organization_id) === Number(organization.id) && canDeleteEvent && ['draft', 'cancelled'].includes(event.status)) { %>
               <div class="organization-event-card__action-form">
                 <%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: null }) %>
               </div>
@@ -111,9 +160,21 @@
         </article>
       <% }) %>
     </section>
+    <% if (eventTotalPages > 0) { %>
+      <nav class="workspace-pagination organization-events-pagination" aria-label="Event pages">
+        <% if (eventCurrentPage > 1) { %><a class="button button--secondary button--small" href="<%= eventPageUrl(eventCurrentPage - 1) %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } else { %><button class="button button--secondary button--small" type="button" disabled><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</button><% } %>
+        <span>Page <%= eventCurrentPage %> of <%= eventTotalPages %></span>
+        <% if (eventCurrentPage < eventTotalPages) { %><a class="button button--secondary button--small" href="<%= eventPageUrl(eventCurrentPage + 1) %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } else { %><button class="button button--secondary button--small" type="button" disabled>Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></button><% } %>
+      </nav>
+    <% } %>
   <% } else if (!isDraftsPage && !organizationEvents.length) { %>
-    <section class="bento-card workspace-empty"><h2>No events available yet</h2><p>Create an event and attach its required Approved Document from this organization's Organization Documents to publish it.</p><% if (canCreateEvent) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/events/new">Create event</a><% } %></section>
+    <section class="bento-card workspace-empty">
+      <h2><%= hasActiveEventFilters ? 'No events match your search or filters' : 'No events available yet' %></h2>
+      <p><%= hasActiveEventFilters ? 'Adjust your search or reset the filters to see events.' : "Create an event and attach its required Approved Document from this organization's Organization Documents to publish it." %></p>
+      <% if (canCreateEvent) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/events/new">Create event</a><% } %>
+    </section>
   <% } %>
+  <% if (!isDraftsPage) { %></section><% } %>
   <% if (isDraftsPage && !organizationDrafts.length) { %>
     <section class="bento-card workspace-empty"><h2>No saved drafts</h2><p>Events saved as drafts will appear here.</p><% if (canCreateEvent) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/events/new">Create event</a><% } %></section>
   <% } %>

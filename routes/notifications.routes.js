@@ -7,6 +7,7 @@ const router = express.Router();
 router.use(requireAuth);
 router.use(restrictSystemAdmin);
 router.get('/', controller.listNotifications);
+router.get('/load-more', controller.loadMoreNotifications);
 router.get('/unread-count', controller.getUnreadCount);
 router.get('/recent', controller.getRecentNotifications);
 router.post('/read-all', controller.processMarkAllAsRead);

@@ -1,0 +1,10 @@
+<article class="bento-card workspace-panel list-action-row<% if (!notification.read_at) { %> bento-card--muted<% } %>" data-notification-id="<%= notification.id %>">
+  <div class="list-action-row__content">
+    <div class="workspace-panel__heading"><div><h2><%= notification.title %></h2><span class="caption"><%= notification.type.replace(/_/g, ' ') %> · <time datetime="<%= new Date(notification.created_at).toISOString() %>"><%= new Date(notification.created_at).toLocaleString() %></time></span></div><% if (!notification.read_at) { %><span class="pill">Unread</span><% } else { %><span class="pill">Read</span><% } %></div>
+    <p><%= notification.message %></p>
+  </div>
+  <div class="workspace-actions list-action-row__actions">
+    <form action="/notifications/<%= notification.id %>/open" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary" type="submit">Open notification</button></form>
+    <% if (!notification.read_at) { %><form action="/notifications/<%= notification.id %>/read" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary" type="submit">Mark as read</button></form><% } %>
+  </div>
+</article>

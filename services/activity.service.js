@@ -1,38 +1,44 @@
 const { pool } = require('../config/database');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
 
-function attachEventCollaborators(events) {
+const ACTIVITY_PAGE_SIZE = 6;
+
+async function attachEventCollaborators(events) {
   if (!events.length) return events;
-  const uniqueEvents = [];
-  const eventById = new Map();
-  for (const event of events) {
-    let normalized = eventById.get(event.id);
-    if (!normalized) {
-      normalized = event;
-      eventById.set(event.id, normalized);
-      uniqueEvents.push(normalized);
-    }
-    normalized.primaryOrganization = {
+  const eventIds = [...new Set(events.map((event) => Number(event.id)))];
+  const placeholders = eventIds.map(() => '?').join(', ');
+  const [rows] = await pool.execute(
+    `SELECT ec.event_id, o.id, o.name, o.logo_path
+     FROM event_collaborators ec
+     INNER JOIN organizations o ON o.id = ec.organization_id
+     WHERE ec.event_id IN (${placeholders})
+     ORDER BY ec.event_id ASC, ec.created_at ASC, ec.id ASC`,
+    eventIds
+  );
+  const collaboratorsByEventId = new Map();
+  for (const row of rows) {
+    const eventId = Number(row.event_id);
+    if (!collaboratorsByEventId.has(eventId)) collaboratorsByEventId.set(eventId, []);
+    collaboratorsByEventId.get(eventId).push({
+      id: row.id,
+      name: row.name,
+      logo_path: row.logo_path || null,
+    });
+  }
+  return events.map((event) => {
+    const primaryOrganization = {
       id: event.organization_id,
       name: event.organization_name,
-      organization_code: event.organization_code,
       logo_path: event.organization_logo_path || null,
     };
-    if (!Array.isArray(normalized.collaborators)) normalized.collaborators = [];
-    if (event.collaborator_id) {
-      const exists = normalized.collaborators.some((item) => item.id === event.collaborator_id);
-      if (!exists) {
-        normalized.collaborators.push({
-          id: event.collaborator_id,
-          name: event.collaborator_name,
-          organization_code: event.collaborator_code,
-          logo_path: event.collaborator_logo_path || null,
-        });
-      }
-    }
-    normalized.participatingOrganizations = [normalized.primaryOrganization, ...normalized.collaborators];
-  }
-  return uniqueEvents;
+    const collaborators = collaboratorsByEventId.get(Number(event.id)) || [];
+    return {
+      ...event,
+      primaryOrganization,
+      collaborators,
+      participatingOrganizations: [primaryOrganization, ...collaborators],
+    };
+  });
 }
 
 /**
@@ -117,12 +123,13 @@ async function getPublishedActivities({
   availability = '',
   sort = 'soonest',
   page = 1,
-  limit = 9,
   currentUserId = null,
 } = {}) {
-  const safePage = Math.max(1, parseInt(page, 10) || 1);
-  const safeLimit = Math.min(30, Math.max(1, parseInt(limit, 10) || 9));
-  const offset = (safePage - 1) * safeLimit;
+  const pageValue = typeof page === 'number' ? String(page) : page;
+  const parsedPage = typeof pageValue === 'string' && /^[1-9]\d*$/.test(pageValue)
+    ? Number(pageValue)
+    : 1;
+  const requestedPage = Number.isSafeInteger(parsedPage) ? parsedPage : 1;
 
   const conditions = [
     "e.status = 'published'",
@@ -140,8 +147,14 @@ async function getPublishedActivities({
 
   // Organization filter
   if (orgId && Number.isInteger(parseInt(orgId, 10))) {
-    conditions.push('e.organization_id = ?');
-    params.push(parseInt(orgId, 10));
+    conditions.push(`(
+      e.organization_id = ?
+      OR EXISTS (
+        SELECT 1 FROM event_collaborators ec
+        WHERE ec.event_id = e.id AND ec.organization_id = ?
+      )
+    )`);
+    params.push(parseInt(orgId, 10), parseInt(orgId, 10));
   }
 
   // Category filter
@@ -170,14 +183,24 @@ async function getPublishedActivities({
     WHERE ${whereClause}
   `;
   const [countRows] = await pool.execute(countSql, params);
-  const totalCount = countRows[0].total;
+  const totalCount = Number(countRows[0]?.total || 0);
+  const totalPages = Math.ceil(totalCount / ACTIVITY_PAGE_SIZE);
+  const safePage = totalPages > 0 ? Math.min(requestedPage, totalPages) : 1;
+  const offset = (safePage - 1) * ACTIVITY_PAGE_SIZE;
+  const rangeStart = totalCount > 0 ? offset + 1 : 0;
+  const rangeEnd = Math.min(offset + ACTIVITY_PAGE_SIZE, totalCount);
 
-  // Sorting
+  const requestedSort = sort === 'title' ? 'title_asc' : sort;
+  const normalizedSort = ['soonest', 'latest', 'title_asc', 'title_desc'].includes(requestedSort)
+    ? requestedSort
+    : 'soonest';
   let orderBy = 'e.start_at ASC';
-  if (sort === 'latest') {
+  if (normalizedSort === 'latest') {
     orderBy = 'e.published_at DESC, e.id DESC';
-  } else if (sort === 'title') {
-    orderBy = 'e.title ASC';
+  } else if (normalizedSort === 'title_asc') {
+    orderBy = 'e.title ASC, e.id ASC';
+  } else if (normalizedSort === 'title_desc') {
+    orderBy = 'e.title DESC, e.id DESC';
   }
 
   // Query events with org details and counts
@@ -198,28 +221,21 @@ async function getPublishedActivities({
       e.poster_path, e.location, e.category, e.start_at, e.end_at, e.registration_opens_at,
       e.registration_closes_at, e.capacity, e.waitlist_enabled, e.registration_required,
       e.status, e.published_at,
-      o.name AS organization_name, o.organization_code, o.logo_path AS organization_logo_path,
-      collaborator.id AS collaborator_id,
-      collaborator.name AS collaborator_name,
-      collaborator.organization_code AS collaborator_code,
-      collaborator.logo_path AS collaborator_logo_path,
+      o.name AS organization_name, o.logo_path AS organization_logo_path,
       (SELECT COUNT(*) FROM event_registrations er WHERE er.event_id = e.id AND er.status = 'registered') AS registered_count,
       ${userSelect}
     FROM events e
     INNER JOIN organizations o ON o.id = e.organization_id
-    LEFT JOIN event_collaborators ec ON ec.event_id = e.id
-    LEFT JOIN organizations collaborator ON collaborator.id = ec.organization_id
-      AND collaborator.organization_status = 'active'
     WHERE ${whereClause}
     ORDER BY ${orderBy}
     LIMIT ? OFFSET ?
   `;
 
-  queryParams.push(safeLimit, offset);
+  queryParams.push(ACTIVITY_PAGE_SIZE, offset);
   const [rows] = await pool.execute(dataSql, queryParams);
 
   // Compute availability badge for each event
-  const collaboratorRows = attachEventCollaborators(rows);
+  const collaboratorRows = await attachEventCollaborators(rows);
   const events = collaboratorRows.map((event) => ({
     ...event,
     availability: computeEventAvailability(event),
@@ -234,23 +250,23 @@ async function getPublishedActivities({
   );
   const categories = catRows.map((c) => c.category);
 
-  // Fetch active organizations with published events for filter dropdown
+  // Keep the organization filter available even when an organization has no published events.
   const [orgOptions] = await pool.execute(
-    `SELECT DISTINCT o.id, o.name, o.organization_code
+    `SELECT o.id, o.name
      FROM organizations o
-     INNER JOIN events e ON e.organization_id = o.id
-     WHERE e.status = 'published' AND e.deleted_at IS NULL
-       AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
-     ORDER BY o.name ASC`
+     ORDER BY o.name ASC, o.id ASC`
   );
 
   return {
     events,
     totalCount,
     page: safePage,
-    totalPages: Math.ceil(totalCount / safeLimit) || 1,
+    totalPages,
+    rangeStart,
+    rangeEnd,
     categories,
     organizations: orgOptions,
+    sort: normalizedSort,
   };
 }
 
@@ -296,19 +312,12 @@ async function getActivityById(eventId, { currentUserId = null } = {}) {
       e.poster_path, e.location, e.category, e.start_at, e.end_at, e.registration_opens_at,
       e.registration_closes_at, e.capacity, e.waitlist_enabled, e.registration_required,
       e.status, e.published_at,
-      o.name AS organization_name, o.organization_code, o.logo_path AS organization_logo_path, o.description AS organization_description,
-      collaborator.id AS collaborator_id,
-      collaborator.name AS collaborator_name,
-      collaborator.organization_code AS collaborator_code,
-      collaborator.logo_path AS collaborator_logo_path,
+      o.name AS organization_name, o.logo_path AS organization_logo_path, o.description AS organization_description,
       (SELECT COUNT(*) FROM event_registrations er WHERE er.event_id = e.id AND er.status = 'registered') AS registered_count,
       (SELECT COUNT(*) FROM event_registrations er WHERE er.event_id = e.id AND er.status = 'waitlisted') AS waitlisted_count,
       ${userSelect}
     FROM events e
     INNER JOIN organizations o ON o.id = e.organization_id
-    LEFT JOIN event_collaborators ec ON ec.event_id = e.id
-    LEFT JOIN organizations collaborator ON collaborator.id = ec.organization_id
-      AND collaborator.organization_status = 'active'
     WHERE e.id = ? AND ${visibilityCondition} AND e.deleted_at IS NULL
     LIMIT 1
   `;
@@ -317,7 +326,7 @@ async function getActivityById(eventId, { currentUserId = null } = {}) {
   if (rows.length === 0) return null;
 
   const event = rows[0];
-  const [collaborativeEvent] = attachEventCollaborators([event]);
+  const [collaborativeEvent] = await attachEventCollaborators([event]);
   collaborativeEvent.availability = computeEventAvailability(collaborativeEvent);
   return collaborativeEvent;
 }
@@ -331,8 +340,8 @@ async function getUpcomingRegisteredActivities(userId, { limit = 5 } = {}) {
 
   const sql = `
     SELECT
-      e.id, e.title, e.slug, e.poster_path, e.location, e.category, e.start_at, e.end_at,
-      o.name AS organization_name, o.organization_code,
+      e.id, e.organization_id, e.title, e.slug, e.poster_path, e.location, e.category, e.start_at, e.end_at,
+      o.name AS organization_name, o.logo_path AS organization_logo_path,
       er.status AS registration_status, er.waitlist_position, er.registered_at
     FROM event_registrations er
     INNER JOIN events e ON e.id = er.event_id
@@ -348,8 +357,7 @@ async function getUpcomingRegisteredActivities(userId, { limit = 5 } = {}) {
   `;
 
   const [rows] = await pool.execute(sql, [userId, safeLimit]);
-  await attachEventCollaborators(rows);
-  return rows;
+  return attachEventCollaborators(rows);
 }
 
 async function getUpcomingRegisteredActivityCount(userId) {
@@ -382,22 +390,15 @@ async function getFeaturedUpcomingActivities({ limit = 3, currentUserId = null }
 
   const sql = `
     SELECT
-      e.id, e.title, e.slug, e.poster_path,
+      e.id, e.organization_id, e.title, e.slug, e.poster_path,
       COALESCE(NULLIF(e.description, ''), e.summary) AS description,
       e.location, e.category, e.start_at, e.end_at,
       e.capacity, e.waitlist_enabled, e.registration_required,
-      o.name AS organization_name, o.organization_code, o.logo_path AS organization_logo_path,
-      collaborator.id AS collaborator_id,
-      collaborator.name AS collaborator_name,
-      collaborator.organization_code AS collaborator_code,
-      collaborator.logo_path AS collaborator_logo_path,
+      o.name AS organization_name, o.logo_path AS organization_logo_path,
       (SELECT COUNT(*) FROM event_registrations er WHERE er.event_id = e.id AND er.status = 'registered') AS registered_count,
       ${userSelect}
     FROM events e
     INNER JOIN organizations o ON o.id = e.organization_id
-    LEFT JOIN event_collaborators ec ON ec.event_id = e.id
-    LEFT JOIN organizations collaborator ON collaborator.id = ec.organization_id
-      AND collaborator.organization_status = 'active'
     WHERE e.status = 'published' AND e.deleted_at IS NULL
       AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
       AND e.end_at >= CURRENT_TIMESTAMP
@@ -407,7 +408,7 @@ async function getFeaturedUpcomingActivities({ limit = 3, currentUserId = null }
 
   params.push(safeLimit);
   const [rows] = await pool.execute(sql, params);
-  const collaborativeRows = attachEventCollaborators(rows);
+  const collaborativeRows = await attachEventCollaborators(rows);
   return collaborativeRows.map((e) => ({
     ...e,
     availability: computeEventAvailability(e),

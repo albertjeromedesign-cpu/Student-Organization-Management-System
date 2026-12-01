@@ -65,7 +65,6 @@ CREATE TABLE IF NOT EXISTS `user_roles` (
 -- 5. Organizations table
 CREATE TABLE IF NOT EXISTS `organizations` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `organization_code` VARCHAR(50) NOT NULL UNIQUE,
   `name` VARCHAR(255) NOT NULL,
   `description` TEXT NULL,
   `contact_email` VARCHAR(254) NULL,
@@ -540,3 +539,6 @@ VALUES ('052_organization_join_eligibility');
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('053_remove_organization_type');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('054_remove_organization_code');

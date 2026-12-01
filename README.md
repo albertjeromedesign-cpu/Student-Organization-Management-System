@@ -146,6 +146,8 @@ Existing databases, whether they have applied some or all of migrations 042–04
 
 Existing databases upgraded through migration 052 should be backed up and then upgraded by applying `database/migrations/053_remove_organization_type.sql` before deploying the updated application. This migration removes the organization type index and column without deleting organization rows or changing their saved join-eligibility settings. Fresh installs use the schemas above, which omit the retired field.
 
+Existing databases should be backed up before applying `database/migrations/054_remove_organization_code.sql`. It removes the organization-code column and strips a trailing ` (code)` from an organization name only when it exactly matches that row's stored code. Organization records, IDs, memberships, and related data are preserved. Fresh installs already omit the column and mark the migration as applied. Do not rerun the historical code-based migration `035_organization_position_templates.sql`.
+
 ### 5. Seed Initial Data (Roles & Development Accounts)
 
 Seed the three system roles, organization records, and the optional bootstrap administrator:
@@ -171,7 +173,7 @@ All 70 accounts use the shared development password `OrbitDemo#2026!`. Passwords
 
 #### SSC Position Demo Accounts
 
-All ten accounts belong to the existing **Supreme Student Council** organization (`SSC`).
+All ten accounts belong to the existing **Supreme Student Council** organization.
 
 | Position                            | Sign-in email                         |
 | ----------------------------------- | ------------------------------------- |
@@ -188,16 +190,7 @@ All ten accounts belong to the existing **Supreme Student Council** organization
 
 #### College Council Position Demo Accounts
 
-The email prefix identifies the council. Each address is `<prefix>.<position>@my.cspc.edu.ph`.
-
-| Council | Email prefix |
-| ------- | ------------ |
-| CAS-CSC | `cas.csc` |
-| CCS-SC | `ccs.sc` |
-| CEA-CSC | `cea.csc` |
-| CTDE-CSC | `ctde.csc` |
-| CTHBM-CSC | `cthbm.csc` |
-| CHS-SC | `chs.sc` |
+College council account email aliases are generated from each organization name, followed by the position title.
 
 Each council has these ten positions (the position text is also the email suffix, with spaces changed to periods):
 
@@ -211,12 +204,12 @@ The password values below are plaintext initial demo credentials for sign-in; th
 
 | Role                    | Assigned organization                      | Username            | Initial demo password (plaintext) |
 | ----------------------- | ------------------------------------------ | ------------------- | --------------------------------- |
-| College Council Adviser | CAS-CSC                                    | `cas_csc_adviser`   | `Orbit!s-UkTIJcc34Is9tMUlD47`     |
-| College Council Adviser | CCS-SC                                     | `ccs_sc_adviser`    | `Orbit!da7akh99iiJLzp8o4KPF7`     |
-| College Council Adviser | CEA-CSC                                    | `cea_csc_adviser`   | `Orbit!2aSji0tfu3Cty81PYkDX7`     |
-| College Council Adviser | CTDE-CSC                                   | `ctde_csc_adviser`  | `Orbit!M35WnOO5wXfMviCQmMbG7`     |
-| College Council Adviser | CTHBM-CSC                                  | `cthbm_csc_adviser` | `Orbit!HnTnYldtzDqDgsqmD-NS7`     |
-| College Council Adviser | CHS-SC                                     | `chs_sc_adviser`    | `Orbit!rQ0fxmtvsI27iYSGTrdp7`     |
+| College Council Adviser | College of Arts and Sciences                                    | `cas_csc_adviser`   | `Orbit!s-UkTIJcc34Is9tMUlD47`     |
+| College Council Adviser | College of Computer Studies                                     | `ccs_sc_adviser`    | `Orbit!da7akh99iiJLzp8o4KPF7`     |
+| College Council Adviser | College of Engineering and Architecture                                    | `cea_csc_adviser`   | `Orbit!2aSji0tfu3Cty81PYkDX7`     |
+| College Council Adviser | College of Technological and Developmental Education                                   | `ctde_csc_adviser`  | `Orbit!M35WnOO5wXfMviCQmMbG7`     |
+| College Council Adviser | College of Tourism, Hospitality and Business Management                                  | `cthbm_csc_adviser` | `Orbit!HnTnYldtzDqDgsqmD-NS7`     |
+| College Council Adviser | College of Health Sciences                                     | `chs_sc_adviser`    | `Orbit!rQ0fxmtvsI27iYSGTrdp7`     |
 | SASO Reviewer           | Student Affairs and Services Office (SASO) | `saso_reviewer`     | `Orbit!gqB0NIH-L7eR6ovjqpwJ7`     |
 
 #### Local Admin Accounts

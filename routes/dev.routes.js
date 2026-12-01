@@ -19,7 +19,6 @@ router.get(
       message: 'Authorized organization officer scope verified.',
       organization: {
         id: req.currentOrganization.id,
-        code: req.currentOrganization.organization_code,
         name: req.currentOrganization.name,
         status: req.currentOrganization.organization_status,
       },

@@ -20,7 +20,6 @@ async function getUserParticipation(userId) {
       e.location,
       e.category,
       o.name AS organization_name,
-      o.organization_code,
       CASE
         WHEN e.registration_required = 1 THEN 'Registered'
         ELSE 'Interested'

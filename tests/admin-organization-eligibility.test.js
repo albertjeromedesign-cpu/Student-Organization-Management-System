@@ -9,7 +9,7 @@ const adminController = require('../controllers/admin.controller');
 
 const root = path.join(__dirname, '..');
 const departments = [
-  { id: 5, organization_code: 'CCS-SC', name: 'College of Computer Studies' },
+  { id: 5, name: 'College of Computer Studies' },
 ];
 
 function mockDatabase(t, execute) {
@@ -63,7 +63,6 @@ test('creating an All Students organization stores no department restriction', a
   let inserted;
   let insertSql;
   mockDatabase(t, async (sql, params = []) => {
-    if (sql.includes('SELECT id FROM organizations WHERE organization_code')) return [[], []];
     if (sql.includes('INSERT INTO organizations')) {
       inserted = params;
       insertSql = sql;
@@ -85,24 +84,21 @@ test('creating an All Students organization stores no department restriction', a
 
   assert.equal(res.redirectUrl, '/admin/organizations');
   assert.equal(req.session.flash.type, 'success');
-  assert.equal(inserted[0], 'CAMPUS_SERVICE_GROUP');
-  assert.equal(inserted[1], 'Campus Service Group');
-  assert.equal(inserted[3], 'active');
-  assert.equal(inserted[4], 'all_students');
-  assert.equal(inserted[5], null);
+  assert.equal(inserted[0], 'Campus Service Group');
+  assert.equal(inserted[2], 'active');
+  assert.equal(inserted[3], 'all_students');
+  assert.equal(inserted[4], null);
+  assert.doesNotMatch(insertSql, /organization_code/);
   assert.doesNotMatch(insertSql, /organization_type/);
 });
 
-test('generated organization codes avoid existing names', async (t) => {
-  let codeLookups = 0;
+test('creating an organization does not generate or require an organization code', async (t) => {
   let inserted;
+  let insertSql;
   mockDatabase(t, async (sql, params = []) => {
-    if (sql.includes('SELECT id FROM organizations WHERE organization_code')) {
-      codeLookups += 1;
-      return codeLookups === 1 ? [[{ id: 8 }], []] : [[], []];
-    }
     if (sql.includes('INSERT INTO organizations')) {
       inserted = params;
+      insertSql = sql;
       return [{ insertId: 92 }, []];
     }
     if (sql.includes('INSERT INTO audit_logs')) return [{ insertId: 1 }, []];
@@ -118,17 +114,16 @@ test('generated organization codes avoid existing names', async (t) => {
   const res = makeResponse();
   await adminController.createOrganization(req, res, nextOrThrow);
 
-  assert.equal(codeLookups, 2);
-  assert.equal(inserted[0], 'CAMPUS_SERVICE_GROUP_2');
+  assert.deepEqual(inserted, ['Campus Service Group', '', 'active', 'all_students', null]);
+  assert.doesNotMatch(insertSql, /organization_code/);
 });
 
 test('creating a department-restricted organization requires and saves an active department', async (t) => {
   let inserted;
   mockDatabase(t, async (sql, params = []) => {
-    if (sql.includes('SELECT id, organization_code, name') && sql.includes("organization_status = 'active'")) {
+    if (sql.includes('SELECT id, name') && sql.includes('join_department_id = id')) {
       return [departments, []];
     }
-    if (sql.includes('SELECT id FROM organizations WHERE organization_code')) return [[], []];
     if (sql.includes('INSERT INTO organizations')) {
       inserted = params;
       return [{ insertId: 91 }, []];
@@ -149,14 +144,14 @@ test('creating a department-restricted organization requires and saves an active
 
   assert.equal(res.redirectUrl, '/admin/organizations');
   assert.equal(req.session.flash.type, 'success');
-  assert.equal(inserted[4], 'department_only');
-  assert.equal(inserted[5], 5);
+  assert.equal(inserted[3], 'department_only');
+  assert.equal(inserted[4], 5);
 });
 
 test('a restricted organization cannot be created without an active department', async (t) => {
   let insertAttempted = false;
   mockDatabase(t, async (sql) => {
-    if (sql.includes('SELECT id, organization_code, name') && sql.includes("organization_status = 'active'")) {
+    if (sql.includes('SELECT id, name') && sql.includes('join_department_id = id')) {
       return [departments, []];
     }
     if (sql.includes('INSERT INTO organizations')) insertAttempted = true;
@@ -182,7 +177,7 @@ test('editing saves eligibility and changes only the organization row', async (t
   const statements = [];
   mockDatabase(t, async (sql, params = []) => {
     statements.push(sql);
-    if (sql.includes('SELECT id, organization_code, name') && sql.includes("organization_status = 'active'")) {
+    if (sql.includes('SELECT id, name') && sql.includes('join_department_id = id')) {
       return [departments, []];
     }
     if (sql.includes('SELECT id FROM organizations WHERE id')) return [[{ id: 12 }], []];
@@ -245,7 +240,6 @@ test('edit form shows the saved eligibility and selected department', async () =
       organization: {
         id: 12,
         name: 'Department Service Group',
-        organization_code: 'DEPARTMENT_SERVICE_GROUP',
         organization_status: 'active',
         join_eligibility: 'department_only',
         join_department_id: 5,

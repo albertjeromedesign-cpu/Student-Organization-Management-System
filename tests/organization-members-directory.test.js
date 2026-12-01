@@ -30,12 +30,12 @@ test('organization member directory returns every matching member and ignores st
   assert.equal(result.members[24].first_name, 'Member25');
   assert.deepEqual(memberQuery.params, [7]);
   assert.match(memberQuery.sql, /WHERE om\.organization_id = \?/);
-  assert.doesNotMatch(memberQuery.sql, /LIMIT|OFFSET/);
+  assert.doesNotMatch(memberQuery.sql, /LIMIT\s+\?|OFFSET\s+\?/);
 });
 
 function directoryLocals({ members, keyword = '', totalCount = members.length }) {
   return {
-    organization: { id: 7, name: 'College Student Council', organization_code: 'CSC' },
+    organization: { id: 7, name: 'College Student Council' },
     membership: { membership_role: 'president', position_title: 'President' },
     activeNav: 'workspace-members',
     currentUser: { id: 5 },

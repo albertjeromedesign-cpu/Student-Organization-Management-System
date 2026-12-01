@@ -6,54 +6,43 @@
  * 1. Keep exactly one SSC organization (ID 4) with all 10 SSC position accounts.
  * 2. Keep the Super Admin account and legitimate student accounts.
  * 3. Remove obsolete demo accounts (student.demo@cspc.edu.ph, officer.demo@cspc.edu.ph).
- * 4. Replace obsolete demo organizations with the 6 CSPC College Student Councils:
- *    - CAS-CSC: College of Arts and Sciences – College Student Council (CAS-CSC)
- *    - CCS-SC: College of Computer Studies – Student Council (CCS-SC)
- *    - CEA-CSC: College of Engineering and Architecture – College Student Council (CEA-CSC)
- *    - CTDE-CSC: College of Technological and Developmental Education – College Student Council (CTDE-CSC)
- *    - CTHBM-CSC: College of Tourism, Hospitality and Business Management – College Student Council (CTHBM-CSC)
- *    - CHS-SC: College of Health Sciences – Student Council (CHS-SC)
+ * 4. Replace obsolete demo organizations with the six CSPC College Student Councils.
  * 5. Final organization count must be exactly 7 (1 SSC + 6 College Student Councils).
  */
 
 const { pool, closePool } = require('../config/database');
 const { logAuditEvent } = require('../services/audit.service');
+const { getCollegeDepartmentName } = require('../services/college-department.service');
 
 const TARGET_COLLEGE_COUNCILS = [
   {
-    currentCode: 'COL_ARTS',
-    targetCode: 'CAS-CSC',
-    name: 'College of Arts and Sciences – College Student Council (CAS-CSC)',
+    departmentName: 'College of Arts and Sciences',
+    name: 'College of Arts and Sciences – College Student Council',
     description: 'College of Arts and Sciences – College Student Council',
   },
   {
-    currentCode: 'COL_CS',
-    targetCode: 'CCS-SC',
-    name: 'College of Computer Studies – Student Council (CCS-SC)',
+    departmentName: 'College of Computer Studies',
+    name: 'College of Computer Studies – Student Council',
     description: 'College of Computer Studies – Student Council',
   },
   {
-    currentCode: 'COL_ENG',
-    targetCode: 'CEA-CSC',
-    name: 'College of Engineering and Architecture – College Student Council (CEA-CSC)',
+    departmentName: 'College of Engineering and Architecture',
+    name: 'College of Engineering and Architecture – College Student Council',
     description: 'College of Engineering and Architecture – College Student Council',
   },
   {
-    currentCode: 'COL_HS',
-    targetCode: 'CHS-SC',
-    name: 'College of Health Sciences – Student Council (CHS-SC)',
+    departmentName: 'College of Health Sciences',
+    name: 'College of Health Sciences – Student Council',
     description: 'College of Health Sciences – Student Council',
   },
   {
-    currentCode: 'COL_TDE',
-    targetCode: 'CTDE-CSC',
-    name: 'College of Technological and Developmental Education – College Student Council (CTDE-CSC)',
+    departmentName: 'College of Technological and Developmental Education',
+    name: 'College of Technological and Developmental Education – College Student Council',
     description: 'College of Technological and Developmental Education – College Student Council',
   },
   {
-    currentCode: 'COL_THBM',
-    targetCode: 'CTHBM-CSC',
-    name: 'College of Tourism, Hospitality and Business Management – College Student Council (CTHBM-CSC)',
+    departmentName: 'College of Tourism, Hospitality and Business Management',
+    name: 'College of Tourism, Hospitality and Business Management – College Student Council',
     description: 'College of Tourism, Hospitality and Business Management – College Student Council',
   },
 ];
@@ -76,11 +65,11 @@ const OBSOLETE_DEMO_EMAILS = [
   'officer.demo@cspc.edu.ph',
 ];
 
-const OBSOLETE_ORG_CODES = [
-  'DEMO_CSPS',
-  'DEMO_JEC',
-  'DEMO_SSC',
-  'CAMP_BUHI',
+const OBSOLETE_ORGANIZATION_NAMES = [
+  'Computer Studies Peer Society (Demo)',
+  'Junior Educators Club (Demo)',
+  'Supreme Student Council Core (Demo)',
+  'Buhi Campus Student Council',
 ];
 
 async function cleanupDemoData() {
@@ -92,10 +81,10 @@ async function cleanupDemoData() {
 
     // 1. Verify canonical SSC organization
     const [sscRows] = await connection.execute(
-      "SELECT id, organization_code, name FROM organizations WHERE organization_code = 'SSC' LIMIT 1"
+      "SELECT id, name FROM organizations WHERE name = 'Supreme Student Council' LIMIT 1"
     );
     if (!sscRows.length) {
-      throw new Error('[cleanup] Aborted: Canonical SSC organization (code: SSC) not found.');
+      throw new Error('[cleanup] Aborted: Supreme Student Council organization not found.');
     }
     const sscOrgId = sscRows[0].id;
     console.log(`[cleanup] Canonical SSC Organization verified (ID: ${sscOrgId}).`);
@@ -137,12 +126,12 @@ async function cleanupDemoData() {
 
     // 3. Find IDs of obsolete organizations
     const [obsoleteOrgs] = await connection.execute(
-      `SELECT id, organization_code, name FROM organizations WHERE organization_code IN (${OBSOLETE_ORG_CODES.map(() => '?').join(', ')})`,
-      OBSOLETE_ORG_CODES
+      `SELECT id, name FROM organizations WHERE name IN (${OBSOLETE_ORGANIZATION_NAMES.map(() => '?').join(', ')})`,
+      OBSOLETE_ORGANIZATION_NAMES
     );
     const obsoleteOrgIds = obsoleteOrgs.map(o => o.id);
-    const obsoleteOrgMap = new Map(obsoleteOrgs.map(o => [o.organization_code, o.id]));
-    console.log(`[cleanup] Found ${obsoleteOrgs.length} obsolete organizations to remove:`, obsoleteOrgs.map(o => `${o.organization_code} (ID: ${o.id})`));
+    const obsoleteOrgMap = new Map(obsoleteOrgs.map(o => [o.name, o.id]));
+    console.log(`[cleanup] Found ${obsoleteOrgs.length} obsolete organizations to remove:`, obsoleteOrgs.map(o => `${o.name} (ID: ${o.id})`));
 
     // 4. Find IDs of obsolete demo users
     const [demoUsers] = await connection.execute(
@@ -152,34 +141,45 @@ async function cleanupDemoData() {
     const demoUserIds = demoUsers.map(u => u.id);
     console.log(`[cleanup] Found ${demoUsers.length} obsolete demo user accounts to remove:`, demoUsers.map(u => `${u.email} (ID: ${u.id})`));
 
-    // 5. Update the 6 College Student Councils to official names and codes
+    // 5. Update the six College Student Councils to their official names.
+    const [departmentOrganizations] = await connection.execute(
+      `SELECT id, name FROM organizations
+       WHERE join_eligibility = 'department_only'
+         AND join_department_id = id
+       FOR UPDATE`
+    );
+    const collegeOrganizationIds = new Map();
     for (const college of TARGET_COLLEGE_COUNCILS) {
+      const currentOrganization = departmentOrganizations.find(
+        (organization) => getCollegeDepartmentName(organization) === college.departmentName,
+      );
+      if (!currentOrganization) {
+        throw new Error(`[cleanup] Aborted: ${college.departmentName} council was not found.`);
+      }
       const [result] = await connection.execute(
         `UPDATE organizations 
-         SET organization_code = ?, name = ?, description = ?, organization_status = 'active'
-         WHERE organization_code = ? OR organization_code = ?`,
-        [college.targetCode, college.name, college.description, college.currentCode, college.targetCode]
+         SET name = ?, description = ?, organization_status = 'active'
+         WHERE id = ?`,
+        [college.name, college.description, currentOrganization.id]
       );
-      console.log(`[cleanup] College Council updated: ${college.targetCode} - "${college.name}" (${result.affectedRows} affected)`);
+      collegeOrganizationIds.set(college.departmentName, currentOrganization.id);
+      console.log(`[cleanup] College Council updated: "${college.name}" (${result.affectedRows} affected)`);
     }
 
-    // Find the ID of CCS-SC (Computer Studies) and CTDE-CSC (Education) for reassigning computing/education demo events
-    const [ccsRows] = await connection.execute("SELECT id FROM organizations WHERE organization_code = 'CCS-SC' LIMIT 1");
-    const [ctdeRows] = await connection.execute("SELECT id FROM organizations WHERE organization_code = 'CTDE-CSC' LIMIT 1");
-    const ccsOrgId = ccsRows.length ? ccsRows[0].id : null;
-    const ctdeOrgId = ctdeRows.length ? ctdeRows[0].id : null;
+    const ccsOrgId = collegeOrganizationIds.get('College of Computer Studies');
+    const ctdeOrgId = collegeOrganizationIds.get('College of Technological and Developmental Education');
 
     // 6. Reconcile / Reassign events from obsolete demo organizations
-    const demoSscId = obsoleteOrgMap.get('DEMO_SSC');
-    const demoCspsId = obsoleteOrgMap.get('DEMO_CSPS');
-    const demoJecId = obsoleteOrgMap.get('DEMO_JEC');
+    const demoSscId = obsoleteOrgMap.get('Supreme Student Council Core (Demo)');
+    const demoCspsId = obsoleteOrgMap.get('Computer Studies Peer Society (Demo)');
+    const demoJecId = obsoleteOrgMap.get('Junior Educators Club (Demo)');
 
     if (demoSscId) {
       const [reassignedEvents] = await connection.execute(
         'UPDATE events SET organization_id = ? WHERE organization_id = ?',
         [sscOrgId, demoSscId]
       );
-      console.log(`[cleanup] Reassigned ${reassignedEvents.affectedRows} events from DEMO_SSC to retained SSC organization.`);
+      console.log(`[cleanup] Reassigned ${reassignedEvents.affectedRows} events from the obsolete demo council to Supreme Student Council.`);
 
       await connection.execute(
         'UPDATE event_review_history SET organization_id = ? WHERE organization_id = ?',
@@ -192,7 +192,7 @@ async function cleanupDemoData() {
         'UPDATE events SET organization_id = ? WHERE organization_id = ?',
         [ccsOrgId, demoCspsId]
       );
-      console.log(`[cleanup] Reassigned ${reassignedEvents.affectedRows} events from DEMO_CSPS to CCS-SC.`);
+      console.log(`[cleanup] Reassigned ${reassignedEvents.affectedRows} events from the obsolete computing society to College of Computer Studies.`);
 
       await connection.execute(
         'UPDATE event_review_history SET organization_id = ? WHERE organization_id = ?',
@@ -205,7 +205,7 @@ async function cleanupDemoData() {
         'UPDATE events SET organization_id = ? WHERE organization_id = ?',
         [ctdeOrgId, demoJecId]
       );
-      console.log(`[cleanup] Reassigned ${reassignedEvents.affectedRows} events from DEMO_JEC to CTDE-CSC.`);
+      console.log(`[cleanup] Reassigned ${reassignedEvents.affectedRows} events from the obsolete educators club to College of Technological and Developmental Education.`);
 
       await connection.execute(
         'UPDATE event_review_history SET organization_id = ? WHERE organization_id = ?',
@@ -214,7 +214,7 @@ async function cleanupDemoData() {
     }
 
     // 7. Reconcile / Reassign legitimate membership applications
-    // Check if real students had applications to DEMO_SSC or DEMO_CSPS
+    // Keep legitimate applications when reassigning obsolete demo organizations.
     if (demoSscId) {
       const [reassignedApps] = await connection.execute(
         `UPDATE membership_applications 
@@ -222,7 +222,7 @@ async function cleanupDemoData() {
          WHERE organization_id = ? AND user_id NOT IN (${demoUserIds.length ? demoUserIds.map(() => '?').join(', ') : '0'})`,
         [sscOrgId, demoSscId, ...(demoUserIds.length ? demoUserIds : [])]
       );
-      console.log(`[cleanup] Reassigned ${reassignedApps.affectedRows} legitimate membership applications from DEMO_SSC to retained SSC.`);
+      console.log(`[cleanup] Reassigned ${reassignedApps.affectedRows} legitimate membership applications to Supreme Student Council.`);
     }
 
     if (demoCspsId && ccsOrgId) {
@@ -232,7 +232,7 @@ async function cleanupDemoData() {
          WHERE organization_id = ? AND user_id NOT IN (${demoUserIds.length ? demoUserIds.map(() => '?').join(', ') : '0'})`,
         [ccsOrgId, demoCspsId, ...(demoUserIds.length ? demoUserIds : [])]
       );
-      console.log(`[cleanup] Reassigned ${reassignedApps.affectedRows} legitimate membership applications from DEMO_CSPS to CCS-SC.`);
+      console.log(`[cleanup] Reassigned ${reassignedApps.affectedRows} legitimate membership applications to College of Computer Studies.`);
     }
 
     // 8. Delete child records referencing obsolete demo users
@@ -323,7 +323,7 @@ async function cleanupDemoData() {
 
     // 10. Post-cleanup Verification Checks
     const [finalOrgs] = await connection.execute(
-      'SELECT id, organization_code, name, organization_status FROM organizations ORDER BY id'
+      'SELECT id, name, organization_status FROM organizations ORDER BY id'
     );
     console.log('\n--- FINAL ORGANIZATIONS LIST ---');
     console.table(finalOrgs);
@@ -332,11 +332,14 @@ async function cleanupDemoData() {
       throw new Error(`[cleanup] Verification failed: Expected exactly 7 organizations, but found ${finalOrgs.length}.`);
     }
 
-    const expectedCodes = new Set(['SSC', 'CAS-CSC', 'CCS-SC', 'CEA-CSC', 'CHS-SC', 'CTDE-CSC', 'CTHBM-CSC']);
-    const finalCodes = new Set(finalOrgs.map(o => o.organization_code));
-    for (const code of expectedCodes) {
-      if (!finalCodes.has(code)) {
-        throw new Error(`[cleanup] Verification failed: Expected organization ${code} not found.`);
+    const expectedOrganizationNames = new Set([
+      'Supreme Student Council',
+      ...TARGET_COLLEGE_COUNCILS.map((college) => college.name),
+    ]);
+    const finalOrganizationNames = new Set(finalOrgs.map((organization) => organization.name));
+    for (const name of expectedOrganizationNames) {
+      if (!finalOrganizationNames.has(name)) {
+        throw new Error(`[cleanup] Verification failed: Expected organization "${name}" not found.`);
       }
     }
 

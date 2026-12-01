@@ -11,18 +11,36 @@
     }) %>
   </form>
   <section id="organization-directory-results" data-live-search-results aria-live="polite">
-    <p class="caption"><%= Number(totalCount).toLocaleString() %> active organization<%= totalCount === 1 ? '' : 's' %></p>
     <% if (organizations.length) { %>
       <div class="workspace-grid organization-directory__grid">
         <% organizations.forEach(function(organization) { %>
           <%- include('partials/organization-card', { organization: organization }) %>
         <% }) %>
       </div>
-      <% if (totalPages > 1) { %><nav class="workspace-actions" aria-label="Organization pages">
-        <% if (page > 1) { %><a class="button button--secondary" data-live-search-page href="/student/organizations?<%= new URLSearchParams({ keyword, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a><% } %>
-        <span class="caption">Page <%= page %> of <%= totalPages %></span>
-        <% if (page < totalPages) { %><a class="button button--secondary" data-live-search-page href="/student/organizations?<%= new URLSearchParams({ keyword, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a><% } %>
-      </nav><% } %>
+      <div class="organization-directory__pagination">
+        <p class="caption">Showing <%= Number(rangeStart).toLocaleString() %>&ndash;<%= Number(rangeEnd).toLocaleString() %> of <%= Number(totalCount).toLocaleString() %> organization<%= totalCount === 1 ? '' : 's' %></p>
+      <% if (totalPages > 1) { %>
+        <nav class="workspace-actions organization-directory__pagination-controls" aria-label="Organization pages">
+          <% if (page > 1) { %>
+            <a class="button button--secondary organization-directory__page-control" data-live-search-page href="/student/organizations?<%= new URLSearchParams({ keyword, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a>
+          <% } else { %>
+            <button class="button button--secondary organization-directory__page-control" type="button" disabled><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</button>
+          <% } %>
+          <% for (let pageNumber = 1; pageNumber <= totalPages; pageNumber += 1) { %>
+            <% if (pageNumber === page) { %>
+              <span class="button button--primary organization-directory__page-number" aria-current="page"><%= pageNumber %></span>
+            <% } else { %>
+              <a class="button button--secondary organization-directory__page-number" data-live-search-page aria-label="Page <%= pageNumber %>" href="/student/organizations?<%= new URLSearchParams({ keyword, page: String(pageNumber) }).toString() %>"><%= pageNumber %></a>
+            <% } %>
+          <% } %>
+          <% if (page < totalPages) { %>
+            <a class="button button--secondary organization-directory__page-control" data-live-search-page href="/student/organizations?<%= new URLSearchParams({ keyword, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a>
+          <% } else { %>
+            <button class="button button--secondary organization-directory__page-control" type="button" disabled>Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></button>
+          <% } %>
+        </nav>
+      <% } %>
+      </div>
     <% } else { %><section class="bento-card workspace-empty"><h2>No organizations found</h2><p>Try another search, or check back later.</p></section><% } %>
   </section>
 </div>

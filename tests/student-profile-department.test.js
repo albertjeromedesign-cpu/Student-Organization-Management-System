@@ -15,15 +15,16 @@ async function renderEjs(view, locals) {
 
 test('registration renders active department names as a required database-backed dropdown', async (t) => {
   t.mock.method(pool, 'execute', async (sql) => {
-    assert.match(sql, /organization_code IN/);
+    assert.match(sql, /join_eligibility = 'department_only'/);
+    assert.match(sql, /join_department_id = id/);
     assert.match(sql, /organization_status = 'active'/);
     return [[
-      { id: 6, organization_code: 'CAS-CSC', name: 'College of Arts and Sciences – College Student Council (CAS-CSC)' },
-      { id: 7, organization_code: 'CCS-SC', name: 'College of Computer Studies – Student Council (CCS-SC)' },
-      { id: 8, organization_code: 'CEA-CSC', name: 'College of Engineering and Architecture – College Student Council (CEA-CSC)' },
-      { id: 9, organization_code: 'CHS-SC', name: 'College of Health Sciences – Student Council (CHS-SC)' },
-      { id: 10, organization_code: 'CTDE-CSC', name: 'College of Technological and Developmental Education – College Student Council (CTDE-CSC)' },
-      { id: 11, organization_code: 'CTHBM-CSC', name: 'College of Tourism, Hospitality and Business Management – College Student Council (CTHBM-CSC)' },
+      { id: 6, name: 'College of Arts and Sciences – College Student Council' },
+      { id: 7, name: 'College of Computer Studies – Student Council' },
+      { id: 8, name: 'College of Engineering and Architecture – College Student Council' },
+      { id: 9, name: 'College of Health Sciences – Student Council' },
+      { id: 10, name: 'College of Technological and Developmental Education – College Student Council' },
+      { id: 11, name: 'College of Tourism, Hospitality and Business Management – College Student Council' },
     ], []];
   });
 
@@ -54,7 +55,7 @@ test('registration renders active department names as a required database-backed
   assert.match(html, /College of Technological and Developmental Education/);
   assert.match(html, /College of Tourism, Hospitality and Business Management/);
   assert.match(html, /<option value="7" selected>College of Computer Studies/);
-  assert.doesNotMatch(html, /CAS-CSC|CCS-SC|College Student Council|Student Council/);
+  assert.doesNotMatch(html, /\b[A-Z]{2,}(?:-[A-Z]{2,})+\b/);
 });
 
 test('profile displays the assigned department name on repeated page loads without changing it', async (t) => {
@@ -62,7 +63,7 @@ test('profile displays the assigned department name on repeated page loads witho
   t.mock.method(pool, 'execute', async (sql, params) => {
     queryCount += 1;
     assert.match(sql, /LEFT JOIN organizations department/);
-    assert.match(sql, /department\.organization_code AS college_department_organization_code/);
+    assert.match(sql, /department\.name AS college_department_organization_name/);
     assert.deepEqual(params, [19]);
     return [[{
       id: 19,
@@ -73,7 +74,7 @@ test('profile displays the assigned department name on repeated page loads witho
       email: 'jamie@example.test',
       college_department_id: 6,
       college_department_name: 'School of Education',
-      college_department_organization_code: 'CAS-CSC',
+      college_department_organization_name: 'College of Arts and Sciences – College Student Council',
     }], []];
   });
 

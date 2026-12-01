@@ -27,15 +27,15 @@ All ten inspected accounts and their SSC organization memberships are active. Ea
 
 | SSC position | SSC membership role | Additional global role | Live direct organization permissions | Active governance scope |
 |---|---|---|---|---|
-| President | `president` | `ssc_admin` | `organization.proposal_view`, `organization.proposal_review`, `organization.proposal_start_review`, `organization.proposal_request_revision`, `organization.proposal_reject`, `organization.proposal_approve`, `organization.proposal_decision_record`, plus uncatalogued `organization.event_review` and `organization.event_approve` | SSC; CAS-CSC; CCS-SC; CEA-CSC; CHS-SC; CTDE-CSC; CTHBM-CSC |
-| Vice President, Internal Affairs | `officer` | `ssc_staff` | `organization.proposal_review_internal`, `organization.proposal_start_review`, `organization.proposal_request_revision`, `organization.proposal_reject` | Six councils listed above |
-| Vice President, External Affairs | `officer` | `ssc_staff` | `organization.proposal_review_external`, `organization.proposal_start_review`, `organization.proposal_request_revision`, `organization.proposal_reject` | Six councils listed above |
-| Executive Secretary | `officer` | `ssc_staff` | `organization.proposal_view`, `organization.proposal_decision_record` | Six councils listed above |
-| Chief Finance Officer | `officer` | `ssc_staff` | `organization.proposal_view`, `organization.proposal_review_finance`, `organization.proposal_start_review`, `organization.proposal_request_revision`, `organization.proposal_reject`, `organization.proposal_finance_review` | Six councils listed above |
-| Deputy Finance Officer | `officer` | `ssc_staff` | `organization.proposal_view`, `organization.proposal_review_finance`, `organization.proposal_start_review`, `organization.proposal_request_revision` | Six councils listed above |
+| President | `president` | `ssc_admin` | `organization.proposal_view`, `organization.proposal_review`, `organization.proposal_start_review`, `organization.proposal_request_revision`, `organization.proposal_reject`, `organization.proposal_approve`, `organization.proposal_decision_record`, plus uncatalogued `organization.event_review` and `organization.event_approve` | Supreme Student Council and six College Student Councils |
+| Vice President, Internal Affairs | `officer` | `ssc_staff` | `organization.proposal_review_internal`, `organization.proposal_start_review`, `organization.proposal_request_revision`, `organization.proposal_reject` | Six College Student Councils |
+| Vice President, External Affairs | `officer` | `ssc_staff` | `organization.proposal_review_external`, `organization.proposal_start_review`, `organization.proposal_request_revision`, `organization.proposal_reject` | Six College Student Councils |
+| Executive Secretary | `officer` | `ssc_staff` | `organization.proposal_view`, `organization.proposal_decision_record` | Six College Student Councils |
+| Chief Finance Officer | `officer` | `ssc_staff` | `organization.proposal_view`, `organization.proposal_review_finance`, `organization.proposal_start_review`, `organization.proposal_request_revision`, `organization.proposal_reject`, `organization.proposal_finance_review` | Six College Student Councils |
+| Deputy Finance Officer | `officer` | `ssc_staff` | `organization.proposal_view`, `organization.proposal_review_finance`, `organization.proposal_start_review`, `organization.proposal_request_revision` | Six College Student Councils |
 | Audit Commissioner | `member` | `ssc_staff` | None | None |
 | Business Manager | `officer` | `ssc_staff` | None | None |
-| Public Relations Officer | `officer` | `ssc_staff` | None | SSC only |
+| Public Relations Officer | `officer` | `ssc_staff` | None | Supreme Student Council only |
 | Ethics Officer | `member` | `ssc_staff` | None | None |
 
 No inspected SSC account has `organization.proposal_ssc_stage_review` or `organization.proposal_ssc_policy_review`. The source seed defines broadly matching direct grants for the first six officers, but skips existing accounts without reconciling their grants or scopes. The live President account has the two additional uncatalogued event keys noted above.
