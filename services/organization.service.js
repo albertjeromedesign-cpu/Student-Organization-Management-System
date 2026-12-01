@@ -171,7 +171,7 @@ async function getOrganizationDetailsById(orgId, { currentUserId = null } = {}) 
   const [eventRows] = await pool.execute(
     `SELECT e.id, e.title, e.slug, e.poster_path,
             COALESCE(NULLIF(e.description, ''), e.summary) AS description,
-            e.location, e.category, e.start_at, e.end_at, e.capacity, e.waitlist_enabled
+            e.location, e.category, e.start_at, e.end_at, e.capacity
      FROM events e
      WHERE (e.organization_id = ? OR EXISTS (
          SELECT 1 FROM event_collaborators ec

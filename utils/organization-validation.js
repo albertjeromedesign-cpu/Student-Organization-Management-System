@@ -46,8 +46,8 @@ function validateEvent(input) {
     category: typeof input.category === 'string' ? input.category.trim() : '',
     proposedStartAt: typeof input.proposedStartAt === 'string' ? input.proposedStartAt : '',
     proposedEndAt: typeof input.proposedEndAt === 'string' ? input.proposedEndAt : '',
-    registrationOpensAt: typeof input.registrationOpensAt === 'string' ? input.registrationOpensAt : '',
-    registrationClosesAt: typeof input.registrationClosesAt === 'string' ? input.registrationClosesAt : '',
+    registrationOpensAt: typeof input.registrationOpensAt === 'string' ? input.registrationOpensAt.trim() : '',
+    registrationClosesAt: typeof input.registrationClosesAt === 'string' ? input.registrationClosesAt.trim() : '',
     capacity: parseOptionalCount(input.capacity),
   };
   const errors = {};
@@ -80,10 +80,14 @@ function validateEvent(input) {
   if (values.registrationClosesAt && !isValidDateTime(values.registrationClosesAt)) {
     errors.registrationClosesAt = 'Enter a valid registration closing date and time.';
   }
+  if (Boolean(values.registrationOpensAt) !== Boolean(values.registrationClosesAt)) {
+    const missingField = values.registrationOpensAt ? 'registrationClosesAt' : 'registrationOpensAt';
+    errors[missingField] = 'Provide both registration dates and times, or leave both blank.';
+  }
   if (
     isValidDateTime(values.registrationOpensAt) &&
     isValidDateTime(values.registrationClosesAt) &&
-    values.registrationClosesAt < values.registrationOpensAt
+    values.registrationClosesAt <= values.registrationOpensAt
   ) {
     errors.registrationClosesAt = 'Registration must close after it opens.';
   }

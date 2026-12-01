@@ -138,8 +138,10 @@ function uploadBranding(req, res, next) {
 
 async function requireBrandingPermission(req, res, next) {
   const hasPermission = (req.currentOrganizationPermissions || []).includes('organization.branding_manage');
+  const isSystemAdmin = req.isSystemAdminForOrganization === true
+    && Number(req.currentOrganization?.id) === Number(req.params.organizationId);
   const hasPosition = isPublicRelationsOfficer(req.currentMembership?.position_title);
-  if (hasPermission && hasPosition) {
+  if (hasPermission && (isSystemAdmin || hasPosition)) {
     return next();
   }
 

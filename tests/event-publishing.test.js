@@ -35,6 +35,8 @@ function createConnection({
   yearAssignmentRows = null,
   permissionRows = [{ id: 1 }],
   reviewerRows = [],
+  systemAdminRows = [],
+  activeOrganizationRows = [{ id: 7 }],
   eventRows = [{
     id: 21,
     title: 'Student Forum',
@@ -104,6 +106,10 @@ function createConnection({
           ? [{ id: params[0], organization_id: params[1], status: draftRows[0]?.status || 'draft', poster_path: draftRows[0]?.poster_path || null }]
           : (typeof editableEventRows === 'function' ? editableEventRows(params) : editableEventRows);
         return [rows];
+      }
+      if (sql.includes('SELECT 1') && sql.includes("r.name = 'system_admin'")) return [systemAdminRows];
+      if (sql.includes('FROM organizations') && sql.includes("organization_status = 'active'")) {
+        return [activeOrganizationRows];
       }
       if (sql.includes("r.name = 'system_admin'")) return [reviewerRows];
       if (sql.includes('COALESCE(NULLIF(e.description, \'\'), e.summary) AS description')) {
@@ -180,7 +186,6 @@ const validEventValues = {
   registrationOpensAt: null,
   registrationClosesAt: null,
   capacity: null,
-  waitlistEnabled: true,
 };
 
 test('event creation and editing require their action grant, view grant, and active Public Relations Officer position', async (t) => {
@@ -443,17 +448,66 @@ test('saving an event draft does not require a supporting document or publish th
   ));
 });
 
+test('active System Admin can create, edit, and soft-delete historical organization events without membership', async (t) => {
+  const systemAdminRows = [{ 1: 1 }];
+  const historicalValues = {
+    ...validEventValues,
+    startAt: '2023-02-15T09:00:00',
+    endAt: '2023-02-15T10:00:00',
+  };
+  const create = createConnection({ systemAdminRows });
+  mockConnection(t, create.connection, false);
+  const created = await saveOrganizationEventDraft({
+    organizationId: 7,
+    actorId: 50,
+    values: historicalValues,
+  });
+  assert.equal(created.eventId, 901);
+  assert.ok(create.statements.some(({ sql }) => sql.includes('INSERT INTO events')));
+  assert.equal(create.statements.some(({ sql }) => sql.includes('FROM organization_members om')), false);
+  assert.equal(create.statements.some(({ sql }) => sql.includes('organization_year_catalog')), false);
+  assert.equal(create.statements.some(({ sql }) => sql.includes('organization_year_members')), false);
+
+  const edit = createConnection({
+    systemAdminRows,
+    editableEventRows: [{ id: 21, organization_id: 7, status: 'draft', poster_path: null }],
+  });
+  mockConnection(t, edit.connection, false);
+  await saveOrganizationEventDraft({
+    organizationId: 7,
+    eventId: 21,
+    actorId: 50,
+    values: historicalValues,
+  });
+  assert.ok(edit.statements.some(({ sql }) => sql.includes('UPDATE events') && sql.includes('SET title')));
+  assert.equal(edit.statements.some(({ sql }) => sql.includes('FROM organization_members om')), false);
+
+  const deletion = createConnection({
+    systemAdminRows,
+    deletableEventRows: [{ id: 21, status: 'cancelled' }],
+  });
+  mockConnection(t, deletion.connection, false);
+  await deleteOrganizationEvent({
+    organizationId: 7,
+    eventId: 21,
+    actorId: 50,
+  });
+  assert.ok(deletion.statements.some(({ sql }) => sql.includes('UPDATE events SET deleted_at')));
+  assert.equal(deletion.statements.some(({ sql }) => /DELETE FROM events\b/.test(sql)), false);
+  assert.equal(deletion.statements.some(({ sql }) => sql.includes('FROM organization_members om')), false);
+});
+
 test('empty and partial drafts persist without applying publish-required fields', async (t) => {
   for (const [name, values, expected] of [
     ['empty', {
       title: '', description: '', location: '', category: '',
       startAt: '', endAt: '', registrationOpensAt: '', registrationClosesAt: '',
-      capacity: null, waitlistEnabled: true,
+      capacity: null,
     }, [null, null, null, null, null]],
     ['partial', {
       title: 'Planning session', description: 'Initial notes', location: '',
       category: '', startAt: '', endAt: '', registrationOpensAt: '',
-      registrationClosesAt: '', capacity: null, waitlistEnabled: true,
+      registrationClosesAt: '', capacity: null,
     }, ['Planning session', 'Initial notes', null, null, null]],
   ]) {
     await t.test(`${name} draft is stored as draft data`, async (subtest) => {
@@ -859,7 +913,8 @@ test('organization calendar query includes owner-scoped drafts for the requested
   assert.equal(events[0].status, 'draft');
   assert.ok(query.includes('e.organization_id = ?'));
   assert.ok(query.includes("COALESCE(NULLIF(e.description, ''), e.summary) AS description"));
-  assert.ok(query.includes('e.registration_opens_at, e.registration_closes_at, e.capacity, e.waitlist_enabled'));
+  assert.ok(query.includes('e.registration_opens_at, e.registration_closes_at, e.capacity'));
+  assert.match(query, /CASE WHEN \(e\.registration_opens_at IS NOT NULL AND e\.registration_closes_at IS NOT NULL\) THEN 1 ELSE 0 END AS registration_required/);
   assert.ok(query.includes("e.status = 'draft' AND e.start_at >= ? AND e.start_at < ?"));
   assert.ok(query.includes('e.start_at < ? AND e.end_at > ?'));
   assert.doesNotMatch(query, /e\.status\s*=\s*'published'/);
@@ -1142,9 +1197,8 @@ test('event form uses required predefined category options and rejects custom ca
     }
   );
   assert.match(html, /<select[^>]*name="category"[^>]*required>/);
-  assert.match(html, /<select[^>]*name="registrationRequired">/);
-  assert.match(html, /<option value="1" selected>Required<\/option>/);
-  assert.match(html, /<option value="0"\s*>Not required<\/option>/);
+  assert.doesNotMatch(html, /name="registrationRequired"|name="waitlistEnabled"|>Waitlist</);
+  assert.match(html, /Registration is required only when both dates and times are set/);
   assert.match(html, /<option value="">Select event category<\/option>/);
   assert.match(html, /name="description"[^>]*maxlength="10000"[^>]*rows="7"/);
   assert.match(html, /Explain the event in detail/);
@@ -1710,10 +1764,20 @@ test('event direct URLs deny other officers while members with event-view access
     registrationOpensAt: '',
     registrationClosesAt: '',
     capacity: '',
-    waitlistEnabled: '1',
-    registrationRequired: '0',
+    registrationRequired: '1',
     approvedEventDocumentId: '52',
   };
+  const partialRegistrationWindow = await submitEventForm(client, '/organizations/7/events', {
+    ...eventFormBody,
+    title: 'Invalid partial registration window',
+    registrationOpensAt: '2026-10-20T09:00',
+  });
+  assert.equal(partialRegistrationWindow.status, 400);
+  assert.match(partialRegistrationWindow.text, /Provide both registration dates and times/);
+  assert.equal(createStatements.some(({ sql, params }) =>
+    sql.includes('INSERT INTO events') && params[2] === 'Invalid partial registration window'
+  ), false);
+
   const proSaveDraft = await submitEventForm(client, '/organizations/7/events', {
     ...eventFormBody,
     eventAction: 'draft',
@@ -1741,7 +1805,9 @@ test('event direct URLs deny other officers while members with event-view access
   assert.match(createInsert.sql, /registration_required/);
   assert.doesNotMatch(createInsert.sql, /\bsummary\b/i);
   assert.equal(createInsert.params[4], eventFormBody.description);
-  assert.equal(createInsert.params[13], 0);
+  assert.equal(createInsert.params[12], 0);
+  assert.match(createInsert.sql, /capacity, waitlist_enabled,\s*registration_required/);
+  assert.match(createInsert.sql, /VALUES \([\s\S]*?, 0, \?, 'published'/);
   const emptyDraftEdit = await submitEventForm(client, '/organizations/7/events/21/update', {
     _csrf: csrfToken,
     eventAction: 'draft',
@@ -1769,6 +1835,39 @@ test('event direct URLs deny other officers while members with event-view access
   });
   assert.equal(proUpdate.status, 302, proUpdate.text);
   assert.ok(createStatements.some(({ sql }) => sql.includes('UPDATE events SET title') && sql.includes("status = 'published'")));
+  const updatedWithoutTimeframe = createStatements.find(({ sql, params }) =>
+    sql.includes('UPDATE events SET title') && params[0] === 'Public Relations Officer-updated event'
+  );
+  assert.equal(updatedWithoutTimeframe.params[9], 0);
+
+  const proCreateWithTimeframe = await submitEventForm(client, '/organizations/7/events', {
+    ...eventFormBody,
+    title: 'Registration timeframe event',
+    registrationOpensAt: '2026-10-20T09:00',
+    registrationClosesAt: '2026-11-09T17:00',
+    registrationRequired: '0',
+    waitlistEnabled: '1',
+  });
+  assert.equal(proCreateWithTimeframe.status, 302, proCreateWithTimeframe.text);
+  const createWithTimeframe = createStatements.find(({ sql, params }) =>
+    sql.includes('INSERT INTO events') && sql.includes("'published'") && params[2] === 'Registration timeframe event'
+  );
+  assert.equal(createWithTimeframe.params[12], 1);
+  assert.match(createWithTimeframe.sql, /VALUES \([\s\S]*?, 0, \?, 'published'/);
+
+  const proUpdateWithTimeframe = await submitEventForm(client, '/organizations/7/events/21/update', {
+    ...eventFormBody,
+    title: 'Registration timeframe update',
+    registrationOpensAt: '2026-10-20T09:00',
+    registrationClosesAt: '2026-11-09T17:00',
+    registrationRequired: '0',
+    waitlistEnabled: '1',
+  });
+  assert.equal(proUpdateWithTimeframe.status, 302, proUpdateWithTimeframe.text);
+  const updatedWithTimeframe = createStatements.find(({ sql, params }) =>
+    sql.includes('UPDATE events SET title') && params[0] === 'Registration timeframe update'
+  );
+  assert.equal(updatedWithTimeframe.params[9], 1);
 });
 
 test('organization event submission requires a same-organization active Approved Event Document', async (t) => {

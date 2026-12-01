@@ -19,8 +19,8 @@ test('participation query selects only the valid action for each registration co
 
   assert.deepEqual(await getUserParticipation(42), rows);
   assert.deepEqual(parameters, [42, 42]);
-  assert.match(executedSql, /e\.registration_required = 1 AND er\.id IS NOT NULL/);
-  assert.match(executedSql, /e\.registration_required = 0 AND ei\.id IS NOT NULL/);
+  assert.match(executedSql, /WHEN er\.id IS NOT NULL THEN 'Registered'/);
+  assert.match(executedSql, /NOT \(e\.registration_opens_at IS NOT NULL AND e\.registration_closes_at IS NOT NULL\) AND ei\.id IS NOT NULL/);
   assert.match(executedSql, /er\.status = 'registered'/);
   assert.match(executedSql, /e\.status IN \('published', 'completed'\)/);
   assert.match(executedSql, /EVENT_PUBLICATION_VISIBILITY_CONDITION|event_approved_proposal_documents/);

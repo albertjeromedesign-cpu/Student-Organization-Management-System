@@ -1,7 +1,10 @@
 const { pool } = require('../config/database');
 const { logAuditEvent } = require('./audit.service');
 const { removeOrganizationImage } = require('../utils/organization-branding');
-const { hasOrganizationPermission } = require('./organization-authorization-policy');
+const {
+  hasOrganizationPermission,
+  isActiveSystemAdministrator,
+} = require('./organization-authorization-policy');
 const { getCurrentOrganizationYearAssignment } = require('./organization-academic-year.service');
 
 const BRANDING_COLUMNS = Object.freeze({ logo: 'logo_path', cover: 'cover_path' });
@@ -20,18 +23,34 @@ async function updateOrganizationImage({ organizationId, asset, imagePath, actor
   let previousPath;
   try {
     await connection.beginTransaction();
-    const [accessRows] = await connection.execute(
-      `SELECT om.user_id
-       FROM organization_members om
-       INNER JOIN users u ON u.id = om.user_id
-       INNER JOIN organizations o ON o.id = om.organization_id
-       WHERE om.organization_id = ? AND om.user_id = ?
-         AND om.membership_status = 'active' AND u.account_status = 'active'
-         AND o.organization_status = 'active'
-       FOR UPDATE`,
-      [organizationId, actorId]
-    );
-    const assignment = accessRows.length
+    const isSystemAdmin = await isActiveSystemAdministrator(connection, actorId);
+    let accessRows;
+    if (isSystemAdmin) {
+      [accessRows] = await connection.execute(
+        `SELECT id, ${column} FROM organizations
+         WHERE id = ? AND organization_status = 'active'
+         FOR UPDATE`,
+        [organizationId]
+      );
+      if (!accessRows.length) {
+        const error = new Error('Organization not found or inactive.');
+        error.status = 404;
+        throw error;
+      }
+    } else {
+      [accessRows] = await connection.execute(
+        `SELECT om.user_id
+         FROM organization_members om
+         INNER JOIN users u ON u.id = om.user_id
+         INNER JOIN organizations o ON o.id = om.organization_id
+         WHERE om.organization_id = ? AND om.user_id = ?
+           AND om.membership_status = 'active' AND u.account_status = 'active'
+           AND o.organization_status = 'active'
+         FOR UPDATE`,
+        [organizationId, actorId]
+      );
+    }
+    const assignment = !isSystemAdmin && accessRows.length
       ? await getCurrentOrganizationYearAssignment(organizationId, actorId, connection)
       : null;
     const hasPermission = accessRows.length && await hasOrganizationPermission(connection, {
@@ -42,25 +61,31 @@ async function updateOrganizationImage({ organizationId, asset, imagePath, actor
     });
     if (
       !accessRows.length
-      || !assignment
-      || assignment.position_id === null
+      || (!isSystemAdmin && (
+        !assignment
+        || assignment.position_id === null
+        || !isPublicRelationsOfficer(assignment.position_title)
+      ))
       || !hasPermission
-      || !isPublicRelationsOfficer(assignment.position_title)
     ) {
       const error = new Error('Branding permission and the active Public Relations Officer position are both required.');
       error.status = 403;
       throw error;
     }
-    const [rows] = await connection.execute(
-      `SELECT ${column} FROM organizations WHERE id = ? FOR UPDATE`,
-      [organizationId]
-    );
-    if (!rows.length) {
-      const error = new Error('Organization not found.');
-      error.status = 404;
-      throw error;
+    if (isSystemAdmin) {
+      previousPath = accessRows[0][column];
+    } else {
+      const [rows] = await connection.execute(
+        `SELECT ${column} FROM organizations WHERE id = ? FOR UPDATE`,
+        [organizationId]
+      );
+      if (!rows.length) {
+        const error = new Error('Organization not found.');
+        error.status = 404;
+        throw error;
+      }
+      previousPath = rows[0][column];
     }
-    previousPath = rows[0][column];
     await connection.execute(`UPDATE organizations SET ${column} = ? WHERE id = ?`, [imagePath, organizationId]);
     await connection.commit();
   } catch (error) {

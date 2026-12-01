@@ -63,6 +63,8 @@ test('student portal views render their populated and empty states', async () =>
     summary: 'Deprecated short event summary.',
     description: 'Learn by doing.', location: 'Academic Hall',
     category: 'Academic', start_at: date, end_at: new Date('2026-11-10T12:00:00.000Z'),
+    registration_opens_at: new Date('2026-10-20T09:00:00.000Z'),
+    registration_closes_at: new Date('2026-11-09T17:00:00.000Z'),
     capacity: 20, registered_count: 8, organization_name: 'Test Organization',
     status: 'completed',
     registration_required: 1,
@@ -231,7 +233,17 @@ test('student portal views render their populated and empty states', async () =>
       });
       assert.match(authenticatedHtml, /action="\/student\/activities\/10\/register"/);
       assert.match(authenticatedHtml, /Register for activity/);
+      assert.doesNotMatch(authenticatedHtml, /Waitlist|waitlisted|Join waitlist/);
       assert.doesNotMatch(authenticatedHtml, /action="\/student\/activities\/10\/interest"/);
+
+      const legacyRegistrationHtml = await ejs.renderFile(file, {
+        ...locals,
+        currentUser: { id: 27, roles: ['student'] },
+        event: { ...event, user_registration_status: 'waitlisted' },
+      });
+      assert.match(legacyRegistrationHtml, /A previous registration record exists/);
+      assert.doesNotMatch(legacyRegistrationHtml, /Waitlist|waitlisted|Join waitlist/);
+      assert.doesNotMatch(legacyRegistrationHtml, /cancel-registration/);
 
       const noRegistrationHtml = await ejs.renderFile(file, {
         ...locals,
@@ -240,6 +252,8 @@ test('student portal views render their populated and empty states', async () =>
           ...event,
           status: 'published',
           registration_required: 0,
+          registration_opens_at: null,
+          registration_closes_at: null,
           user_is_interested: true,
         },
       });
@@ -257,7 +271,13 @@ test('student portal views render their populated and empty states', async () =>
       const notInterestedHtml = await ejs.renderFile(file, {
         ...locals,
         currentUser: { id: 27, roles: ['student'] },
-        event: { ...event, status: 'published', registration_required: 0 },
+        event: {
+          ...event,
+          status: 'published',
+          registration_required: 1,
+          registration_opens_at: null,
+          registration_closes_at: null,
+        },
       });
       assert.match(notInterestedHtml, />Interested<\/button>/);
       assert.match(notInterestedHtml, /aria-pressed="false"/);
@@ -265,7 +285,12 @@ test('student portal views render their populated and empty states', async () =>
 
       const anonymousNoRegistrationHtml = await ejs.renderFile(file, {
         ...locals,
-        event: { ...event, registration_required: 0 },
+        event: {
+          ...event,
+          registration_required: 1,
+          registration_opens_at: null,
+          registration_closes_at: null,
+        },
       });
       assert.match(anonymousNoRegistrationHtml, /No Registration Required/);
       assert.match(anonymousNoRegistrationHtml, /Sign in to mark as Interested/);

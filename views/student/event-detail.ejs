@@ -15,7 +15,7 @@
           : { label: 'Event Upcoming', badge: 'pending' };
   const registeredCount = Number(event.registered_count || 0);
   const capacity = event.availability.capacity;
-  const registrationRequired = Number(event.registration_required) !== 0;
+  const registrationRequired = Boolean(event.registration_opens_at && event.registration_closes_at);
   const registrationProgress = capacity > 0
     ? Math.min(100, Math.round((registeredCount / capacity) * 100))
     : 0;
@@ -129,21 +129,13 @@
                 <button class="button button--secondary button--full" type="submit">Cancel registration</button>
               </form>
             <% } else if (locals.currentUser && event.user_registration_status === 'waitlisted') { %>
-              <p>You are on the waitlist<% if (event.user_waitlist_pos) { %> at position #<%= event.user_waitlist_pos %><% } %>.</p>
-              <form action="/student/activities/<%= event.id %>/cancel-registration" method="POST" data-confirm-context="Leave waitlist" data-confirm-title="Leave this waitlist?" data-confirm-message="Remove yourself from the waitlist for “<%= event.title %>”?" data-confirm-label="Leave waitlist" data-confirm-variant="danger">
-                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                <button class="button button--secondary button--full" type="submit">Leave waitlist</button>
-              </form>
+              <p>A previous registration record exists for this activity. Contact the organization for assistance.</p>
             <% } %>
           <% } else if (!locals.currentUser && event.availability.canRegister) { %>
-            <% if (event.availability.isFull) { %>
-              <p>Registration is full. Sign in to join the waitlist.</p>
-            <% } else { %>
-              <p>Registration is available. Sign in to reserve your place.</p>
-            <% } %>
+            <p>Registration is available. Sign in to reserve your place.</p>
             <a class="button button--primary button--full" href="/login?returnTo=<%= encodeURIComponent(`/student/activities/${event.id}`) %>">Sign in to register</a>
           <% } else if (!locals.currentUser) { %>
-            <p>Registration is not available for this activity.</p>
+            <p><%= event.availability.isFull ? 'Registration is full; no additional places are available.' : 'Registration is not available for this activity.' %></p>
           <% } else if (event.user_registration_status === 'registered') { %>
             <p>You are registered for this activity.</p>
             <form action="/student/activities/<%= event.id %>/cancel-registration" method="POST" data-confirm-context="Cancel registration" data-confirm-title="Cancel your registration?" data-confirm-message="Cancel your registration for “<%= event.title %>”?" data-confirm-label="Cancel registration" data-confirm-variant="danger">
@@ -151,19 +143,15 @@
               <button class="button button--secondary button--full" type="submit">Cancel registration</button>
             </form>
           <% } else if (event.user_registration_status === 'waitlisted') { %>
-            <p>You are on the waitlist<% if (event.user_waitlist_pos) { %> at position #<%= event.user_waitlist_pos %><% } %>.</p>
-            <form action="/student/activities/<%= event.id %>/cancel-registration" method="POST" data-confirm-context="Leave waitlist" data-confirm-title="Leave this waitlist?" data-confirm-message="Remove yourself from the waitlist for “<%= event.title %>”?" data-confirm-label="Leave waitlist" data-confirm-variant="danger">
-              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-              <button class="button button--secondary button--full" type="submit">Leave waitlist</button>
-            </form>
+            <p>A previous registration record exists for this activity. Contact the organization for assistance.</p>
           <% } else if (event.availability.canRegister) { %>
-            <% if (event.availability.isFull) { %><p>This activity is full; registration will add you to the waitlist.</p><% } else { %><p>Registration is currently available.</p><% } %>
+            <p>Registration is currently available.</p>
             <form action="/student/activities/<%= event.id %>/register" method="POST">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-              <button class="button button--primary button--full" type="submit"><%= event.availability.isFull ? 'Join waitlist' : 'Register for activity' %></button>
+              <button class="button button--primary button--full" type="submit">Register for activity</button>
             </form>
           <% } else if (event.availability.isFull) { %>
-            <p>Registration is full and no additional places are available.</p>
+            <p>Registration is full; no additional places are available.</p>
           <% } else if (event.availability.isRegNotYetOpen) { %>
             <p>Registration has not opened yet.</p>
           <% } else if (event.availability.isRegClosed || event.availability.isCompleted) { %>

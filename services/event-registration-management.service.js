@@ -1,7 +1,7 @@
 const { pool } = require('../config/database');
 const { normalizePageSize } = require('../utils/pagination');
 
-const REGISTRATION_STATUSES = ['registered', 'waitlisted', 'cancelled'];
+const REGISTRATION_STATUSES = ['registered', 'cancelled'];
 const PAGE_SIZE = 25;
 
 class RegistrationManagementError extends Error {
@@ -53,7 +53,7 @@ async function findEvent(organizationId, eventId) {
     `SELECT e.id, e.organization_id, e.title,
             COALESCE(NULLIF(e.description, ''), e.summary) AS description, e.location,
             e.category, e.start_at, e.end_at, e.registration_opens_at,
-            e.registration_closes_at, e.capacity, e.waitlist_enabled, e.status
+            e.registration_closes_at, e.capacity, e.status
      FROM events e
      WHERE e.id = ? AND e.organization_id = ? AND e.deleted_at IS NULL`,
     [eventId, organizationId]
@@ -65,7 +65,6 @@ async function findEvent(organizationId, eventId) {
 async function getRegistrationSummary(eventId) {
   const [rows] = await pool.execute(
     `SELECT COUNT(IF(status = 'registered', 1, NULL)) AS registered_count,
-            COUNT(IF(status = 'waitlisted', 1, NULL)) AS waitlisted_count,
             COUNT(*) AS total_count
      FROM event_registrations
      WHERE event_id = ?`,
@@ -82,8 +81,7 @@ async function queryRegistrations(eventId, filters, { limit = null, offset = nul
     : [...condition.params, limit, offset];
   const [rows] = await pool.execute(
     `SELECT u.student_id, u.first_name, u.middle_name, u.last_name,
-            department.name AS department_name, r.status, r.registered_at,
-            r.waitlist_position
+            department.name AS department_name, r.status, r.registered_at
      FROM event_registrations r
      INNER JOIN users u ON u.id = r.user_id
      LEFT JOIN organizations department ON department.id = u.college_department_id
@@ -130,7 +128,6 @@ async function getEventRegistrationPage(organizationId, eventId, query = {}) {
     totalPages,
     summary: {
       registeredCount: Number(summary.registered_count),
-      waitlistedCount: Number(summary.waitlisted_count),
       totalCount: Number(summary.total_count),
       availableSlots: event.capacity === null
         ? null

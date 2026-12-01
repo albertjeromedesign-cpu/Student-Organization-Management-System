@@ -38,7 +38,7 @@ const {
 
 const root = path.join(__dirname, "..");
 
-function uploadConnection(positionTitle, calls, permissionsGranted = true) {
+function uploadConnection(positionTitle, calls, permissionsGranted = true, systemAdmin = false) {
   return {
     beginTransaction: async () => {},
     commit: async () => {},
@@ -46,7 +46,10 @@ function uploadConnection(positionTitle, calls, permissionsGranted = true) {
     release: () => {},
     execute: async (sql, params = []) => {
       calls.push({ sql, params });
-      if (sql.includes("r.name = 'system_admin'")) return [[]];
+      if (sql.includes("r.name = 'system_admin'")) return [systemAdmin ? [{ 1: 1 }] : []];
+      if (sql.includes('FROM organizations') && sql.includes("organization_status = 'active'")) {
+        return [[{ id: 7 }]];
+      }
       if (sql.includes("FROM organization_members om")) {
         return [[{ position_title: positionTitle }]];
       }
@@ -212,6 +215,73 @@ test("any active member with both explicit grants can upload to every existing c
     );
     assert.equal(currentCalls.some(({ sql }) => sql.startsWith("INSERT INTO organization_documents")), false);
   }
+});
+
+test("active System Admin can upload organization documents without membership or year assignment", async (t) => {
+  const config = loadConfig();
+  const uploadDirectory = path.join(config.documents.storagePath, ".uploads");
+  await fs.mkdir(uploadDirectory, { recursive: true });
+  const sourcePath = path.join(uploadDirectory, randomUUID());
+  const pdf = Buffer.from("%PDF-1.7 system admin upload");
+  await fs.writeFile(sourcePath, pdf);
+  const calls = [];
+  t.mock.method(pool, "getConnection", async () => uploadConnection(null, calls, true, true));
+  let storedPath;
+  t.after(async () => {
+    await fs.rm(sourcePath, { force: true });
+    if (storedPath) await fs.rm(storedPath, { force: true });
+  });
+
+  const documentId = await storeDocument({
+    organizationId: 7,
+    actorId: 50,
+    file: {
+      path: sourcePath,
+      originalname: "historical-budget.pdf",
+      mimetype: "application/pdf",
+      size: pdf.length,
+    },
+    values: { category: "treasurer_files", description: "Historical record" },
+  });
+
+  const insert = calls.find(({ sql }) => sql.startsWith("INSERT INTO organization_documents"));
+  assert.equal(documentId, 31);
+  assert.equal(insert.params[0], 7);
+  assert.equal(insert.params[1], 50);
+  assert.equal(insert.params[2], "historical-budget.pdf");
+  assert.equal(calls.some(({ sql }) => sql.includes("FROM organization_members om")), false);
+  assert.equal(calls.some(({ sql }) => sql.includes("organization_year_catalog")), false);
+  assert.equal(calls.some(({ sql }) => sql.includes("organization_year_members")), false);
+  storedPath = path.join(config.documents.storagePath, insert.params[3]);
+});
+
+test("System Admin document archiving preserves the existing event-link integrity guard", async (t) => {
+  const calls = [];
+  const connections = [[], [{ event_id: 21 }]].map((references) => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    execute: async (sql, params = []) => {
+      calls.push({ sql, params, references });
+      if (sql.includes("r.name = 'system_admin'")) return [[{ 1: 1 }]];
+      if (sql.includes('FROM organizations') && sql.includes("organization_status = 'active'")) return [[{ id: 7 }]];
+      if (sql.includes('FROM organization_documents')) return [[{ id: 31 }]];
+      if (sql.includes('FROM event_approved_proposal_documents')) return [references];
+      if (sql.startsWith('UPDATE organization_documents')) return [{ affectedRows: 1 }];
+      if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
+      return [[]];
+    },
+  }));
+  t.mock.method(pool, 'getConnection', async () => connections.shift());
+
+  await archiveDocument({ organizationId: 7, documentId: 31, actorId: 50 });
+  await assert.rejects(
+    archiveDocument({ organizationId: 7, documentId: 31, actorId: 50 }),
+    (error) => error.status === 409
+  );
+  assert.equal(calls.filter(({ sql }) => sql.startsWith('UPDATE organization_documents')).length, 1);
+  assert.equal(calls.some(({ sql }) => sql.includes('FROM organization_members om')), false);
 });
 
 test("multipart uploads allow every category for any active member with both grants", async (t) => {

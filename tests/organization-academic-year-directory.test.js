@@ -11,6 +11,132 @@ const directoryService = require('../services/organization-academic-year.service
 const organizationsController = require('../controllers/organizations.controller');
 const renderPage = require('../middleware/render-page');
 
+test('System Admin can manage historical year positions through Admin routes without officer membership', async (t) => {
+  const statements = [];
+  const deletedPositionIds = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    statements.push({ sql, params });
+    if (sql.includes('INSERT INTO audit_logs')) return [{ insertId: 1 }, []];
+    if (sql.includes('SELECT id, name, logo_path FROM organizations')) {
+      return [[{ id: 7, name: 'Historical Council', logo_path: null }], []];
+    }
+    if (sql.includes('FROM organization_year_catalog oy') && sql.includes('INNER JOIN organization_academic_years')) {
+      return [[{ id: 2025, name: '2024-2025', start_year: 2024, end_year: 2025, is_active: 0 }], []];
+    }
+    if (sql.includes('FROM organization_year_positions p')) {
+      return [[
+        {
+          id: 19,
+          title: 'President',
+          sort_order: 1,
+          is_active: 0,
+          assignment_id: 31,
+          assigned_user_id: 42,
+          assigned_first_name: 'Former',
+          assigned_last_name: 'President',
+          assigned_google_subject: null,
+        },
+        {
+          id: 20,
+          title: 'Unassigned Historical Position',
+          sort_order: 2,
+          is_active: 0,
+          assignment_id: null,
+          assigned_google_subject: null,
+        },
+      ], []];
+    }
+    if (sql.startsWith('SELECT u.id, u.first_name')) return [[]];
+    if (sql.includes('SELECT id FROM organization_year_catalog')) return [[{ id: 71 }], []];
+    if (sql.includes('SELECT id, sort_order FROM organization_year_positions')) {
+      return [[{ id: 19, sort_order: 1 }], []];
+    }
+    if (sql.startsWith('UPDATE organization_year_positions')) return [{ affectedRows: 1 }, []];
+    return [[]];
+  });
+
+  const connection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, params = []) {
+      statements.push({ sql, params });
+      if (sql.includes('FROM organization_year_catalog')) return [[{ id: 71 }], []];
+      if (sql.includes('SELECT id, title FROM organization_year_positions')) {
+        return [[{
+          id: params[0],
+          title: Number(params[0]) === 19 ? 'President Emeritus' : 'Unassigned Historical Position',
+        }], []];
+      }
+      if (sql.includes('FROM organization_year_members') && sql.includes('position_id = ?')) {
+        return Number(params[0]) === 19 ? [[{ id: 31 }], []] : [[]];
+      }
+      if (sql.startsWith('DELETE FROM organization_year_positions')) {
+        deletedPositionIds.push(Number(params[0]));
+        return [{ affectedRows: 1 }, []];
+      }
+      if (sql.startsWith('SELECT id FROM organization_year_positions')) return [[{ id: 19 }], []];
+      if (sql.startsWith('UPDATE organization_year_positions')) return [{ affectedRows: 1 }, []];
+      return [[]];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+
+  const app = express();
+  app.use(express.urlencoded({ extended: false }));
+  app.use((req, res, next) => {
+    req.currentUser = {
+      id: 5,
+      accountStatus: 'active',
+      roles: ['system_admin'],
+      permissions: [],
+    };
+    req.session = {};
+    res.renderPage = (view, data) => res.status(200).json({ view, data });
+    next();
+  });
+  app.use('/admin', require('../routes/admin.routes'));
+  app.use((error, req, res, next) => res.status(error.status || 500).send(error.message));
+
+  const historicalPage = await request(app)
+    .get('/admin/organizations/7/academic-years/2025')
+    .expect(200);
+  assert.equal(historicalPage.body.data.academicYear.is_active, 0);
+  assert.equal(historicalPage.body.data.positions[0].assignment_id, 31);
+  const historicalYearQuery = statements.find(({ sql }) => (
+    sql.includes('FROM organization_year_catalog oy')
+    && sql.includes('INNER JOIN organization_academic_years')
+  ));
+  assert.deepEqual(historicalYearQuery.params, [7, 2025]);
+  assert.doesNotMatch(historicalYearQuery.sql, /oy\.is_active\s*=\s*1/);
+
+  await request(app)
+    .post('/admin/organizations/7/academic-years/2025/positions/19')
+    .type('form')
+    .send({ title: 'President Emeritus' })
+    .expect(302)
+    .expect('Location', '/admin/organizations/7/academic-years/2025');
+  assert.ok(statements.some(({ sql, params }) => (
+    sql.startsWith('UPDATE organization_year_positions')
+    && params[0] === 'President Emeritus'
+    && params[3] === 7
+    && params[4] === 2025
+  )));
+
+  await request(app)
+    .post('/admin/organizations/7/academic-years/2025/positions/19/delete')
+    .expect(409)
+    .expect({ success: false, message: 'This position has a member or officer assignment. Remove or reassign that assignment, or archive the position instead.' });
+  assert.deepEqual(deletedPositionIds, []);
+
+  await request(app)
+    .post('/admin/organizations/7/academic-years/2025/positions/20/delete')
+    .expect(200)
+    .expect({ success: true, message: "Unassigned Historical Position was removed from this school year's positions." });
+  assert.deepEqual(deletedPositionIds, [20]);
+});
+
 test('creating a school year copies prior position hierarchy without copying assignments', async (t) => {
   const statements = [];
   const connection = {

@@ -4,7 +4,10 @@ const {
 } = require('../services/organization.service');
 const { logAuditEvent } = require('../services/audit.service');
 const { pool } = require('../config/database');
-const { getEffectiveOrganizationPermissions } = require('../services/organization-authorization-policy');
+const {
+  getEffectiveOrganizationPermissions,
+  isActiveSystemAdministrator,
+} = require('../services/organization-authorization-policy');
 const { getCurrentOrganizationYearAssignment } = require('../services/organization-academic-year.service');
 const { sanitizeReturnUrl } = require('../utils/validation');
 
@@ -13,12 +16,13 @@ const { sanitizeReturnUrl } = require('../utils/validation');
  * Verifies that:
  * 1. The user is authenticated.
  * 2. The organization exists and is active.
- * 3. The user has an active membership record in this organization.
- * 4. The user's membership role matches one of the allowed roles (e.g. ['officer', 'president']).
+ * 3. The user has an active membership record unless the route opts into System Admin access.
+ * 4. The user's membership role matches one of the allowed roles.
  */
 function requireOrganizationMembership({
   allowedRoles = ['officer', 'president'],
   paramName = 'orgId',
+  allowSystemAdmin = false,
 } = {}) {
   return async (req, res, next) => {
     if (!req.currentUser) {
@@ -89,6 +93,46 @@ function requireOrganizationMembership({
         });
       }
 
+      const hasSystemAdminRole = Array.isArray(req.currentUser.roles)
+        && req.currentUser.roles.includes('system_admin');
+      const isSystemAdmin = hasSystemAdminRole
+        && await isActiveSystemAdministrator(pool, req.currentUser.id);
+      if (isSystemAdmin) {
+        if (!allowSystemAdmin) {
+          await logAuditEvent({
+            actorUserId: req.currentUser.id,
+            action: 'auth.access_denied',
+            targetType: 'organization',
+            targetId: orgId,
+            details: { reason: 'system_admin_route_not_enabled' },
+            ipAddress: req.ip,
+          });
+          res.status(403);
+          if (req.accepts(['html', 'json']) === 'json') {
+            return res.json({
+              status: 'error',
+              message: 'System administrators cannot use organization member-only actions.',
+            });
+          }
+          return res.renderPage('pages/403', {
+            pageTitle: 'Access Denied | CSPC ORBIT',
+            forbiddenTitle: 'Access Denied',
+            forbiddenMessage: 'This organization action is not available to system administrators.',
+          });
+        }
+
+        req.currentOrganization = organization;
+        req.currentMembership = null;
+        req.isSystemAdminForOrganization = true;
+        req.currentOrganizationPermissions = await getEffectiveOrganizationPermissions(
+          pool,
+          req.currentUser.id,
+          orgId
+        );
+        if (req.session) req.session.lastOrganizationWorkspaceId = orgId;
+        return next();
+      }
+
       const membership = await getUserOrganizationMembership(orgId, req.currentUser.id);
 
       if (!membership || membership.membership_status !== 'active') {
@@ -148,17 +192,10 @@ function requireOrganizationMembership({
         });
       }
 
-      const isSystemAdmin = Array.isArray(req.currentUser.roles)
-        && req.currentUser.roles.includes('system_admin');
-      const currentYearAssignment = isSystemAdmin
-        ? null
-        : await getCurrentOrganizationYearAssignment(orgId, req.currentUser.id);
+      const currentYearAssignment = await getCurrentOrganizationYearAssignment(orgId, req.currentUser.id);
       if (
-        !isSystemAdmin
-        && (
-          !currentYearAssignment
-          || (membership.membership_role !== 'member' && currentYearAssignment.position_id === null)
-        )
+        !currentYearAssignment
+        || (membership.membership_role !== 'member' && currentYearAssignment.position_id === null)
       ) {
         await logAuditEvent({
           actorUserId: req.currentUser.id,
@@ -191,6 +228,7 @@ function requireOrganizationMembership({
       req.currentMembership = currentYearAssignment
         ? { ...membership, position_title: currentYearAssignment.position_title }
         : membership;
+      req.isSystemAdminForOrganization = false;
       req.currentOrganizationPermissions = await getEffectiveOrganizationPermissions(
         pool,
         req.currentUser.id,

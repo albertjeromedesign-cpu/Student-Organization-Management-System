@@ -11,6 +11,9 @@
     </div>
     <div class="form-actions">
       <a class="button button--secondary" href="/admin/organizations">Back to organizations</a>
+      <% if (organization.organization_status === 'active') { %>
+        <a class="button button--secondary" href="/organizations/<%= organization.id %>/workspace">Open Workspace</a>
+      <% } %>
       <form method="POST" action="/admin/organizations/<%= organization.id %>/delete" class="inline-form" data-confirm-context="Delete organization" data-confirm-title="Delete this organization?" data-confirm-message="Delete “<%= organization.name %>” and its organization record and memberships? This cannot be undone." data-confirm-label="Delete organization" data-confirm-variant="danger">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
         <button type="submit" class="button button--danger">Delete organization</button>

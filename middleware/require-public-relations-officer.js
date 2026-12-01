@@ -2,6 +2,9 @@ const { logAuditEvent } = require('../services/audit.service');
 const { isPublicRelationsOfficer } = require('../services/organization-branding.service');
 
 async function requirePublicRelationsOfficer(req, res, next) {
+  const isSystemAdmin = req.isSystemAdminForOrganization === true
+    && Number(req.currentOrganization?.id) === Number(req.params.organizationId);
+  if (isSystemAdmin) return next();
   if (isPublicRelationsOfficer(req.currentMembership?.position_title)) return next();
 
   try {

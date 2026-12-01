@@ -1,5 +1,6 @@
 const { pool } = require('../config/database');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
+const { isRegistrationRequired } = require('../utils/event-registration-policy');
 const { logAuditEvent } = require('./audit.service');
 const { createNotification } = require('./notification.service');
 
@@ -52,7 +53,7 @@ async function notifyEventManagers(connection, event, actorId, type, title, mess
 
 /**
  * Registers a student for an activity with row-level locking (SELECT ... FOR UPDATE).
- * Enforces finite capacity limits and transitions to waitlist if full and waitlist is enabled.
+ * Enforces registration timeframes and finite capacity limits.
  */
 async function registerForEvent(eventId, userId, { ipAddress = null } = {}) {
   const safeEventId = parseInt(eventId, 10);
@@ -67,7 +68,7 @@ async function registerForEvent(eventId, userId, { ipAddress = null } = {}) {
 
     // 1. Lock event row to guarantee accurate capacity checks under concurrent requests
     const [eventRows] = await connection.execute(
-      `SELECT id, organization_id, title, capacity, waitlist_enabled, registration_required,
+      `SELECT id, organization_id, title, capacity,
               status, start_at, end_at,
               registration_opens_at, registration_closes_at
        FROM events e
@@ -84,7 +85,7 @@ async function registerForEvent(eventId, userId, { ipAddress = null } = {}) {
     const event = eventRows[0];
     const now = new Date();
 
-    if (Number(event.registration_required) === 0) {
+    if (!isRegistrationRequired(event)) {
       throw new RegistrationError('Registration is not required for this activity.', 409);
     }
 
@@ -107,7 +108,7 @@ async function registerForEvent(eventId, userId, { ipAddress = null } = {}) {
 
     // 3. Lock user's existing registration for this event if present
     const [existingRows] = await connection.execute(
-      'SELECT id, status, waitlist_position FROM event_registrations WHERE event_id = ? AND user_id = ? FOR UPDATE',
+      'SELECT id, status FROM event_registrations WHERE event_id = ? AND user_id = ? FOR UPDATE',
       [safeEventId, userId]
     );
 
@@ -118,7 +119,7 @@ async function registerForEvent(eventId, userId, { ipAddress = null } = {}) {
     }
 
     if (existingReg && existingReg.status === 'waitlisted') {
-      throw new RegistrationError('You are already on the waitlist for this activity.', 409);
+      throw new RegistrationError('A previous registration record cannot be changed online. Contact the organization for assistance.', 409);
     }
 
     // 4. Count current active registrations
@@ -129,125 +130,58 @@ async function registerForEvent(eventId, userId, { ipAddress = null } = {}) {
     const activeCount = parseInt(countRows[0].active_count, 10);
     const capacity = event.capacity !== null && event.capacity !== undefined ? parseInt(event.capacity, 10) : null;
 
-    let resultStatus = 'registered';
-    let waitlistPosition = null;
+    if (capacity !== null && activeCount >= capacity) {
+      throw new RegistrationError('This activity is fully booked.', 409);
+    }
 
-    // 5. Determine whether to allocate a seat or place on waitlist
-    if (capacity === null || activeCount < capacity) {
-      // Seat available
-      resultStatus = 'registered';
-
-      if (existingReg) {
-        await connection.execute(
-          `UPDATE event_registrations
-           SET status = 'registered', registered_at = CURRENT_TIMESTAMP, cancelled_at = NULL, waitlist_position = NULL
-           WHERE id = ?`,
-          [existingReg.id]
-        );
-      } else {
-        await connection.execute(
-          `INSERT INTO event_registrations (event_id, user_id, status, registered_at)
-           VALUES (?, ?, 'registered', CURRENT_TIMESTAMP)`,
-          [safeEventId, userId]
-        );
-      }
-
-      // Record audit log
-      await logAuditEvent({
-        actorUserId: userId,
-        action: 'event.registered',
-        targetType: 'event',
-        targetId: safeEventId,
-        details: { eventTitle: event.title },
-        ipAddress,
-        connection,
-      });
-
-      // Notification
-      await createNotification({
-        userId,
-        type: 'event_registration',
-        title: `Registration Confirmed: ${event.title}`,
-        message: `Your registration for "${event.title}" is confirmed. Check the event details for venue and schedule information.`,
-        targetType: 'event',
-        targetId: String(safeEventId),
-        destinationPath: `/student/activities/${safeEventId}`,
-        connection,
-      });
-      await notifyEventManagers(
-        connection,
-        event,
-        userId,
-        'event_registration_activity',
-        'New event registration',
-        `A student registered for "${event.title}".`
+    if (existingReg) {
+      await connection.execute(
+        `UPDATE event_registrations
+         SET status = 'registered', registered_at = CURRENT_TIMESTAMP, cancelled_at = NULL, waitlist_position = NULL
+         WHERE id = ?`,
+        [existingReg.id]
       );
     } else {
-      // Event is full
-      if (!event.waitlist_enabled) {
-        throw new RegistrationError('This activity is fully booked and waitlisting is not enabled.', 409);
-      }
-
-      // Compute next waitlist position
-      const [posRows] = await connection.execute(
-        "SELECT COALESCE(MAX(waitlist_position), 0) + 1 AS next_pos FROM event_registrations WHERE event_id = ? AND status = 'waitlisted' FOR UPDATE",
-        [safeEventId]
-      );
-      waitlistPosition = parseInt(posRows[0].next_pos, 10);
-      resultStatus = 'waitlisted';
-
-      if (existingReg) {
-        await connection.execute(
-          `UPDATE event_registrations
-           SET status = 'waitlisted', registered_at = CURRENT_TIMESTAMP, cancelled_at = NULL, waitlist_position = ?
-           WHERE id = ?`,
-          [waitlistPosition, existingReg.id]
-        );
-      } else {
-        await connection.execute(
-          `INSERT INTO event_registrations (event_id, user_id, status, registered_at, waitlist_position)
-           VALUES (?, ?, 'waitlisted', CURRENT_TIMESTAMP, ?)`,
-          [safeEventId, userId, waitlistPosition]
-        );
-      }
-
-      // Record audit log
-      await logAuditEvent({
-        actorUserId: userId,
-        action: 'event.waitlisted',
-        targetType: 'event',
-        targetId: safeEventId,
-        details: { eventTitle: event.title, waitlistPosition },
-        ipAddress,
-        connection,
-      });
-
-      // Notification
-      await createNotification({
-        userId,
-        type: 'waitlist_entry',
-        title: `Waitlist Entry: ${event.title}`,
-        message: `You have been added to the waitlist for "${event.title}" at position #${waitlistPosition}. You will be automatically enrolled if a slot opens up.`,
-        targetType: 'event',
-        targetId: String(safeEventId),
-        destinationPath: `/student/activities/${safeEventId}`,
-        connection,
-      });
-      await notifyEventManagers(
-        connection,
-        event,
-        userId,
-        'event_registration_activity',
-        'New event waitlist entry',
-        `A student joined the waitlist for "${event.title}".`
+      await connection.execute(
+        `INSERT INTO event_registrations (event_id, user_id, status, registered_at)
+         VALUES (?, ?, 'registered', CURRENT_TIMESTAMP)`,
+        [safeEventId, userId]
       );
     }
+
+    await logAuditEvent({
+      actorUserId: userId,
+      action: 'event.registered',
+      targetType: 'event',
+      targetId: safeEventId,
+      details: { eventTitle: event.title },
+      ipAddress,
+      connection,
+    });
+
+    await createNotification({
+      userId,
+      type: 'event_registration',
+      title: `Registration Confirmed: ${event.title}`,
+      message: `Your registration for "${event.title}" is confirmed. Check the event details for venue and schedule information.`,
+      targetType: 'event',
+      targetId: String(safeEventId),
+      destinationPath: `/student/activities/${safeEventId}`,
+      connection,
+    });
+    await notifyEventManagers(
+      connection,
+      event,
+      userId,
+      'event_registration_activity',
+      'New event registration',
+      `A student registered for "${event.title}".`
+    );
 
     await connection.commit();
 
     return {
-      status: resultStatus,
-      waitlistPosition,
+      status: 'registered',
       eventTitle: event.title,
     };
   } catch (error) {
@@ -259,8 +193,7 @@ async function registerForEvent(eventId, userId, { ipAddress = null } = {}) {
 }
 
 /**
- * Cancels a student's event registration or waitlist entry.
- * If a registered student cancels, automatically promotes the next waitlisted student and re-indexes the queue.
+ * Cancels a student's confirmed event registration.
  */
 async function cancelRegistration(eventId, userId, { ipAddress = null } = {}) {
   const safeEventId = parseInt(eventId, 10);
@@ -292,21 +225,23 @@ async function cancelRegistration(eventId, userId, { ipAddress = null } = {}) {
 
     // 2. Lock user's registration record
     const [regRows] = await connection.execute(
-      'SELECT id, status, waitlist_position FROM event_registrations WHERE event_id = ? AND user_id = ? FOR UPDATE',
+      'SELECT id, status FROM event_registrations WHERE event_id = ? AND user_id = ? FOR UPDATE',
       [safeEventId, userId]
     );
 
     if (regRows.length === 0 || regRows[0].status === 'cancelled') {
-      throw new RegistrationError('No active registration or waitlist entry found for this activity.', 404);
+      throw new RegistrationError('No active registration found for this activity.', 404);
     }
 
     const userReg = regRows[0];
-    const wasRegistered = userReg.status === 'registered';
+    if (userReg.status !== 'registered') {
+      throw new RegistrationError('This previous registration record cannot be changed online. Contact the organization for assistance.', 409);
+    }
 
     // 3. Mark user registration as cancelled
     await connection.execute(
       `UPDATE event_registrations
-       SET status = 'cancelled', cancelled_at = CURRENT_TIMESTAMP, waitlist_position = NULL
+       SET status = 'cancelled', cancelled_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
       [userReg.id]
     );
@@ -325,7 +260,7 @@ async function cancelRegistration(eventId, userId, { ipAddress = null } = {}) {
       userId,
       type: 'event_cancellation',
       title: `Registration Cancelled: ${event.title}`,
-      message: `Your registration/waitlist entry for "${event.title}" has been successfully cancelled.`,
+      message: `Your registration for "${event.title}" has been successfully cancelled.`,
       targetType: 'event',
       targetId: String(safeEventId),
       destinationPath: `/student/activities/${safeEventId}`,
@@ -337,72 +272,8 @@ async function cancelRegistration(eventId, userId, { ipAddress = null } = {}) {
       userId,
       'event_registration_activity',
       'Event registration changed',
-      `A student cancelled their registration or waitlist entry for "${event.title}".`
+      `A student cancelled their registration for "${event.title}".`
     );
-
-    // 4. If the cancelling student was registered, promote the next waitlisted student!
-    if (wasRegistered) {
-      const [nextWaitlisted] = await connection.execute(
-        `SELECT id, user_id
-         FROM event_registrations
-         WHERE event_id = ? AND status = 'waitlisted'
-         ORDER BY waitlist_position ASC, registered_at ASC
-         LIMIT 1
-         FOR UPDATE`,
-        [safeEventId]
-      );
-
-      if (nextWaitlisted.length > 0) {
-        const promoted = nextWaitlisted[0];
-
-        // Promote to registered
-        await connection.execute(
-          `UPDATE event_registrations
-           SET status = 'registered', waitlist_position = NULL, registered_at = CURRENT_TIMESTAMP
-           WHERE id = ?`,
-          [promoted.id]
-        );
-
-        await logAuditEvent({
-          actorUserId: promoted.user_id,
-          action: 'event.waitlist_promoted',
-          targetType: 'event',
-          targetId: safeEventId,
-          details: { eventTitle: event.title, triggeredByUserId: userId },
-          ipAddress,
-          connection,
-        });
-
-        // Notify promoted student
-        await createNotification({
-          userId: promoted.user_id,
-          type: 'waitlist_promoted',
-          title: `Promoted from Waitlist: ${event.title}`,
-          message: `Great news! A slot opened up for "${event.title}" and your waitlist entry has been promoted to a confirmed registration.`,
-          targetType: 'event',
-          targetId: String(safeEventId),
-          destinationPath: `/student/activities/${safeEventId}`,
-          connection,
-        });
-      }
-    }
-
-    // 5. Re-sequence remaining waitlist positions so there are no position gaps
-    const [remainingWaitlist] = await connection.execute(
-      `SELECT id
-       FROM event_registrations
-       WHERE event_id = ? AND status = 'waitlisted'
-       ORDER BY waitlist_position ASC, registered_at ASC
-       FOR UPDATE`,
-      [safeEventId]
-    );
-
-    for (let i = 0; i < remainingWaitlist.length; i++) {
-      await connection.execute(
-        'UPDATE event_registrations SET waitlist_position = ? WHERE id = ?',
-        [i + 1, remainingWaitlist[i].id]
-      );
-    }
 
     await connection.commit();
 

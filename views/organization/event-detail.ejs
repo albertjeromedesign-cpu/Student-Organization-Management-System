@@ -54,9 +54,15 @@
           <% } else { %><em>No Approved Event Document is attached.</em><% } %>
         </dd>
         <dt>Schedule</dt><dd><%= event.start_at ? event.start_at.toLocaleString() : 'Not scheduled' %> – <%= event.end_at ? event.end_at.toLocaleString() : 'Not set' %></dd>
-        <dt>Registration</dt><dd><%= event.registration_opens_at ? event.registration_opens_at.toLocaleString() : 'Not set' %> – <%= event.registration_closes_at ? event.registration_closes_at.toLocaleString() : 'Not set' %></dd>
+        <dt>Registration</dt>
+        <dd>
+          <% if (event.registration_opens_at && event.registration_closes_at) { %>
+            Required · <%= event.registration_opens_at.toLocaleString() %> – <%= event.registration_closes_at.toLocaleString() %>
+          <% } else { %>
+            Not required
+          <% } %>
+        </dd>
         <dt>Capacity</dt><dd><%= event.capacity === null ? 'No capacity limit' : event.capacity %></dd>
-        <dt>Waitlist</dt><dd><%= event.waitlist_enabled ? 'Enabled' : 'Disabled' %></dd>
         <dt>Created by</dt><dd><%= event.creator_name || 'Former account' %></dd>
       </dl>
       <div class="workspace-actions">

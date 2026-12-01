@@ -390,7 +390,7 @@ test('organization calendar remains available to authorized members without mana
     canViewEvents: true,
     canCreateEvent: false,
     csrfToken: 'csrf',
-    createEventValues: { category: '', waitlistEnabled: '1' },
+    createEventValues: { category: '' },
     createEventErrors: {},
     maxPosterBytes: 5 * 1024 * 1024,
   });
@@ -426,7 +426,6 @@ test('organization calendar remains available to authorized members without mana
           registrationOpensAt: '',
           registrationClosesAt: '',
           capacity: '',
-          waitlistEnabled: '1',
           approvedEventDocumentId: '',
         },
       }],
@@ -438,7 +437,7 @@ test('organization calendar remains available to authorized members without mana
     canCreateEvent: true,
     canEditEvent: true,
     csrfToken: 'csrf',
-    createEventValues: { category: 'General', waitlistEnabled: '1' },
+    createEventValues: { category: 'General' },
     createEventErrors: {},
     maxPosterBytes: 5 * 1024 * 1024,
   });
@@ -540,7 +539,7 @@ test('undated drafts remain accessible from the organization workspace', async (
     previousMonth: '2026-10',
     nextMonth: '2026-12',
     canViewEvents: true,
-    createEventValues: { category: 'General', waitlistEnabled: '1' },
+    createEventValues: { category: 'General' },
     createEventErrors: {},
     maxPosterBytes: 5 * 1024 * 1024,
   });

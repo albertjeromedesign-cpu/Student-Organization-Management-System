@@ -42,6 +42,28 @@ test('organization event validation', async (t) => {
     assert.ok(result.errors.registrationClosesAt);
   });
 
+  await t.test('requires both registration dates and times, or neither', () => {
+    const opensOnly = validateEvent({ ...validEvent, registrationClosesAt: '' });
+    const closesOnly = validateEvent({ ...validEvent, registrationOpensAt: '' });
+    const noWindow = validateEvent({
+      ...validEvent,
+      registrationOpensAt: '',
+      registrationClosesAt: '',
+    });
+
+    assert.ok(opensOnly.errors.registrationClosesAt);
+    assert.ok(closesOnly.errors.registrationOpensAt);
+    assert.equal(noWindow.isValid, true);
+  });
+
+  await t.test('rejects registration windows that do not have a positive duration', () => {
+    const result = validateEvent({
+      ...validEvent,
+      registrationClosesAt: validEvent.registrationOpensAt,
+    });
+    assert.equal(result.errors.registrationClosesAt, 'Registration must close after it opens.');
+  });
+
   await t.test('rejects invalid numeric counts and missing required fields', () => {
     const result = validateEvent({ ...validEvent, title: '', capacity: '-1' });
     assert.ok(result.errors.title);
@@ -89,6 +111,8 @@ test('organization workspace pages render their empty and populated states', asy
   const common = {
     organization,
     membership,
+    isSystemAdmin: false,
+    createEventInitiallyDirty: false,
     isLeadership: true,
     isPresident: true,
     canManageMembers: false,
@@ -122,14 +146,14 @@ test('organization workspace pages render their empty and populated states', asy
     ['applications', { ...common, applications: [], totalCount: 0, status: 'pending' }],
     ['documents', { ...common, documents: [{ id: 1, category: null, original_filename: 'archive.pdf', mime_type: 'application/pdf', file_size: 100, visibility: 'organization', uploader_name: null }], documentCategories: [], documentUploadCategories: [], canUploadDocuments: false, maxFileBytes: 10485760 }],
     ['events', { ...common, events: [], canCreateEvent: false, canEditEvent: false, canDeleteEvent: false, canSubmitEvent: false, canCancelEvent: false }],
-    ['event-form', { ...common, values: { waitlistEnabled: '1' }, errors: {}, event: null, maxPosterBytes: 5 * 1024 * 1024 }],
+    ['event-form', { ...common, values: {}, errors: {}, event: null, maxPosterBytes: 5 * 1024 * 1024 }],
     ['event-detail', {
       ...common,
       event: {
         id: 12, title: 'Event', poster_path: null, summary: 'Summary', description: 'Description',
         location: 'Hall', category: 'General', start_at: date, end_at: date,
         registration_opens_at: null, registration_closes_at: null, capacity: null,
-        waitlist_enabled: 1, created_by: 1, creator_name: 'Officer', status: 'draft',
+        created_by: 1, creator_name: 'Officer', status: 'draft',
       },
       history: [],
       canCreateEvent: false,
@@ -147,6 +171,9 @@ test('organization workspace pages render their empty and populated states', asy
       if (view === 'documents') {
         assert.match(html, /archive\.pdf/);
         assert.match(html, /Former account/);
+      } else if (view === 'event-detail') {
+        assert.match(html, /Not required/);
+        assert.doesNotMatch(html, /Waitlist/);
       } else {
         assert.match(html, /Test Organization/);
       }

@@ -10,7 +10,11 @@ const { toSqlDateTime } = require('../utils/organization-validation');
 const { canEditEvent, getEventTransition } = require('../utils/event-workflow');
 const { shiftCalendarMonth } = require('../utils/calendar');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
-const { hasOrganizationPermission } = require('./organization-authorization-policy');
+const { REGISTRATION_REQUIRED_SQL } = require('../utils/event-registration-policy');
+const {
+  hasOrganizationPermission,
+  isActiveSystemAdministrator,
+} = require('./organization-authorization-policy');
 const { isPublicRelationsOfficer } = require('./organization-branding.service');
 const { getCurrentOrganizationYearAssignment } = require('./organization-academic-year.service');
 
@@ -31,7 +35,20 @@ function positiveId(value, label) {
   return id;
 }
 
+async function allowActiveSystemAdministrator(connection, organizationId, actorId) {
+  if (!await isActiveSystemAdministrator(connection, actorId)) return false;
+  const [rows] = await connection.execute(
+    `SELECT id FROM organizations
+     WHERE id = ? AND organization_status = 'active'
+     FOR UPDATE`,
+    [organizationId]
+  );
+  if (!rows.length) throw new EventManagementError('Organization not found or inactive.', 404);
+  return true;
+}
+
 async function requireOrganizationActor(connection, organizationId, actorId) {
+  if (await allowActiveSystemAdministrator(connection, organizationId, actorId)) return;
   const [rows] = await connection.execute(
     `SELECT om.membership_role
      FROM organization_members om
@@ -50,6 +67,7 @@ async function requireOrganizationActor(connection, organizationId, actorId) {
 }
 
 async function requireActiveOrganizationMember(connection, organizationId, actorId) {
+  if (await allowActiveSystemAdministrator(connection, organizationId, actorId)) return;
   const [rows] = await connection.execute(
     `SELECT om.membership_role
      FROM organization_members om
@@ -65,6 +83,7 @@ async function requireActiveOrganizationMember(connection, organizationId, actor
 }
 
 async function requireOrganizationPublicRelationsOfficer(connection, organizationId, actorId, action) {
+  if (await allowActiveSystemAdministrator(connection, organizationId, actorId)) return;
   const [rows] = await connection.execute(
     `SELECT om.user_id
      FROM organization_members om
@@ -416,8 +435,8 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
     `SELECT e.id, e.organization_id, e.title,
             COALESCE(NULLIF(e.description, ''), e.summary) AS description,
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
-            e.registration_opens_at, e.registration_closes_at, e.capacity, e.waitlist_enabled,
-            e.registration_required,
+            e.registration_opens_at, e.registration_closes_at, e.capacity,
+            CASE WHEN ${REGISTRATION_REQUIRED_SQL} THEN 1 ELSE 0 END AS registration_required,
             e.status, e.created_at, e.updated_at,
             event_document.document_id AS approved_proposal_document_id,
             approved_document.original_filename AS approved_proposal_document_name,
@@ -496,8 +515,8 @@ async function getOrganizationEvent(organizationId, eventId) {
     `SELECT e.id, e.organization_id, e.created_by, e.title, e.slug,
             COALESCE(NULLIF(e.description, ''), e.summary) AS description,
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
-            e.registration_opens_at, e.registration_closes_at, e.capacity, e.waitlist_enabled,
-            e.registration_required,
+            e.registration_opens_at, e.registration_closes_at, e.capacity,
+            CASE WHEN ${REGISTRATION_REQUIRED_SQL} THEN 1 ELSE 0 END AS registration_required,
             e.status, e.published_at, e.created_at, e.updated_at,
             CONCAT(u.first_name, ' ', u.last_name) AS creator_name,
             event_organization.name AS event_organization_name,
@@ -627,7 +646,7 @@ async function saveOrganizationEvent({
       await connection.execute(
         `UPDATE events SET title = ?, description = ?, location = ?, category = ?,
              start_at = ?, end_at = ?, registration_opens_at = ?, registration_closes_at = ?,
-             capacity = ?, waitlist_enabled = ?, registration_required = ?,
+               capacity = ?, waitlist_enabled = 0, registration_required = ?,
              poster_path = COALESCE(?, poster_path),
              status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP)
          WHERE id = ? AND organization_id = ? AND deleted_at IS NULL`,
@@ -635,7 +654,7 @@ async function saveOrganizationEvent({
           values.title || null, values.description || null, values.location || null, values.category,
           toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
-          values.capacity, values.waitlistEnabled ? 1 : 0, values.registrationRequired ? 1 : 0,
+          values.capacity, values.registrationRequired ? 1 : 0,
           posterPath, eventId, eventOrganizationId,
         ]
       );
@@ -654,12 +673,12 @@ async function saveOrganizationEvent({
           (organization_id, created_by, title, slug, description, location, category,
            start_at, end_at, registration_opens_at, registration_closes_at, capacity, waitlist_enabled,
            registration_required, status, poster_path, published_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, CURRENT_TIMESTAMP)`,
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'published', ?, CURRENT_TIMESTAMP)`,
         [
           organizationId, actorId, values.title, slugFor(values.title), values.description,
           values.location, values.category, toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
-          values.capacity, values.waitlistEnabled ? 1 : 0, values.registrationRequired ? 1 : 0, posterPath,
+          values.capacity, values.registrationRequired ? 1 : 0, posterPath,
         ]
       );
       savedEventId = result.insertId;
@@ -805,14 +824,14 @@ async function saveOrganizationEventDraft({
         `UPDATE events
          SET title = ?, description = ?, location = ?, category = ?,
              start_at = ?, end_at = ?, registration_opens_at = ?, registration_closes_at = ?,
-             capacity = ?, waitlist_enabled = ?, registration_required = ?,
+             capacity = ?, waitlist_enabled = 0, registration_required = ?,
              poster_path = COALESCE(?, poster_path)
          WHERE id = ? AND organization_id = ? AND status = 'draft' AND deleted_at IS NULL`,
          [
            values.title || null, values.description || null, values.location || null, values.category,
           toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
-          values.capacity, values.waitlistEnabled ? 1 : 0, values.registrationRequired ? 1 : 0,
+           values.capacity, values.registrationRequired ? 1 : 0,
           posterPath, eventId, eventOrganizationId,
         ]
       );
@@ -825,13 +844,13 @@ async function saveOrganizationEventDraft({
           (organization_id, created_by, title, slug, description, location, category,
            start_at, end_at, registration_opens_at, registration_closes_at, capacity,
            waitlist_enabled, registration_required, status, poster_path, published_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL)`,
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'draft', ?, NULL)`,
         [
           organizationId, actorId, values.title || null, slugFor(values.title || 'event'),
           values.description || null, values.location || null, values.category, toSqlDateTime(values.startAt),
           toSqlDateTime(values.endAt), toSqlDateTime(values.registrationOpensAt),
           toSqlDateTime(values.registrationClosesAt), values.capacity,
-          values.waitlistEnabled ? 1 : 0, values.registrationRequired ? 1 : 0, posterPath,
+          values.registrationRequired ? 1 : 0, posterPath,
         ]
       );
       savedEventId = result.insertId;

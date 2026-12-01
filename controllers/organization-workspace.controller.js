@@ -86,14 +86,16 @@ function idOr404(value, label) {
 
 function baseLocals(req) {
   const permissions = new Set(req.currentOrganizationPermissions || []);
-  const membershipRole = req.currentMembership.membership_role;
-  const positionTitle = req.currentMembership.position_title;
+  const membership = req.currentMembership || {};
+  const membershipRole = membership.membership_role;
+  const positionTitle = membership.position_title;
+  const isSystemAdmin = req.isSystemAdminForOrganization === true;
   const canViewDocuments = permissions.has('organization.document_view');
   const canViewMinutes = permissions.has('organization.minutes_view');
   const canViewEvents = permissions.has('organization.event_view');
   const canCreateEvent = canViewEvents
     && permissions.has('organization.event_create')
-    && isPublicRelationsOfficer(positionTitle);
+    && (isSystemAdmin || isPublicRelationsOfficer(positionTitle));
   const canManageMinutes = canViewMinutes
     && permissions.has('organization.minutes_manage');
   const canUploadDocuments = canViewDocuments
@@ -102,8 +104,9 @@ function baseLocals(req) {
   const activeNav = resolveActiveNav(req.originalUrl.split('?')[0]);
   return {
     organization: req.currentOrganization,
-    membership: req.currentMembership,
+    membership,
     organizationId: req.currentOrganization.id,
+    isSystemAdmin,
     isLeadership: ['officer', 'president'].includes(membershipRole),
     isPresident: membershipRole === 'president',
     canManageMembers: membershipRole === 'president' && permissions.has('organization.membership_manage'),
@@ -115,13 +118,13 @@ function baseLocals(req) {
     canViewEvents,
     canCreateEvent,
     canViewDocuments,
-    canManageDocuments: ['officer', 'president'].includes(membershipRole)
+    canManageDocuments: (isSystemAdmin || ['officer', 'president'].includes(membershipRole))
       && canViewDocuments && permissions.has('organization.document_manage'),
     documentUploadCategories,
     canUploadDocuments,
     documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),
     canManageBranding: permissions.has('organization.branding_manage')
-      && isPublicRelationsOfficer(positionTitle),
+      && (isSystemAdmin || isPublicRelationsOfficer(positionTitle)),
     canViewMinutes,
     canManageMinutes,
     brandingReturnTo: `/organizations/${req.currentOrganization.id}/workspace`,
@@ -213,7 +216,7 @@ async function loadWorkspaceContext(req, res, next) {
     res.locals.organizationWorkspaceContext = {
       ...context,
       organization: req.currentOrganization,
-      membership: req.currentMembership,
+      membership: req.currentMembership || {},
       todayDate,
       monthLabel: new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, {
         month: 'long',
@@ -436,9 +439,10 @@ async function showWorkspace(req, res, next) {
   try {
     const dashboard = await getDashboard(
       req.currentOrganization.id,
-      req.currentMembership.membership_role,
+      req.currentMembership?.membership_role,
       req.currentUser.id,
-      req.currentOrganizationPermissions || []
+      req.currentOrganizationPermissions || [],
+      req.isSystemAdminForOrganization === true
     );
     res.renderPage('organization/workspace', {
       ...baseLocals(req),
@@ -552,7 +556,11 @@ async function processMembershipApplicationsStatus(req, res, next) {
 
 async function showDocuments(req, res, next) {
   try {
-    const documents = await listDocuments(req.currentOrganization.id, req.currentMembership.membership_role);
+    const documents = await listDocuments(
+      req.currentOrganization.id,
+      req.currentMembership?.membership_role,
+      req.isSystemAdminForOrganization === true
+    );
     res.renderPage('organization/documents', {
       ...baseLocals(req),
       documents,
@@ -623,7 +631,11 @@ async function processUploadedDocument(req, res, next) {
 
 async function renderUploadError(req, res, next, status, message) {
   try {
-    const documents = await listDocuments(req.currentOrganization.id, req.currentMembership.membership_role);
+    const documents = await listDocuments(
+      req.currentOrganization.id,
+      req.currentMembership?.membership_role,
+      req.isSystemAdminForOrganization === true
+    );
     return res.status(status).renderPage('organization/documents', {
       ...baseLocals(req),
       documents,
@@ -650,7 +662,8 @@ async function deliverOrganizationDocument(req, res, next, asDownload) {
     const document = await getDocumentForDownload(
       req.currentOrganization.id,
       idOr404(req.params.documentId, 'Document'),
-      req.currentMembership.membership_role
+      req.currentMembership?.membership_role,
+      req.isSystemAdminForOrganization === true
     );
     if (!document) throw new WorkspaceError('Document not found.', 404);
     try {

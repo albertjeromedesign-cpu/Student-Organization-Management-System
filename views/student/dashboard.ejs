@@ -72,9 +72,7 @@
                 <img class="event-poster" src="<%= item.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= item.poster_path ? `Poster for ${item.title}` : 'Event poster placeholder' %>">
                 <div class="activity-item-card__header">
                   <span class="pill pill--dark"><%= item.category || 'General' %></span>
-                  <span class="pill pill--<%= item.registration_status === 'registered' ? 'success' : 'accent' %>">
-                    <%= item.registration_status === 'registered' ? 'Confirmed' : 'Waitlisted #' + item.waitlist_position %>
-                  </span>
+                  <span class="pill pill--success">Confirmed</span>
                 </div>
                 <h3 class="activity-item-card__title">
                   <a href="/student/activities/<%= item.id %>"><%= item.title %></a>

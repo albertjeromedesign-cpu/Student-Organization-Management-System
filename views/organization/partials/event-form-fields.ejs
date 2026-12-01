@@ -51,27 +51,12 @@
     <label for="<%= eventFieldId('registration-closes') %>">Registration closes <span class="caption">Optional</span></label>
     <input id="<%= eventFieldId('registration-closes') %>" type="datetime-local" name="registrationClosesAt" value="<%= values.registrationClosesAt || '' %>">
     <% if (errors.registrationClosesAt) { %><span class="form-error"><%= errors.registrationClosesAt %></span><% } %>
+    <span class="caption">Registration is required only when both dates and times are set. Leave both blank for no registration requirement.</span>
   </div>
   <div class="workspace-field">
     <label for="<%= eventFieldId('capacity') %>">Capacity <span class="caption">Optional</span></label>
     <input id="<%= eventFieldId('capacity') %>" type="number" min="0" max="1000000" name="capacity" value="<%= values.capacity === null || values.capacity === undefined ? '' : values.capacity %>">
     <% if (errors.capacity) { %><span class="form-error"><%= errors.capacity %></span><% } %>
-  </div>
-  <div class="workspace-field">
-    <label for="<%= eventFieldId('waitlist') %>">Waitlist</label>
-    <select id="<%= eventFieldId('waitlist') %>" name="waitlistEnabled">
-      <option value="1" <%= values.waitlistEnabled !== '0' ? 'selected' : '' %>>Enabled</option>
-      <option value="0" <%= values.waitlistEnabled === '0' ? 'selected' : '' %>>Disabled</option>
-    </select>
-    <% if (errors.waitlistEnabled) { %><span class="form-error"><%= errors.waitlistEnabled %></span><% } %>
-  </div>
-  <div class="workspace-field">
-    <label for="<%= eventFieldId('registration-required') %>">Registration</label>
-    <select id="<%= eventFieldId('registration-required') %>" name="registrationRequired">
-      <option value="1" <%= values.registrationRequired !== '0' ? 'selected' : '' %>>Required</option>
-      <option value="0" <%= values.registrationRequired === '0' ? 'selected' : '' %>>Not required</option>
-    </select>
-    <% if (errors.registrationRequired) { %><span class="form-error"><%= errors.registrationRequired %></span><% } %>
   </div>
   <fieldset class="workspace-field workspace-field--wide event-collaboration-field" data-event-collaboration>
     <legend>Event Collaboration <span class="caption">Optional</span></legend>

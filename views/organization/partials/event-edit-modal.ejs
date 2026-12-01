@@ -20,7 +20,7 @@
         Currently attached: <strong data-event-document-name><%= editEvent ? editEvent.approved_proposal_document_name || '' : '' %></strong>
         <% if (!locals.isCollaboratorEditor) { %><a class="text-link" data-event-document-link href="<%= editEvent && editEvent.approved_proposal_document_id ? `/organizations/${editEvent.organization_id}/documents/${editEvent.approved_proposal_document_id}/download` : '' %>" target="_blank" rel="noopener">Open current document</a><% } %>
       </p>
-      <%- include('event-form-fields', { organization, event: editEvent, values: locals.eventEditValues || { category: '', waitlistEnabled: '1' }, errors: locals.eventEditErrors || {}, maxPosterBytes: editMaxPosterBytes, eligibleEventDocuments: editDocuments, isCollaboratorEditor: locals.isCollaboratorEditor, formIdPrefix: 'edit-event' }) %>
+      <%- include('event-form-fields', { organization, event: editEvent, values: locals.eventEditValues || { category: '' }, errors: locals.eventEditErrors || {}, maxPosterBytes: editMaxPosterBytes, eligibleEventDocuments: editDocuments, isCollaboratorEditor: locals.isCollaboratorEditor, formIdPrefix: 'edit-event' }) %>
     </div>
     <div class="workspace-actions event-create-dialog__footer">
       <button class="button button--secondary" type="submit" name="eventAction" value="draft" data-save-event-draft <%= editEvent && editEvent.status !== 'draft' ? 'hidden' : '' %>>Save as Draft</button>

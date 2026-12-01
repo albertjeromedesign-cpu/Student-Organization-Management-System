@@ -5,25 +5,40 @@ const { pool } = require('../config/database');
 const { loadConfig } = require('../config/env');
 const { logAuditEvent } = require('./audit.service');
 const { WorkspaceError } = require('./organization-workspace.service');
-const { hasOrganizationPermission } = require('./organization-authorization-policy');
+const {
+  hasOrganizationPermission,
+  isActiveSystemAdministrator,
+} = require('./organization-authorization-policy');
 const { resolveStoredDocumentPath } = require('../utils/document-files');
 
 const MINUTES_MANAGE = 'organization.minutes_manage';
 const MINUTES_VIEW = 'organization.minutes_view';
 
 async function requireMeetingMinutesAccess(executor, organizationId, actorId, access, lock = false) {
-  const [rows] = await executor.execute(
-    `SELECT om.user_id
-     FROM organization_members om
-     INNER JOIN users u ON u.id = om.user_id
-     INNER JOIN organizations o ON o.id = om.organization_id
-     WHERE om.organization_id = ? AND om.user_id = ?
-       AND om.membership_status = 'active' AND u.account_status = 'active'
-       AND o.organization_status = 'active'
-     ${lock ? 'FOR UPDATE' : ''}`,
-    [organizationId, actorId]
-  );
-  const row = rows[0];
+  const isSystemAdmin = await isActiveSystemAdministrator(executor, actorId);
+  let row;
+  if (isSystemAdmin) {
+    const [organizationRows] = await executor.execute(
+      `SELECT id FROM organizations
+       WHERE id = ? AND organization_status = 'active'
+       ${lock ? 'FOR UPDATE' : ''}`,
+      [organizationId]
+    );
+    row = organizationRows[0];
+  } else {
+    const [rows] = await executor.execute(
+      `SELECT om.user_id
+       FROM organization_members om
+       INNER JOIN users u ON u.id = om.user_id
+       INNER JOIN organizations o ON o.id = om.organization_id
+       WHERE om.organization_id = ? AND om.user_id = ?
+         AND om.membership_status = 'active' AND u.account_status = 'active'
+         AND o.organization_status = 'active'
+       ${lock ? 'FOR UPDATE' : ''}`,
+      [organizationId, actorId]
+    );
+    row = rows[0];
+  }
   const canView = row && await hasOrganizationPermission(executor, {
     userId: actorId,
     organizationId,

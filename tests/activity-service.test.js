@@ -29,7 +29,8 @@ test('a registered user can open a cancelled activity notice without exposing it
   assert.match(executedQuery, /e\.status = 'cancelled' AND \(/);
   assert.match(executedQuery, /own_registration\.user_id = \?/);
   assert.match(executedQuery, /own_interest\.user_id = \?/);
-  assert.deepEqual(queryParameters, [27, 27, 27, 27, 41, 27, 27]);
+  assert.deepEqual(queryParameters, [27, 27, 27, 41, 27, 27]);
+  assert.doesNotMatch(executedQuery, /waitlist_enabled|waitlist_position|waitlisted_count/);
 });
 
 test('anonymous activity detail lookups include published and completed activities, but not cancelled ones', async (t) => {
@@ -67,7 +68,7 @@ test('an officially completed event is unavailable for new registrations even be
 test('activities configured without registration show no registration availability', async () => {
   const { computeEventAvailability } = require('../services/activity.service');
   const availability = computeEventAvailability({
-    registration_required: 0,
+    registration_required: 1,
     status: 'published',
     start_at: new Date(Date.now() + 60 * 60 * 1000),
     end_at: new Date(Date.now() + 2 * 60 * 60 * 1000),
@@ -78,6 +79,30 @@ test('activities configured without registration show no registration availabili
   assert.equal(availability.registrationRequired, false);
   assert.equal(availability.canRegister, false);
   assert.equal(availability.badge, 'No Registration Required');
+});
+
+test('registration availability derives from the timeframe and never offers waitlisting', () => {
+  const { computeEventAvailability } = require('../services/activity.service');
+  const startAt = new Date(Date.now() + 60 * 60 * 1000);
+  const endAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+  const opensAt = new Date(Date.now() - 60 * 60 * 1000);
+  const closesAt = new Date(Date.now() + 30 * 60 * 1000);
+  const full = computeEventAvailability({
+    registration_required: 0,
+    registration_opens_at: opensAt,
+    registration_closes_at: closesAt,
+    status: 'published',
+    start_at: startAt,
+    end_at: endAt,
+    capacity: 1,
+    registered_count: 1,
+    waitlist_enabled: 1,
+  });
+
+  assert.equal(full.registrationRequired, true);
+  assert.equal(full.isFull, true);
+  assert.equal(full.canRegister, false);
+  assert.equal(full.badge, 'Fully Booked');
 });
 
 test('public activity pagination uses filtered counts, six-item pages, and safe page bounds', async (t) => {
@@ -136,7 +161,7 @@ test('public activity pagination uses filtered counts, six-item pages, and safe 
   assert.match(filteredQuery.sql, /e\.category = \?/);
   assert.match(filteredQuery.sql, /e\.start_at >= CURRENT_TIMESTAMP/);
   assert.match(filteredQuery.sql, /ORDER BY e\.published_at DESC, e\.id DESC/);
-  assert.deepEqual(filteredQuery.params.slice(0, 2), [42, 42]);
+  assert.deepEqual(filteredQuery.params.slice(0, 1), [42]);
   assert.deepEqual(filteredQuery.params.slice(-2), [6, 6]);
 
   for (const invalidPage of ['0', '-2', 'invalid', '9007199254740992']) {

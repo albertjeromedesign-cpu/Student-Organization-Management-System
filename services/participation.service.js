@@ -1,5 +1,6 @@
 const { pool } = require('../config/database');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
+const { REGISTRATION_REQUIRED_SQL } = require('../utils/event-registration-policy');
 
 /**
  * Retrieves events for which the student has the valid participation action.
@@ -21,7 +22,7 @@ async function getUserParticipation(userId) {
       e.category,
       o.name AS organization_name,
       CASE
-        WHEN e.registration_required = 1 THEN 'Registered'
+        WHEN er.id IS NOT NULL THEN 'Registered'
         ELSE 'Interested'
       END AS participation_status
     FROM events e
@@ -34,8 +35,8 @@ async function getUserParticipation(userId) {
       AND e.status IN ('published', 'completed')
       AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
       AND (
-        (e.registration_required = 1 AND er.id IS NOT NULL)
-        OR (e.registration_required = 0 AND ei.id IS NOT NULL)
+        er.id IS NOT NULL
+        OR (NOT ${REGISTRATION_REQUIRED_SQL} AND ei.id IS NOT NULL)
       )
     ORDER BY e.start_at DESC, e.id DESC
   `;

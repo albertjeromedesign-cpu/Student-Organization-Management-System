@@ -1,5 +1,9 @@
 const { pool } = require('../config/database');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
+const {
+  isRegistrationRequired,
+  REGISTRATION_REQUIRED_SQL,
+} = require('../utils/event-registration-policy');
 
 const ACTIVITY_PAGE_SIZE = 6;
 
@@ -60,7 +64,7 @@ function computeEventAvailability(event) {
   const registeredCount = parseInt(event.registered_count || 0, 10);
   const isFull = capacity !== null && registeredCount >= capacity;
   const seatsRemaining = capacity !== null ? Math.max(0, capacity - registeredCount) : null;
-  const registrationRequired = Number(event.registration_required) !== 0;
+  const registrationRequired = isRegistrationRequired(event);
 
   let badge = registrationRequired ? 'Registration Open' : 'No Registration Required';
   let badgeType = registrationRequired ? 'success' : 'info';
@@ -85,15 +89,9 @@ function computeEventAvailability(event) {
     badgeType = 'small';
     canRegister = false;
   } else if (isFull) {
-    if (event.waitlist_enabled) {
-      badge = 'Waitlist Available';
-      badgeType = 'accent';
-      canRegister = true; // Can join waitlist
-    } else {
-      badge = 'Fully Booked';
-      badgeType = 'error';
-      canRegister = false;
-    }
+    badge = 'Fully Booked';
+    badgeType = 'error';
+    canRegister = false;
   }
 
   return {
@@ -204,14 +202,13 @@ async function getPublishedActivities({
   }
 
   // Query events with org details and counts
-  let userSelect = 'NULL AS user_registration_status, NULL AS user_waitlist_pos';
+  let userSelect = 'NULL AS user_registration_status';
   const queryParams = [...params];
   if (currentUserId) {
     userSelect = `
-      (SELECT status FROM event_registrations er WHERE er.event_id = e.id AND er.user_id = ?) AS user_registration_status,
-      (SELECT waitlist_position FROM event_registrations er WHERE er.event_id = e.id AND er.user_id = ?) AS user_waitlist_pos
+      (SELECT status FROM event_registrations er WHERE er.event_id = e.id AND er.user_id = ?) AS user_registration_status
     `;
-    queryParams.unshift(currentUserId, currentUserId);
+    queryParams.unshift(currentUserId);
   }
 
   const dataSql = `
@@ -219,7 +216,8 @@ async function getPublishedActivities({
       e.id, e.organization_id, e.title, e.slug,
       COALESCE(NULLIF(e.description, ''), e.summary) AS description,
       e.poster_path, e.location, e.category, e.start_at, e.end_at, e.registration_opens_at,
-      e.registration_closes_at, e.capacity, e.waitlist_enabled, e.registration_required,
+      e.registration_closes_at, e.capacity,
+      CASE WHEN ${REGISTRATION_REQUIRED_SQL} THEN 1 ELSE 0 END AS registration_required,
       e.status, e.published_at,
       o.name AS organization_name, o.logo_path AS organization_logo_path,
       (SELECT COUNT(*) FROM event_registrations er WHERE er.event_id = e.id AND er.status = 'registered') AS registered_count,
@@ -277,7 +275,7 @@ async function getActivityById(eventId, { currentUserId = null } = {}) {
   const safeId = parseInt(eventId, 10);
   if (!Number.isInteger(safeId) || safeId <= 0) return null;
 
-  let userSelect = `NULL AS user_registration_status, NULL AS user_waitlist_pos,
+  let userSelect = `NULL AS user_registration_status,
                     NULL AS user_registered_at, 0 AS user_is_interested`;
   const queryParams = [safeId];
   let visibilityCondition = `(e.status IN ('published', 'completed') AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION})`;
@@ -285,11 +283,10 @@ async function getActivityById(eventId, { currentUserId = null } = {}) {
   if (currentUserId) {
     userSelect = `
       (SELECT status FROM event_registrations er WHERE er.event_id = e.id AND er.user_id = ?) AS user_registration_status,
-      (SELECT waitlist_position FROM event_registrations er WHERE er.event_id = e.id AND er.user_id = ?) AS user_waitlist_pos,
       (SELECT registered_at FROM event_registrations er WHERE er.event_id = e.id AND er.user_id = ?) AS user_registered_at,
       EXISTS (SELECT 1 FROM event_interests ei WHERE ei.event_id = e.id AND ei.user_id = ?) AS user_is_interested
     `;
-    queryParams.unshift(currentUserId, currentUserId, currentUserId, currentUserId);
+    queryParams.unshift(currentUserId, currentUserId, currentUserId);
     visibilityCondition = `((e.status IN ('published', 'completed') AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}) OR (
       e.status = 'cancelled' AND (
         EXISTS (
@@ -310,11 +307,11 @@ async function getActivityById(eventId, { currentUserId = null } = {}) {
       e.id, e.organization_id, e.title, e.slug,
       COALESCE(NULLIF(e.description, ''), e.summary) AS description,
       e.poster_path, e.location, e.category, e.start_at, e.end_at, e.registration_opens_at,
-      e.registration_closes_at, e.capacity, e.waitlist_enabled, e.registration_required,
+      e.registration_closes_at, e.capacity,
+      CASE WHEN ${REGISTRATION_REQUIRED_SQL} THEN 1 ELSE 0 END AS registration_required,
       e.status, e.published_at,
       o.name AS organization_name, o.logo_path AS organization_logo_path, o.description AS organization_description,
       (SELECT COUNT(*) FROM event_registrations er WHERE er.event_id = e.id AND er.status = 'registered') AS registered_count,
-      (SELECT COUNT(*) FROM event_registrations er WHERE er.event_id = e.id AND er.status = 'waitlisted') AS waitlisted_count,
       ${userSelect}
     FROM events e
     INNER JOIN organizations o ON o.id = e.organization_id
@@ -332,7 +329,7 @@ async function getActivityById(eventId, { currentUserId = null } = {}) {
 }
 
 /**
- * Retrieves the upcoming events for which the current student is registered or waitlisted.
+ * Retrieves the upcoming events for which the current student is registered.
  * Used on the Student Dashboard.
  */
 async function getUpcomingRegisteredActivities(userId, { limit = 5 } = {}) {
@@ -342,12 +339,12 @@ async function getUpcomingRegisteredActivities(userId, { limit = 5 } = {}) {
     SELECT
       e.id, e.organization_id, e.title, e.slug, e.poster_path, e.location, e.category, e.start_at, e.end_at,
       o.name AS organization_name, o.logo_path AS organization_logo_path,
-      er.status AS registration_status, er.waitlist_position, er.registered_at
+      er.status AS registration_status, er.registered_at
     FROM event_registrations er
     INNER JOIN events e ON e.id = er.event_id
     INNER JOIN organizations o ON o.id = e.organization_id
     WHERE er.user_id = ?
-      AND er.status IN ('registered', 'waitlisted')
+      AND er.status = 'registered'
       AND e.status = 'published'
       AND e.deleted_at IS NULL
       AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
@@ -393,7 +390,8 @@ async function getFeaturedUpcomingActivities({ limit = 3, currentUserId = null }
       e.id, e.organization_id, e.title, e.slug, e.poster_path,
       COALESCE(NULLIF(e.description, ''), e.summary) AS description,
       e.location, e.category, e.start_at, e.end_at,
-      e.capacity, e.waitlist_enabled, e.registration_required,
+      e.registration_opens_at, e.registration_closes_at, e.capacity,
+      CASE WHEN ${REGISTRATION_REQUIRED_SQL} THEN 1 ELSE 0 END AS registration_required,
       o.name AS organization_name, o.logo_path AS organization_logo_path,
       (SELECT COUNT(*) FROM event_registrations er WHERE er.event_id = e.id AND er.status = 'registered') AS registered_count,
       ${userSelect}

@@ -60,6 +60,7 @@ function mockConnection(t, {
   membershipRole = 'officer',
   canView = true,
   canManage = true,
+  systemAdmin = false,
 } = {}) {
   const calls = [];
   const steps = [];
@@ -67,6 +68,10 @@ function mockConnection(t, {
     beginTransaction: async () => steps.push('begin'),
     execute: async (sql, params = []) => {
       calls.push({ sql, params });
+      if (sql.includes("r.name = 'system_admin'")) return [systemAdmin ? [{ 1: 1 }] : []];
+      if (sql.includes('FROM organizations') && sql.includes("organization_status = 'active'")) {
+        return [[{ id: 7 }]];
+      }
       if (sql.includes('FROM organization_permission_grants')) {
         const canGrant = params[1] === MINUTES_VIEW ? canView : canManage;
         return [canGrant
@@ -449,6 +454,53 @@ test('officers in the same organization can list, open, and download shared meet
       && sql.includes('organization_id = ?')
       && params[0] === 7
   ));
+});
+
+test('System Admin can view and upload minutes from historical meetings without membership', async (t) => {
+  const historicalMinutes = {
+    ...sourceMinutes,
+    meeting_date: new Date('2023-02-15T00:00:00Z'),
+  };
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes("r.name = 'system_admin'")) return [[{ 1: 1 }]];
+    if (sql.includes('FROM organizations') && sql.includes("organization_status = 'active'")) return [[{ id: 7 }]];
+    if (sql.includes('FROM organization_meeting_minutes m')) return [[historicalMinutes]];
+    return [[]];
+  });
+  const records = await listMeetingMinutes(7, 54);
+  assert.equal(records[0].id, historicalMinutes.id);
+  assert.equal(records[0].meeting_date.toISOString().slice(0, 10), '2023-02-15');
+
+  const config = loadConfig();
+  const uploadDirectory = path.join(config.documents.storagePath, '.uploads');
+  await fs.mkdir(uploadDirectory, { recursive: true });
+  const sourcePath = path.join(uploadDirectory, randomUUID());
+  const pdfContent = Buffer.from('%PDF-1.7 historical minutes');
+  await fs.writeFile(sourcePath, pdfContent);
+  const { calls, steps } = mockConnection(t, { systemAdmin: true });
+  let storedDocumentPath;
+  t.after(async () => {
+    await fs.rm(sourcePath, { force: true });
+    if (storedDocumentPath) await fs.rm(path.join(config.documents.storagePath, storedDocumentPath), { force: true });
+  });
+
+  const id = await createMeetingMinutes({
+    organizationId: 7,
+    actorId: 54,
+    input: { title: 'Archived meeting', meetingDate: '2023-02-15' },
+    file: {
+      path: sourcePath,
+      originalname: 'archived-minutes.pdf',
+      mimetype: 'application/pdf',
+      size: pdfContent.length,
+    },
+  });
+  const insert = calls.find(({ sql }) => sql.startsWith('INSERT INTO organization_meeting_minutes'));
+  assert.equal(id, 99);
+  assert.equal(insert.params[3], '2023-02-15');
+  storedDocumentPath = insert.params[4];
+  assert.equal(calls.some(({ sql }) => sql.includes('FROM organization_members om')), false);
+  assert.deepEqual(steps, ['begin', 'commit', 'release']);
 });
 
 test('the meeting document route serves the same organization file to two officers and denies another organization', async (t) => {

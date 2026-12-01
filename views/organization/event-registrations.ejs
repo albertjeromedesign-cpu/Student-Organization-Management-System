@@ -23,12 +23,6 @@
         <strong><%= summary.availableSlots %></strong>
       </article>
     <% } %>
-    <% if (summary.waitlistedCount > 0) { %>
-      <article class="bento-card registration-summary__item">
-        <span>Waitlisted</span>
-        <strong><%= summary.waitlistedCount %></strong>
-      </article>
-    <% } %>
   </section>
 
   <section class="bento-card workspace-panel registration-panel" aria-labelledby="registrations-title">
@@ -40,7 +34,7 @@
         searchPlaceholder: 'Enter a name or student ID',
         searchValue: search,
         searchFilters: [
-          { id: 'registration-status', name: 'status', label: 'Registration status', value: status, options: [{ value: '', label: 'All statuses' }, { value: 'registered', label: 'Registered' }, { value: 'waitlisted', label: 'Waitlisted' }, { value: 'cancelled', label: 'Cancelled' }] },
+          { id: 'registration-status', name: 'status', label: 'Registration status', value: status, options: [{ value: '', label: 'All statuses' }, { value: 'registered', label: 'Registered' }, { value: 'cancelled', label: 'Cancelled' }] },
         ],
       }) %>
     </form>
@@ -72,12 +66,13 @@
           </thead>
           <tbody>
             <% registrations.forEach(function(registration) { %>
+              <% const statusLabel = registration.status === 'waitlisted' ? 'Legacy record' : registration.status.replaceAll('_', ' '); %>
               <tr>
                 <td><%= registration.student_id || 'Not provided' %></td>
                 <td><%= [registration.first_name, registration.middle_name, registration.last_name].filter(Boolean).join(' ') %></td>
                 <td><%= registration.department_name || 'Not provided' %></td>
                 <td><%= registration.registered_at ? new Date(registration.registered_at).toLocaleString() : 'Not available' %></td>
-                <td><span class="pill <%= registration.status === 'registered' ? 'pill--success' : registration.status === 'cancelled' ? 'pill--danger' : 'pill--warning' %>"><%= registration.status.replaceAll('_', ' ') %></span></td>
+                <td><span class="pill <%= registration.status === 'registered' ? 'pill--success' : registration.status === 'cancelled' ? 'pill--danger' : '' %>"><%= statusLabel %></span></td>
               </tr>
             <% }) %>
           </tbody>

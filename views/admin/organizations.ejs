@@ -34,7 +34,10 @@
                 <td>
                   <div class="inline-actions">
                     <% if (canManageOrganizations) { %>
-                      <a class="button button--secondary button--small" href="/admin/organizations/<%= org.id %>">Open</a>
+                      <a class="button button--secondary button--small" href="/admin/organizations/<%= org.id %>">Open Profile</a>
+                      <% if (org.organization_status === 'active') { %>
+                        <a class="button button--secondary button--small" href="/organizations/<%= org.id %>/workspace">Open Workspace</a>
+                      <% } %>
                       <form method="POST" action="/admin/organizations/<%= org.id %>/delete" class="inline-form" data-confirm-context="Delete organization" data-confirm-title="Delete this organization?" data-confirm-message="Delete “<%= org.name %>” and its organization record and memberships? This cannot be undone." data-confirm-label="Delete organization" data-confirm-variant="danger">
                         <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
                         <button type="submit" class="button button--danger button--small">Delete</button>

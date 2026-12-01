@@ -10,6 +10,7 @@ const {
   EVENT_CATEGORIES,
   normalizeEventCategory,
 } = require('../utils/organization-validation');
+const { isRegistrationRequired } = require('../utils/event-registration-policy');
 const { canEditEvent } = require('../utils/event-workflow');
 const {
   MAX_EVENT_POSTER_BYTES,
@@ -82,40 +83,43 @@ const eventUpload = multer({
 
 function baseLocals(req) {
   const permissions = new Set(req.currentOrganizationPermissions || []);
-  const membershipRole = req.currentMembership.membership_role;
-  const positionTitle = req.currentMembership.position_title;
+  const membership = req.currentMembership || {};
+  const membershipRole = membership.membership_role;
+  const positionTitle = membership.position_title;
+  const isSystemAdmin = req.isSystemAdminForOrganization === true;
   const canViewEvents = permissions.has('organization.event_view');
   const canCreateEvent = canViewEvents
     && permissions.has('organization.event_create')
-    && isPublicRelationsOfficer(positionTitle);
+    && (isSystemAdmin || isPublicRelationsOfficer(positionTitle));
   const canEditEvent = canViewEvents
     && permissions.has('organization.event_edit')
-    && isPublicRelationsOfficer(positionTitle);
+    && (isSystemAdmin || isPublicRelationsOfficer(positionTitle));
   const canViewDocuments = permissions.has('organization.document_view');
   const canViewMinutes = permissions.has('organization.minutes_view');
   return {
     organization: req.currentOrganization,
-    membership: req.currentMembership,
+    membership,
     organizationId: req.currentOrganization.id,
-    isPresident: req.currentMembership.membership_role === 'president',
+    isSystemAdmin,
+    isPresident: membershipRole === 'president',
     activeNav: resolveActiveNav(req.originalUrl),
     extraStyles: ['/css/organization.css'],
     canManageMembers: membershipRole === 'president' && permissions.has('organization.membership_manage'),
     canViewEvents,
     canManageRegistrations: permissions.has('organization.event_view'),
     canViewDocuments,
-    canManageDocuments: ['officer', 'president'].includes(membershipRole)
+    canManageDocuments: (isSystemAdmin || ['officer', 'president'].includes(membershipRole))
       && canViewDocuments && permissions.has('organization.document_manage'),
     canViewMinutes,
     canManageMinutes: canViewMinutes && permissions.has('organization.minutes_manage'),
     canCreateEvent,
     canEditEvent,
-    canDeleteEvent: canViewEvents && isPublicRelationsOfficer(positionTitle)
+    canDeleteEvent: canViewEvents && (isSystemAdmin || isPublicRelationsOfficer(positionTitle))
       && permissions.has('organization.event_delete'),
     canSubmitEvent: canViewEvents && permissions.has('organization.event_submit'),
     canCancelEvent: canViewEvents
       && permissions.has('organization.event_cancel')
-      && ['officer', 'president'].includes(membershipRole),
+      && (isSystemAdmin || ['officer', 'president'].includes(membershipRole)),
   };
 }
 
@@ -141,7 +145,7 @@ function toLocalInput(value) {
 }
 
 function eventFormValues(event) {
-  if (!event) return { category: '', waitlistEnabled: '1', registrationRequired: '1' };
+  if (!event) return { category: '' };
   return {
     title: event.title,
     description: event.description,
@@ -152,8 +156,6 @@ function eventFormValues(event) {
     registrationOpensAt: toLocalInput(event.registration_opens_at),
     registrationClosesAt: toLocalInput(event.registration_closes_at),
     capacity: event.capacity === null ? '' : event.capacity,
-    waitlistEnabled: event.waitlist_enabled ? '1' : '0',
-    registrationRequired: Number(event.registration_required) === 0 ? '0' : '1',
     approvedEventDocumentId: event.approved_proposal_document_id || '',
     collaboratorOrganizationIds: (Array.isArray(event.collaborators) ? event.collaborators : [])
       .map((organization) => String(organization.id)),
@@ -162,22 +164,11 @@ function eventFormValues(event) {
 
 function validatedEvent(input) {
   const result = validateEvent(input);
-  const registrationRequired = input.registrationRequired === undefined
-    ? '1'
-    : input.registrationRequired;
   const selectedCategory = typeof input.category === 'string' ? input.category.trim() : '';
   if (!selectedCategory) {
     result.errors.category = 'Select an event category.';
   } else if (!normalizeEventCategory(selectedCategory)) {
     result.errors.category = 'Select a valid predefined event category.';
-  }
-  if (!['0', '1'].includes(input.waitlistEnabled)) {
-    result.errors.waitlistEnabled = 'Choose whether the event waitlist is enabled.';
-    result.isValid = false;
-  }
-  if (!['0', '1'].includes(registrationRequired)) {
-    result.errors.registrationRequired = 'Choose whether event registration is required.';
-    result.isValid = false;
   }
   return {
     ...result,
@@ -191,19 +182,13 @@ function validatedEvent(input) {
       registrationOpensAt: result.values.registrationOpensAt,
       registrationClosesAt: result.values.registrationClosesAt,
       capacity: result.values.capacity,
-      waitlistEnabled: input.waitlistEnabled === '1',
-      registrationRequired: registrationRequired === '1',
+      registrationRequired: Boolean(result.values.registrationOpensAt && result.values.registrationClosesAt),
     },
   };
 }
 
 function validatedDraftEvent(input) {
-  const draftInput = {
-    ...input,
-    waitlistEnabled: input.waitlistEnabled === undefined ? '1' : input.waitlistEnabled,
-    registrationRequired: input.registrationRequired === undefined ? '1' : input.registrationRequired,
-  };
-  const result = validatedEvent(draftInput);
+  const result = validatedEvent(input);
   const optionalWhenDraft = [
     ['title', 'title'],
     ['description', 'description'],
@@ -214,7 +199,7 @@ function validatedDraftEvent(input) {
   for (const [errorField, valueField] of optionalWhenDraft) {
     if (!result.values[valueField]) delete result.errors[errorField];
   }
-  if (!draftInput.category) {
+  if (!input.category) {
     delete result.errors.category;
   }
   result.isValid = Object.keys(result.errors).length === 0;
@@ -238,10 +223,7 @@ function hasCreateEventInput(values) {
     'approvedEventDocumentId',
     'collaboratorOrganizationIds',
   ];
-  return contentFields.some((field) => hasValue(values[field]))
-    || ['waitlistEnabled', 'registrationRequired'].some((field) =>
-      hasValue(values[field]) && String(values[field]) !== '1'
-    );
+  return contentFields.some((field) => hasValue(values[field]));
 }
 
 async function renderEventForm(req, res, status, values, errors, event) {
@@ -341,7 +323,7 @@ function filterOrganizationDrafts(events, filters) {
     }
 
     if (filters.registration) {
-      const registrationRequired = Number(event.registration_required) !== 0;
+      const registrationRequired = isRegistrationRequired(event);
       if (filters.registration === 'required' && !registrationRequired) return false;
       if (filters.registration === 'not_required' && registrationRequired) return false;
     }
@@ -434,7 +416,6 @@ function registrationCsv(registrations) {
     'College / Department',
     'Registration Date',
     'Registration Status',
-    'Waitlist Position',
   ];
   const rows = registrations.map((registration) => {
     const studentName = [registration.first_name, registration.middle_name, registration.last_name]
@@ -448,8 +429,7 @@ function registrationCsv(registrations) {
       studentName,
       registration.department_name,
       registeredAt,
-      registration.status,
-      registration.waitlist_position,
+      registration.status === 'waitlisted' ? 'Legacy record' : registration.status,
     ];
   });
   return [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');

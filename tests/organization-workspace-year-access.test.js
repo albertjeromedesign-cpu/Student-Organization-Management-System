@@ -8,6 +8,8 @@ function installDatabaseMock(t, {
   userId = 44,
   membershipRole = 'officer',
   oldPositionTitle = 'Public Relations Officer',
+  membershipRows = null,
+  organizationStatus = 'active',
   currentYearId = 2026,
   assignments = [],
   systemAdmin = false,
@@ -18,10 +20,10 @@ function installDatabaseMock(t, {
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     queries.push({ sql, params });
     if (sql.includes('FROM organizations WHERE id = ?')) {
-      return [[{ id: 7, organization_status: 'active' }]];
+      return [[{ id: 7, organization_status: organizationStatus }]];
     }
     if (sql.includes('FROM organization_members om')) {
-      return [[{
+      return [membershipRows || [{
         organization_id: 7,
         user_id: userId,
         membership_role: membershipRole,
@@ -58,11 +60,14 @@ function installDatabaseMock(t, {
   return queries;
 }
 
-async function checkWorkspaceAccess(userId = 44) {
+async function checkWorkspaceAccess(userId = 44, {
+  roles = ['student', 'college_council'],
+  allowSystemAdmin = false,
+} = {}) {
   const req = {
     currentUser: {
       id: userId,
-      roles: ['student', 'college_council'],
+      roles,
       accountStatus: 'active',
     },
     params: { orgId: '7' },
@@ -85,7 +90,7 @@ async function checkWorkspaceAccess(userId = 44) {
     },
   };
 
-  await requireOrganizationMembership()(req, res, () => {
+  await requireOrganizationMembership({ allowSystemAdmin })(req, res, () => {
     nextCalled = true;
   });
   return { req, statusCode, responseBody, nextCalled };
@@ -196,31 +201,61 @@ test('an assignment to an inactive current-year position does not authorize work
   assert.equal(result.statusCode, 403);
 });
 
-test('System Admin access does not require an organization-year assignment', async (t) => {
+test('workspace opt-in lets an active System Admin bypass membership and academic-year assignment checks', async (t) => {
   const queries = installDatabaseMock(t, {
     assignments: [],
     systemAdmin: true,
+    membershipRows: [],
   });
-  const req = {
-    currentUser: {
-      id: 44,
-      roles: ['system_admin'],
-      accountStatus: 'active',
-    },
-    params: { orgId: '7' },
-    session: {},
-    originalUrl: '/organizations/7/workspace',
-    ip: '127.0.0.1',
-    accepts: () => 'json',
-  };
-  let nextCalled = false;
-  await requireOrganizationMembership()(req, {
-    status() { return this; },
-    json() {},
-  }, () => {
-    nextCalled = true;
+  const result = await checkWorkspaceAccess(44, {
+    roles: ['system_admin'],
+    allowSystemAdmin: true,
   });
-
-  assert.equal(nextCalled, true);
+  assert.equal(result.nextCalled, true);
+  assert.equal(result.req.currentMembership, null);
+  assert.equal(result.req.currentOrganization.id, 7);
+  assert.equal(queries.some(({ sql }) => sql.includes('FROM organization_members om')), false);
   assert.equal(queries.some(({ sql }) => sql.includes('FROM organization_year_catalog oy')), false);
+  assert.equal(queries.some(({ sql }) => sql.includes('FROM organization_year_members m')), false);
+});
+
+test('System Admin membership actions remain blocked unless a route opts into admin access', async (t) => {
+  installDatabaseMock(t, {
+    assignments: [],
+    systemAdmin: true,
+  });
+  const result = await checkWorkspaceAccess(44, { roles: ['system_admin'] });
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.statusCode, 403);
+  assert.match(result.responseBody.message, /member-only actions/i);
+});
+
+test('a stale System Admin session role does not bypass organization membership checks', async (t) => {
+  installDatabaseMock(t, {
+    assignments: [],
+    systemAdmin: false,
+    membershipRows: [],
+  });
+  const result = await checkWorkspaceAccess(44, {
+    roles: ['system_admin'],
+    allowSystemAdmin: true,
+  });
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.statusCode, 403);
+  assert.match(result.responseBody.message, /active member/i);
+});
+
+test('System Admin workspace opt-in still rejects an inactive organization', async (t) => {
+  const queries = installDatabaseMock(t, {
+    systemAdmin: true,
+    organizationStatus: 'inactive',
+  });
+  const result = await checkWorkspaceAccess(44, {
+    roles: ['system_admin'],
+    allowSystemAdmin: true,
+  });
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.statusCode, 403);
+  assert.match(result.responseBody.message, /not active/i);
+  assert.equal(queries.some(({ sql }) => sql.includes('FROM organization_members om')), false);
 });

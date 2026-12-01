@@ -1,6 +1,5 @@
 const express = require('express');
 const requireAuth = require('../middleware/require-auth');
-const restrictSystemAdmin = require('../middleware/restrict-system-admin');
 const requireOrganizationMembership = require('../middleware/require-organization-membership');
 const requireUserPermission = require('../middleware/require-user-permission');
 const requirePublicRelationsOfficer = require('../middleware/require-public-relations-officer');
@@ -12,21 +11,23 @@ const router = express.Router();
 const workspaceAccess = requireOrganizationMembership({
   paramName: 'organizationId',
   allowedRoles: ['member', 'officer', 'president', 'adviser', 'vice_president', 'secretary', 'treasurer'],
+  allowSystemAdmin: true,
 });
 const brandingMembershipAccess = requireOrganizationMembership({
   paramName: 'organizationId',
   allowedRoles: [],
+  allowSystemAdmin: true,
 });
 const leadershipAccess = requireOrganizationMembership({
   paramName: 'organizationId',
   allowedRoles: ['officer', 'president'],
+  allowSystemAdmin: true,
 });
 const presidentAccess = requireOrganizationMembership({
   paramName: 'organizationId',
   allowedRoles: ['president'],
 });
 router.use(requireAuth);
-router.use(restrictSystemAdmin);
 router.post(
   '/:organizationId/branding/:asset',
   brandingMembershipAccess,

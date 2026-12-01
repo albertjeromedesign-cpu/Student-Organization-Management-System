@@ -18,7 +18,9 @@ test('Drafts controller searches, filters, sorts, and resets draft listings', as
       created_at: new Date('2024-01-01T00:00:00Z'),
       start_at: daysFromNow(30),
       end_at: daysFromNow(30),
-      registration_required: 1,
+      registration_opens_at: daysFromNow(10),
+      registration_closes_at: daysFromNow(29),
+      registration_required: 0,
     },
     {
       id: 2,
@@ -29,7 +31,7 @@ test('Drafts controller searches, filters, sorts, and resets draft listings', as
       created_at: new Date('2024-06-01T00:00:00Z'),
       start_at: daysFromNow(-30),
       end_at: daysFromNow(-29),
-      registration_required: 0,
+      registration_required: 1,
     },
     {
       id: 3,

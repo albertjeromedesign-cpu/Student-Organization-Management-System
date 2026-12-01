@@ -20,11 +20,6 @@ async function processRegister(req, res, next) {
         type: 'success',
         message: `Registration confirmed for "${result.eventTitle}". We look forward to seeing you there!`,
       };
-    } else if (result.status === 'waitlisted') {
-      req.session.flash = {
-        type: 'info',
-        message: `The event is currently full. You have been added to the waitlist at position #${result.waitlistPosition}.`,
-      };
     }
 
     res.redirect(`/student/activities/${eventId}`);

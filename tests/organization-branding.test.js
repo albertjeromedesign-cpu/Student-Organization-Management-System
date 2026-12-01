@@ -148,6 +148,17 @@ test('branding authorization requires both its permission and the recorded Publi
       (await invoke(makeRequest({ role: 'officer', positionTitle: null }))).forwardedError.status,
       403
     );
+    const systemAdminRequest = {
+      currentMembership: null,
+      currentUser: { id: 50, roles: ['system_admin'], accountStatus: 'active' },
+      isSystemAdminForOrganization: true,
+      currentOrganizationPermissions: ['organization.branding_manage'],
+      currentOrganization: { id: 8 },
+      params: { organizationId: '8' },
+      originalUrl: '/organizations/8/branding/logo',
+      ip: '127.0.0.1',
+    };
+    assert.equal((await invoke(systemAdminRequest)).continued, true);
   } finally {
     pool.execute = originalExecute;
   }
@@ -201,13 +212,56 @@ test('branding updates commit before safely removing the replaced image', async 
       ipAddress: '127.0.0.1',
       permissions: ['organization.branding_manage'],
     });
-    assert.deepEqual(steps, ['begin', 'select', 'select', 'select', 'select', 'select', 'select', 'update', 'commit', 'release']);
+    assert.equal(steps[0], 'begin');
+    assert.ok(steps.indexOf('commit') > steps.indexOf('update'));
+    assert.equal(steps.at(-1), 'release');
+    assert.equal(steps.includes('rollback'), false);
     await assert.rejects(fs.access(previousFile), { code: 'ENOENT' });
   } finally {
     pool.execute = originalExecute;
     pool.getConnection = originalGetConnection;
     await fs.rm(previousFile, { force: true });
   }
+});
+
+test('active System Admin can update organization branding without membership or a current-year assignment', async (t) => {
+  const originalExecute = pool.execute;
+  const originalGetConnection = pool.getConnection;
+  const statements = [];
+  const connection = {
+    beginTransaction: async () => {},
+    execute: async (sql, params = []) => {
+      statements.push({ sql, params });
+      if (sql.includes("r.name = 'system_admin'")) return [[{ 1: 1 }], []];
+      if (sql.includes('FROM organizations') && sql.includes("organization_status = 'active'")) {
+        return [[{ id: 8, logo_path: null }], []];
+      }
+      if (sql.startsWith('UPDATE organizations')) return [{ affectedRows: 1 }, []];
+      return [[]];
+    },
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+  };
+  pool.execute = async () => [[], []];
+  pool.getConnection = async () => connection;
+  t.after(() => {
+    pool.execute = originalExecute;
+    pool.getConnection = originalGetConnection;
+  });
+
+  await updateOrganizationImage({
+    organizationId: 8,
+    asset: 'logo',
+    imagePath: `/uploads/organizations/${require('node:crypto').randomUUID()}.png`,
+    actorId: 50,
+    ipAddress: '127.0.0.1',
+  });
+
+  assert.ok(statements.some(({ sql }) => sql.startsWith('UPDATE organizations SET logo_path')));
+  assert.equal(statements.some(({ sql }) => sql.includes('FROM organization_members')), false);
+  assert.equal(statements.some(({ sql }) => sql.includes('organization_year_catalog')), false);
+  assert.equal(statements.some(({ sql }) => sql.includes('organization_year_members')), false);
 });
 
 test('branding display includes defaults and controls only when enabled', async () => {
@@ -358,8 +412,8 @@ test('multipart branding upload validates CSRF, updates only its organization im
     if (sql.includes('FROM organization_year_members m')) {
       return [[{
         id: 1,
-        position_id: actor.positionTitle ? 3 : null,
-        position_title: actor.positionTitle,
+        position_id: (actor.currentYearPositionTitle ?? actor.positionTitle) ? 3 : null,
+        position_title: actor.currentYearPositionTitle ?? actor.positionTitle,
         position_is_active: 1,
       }], []];
     }
@@ -378,7 +432,7 @@ test('multipart branding upload validates CSRF, updates only its organization im
         user_id: Number(params[1]),
         membership_status: 'active',
         membership_role: actor.role,
-        position_title: actor.positionTitle,
+        position_title: actor.membershipPositionTitle ?? actor.positionTitle,
         organization_name: 'Test Organization',
       }], []];
     }
@@ -394,14 +448,14 @@ test('multipart branding upload validates CSRF, updates only its organization im
       if (sql.includes('FROM organization_year_members m')) {
         return [[{
           id: 1,
-          position_id: actor.positionTitle ? 3 : null,
-          position_title: actor.positionTitle,
+          position_id: (actor.currentYearPositionTitle ?? actor.positionTitle) ? 3 : null,
+          position_title: actor.currentYearPositionTitle ?? actor.positionTitle,
           position_is_active: 1,
         }], []];
       }
       if (sql.includes('FROM organization_members om')) {
         return [[{
-          position_title: actor.positionTitle,
+          position_title: actor.membershipPositionTitle ?? actor.positionTitle,
         }], []];
       }
       if (sql.includes("r.name = 'system_admin'")) return [[], []];
@@ -423,7 +477,10 @@ test('multipart branding upload validates CSRF, updates only its organization im
   app.use(session({ secret: 'branding-test-secret', resave: false, saveUninitialized: true }));
   app.use((req, res, next) => {
     req.currentUser = actor;
-    req.currentMembership = { membership_role: actor.role, position_title: actor.positionTitle };
+    req.currentMembership = {
+      membership_role: actor.role,
+      position_title: actor.membershipPositionTitle ?? actor.positionTitle,
+    };
     req.currentOrganization = { id: 8 };
     next();
   });
@@ -454,6 +511,43 @@ test('multipart branding upload validates CSRF, updates only its organization im
       .expect('Location', '/organizations/8/workspace');
     assert.match(values.cover_path, /^\/uploads\/organizations\/[0-9a-f-]{36}\.png$/i);
     await fs.access(path.join(ORGANIZATION_BRANDING_DIRECTORY, path.basename(values.cover_path)));
+
+    const savedLogoPath = values.logo_path;
+    actor = {
+      id: 55,
+      role: 'officer',
+      positionTitle: 'Public Relations Officer',
+      accountStatus: 'active',
+      currentYearPositionTitle: 'Secretary',
+      permissions: ['organization.branding_manage'],
+    };
+    await browser
+      .post('/organizations/8/branding/logo')
+      .field('_csrf', csrf.token)
+      .attach('image', makePng(180, 100), { filename: 'stale-pro.png', contentType: 'image/png' })
+      .expect(403);
+    assert.equal(values.logo_path, savedLogoPath);
+    await fs.access(path.join(ORGANIZATION_BRANDING_DIRECTORY, path.basename(savedLogoPath)));
+
+    actor = {
+      id: 56,
+      role: 'officer',
+      positionTitle: 'Secretary',
+      accountStatus: 'active',
+      currentYearPositionTitle: 'PRO',
+      permissions: ['organization.branding_manage'],
+    };
+    await browser
+      .post('/organizations/8/branding/logo')
+      .field('_csrf', csrf.token)
+      .attach('image', makePng(180, 100), { filename: 'current-pro.png', contentType: 'image/png' })
+      .expect(302)
+      .expect('Location', '/organizations/8/workspace');
+    assert.notEqual(values.logo_path, savedLogoPath);
+    await assert.rejects(
+      fs.access(path.join(ORGANIZATION_BRANDING_DIRECTORY, path.basename(savedLogoPath))),
+      { code: 'ENOENT' },
+    );
 
     const previousCoverPath = values.cover_path;
     actor = {

@@ -76,7 +76,7 @@ test('registration page size follows the adaptive request while remaining bounde
   assert.equal(boundedData.pageSize, 200);
 });
 
-test('registration management rejects unsupported status filters', async (t) => {
+test('registration management rejects retired and unsupported status filters', async (t) => {
   t.mock.method(pool, 'execute', async (sql) => {
     if (sql.includes('FROM events e')) {
       return [[{ id: 19, organization_id: 7, title: 'Event', capacity: null }]];
@@ -84,11 +84,13 @@ test('registration management rejects unsupported status filters', async (t) => 
     return [[{ registered_count: 0, waitlisted_count: 0, total_count: 0 }]];
   });
 
-  await assert.rejects(
-    getEventRegistrationPage(7, 19, { status: 'unknown' }),
-    (error) => error instanceof RegistrationManagementError
-      && error.message === 'Choose a valid registration status.'
-  );
+  for (const status of ['unknown', 'waitlisted']) {
+    await assert.rejects(
+      getEventRegistrationPage(7, 19, { status }),
+      (error) => error instanceof RegistrationManagementError
+        && error.message === 'Choose a valid registration status.'
+    );
+  }
 });
 
 test('event IDs owned by another organization are not exposed', async (t) => {
@@ -160,6 +162,7 @@ test('registration export fetches all matching rows for the scoped event and esc
 
   assert.match(headers['Content-Disposition'], /arts-night-registrations-\d{4}-\d{2}-\d{2}\.csv/);
   assert.match(csv, /"Student ID","Student Name","College \/ Department"/);
+  assert.doesNotMatch(csv, /Waitlist Position|waitlisted/);
   assert.match(csv, /"'=HYPERLINK\(""x""\)"/);
   assert.match(csv, /"'\+Formula Dept"/);
   assert.match(csv, /"registered"/);
@@ -173,7 +176,7 @@ test('registration page renders a clear empty state and supported details', asyn
     canViewEvents: true,
     currentUser: { id: 5 },
     event: { id: 22, title: 'Arts Night', location: 'Main Hall', capacity: 100 },
-    summary: { registeredCount: 0, waitlistedCount: 0, totalCount: 0, availableSlots: 100 },
+    summary: { registeredCount: 0, totalCount: 0, availableSlots: 100 },
     registrations: [],
     search: '',
     status: '',
@@ -186,6 +189,7 @@ test('registration page renders a clear empty state and supported details', asyn
   assert.match(html, /Available slots/);
   assert.match(html, /No students have registered yet/);
   assert.match(html, /Export CSV/);
+  assert.doesNotMatch(html, /Waitlist|waitlisted/);
 });
 
 test('registration table exposes its server-adaptive page size', async () => {
@@ -193,7 +197,7 @@ test('registration table exposes its server-adaptive page size', async () => {
   const html = await ejs.renderFile(viewPath, {
     organization: { id: 9, name: 'Student Council' },
     event: { id: 22, title: 'Arts Night', location: 'Main Hall', capacity: null },
-    summary: { registeredCount: 1, waitlistedCount: 0, totalCount: 1, availableSlots: null },
+    summary: { registeredCount: 1, totalCount: 1, availableSlots: null },
     registrations: [{
       student_id: 'S-100',
       first_name: 'Alex',
@@ -213,6 +217,33 @@ test('registration table exposes its server-adaptive page size', async () => {
 
   assert.match(html, /data-adaptive-pagination="server" data-page-size="12"/);
   assert.match(html, /Alex Student/);
+});
+
+test('legacy waitlisted registration rows remain visible as non-actionable records', async () => {
+  const viewPath = path.join(__dirname, '..', 'views', 'organization', 'event-registrations.ejs');
+  const html = await ejs.renderFile(viewPath, {
+    organization: { id: 9, name: 'Student Council' },
+    event: { id: 22, title: 'Arts Night', location: 'Main Hall', capacity: null },
+    summary: { registeredCount: 0, totalCount: 1, availableSlots: null },
+    registrations: [{
+      student_id: 'S-100',
+      first_name: 'Alex',
+      middle_name: null,
+      last_name: 'Student',
+      department_name: 'Engineering',
+      registered_at: new Date('2026-10-24T10:00:00Z'),
+      status: 'waitlisted',
+    }],
+    search: '',
+    status: '',
+    totalRows: 1,
+    page: 1,
+    pageSize: 25,
+    totalPages: 1,
+  });
+
+  assert.match(html, /Legacy record/);
+  assert.doesNotMatch(html, /Waitlist|waitlisted/);
 });
 
 test('event list only exposes registration management for users with event-view permission', async () => {
@@ -283,7 +314,7 @@ test('Organization Workspace calendar links to details while All Events retains 
     canDeleteEvent: false,
     canManageRegistrations: true,
     csrfToken: 'token',
-    createEventValues: { category: '', waitlistEnabled: '1' },
+    createEventValues: { category: '' },
     createEventErrors: {},
     maxPosterBytes: 5 * 1024 * 1024,
   };
