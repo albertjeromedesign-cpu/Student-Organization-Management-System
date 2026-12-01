@@ -315,12 +315,56 @@ function withEventUploads(handler) {
   };
 }
 
+function normalizeDraftFilters(query) {
+  return {
+    search: typeof query.search === 'string' ? query.search.trim().slice(0, 100) : '',
+    eventDate: ['upcoming', 'past'].includes(query.eventDate) ? query.eventDate : '',
+    registration: ['required', 'not_required'].includes(query.registration) ? query.registration : '',
+    sort: ['newest', 'oldest'].includes(query.sort) ? query.sort : 'newest',
+  };
+}
+
+function filterOrganizationDrafts(events, filters) {
+  const search = filters.search.toLocaleLowerCase();
+  const now = Date.now();
+  const filteredEvents = events.filter((event) => {
+    if (search) {
+      const searchableText = `${event.title || ''} ${event.description || ''}`.toLocaleLowerCase();
+      if (!searchableText.includes(search)) return false;
+    }
+
+    if (filters.eventDate) {
+      const startAt = event.start_at ? new Date(event.start_at).getTime() : Number.NaN;
+      const endAt = event.end_at ? new Date(event.end_at).getTime() : Number.NaN;
+      if (filters.eventDate === 'upcoming' && (!Number.isFinite(startAt) || startAt < now)) return false;
+      if (filters.eventDate === 'past' && (!Number.isFinite(endAt) || endAt >= now)) return false;
+    }
+
+    if (filters.registration) {
+      const registrationRequired = Number(event.registration_required) !== 0;
+      if (filters.registration === 'required' && !registrationRequired) return false;
+      if (filters.registration === 'not_required' && registrationRequired) return false;
+    }
+
+    return true;
+  });
+  const direction = filters.sort === 'oldest' ? 1 : -1;
+  return filteredEvents.sort((left, right) => {
+    const leftCreatedAt = new Date(left.created_at || left.updated_at || 0).getTime();
+    const rightCreatedAt = new Date(right.created_at || right.updated_at || 0).getTime();
+    const dateDifference = (Number.isFinite(leftCreatedAt) ? leftCreatedAt : 0)
+      - (Number.isFinite(rightCreatedAt) ? rightCreatedAt : 0);
+    return direction * (dateDifference || (Number(left.id) - Number(right.id)));
+  });
+}
+
 async function showEvents(req, res, next) {
   try {
     const locals = baseLocals(req);
     const canEditEvents = locals.canCreateEvent || locals.canEditEvent;
     const eventPage = req.query.section === 'drafts' ? 'drafts' : 'all';
     const isAllEventsPage = eventPage === 'all';
+    const draftFilters = isAllEventsPage ? null : normalizeDraftFilters(req.query);
     const [eventListing, eligibleEventDocuments, activeOrganizations, eventFilterOptions] = await Promise.all([
       isAllEventsPage
         ? listOrganizationEvents(req.currentOrganization.id, null, null, {
@@ -342,7 +386,9 @@ async function showEvents(req, res, next) {
         ? getOrganizationEventFilterOptions(req.currentOrganization.id)
         : Promise.resolve({ organizations: [], categories: [] }),
     ]);
-    const listedEvents = isAllEventsPage ? eventListing.events : eventListing;
+    const listedEvents = isAllEventsPage
+      ? eventListing.events
+      : filterOrganizationDrafts(eventListing, draftFilters);
     const events = listedEvents.map((event) => ({
       ...event,
       formValues: eventFormValues(event),
@@ -355,6 +401,7 @@ async function showEvents(req, res, next) {
       page: isAllEventsPage ? eventListing.page : 1,
       totalPages: isAllEventsPage ? eventListing.totalPages : 0,
       eventFilters: isAllEventsPage ? eventListing.filters : null,
+      draftFilters,
       eventFilterOrganizations: eventFilterOptions.organizations,
       eventFilterCategories: eventFilterOptions.categories,
       eligibleEventDocuments,

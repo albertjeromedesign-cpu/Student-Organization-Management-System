@@ -5,9 +5,11 @@
   <% const organizationEvents = (locals.events || []).filter(function(event) { return !isDraftsPage || event.status === 'draft'; }); %>
   <% const organizationDrafts = organizationEvents.filter(function(event) { return event.status === 'draft'; }); %>
   <% const eventFilters = locals.eventFilters || { search: '', orgId: '', availability: '', category: '', sort: 'recent' }; %>
+  <% const draftFilters = locals.draftFilters || { search: '', eventDate: '', registration: '', sort: 'newest' }; %>
   <% const eventFilterOrganizations = Array.isArray(locals.eventFilterOrganizations) ? locals.eventFilterOrganizations : []; %>
   <% const eventFilterCategories = Array.isArray(locals.eventFilterCategories) ? locals.eventFilterCategories : []; %>
   <% const hasActiveEventFilters = Boolean(eventFilters.search || eventFilters.orgId || eventFilters.availability || eventFilters.category); %>
+  <% const hasActiveDraftFilters = Boolean(draftFilters.search || draftFilters.eventDate || draftFilters.registration); %>
   <% const eventPageUrl = function(pageNumber) {
     const params = new URLSearchParams();
     if (eventFilters.search) params.set('search', eventFilters.search);
@@ -23,9 +25,36 @@
     <div><p class="eyebrow"><%= organization.name %></p><h1><%= isDraftsPage ? 'Drafts' : 'All Events' %></h1><p><%= isDraftsPage ? 'Continue editing or publish your saved event drafts.' : 'View and manage all event records for this organization.' %></p></div>
     <% if (canCreateEvent) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/events/new">Create event</a><% } %>
   </header>
-  <% if (isDraftsPage && organizationDrafts.length) { %>
-    <section class="workspace-grid workspace-grid--single" aria-labelledby="organization-drafts-title">
-      <h2 id="organization-drafts-title">Drafts</h2>
+  <% if (isDraftsPage) { %>
+    <form class="workspace-filter system-search-form organization-events-search" method="GET" action="/organizations/<%= organization.id %>/events" role="search" data-live-search-form data-live-search-target="#organization-drafts-results">
+      <input type="hidden" name="section" value="drafts">
+      <%- include('../partials/live-search-controls', {
+        searchId: 'organization-draft-search',
+        searchName: 'search',
+        searchLabel: 'Search drafts',
+        searchPlaceholder: 'Search draft titles and descriptions...',
+        searchValue: draftFilters.search,
+        searchFilters: [
+          { id: 'organization-draft-date-filter', name: 'eventDate', label: 'Event Date', value: draftFilters.eventDate, options: [{ value: '', label: 'Any date' }, { value: 'upcoming', label: 'Upcoming' }, { value: 'past', label: 'Past' }] },
+          { id: 'organization-draft-registration-filter', name: 'registration', label: 'Registration', value: draftFilters.registration, options: [{ value: '', label: 'Any registration' }, { value: 'required', label: 'Required' }, { value: 'not_required', label: 'Not Required' }] },
+        ],
+        sortControl: {
+          id: 'organization-draft-sort',
+          name: 'sort',
+          label: 'Sort by',
+          value: draftFilters.sort,
+          resetValue: 'newest',
+          options: [
+            { value: 'newest', label: 'Newest Draft First' },
+            { value: 'oldest', label: 'Oldest Draft First' },
+          ],
+        },
+      }) %>
+    </form>
+    <section id="organization-drafts-results" aria-live="polite">
+    <% if (organizationDrafts.length) { %>
+      <section class="workspace-grid workspace-grid--single" aria-labelledby="organization-drafts-title">
+        <h2 id="organization-drafts-title">Drafts</h2>
       <% organizationDrafts.forEach(function(event) { %>
         <article class="bento-card workspace-panel list-action-row">
           <div class="list-action-row__content">
@@ -54,6 +83,14 @@
           </div>
         </article>
       <% }) %>
+      </section>
+    <% } else { %>
+      <section class="bento-card workspace-empty">
+        <h2><%= hasActiveDraftFilters ? 'No drafts match your search or filters' : 'No saved drafts' %></h2>
+        <p><%= hasActiveDraftFilters ? 'Adjust your search or reset the filters to see drafts.' : 'Events saved as drafts will appear here.' %></p>
+        <% if (!hasActiveDraftFilters && canCreateEvent) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/events/new">Create event</a><% } %>
+      </section>
+    <% } %>
     </section>
   <% } %>
   <% if (!isDraftsPage) { %>
@@ -175,9 +212,6 @@
     </section>
   <% } %>
   <% if (!isDraftsPage) { %></section><% } %>
-  <% if (isDraftsPage && !organizationDrafts.length) { %>
-    <section class="bento-card workspace-empty"><h2>No saved drafts</h2><p>Events saved as drafts will appear here.</p><% if (canCreateEvent) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/events/new">Create event</a><% } %></section>
-  <% } %>
   <% if (canEditEvent) { %>
     <%- include('partials/event-edit-modal') %>
   <% } %>

@@ -11,6 +11,7 @@
   const errorAlert = document.querySelector('[data-create-event-draft-error]');
   const errorMessage = errorAlert?.querySelector('[data-create-event-draft-error-message]');
   const historyStateKey = '__orbitCreateEventLeaveGuard';
+  const workspaceContextHistoryKey = '__orbitCreateEventWorkspaceContext';
   const historyToken = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const pageUrl = window.location.href;
   const initialFormState = getFormState();
@@ -19,6 +20,9 @@
   let saveInProgress = false;
   let allowNavigation = false;
   let historyGuardReady = false;
+  let workspaceContextNavigationInProgress = false;
+  let workspaceContextRequestId = 0;
+  let workspaceContextUrl = pageUrl;
 
   if (!stayButton || !saveButton || !discardButton || !errorAlert || !errorMessage) {
     console.error('[event-form] The unsaved-changes dialog is incomplete.');
@@ -116,6 +120,80 @@
     return responseUrl.origin === window.location.origin && savedDraftPath.test(responseUrl.pathname);
   }
 
+  function isWorkspaceCalendarNavigation(link, destination) {
+    return Boolean(
+      link.closest('.workspace-context')
+      && destination.pathname === window.location.pathname
+      && destination.href !== window.location.href
+      && (destination.searchParams.has('workspaceMonth') || destination.searchParams.has('workspaceDate'))
+    );
+  }
+
+  async function fetchWorkspaceContext(url, requestId) {
+    const response = await fetch(url, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { Accept: 'text/html' },
+    });
+    if (!response.ok) throw new Error('The workspace calendar could not be updated.');
+
+    const html = await response.text();
+    if (requestId !== workspaceContextRequestId) return null;
+
+    const nextDocument = new DOMParser().parseFromString(html, 'text/html');
+    const nextContext = nextDocument.querySelector('.workspace-context');
+    const currentContext = document.querySelector('.workspace-context');
+    if (!nextContext || !currentContext) {
+      throw new Error('The updated workspace calendar was not available.');
+    }
+
+    return { currentContext, nextContext, requestId };
+  }
+
+  async function navigateWorkspaceCalendar(destination) {
+    if (workspaceContextNavigationInProgress) return;
+    workspaceContextNavigationInProgress = true;
+    const requestId = ++workspaceContextRequestId;
+
+    try {
+      const context = await fetchWorkspaceContext(destination.href, requestId);
+      if (!context || pendingNavigation || saveInProgress || allowNavigation) return;
+
+      const currentState = window.history.state && typeof window.history.state === 'object'
+        ? window.history.state
+        : {};
+      window.history.pushState({
+        ...currentState,
+        [workspaceContextHistoryKey]: { token: historyToken },
+      }, '', destination.href);
+      context.currentContext.replaceWith(context.nextContext);
+      workspaceContextUrl = destination.href;
+    } catch (error) {
+      if (requestId !== workspaceContextRequestId) return;
+      console.error('[event-form] Could not update the workspace calendar.', error);
+      showError('Could not update the calendar. Your event details are still on this page.');
+    } finally {
+      if (requestId === workspaceContextRequestId) {
+        workspaceContextNavigationInProgress = false;
+      }
+    }
+  }
+
+  async function restoreWorkspaceCalendar(url) {
+    const requestId = ++workspaceContextRequestId;
+    try {
+      const context = await fetchWorkspaceContext(url, requestId);
+      if (context) {
+        context.currentContext.replaceWith(context.nextContext);
+        workspaceContextUrl = url;
+      }
+    } catch (error) {
+      if (requestId !== workspaceContextRequestId) return;
+      console.error('[event-form] Could not restore the workspace calendar.', error);
+      showError('Could not restore the calendar view. Your event details are still on this page.');
+    }
+  }
+
   async function saveDraftAndNavigate() {
     if (!pendingNavigation || saveInProgress) return;
     const destination = pendingNavigation;
@@ -161,6 +239,16 @@
       && state[historyStateKey]?.role === 'page';
   }
 
+  function isGuardHistoryState(state) {
+    return state
+      && state[historyStateKey]?.token === historyToken
+      && state[historyStateKey]?.role === 'guard';
+  }
+
+  function isWorkspaceContextHistoryState(state) {
+    return state && state[workspaceContextHistoryKey]?.token === historyToken;
+  }
+
   try {
     const currentState = window.history.state && typeof window.history.state === 'object'
       ? window.history.state
@@ -197,12 +285,15 @@
 
     const destination = new URL(link.href, window.location.href);
     if (destination.origin !== window.location.origin) return;
-    if (
-      destination.pathname === window.location.pathname
-      && destination.search === window.location.search
-    ) return;
     if (pendingNavigation || saveInProgress) {
       event.preventDefault();
+      return;
+    }
+    if (destination.pathname === window.location.pathname) {
+      if (isWorkspaceCalendarNavigation(link, destination)) {
+        event.preventDefault();
+        void navigateWorkspaceCalendar(destination);
+      }
       return;
     }
     if (!isDirty()) return;
@@ -212,8 +303,17 @@
   });
 
   window.addEventListener('popstate', (event) => {
+    workspaceContextRequestId += 1;
+    workspaceContextNavigationInProgress = false;
     if (allowNavigation || !historyGuardReady) return;
+    if (isWorkspaceContextHistoryState(event.state) || isGuardHistoryState(event.state)) {
+      void restoreWorkspaceCalendar(window.location.href);
+      return;
+    }
     if (isPageHistoryState(event.state)) {
+      if (workspaceContextUrl !== window.location.href) {
+        void restoreWorkspaceCalendar(window.location.href);
+      }
       if (pendingNavigation || saveInProgress) {
         try {
           const guardState = {

@@ -12,6 +12,7 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
   const documentListeners = {};
   const windowListeners = {};
   const assignedUrls = [];
+  let beforeUnloadWarnings = 0;
   const form = {
     action: 'http://orbit.test/organizations/7/events',
     hasAttribute: (name) => name === 'data-create-event-initially-dirty' && initiallyDirty,
@@ -20,6 +21,8 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
       { name: 'title', type: 'text', value: '' },
       { name: 'collaboratorOrganizationIds', type: 'checkbox', value: '9', checked: false },
       { name: 'poster', type: 'file', files: [] },
+      { name: 'category', type: 'select-one', tagName: 'SELECT', value: '' },
+      { name: 'proposedStartAt', type: 'datetime-local', value: '' },
     ],
   };
   const dialog = {
@@ -72,8 +75,15 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
     hidden: true,
     querySelector: () => errorMessage,
   };
+  let currentContext = {
+    html: '<aside class="workspace-context">initial context</aside>',
+    replaceWith(nextContext) {
+      currentContext = nextContext;
+    },
+  };
   const document = {
     querySelector(selector) {
+      if (selector === '.workspace-context') return currentContext;
       return {
         '[data-create-event-unsaved]': form,
         '[data-unsaved-event-dialog]': dialog,
@@ -85,6 +95,22 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
       documentListeners[type].push(listener);
     },
   };
+  class TestDOMParser {
+    parseFromString(html) {
+      return {
+        querySelector(selector) {
+          return selector === '.workspace-context'
+            ? {
+              html,
+              replaceWith(nextContext) {
+                currentContext = nextContext;
+              },
+            }
+            : null;
+        },
+      };
+    }
+  }
 
   const location = {
     _href: 'http://orbit.test/organizations/7/events/new',
@@ -149,6 +175,7 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
     },
   };
   let fetchCalls = 0;
+  const contextFetchCalls = [];
   let lastRequest;
   class TestFormData {
     constructor(formElement) {
@@ -163,6 +190,16 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
   const fetch = async (...args) => {
     fetchCalls += 1;
     lastRequest = args;
+    if (args[0] !== form.action) {
+      contextFetchCalls.push(args);
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return `<aside class="workspace-context">${args[0]}</aside>`;
+        },
+      };
+    }
     if (typeof fetchResponse === 'function') return fetchResponse(...args);
     return fetchResponse || {
       ok: true,
@@ -173,6 +210,7 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
   };
 
   vm.runInNewContext(script, {
+    DOMParser: TestDOMParser,
     FormData: TestFormData,
     URL,
     console: { error() {} },
@@ -189,6 +227,8 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
     errorAlert,
     errorMessage,
     fetchCalls: () => fetchCalls,
+    contextFetchCalls: () => contextFetchCalls,
+    currentContext: () => currentContext,
     form,
     history,
     lastRequest: () => lastRequest,
@@ -196,15 +236,31 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
     saveButton,
     stayButton,
     windowListeners,
+    beforeUnloadWarnings: () => beforeUnloadWarnings,
+    simulateBeforeUnload() {
+      const event = {
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+      };
+      windowListeners.beforeunload[0](event);
+      if (event.defaultPrevented) beforeUnloadWarnings += 1;
+      return event;
+    },
   };
 }
 
-function clickLink(harness, href = 'http://orbit.test/organizations/7/calendar') {
+function clickLink(harness, href = 'http://orbit.test/organizations/7/calendar', { workspaceContext = false } = {}) {
   const anchor = {
     href,
     target: '',
     hasAttribute: () => false,
-    closest: (selector) => selector === 'a[href]' ? anchor : null,
+    closest(selector) {
+      if (selector === 'a[href]') return anchor;
+      if (selector === '.workspace-context' && workspaceContext) return {};
+      return null;
+    },
   };
   const event = {
     altKey: false,
@@ -214,6 +270,34 @@ function clickLink(harness, href = 'http://orbit.test/organizations/7/calendar')
     metaKey: false,
     shiftKey: false,
     target: anchor,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+  };
+  harness.documentListeners.click[0](event);
+  const destination = new URL(href, harness.location.href);
+  if (
+    !event.defaultPrevented
+    && (destination.pathname !== harness.location.pathname || destination.search !== harness.location.search)
+  ) {
+    harness.simulateBeforeUnload();
+  }
+  return event;
+}
+
+function settleAsyncNavigation() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+function clickControl(harness) {
+  const event = {
+    altKey: false,
+    button: 0,
+    ctrlKey: false,
+    defaultPrevented: false,
+    metaKey: false,
+    shiftKey: false,
+    target: { closest: () => null },
     preventDefault() {
       this.defaultPrevented = true;
     },
@@ -234,6 +318,81 @@ test('untouched Create Event forms navigate without a confirmation modal', () =>
 test('server-returned unsaved form values remain protected from navigation', () => {
   const harness = createHarness({ initiallyDirty: true });
   const event = clickLink(harness);
+
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(harness.dialog.open, true);
+});
+
+test('calendar date selection updates context without a warning or loss of form values', async () => {
+  const harness = createHarness();
+  harness.form.elements[1].value = 'Unsaved event';
+  harness.form.elements[2].checked = true;
+  harness.form.elements[3].files = [{ name: 'poster.png', size: 12, lastModified: 1 }];
+  harness.form.elements[4].value = 'Academic';
+  harness.form.elements[5].value = '2026-03-16T09:00';
+  const dateUrl = 'http://orbit.test/organizations/7/events/new?workspaceMonth=2026-03&workspaceDate=2026-03-16';
+  const event = clickLink(
+    harness,
+    dateUrl,
+    { workspaceContext: true },
+  );
+  await settleAsyncNavigation();
+
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(harness.dialog.showCount, 0);
+  assert.equal(harness.beforeUnloadWarnings(), 0);
+  assert.equal(harness.location.href, dateUrl);
+  assert.equal(harness.contextFetchCalls().length, 1);
+  assert.equal(harness.lastRequest()[1].headers.Accept, 'text/html');
+  assert.match(harness.currentContext().html, /workspaceDate=2026-03-16/);
+  assert.equal(harness.form.elements[1].value, 'Unsaved event');
+  assert.equal(harness.form.elements[2].checked, true);
+  assert.equal(harness.form.elements[3].files[0].name, 'poster.png');
+  assert.equal(harness.form.elements[4].value, 'Academic');
+  assert.equal(harness.form.elements[5].value, '2026-03-16T09:00');
+});
+
+test('calendar month navigation updates context without a native or custom warning', async () => {
+  const harness = createHarness();
+  harness.form.elements[1].value = 'Unsaved event';
+  const monthUrl = 'http://orbit.test/organizations/7/events/new?workspaceMonth=2026-04&workspaceDate=2026-04-01';
+  const event = clickLink(
+    harness,
+    monthUrl,
+    { workspaceContext: true },
+  );
+  await settleAsyncNavigation();
+
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(harness.dialog.showCount, 0);
+  assert.equal(harness.beforeUnloadWarnings(), 0);
+  assert.equal(harness.location.href, monthUrl);
+  assert.equal(harness.contextFetchCalls().length, 1);
+  assert.match(harness.currentContext().html, /workspaceMonth=2026-04/);
+});
+
+test('calendar controls and form controls do not trigger navigation protection', () => {
+  const harness = createHarness();
+  harness.form.elements[1].value = 'Unsaved event';
+  const event = clickControl(harness);
+
+  assert.equal(event.defaultPrevented, false);
+  assert.equal(harness.dialog.showCount, 0);
+});
+
+test('dirty forms still prompt for sidebar navigation to another page', () => {
+  const harness = createHarness();
+  harness.form.elements[1].value = 'Unsaved event';
+  const event = clickLink(harness, 'http://orbit.test/organizations/7/calendar');
+
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(harness.dialog.open, true);
+});
+
+test('dirty forms still prompt for Back to Events navigation', () => {
+  const harness = createHarness();
+  harness.form.elements[1].value = 'Unsaved event';
+  const event = clickLink(harness, 'http://orbit.test/organizations/7/events');
 
   assert.equal(event.defaultPrevented, true);
   assert.equal(harness.dialog.open, true);
@@ -316,6 +475,29 @@ test('browser back opens one confirmation and discard safely consumes the guard 
 
   assert.equal(harness.location.href, 'http://orbit.test/organizations/7/calendar');
   assert.equal(harness.dialog.open, false);
+});
+
+test('browser back restores calendar context before protecting navigation away from the page', async () => {
+  const harness = createHarness();
+  harness.form.elements[1].value = 'Keep this event';
+  clickLink(
+    harness,
+    'http://orbit.test/organizations/7/events/new?workspaceMonth=2026-04&workspaceDate=2026-04-01',
+    { workspaceContext: true },
+  );
+  await settleAsyncNavigation();
+
+  harness.history.back();
+  await settleAsyncNavigation();
+  assert.equal(harness.location.href, 'http://orbit.test/organizations/7/events/new');
+  assert.equal(harness.dialog.showCount, 0);
+  assert.equal(harness.contextFetchCalls().slice(-1)[0][0], 'http://orbit.test/organizations/7/events/new');
+  assert.match(harness.currentContext().html, /events\/new<\/aside>/);
+  assert.equal(harness.form.elements[1].value, 'Keep this event');
+
+  harness.history.back();
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.dialog.showCount, 1);
 });
 
 test('Save as Draft from browser back navigates back only after saving succeeds', async () => {

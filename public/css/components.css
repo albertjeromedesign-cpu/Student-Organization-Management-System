@@ -47,6 +47,47 @@
   outline-offset: 2px;
 }
 
+[data-unsaved-event-dialog] {
+  position: fixed;
+  inset: 50% auto auto 50%;
+  width: min(26rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  margin: 0;
+  overflow: auto;
+  transform: translate(-50%, -50%);
+  overscroll-behavior: contain;
+}
+
+[data-unsaved-event-dialog] .confirmation-dialog__panel {
+  gap: 1rem;
+  padding: clamp(1.5rem, 5vw, 2rem);
+}
+
+[data-unsaved-event-dialog] .confirmation-dialog__actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+[data-unsaved-event-dialog] .confirmation-dialog__actions .button {
+  width: 100%;
+  min-height: 48px;
+}
+
+[data-unsaved-event-dialog] [data-unsaved-event-discard] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-danger-text);
+}
+
+[data-unsaved-event-dialog] [data-unsaved-event-discard]:hover:not(:disabled):not([aria-disabled="true"]) {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-surface);
+  color: var(--color-danger-text);
+}
+
 .bento-card {
   min-width: 0;
   padding: var(--card-padding);

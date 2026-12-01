@@ -406,7 +406,7 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
             e.registration_opens_at, e.registration_closes_at, e.capacity, e.waitlist_enabled,
             e.registration_required,
-            e.status, e.updated_at,
+            e.status, e.created_at, e.updated_at,
             event_document.document_id AS approved_proposal_document_id,
             approved_document.original_filename AS approved_proposal_document_name,
             DATE_FORMAT(e.start_at, '%Y-%m-%d') AS calendar_date,

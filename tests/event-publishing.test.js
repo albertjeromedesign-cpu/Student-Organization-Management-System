@@ -1527,6 +1527,10 @@ test('event direct URLs deny other officers while members with event-view access
   assert.match(proNewDraft.text, /data-create-event-unsaved/);
   assert.match(proNewDraft.text, /data-unsaved-event-dialog/);
   assert.match(proNewDraft.text, /\/js\/create-event-unsaved-changes\.js/);
+  const saveDraftAction = proNewDraft.text.indexOf('data-unsaved-event-save');
+  const stayAction = proNewDraft.text.indexOf('data-unsaved-event-stay');
+  const discardAction = proNewDraft.text.indexOf('data-unsaved-event-discard');
+  assert.ok(saveDraftAction < stayAction && stayAction < discardAction);
   const proEditDraft = await client.get('/organizations/7/events/21/edit').set('Accept', 'text/html');
   assert.equal(proEditDraft.status, 200);
   assert.doesNotMatch(proEditDraft.text, /data-create-event-unsaved|data-unsaved-event-dialog|create-event-unsaved-changes/);
