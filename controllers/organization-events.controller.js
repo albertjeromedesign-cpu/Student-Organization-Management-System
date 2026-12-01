@@ -81,7 +81,7 @@ const eventUpload = multer({
 });
 
 function baseLocals(req) {
-  const permissions = new Set(req.currentUser.permissions || []);
+  const permissions = new Set(req.currentOrganizationPermissions || []);
   const membershipRole = req.currentMembership.membership_role;
   const positionTitle = req.currentMembership.position_title;
   const canViewEvents = permissions.has('organization.event_view');

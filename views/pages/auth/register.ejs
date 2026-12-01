@@ -135,11 +135,14 @@
           <div class="form-group<% if (locals.errors && locals.errors.collegeDepartmentId) { %> form-group--error<% } %>">
             <label for="collegeDepartmentId" class="form-label">College Department <span class="required-mark" aria-hidden="true">*</span></label>
             <select id="collegeDepartmentId" name="collegeDepartmentId" class="form-input" required>
-              <option value="">Select your College Department</option>
+              <option value=""><%= collegeDepartments.length ? 'Select your College Department' : 'No College Departments are currently available' %></option>
               <% collegeDepartments.forEach(function(department) { %>
                 <option value="<%= department.id %>" <%= locals.values && String(locals.values.collegeDepartmentId) === String(department.id) ? 'selected' : '' %>><%= department.name %></option>
               <% }) %>
             </select>
+            <% if (!collegeDepartments.length) { %>
+              <p class="form-hint" role="status">Registration requires a College Department. Please try again later or contact the site administrator.</p>
+            <% } %>
             <% if (locals.errors && locals.errors.collegeDepartmentId) { %>
               <p class="form-error" role="alert"><%= errors.collegeDepartmentId %></p>
             <% } %>

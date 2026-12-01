@@ -5,6 +5,7 @@ const { pool } = require('../config/database');
 const { loadConfig } = require('../config/env');
 const { logAuditEvent } = require('./audit.service');
 const { WorkspaceError } = require('./organization-workspace.service');
+const { hasOrganizationPermission } = require('./organization-authorization-policy');
 const { resolveStoredDocumentPath } = require('../utils/document-files');
 
 const MINUTES_MANAGE = 'organization.minutes_manage';
@@ -12,14 +13,7 @@ const MINUTES_VIEW = 'organization.minutes_view';
 
 async function requireMeetingMinutesAccess(executor, organizationId, actorId, access, lock = false) {
   const [rows] = await executor.execute(
-    `SELECT EXISTS (
-              SELECT 1 FROM user_permissions up
-              WHERE up.user_id = om.user_id AND up.permission_key = ?
-            ) AS can_view,
-            EXISTS (
-              SELECT 1 FROM user_permissions up
-              WHERE up.user_id = om.user_id AND up.permission_key = ?
-            ) AS can_manage
+    `SELECT om.user_id
      FROM organization_members om
      INNER JOIN users u ON u.id = om.user_id
      INNER JOIN organizations o ON o.id = om.organization_id
@@ -27,13 +21,21 @@ async function requireMeetingMinutesAccess(executor, organizationId, actorId, ac
        AND om.membership_status = 'active' AND u.account_status = 'active'
        AND o.organization_status = 'active'
      ${lock ? 'FOR UPDATE' : ''}`,
-    [MINUTES_VIEW, MINUTES_MANAGE, organizationId, actorId]
+    [organizationId, actorId]
   );
   const row = rows[0];
-  const canView = row && Number(row.can_view) === 1;
-  const canManage = row
-    && canView
-    && Number(row.can_manage) === 1;
+  const canView = row && await hasOrganizationPermission(executor, {
+    userId: actorId,
+    organizationId,
+    permissionKey: MINUTES_VIEW,
+    lock,
+  });
+  const canManage = row && canView && await hasOrganizationPermission(executor, {
+    userId: actorId,
+    organizationId,
+    permissionKey: MINUTES_MANAGE,
+    lock,
+  });
   const allowed = access === 'manage' ? canView && canManage : canView;
   if (!row || !allowed) {
     await logAuditEvent({

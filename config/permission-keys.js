@@ -1,8 +1,11 @@
-const GLOBAL_PERMISSION_KEYS = Object.freeze([
+const SYSTEM_PERMISSION_KEYS = Object.freeze([
   'system.user_manage',
   'system.organization_manage',
   'system.audit_view',
   'system.permission_manage',
+]);
+
+const ORGANIZATION_PERMISSION_KEYS = Object.freeze([
   'organization.membership_manage',
   'organization.branding_manage',
   'organization.minutes_view',
@@ -17,6 +20,8 @@ const GLOBAL_PERMISSION_KEYS = Object.freeze([
   'organization.event_submit',
   'organization.event_cancel',
 ]);
+
+const GLOBAL_PERMISSION_KEYS = SYSTEM_PERMISSION_KEYS;
 
 const PERMISSION_DETAILS = Object.freeze({
   'system.user_manage': { label: 'Manage user accounts', description: 'Create, update, suspend, and remove user accounts.' },
@@ -60,6 +65,8 @@ function findPermissionDependencyViolations(permissionKeys) {
 
 module.exports = {
   GLOBAL_PERMISSION_KEYS,
+  SYSTEM_PERMISSION_KEYS,
+  ORGANIZATION_PERMISSION_KEYS,
   PERMISSION_DETAILS,
   PERMISSION_DEPENDENCIES,
   findPermissionDependencyViolations,

@@ -46,14 +46,17 @@ function uploadConnection(positionTitle, calls, permissionsGranted = true) {
     release: () => {},
     execute: async (sql, params = []) => {
       calls.push({ sql, params });
+      if (sql.includes("r.name = 'system_admin'")) return [[]];
       if (sql.includes("FROM organization_members om")) {
         return [[{ position_title: positionTitle }]];
       }
-      if (sql.includes("FROM user_permissions")) {
+      if (sql.includes("FROM organization_permission_grants")) {
         const hasPermission = Array.isArray(permissionsGranted)
           ? permissionsGranted.includes(params[1])
           : permissionsGranted;
-        return [hasPermission ? [{ id: 1 }] : []];
+        return [hasPermission
+          ? [{ permission_key: params[1], effect: "allow", expires_at: null }]
+          : []];
       }
       if (sql.startsWith("INSERT INTO organization_documents"))
         return [{ insertId: 31 }];
@@ -77,12 +80,15 @@ test("document archiving no longer checks retired proposal compliance while pres
     commit: async () => {},
     rollback: async () => {},
     release: () => {},
-    execute: async (sql) => {
+    execute: async (sql, params = []) => {
       statements.push(sql);
       if (sql.includes("FROM organization_members om")) {
         return [[{ membership_role: "president", membership_status: "active" }]];
       }
-      if (sql.includes("FROM user_permissions")) return [[{ id: 1 }]];
+      if (sql.includes("r.name = 'system_admin'")) return [[]];
+      if (sql.includes("FROM organization_permission_grants")) {
+        return [[{ permission_key: params[1], effect: "allow", expires_at: null }]];
+      }
       if (sql.includes("FROM organization_documents")) return [[{ id: 31 }]];
       if (sql.includes("FROM event_approved_proposal_documents")) return [[]];
       if (sql.startsWith("UPDATE organization_documents")) return [{ affectedRows: 1 }];
@@ -169,7 +175,7 @@ test("any active member with both explicit grants can upload to every existing c
     assert.equal(insert.params[7], "Public category file");
     assert.deepEqual(
       currentCalls
-        .filter(({ sql }) => sql.includes("FROM user_permissions"))
+        .filter(({ sql }) => sql.includes("FROM organization_permission_grants"))
         .map(({ params }) => params[1]),
       ["organization.document_view", "organization.document_upload"],
     );
@@ -233,8 +239,11 @@ test("multipart uploads allow every category for any active member with both gra
     execute: async (sql, params = []) => {
       if (sql.includes("FROM organization_members om"))
         return [[{ position_title: currentPosition }]];
-      if (sql.includes("FROM user_permissions"))
-        return [permissionsGranted ? [{ id: 1 }] : []];
+      if (sql.includes("r.name = 'system_admin'")) return [[]];
+      if (sql.includes("FROM organization_permission_grants"))
+        return [permissionsGranted
+          ? [{ permission_key: params[1], effect: "allow", expires_at: null }]
+          : []];
       if (sql.startsWith("INSERT INTO organization_documents")) {
         const id = nextDocumentId++;
         insertedDocuments.set(id, {
@@ -300,6 +309,7 @@ test("multipart uploads allow every category for any active member with both gra
       roles: ["student"],
       get permissions() { return assignedPermissions; },
     };
+    req.currentOrganizationPermissions = assignedPermissions;
     req.currentOrganization = { id: 7, name: "Test Organization" };
     req.currentMembership = {
       membership_role: req.get("x-membership-role") || currentMembershipRole,
@@ -971,6 +981,7 @@ test("document upload controls require both grants and expose all categories ind
       {
         currentMembership: { membership_role: membershipRole },
         currentUser: { permissions: [] },
+        currentOrganizationPermissions: [],
       },
       {},
       (error) => { nextError = error; },
@@ -982,6 +993,7 @@ test("document upload controls require both grants and expose all categories ind
     {
       currentMembership: { membership_role: "member" },
       currentUser: { permissions: ["organization.document_view"] },
+      currentOrganizationPermissions: ["organization.document_view"],
     },
     {},
     (error) => { allowed = !error; },
@@ -1048,6 +1060,7 @@ test("documents page exposes every upload category to active members with both g
         currentOrganization: { id: 7, name: "Test Organization" },
         currentMembership: { membership_role: membershipRole, position_title: positionTitle },
         currentUser: { id: 40, roles: [], permissions },
+        currentOrganizationPermissions: permissions,
         originalUrl: "/organizations/7/documents",
       },
       {
@@ -1356,6 +1369,7 @@ test("organization document open and download routes enforce role and organizati
         ? []
         : ["organization.document_view"],
     };
+    req.currentOrganizationPermissions = req.currentUser.permissions;
     req.currentMembership = {
       membership_role: req.headers["x-membership-role"] || "officer",
     };

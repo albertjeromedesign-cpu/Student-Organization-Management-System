@@ -7,6 +7,7 @@ const { logAuditEvent } = require('./audit.service');
 const { createNotification } = require('./notification.service');
 const { syncOrganizationMemberRole } = require('./system-role.service');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
+const { hasOrganizationPermission } = require('./organization-authorization-policy');
 const {
   DOCUMENT_TYPES,
   isValidDocumentContent,
@@ -95,12 +96,15 @@ async function requireActorRole(connection, organizationId, actorId, roles) {
   return rows[0];
 }
 
-async function requireActorPermission(connection, actorId, permissionKey) {
-  const [rows] = await connection.execute(
-    'SELECT id FROM user_permissions WHERE user_id = ? AND permission_key = ? LIMIT 1 FOR UPDATE',
-    [actorId, permissionKey]
-  );
-  if (!rows.length) throw new WorkspaceError('Your account does not have permission to perform this action.', 403);
+async function requireActorPermission(connection, organizationId, actorId, permissionKey) {
+  if (!await hasOrganizationPermission(connection, {
+    userId: actorId,
+    organizationId,
+    permissionKey,
+    lock: true,
+  })) {
+    throw new WorkspaceError('Your account does not have permission to perform this action.', 403);
+  }
 }
 
 async function getDashboard(organizationId, membershipRole, userId, permissions = []) {
@@ -245,7 +249,7 @@ async function changeMembershipStatus({ organizationId, membershipId, actorId, s
   try {
     await connection.beginTransaction();
     await requireActorRole(connection, organizationId, actorId, ['president']);
-    await requireActorPermission(connection, actorId, 'organization.membership_manage');
+    await requireActorPermission(connection, organizationId, actorId, 'organization.membership_manage');
     const [rows] = await connection.execute(
       `SELECT id, user_id, membership_role, membership_status
        FROM organization_members WHERE id = ? AND organization_id = ? FOR UPDATE`,
@@ -286,7 +290,7 @@ async function assignMembershipRole({ organizationId, membershipId, actorId, rol
   try {
     await connection.beginTransaction();
     await requireActorRole(connection, organizationId, actorId, ['president']);
-    await requireActorPermission(connection, actorId, 'organization.membership_manage');
+    await requireActorPermission(connection, organizationId, actorId, 'organization.membership_manage');
     const [rows] = await connection.execute(
       `SELECT id, user_id, membership_role, membership_status
        FROM organization_members WHERE id = ? AND organization_id = ? FOR UPDATE`,
@@ -379,13 +383,12 @@ async function updateMembershipApplicationsStatus({ organizationId, actorId, isO
       throw new WorkspaceError('Only the organization President or Governor may change application availability.', 403);
     }
 
-    const [permissionRows] = await connection.execute(
-      `SELECT id FROM user_permissions
-       WHERE user_id = ? AND permission_key = 'organization.membership_manage'
-       LIMIT 1 FOR UPDATE`,
-      [safeActorId]
-    );
-    if (!permissionRows.length) {
+    if (!await hasOrganizationPermission(connection, {
+      userId: safeActorId,
+      organizationId: safeOrganizationId,
+      permissionKey: 'organization.membership_manage',
+      lock: true,
+    })) {
       throw new WorkspaceError('Your account does not have permission to manage membership applications.', 403);
     }
 
@@ -430,7 +433,7 @@ async function reviewApplication({ organizationId, applicationId, actorId, decis
   try {
     await connection.beginTransaction();
     await requireActorRole(connection, organizationId, actorId, ['president']);
-    await requireActorPermission(connection, actorId, 'organization.membership_manage');
+    await requireActorPermission(connection, organizationId, actorId, 'organization.membership_manage');
     const [rows] = await connection.execute(
       `SELECT ma.id, ma.user_id, ma.status, o.name AS organization_name
        FROM membership_applications ma INNER JOIN organizations o ON o.id = ma.organization_id
@@ -583,8 +586,8 @@ async function storeDocument({ organizationId, actorId, file, values, ipAddress 
       [organizationId, actorId]
     );
     if (!membershipRows.length) throw new WorkspaceError('Organization membership is no longer active.', 403);
-    await requireActorPermission(connection, actorId, 'organization.document_view');
-    await requireActorPermission(connection, actorId, 'organization.document_upload');
+    await requireActorPermission(connection, organizationId, actorId, 'organization.document_view');
+    await requireActorPermission(connection, organizationId, actorId, 'organization.document_upload');
     await fs.rename(file.path, finalPath);
     const [result] = await connection.execute(
       `INSERT INTO organization_documents
@@ -660,8 +663,8 @@ async function archiveDocument({ organizationId, documentId, actorId, ipAddress 
   try {
     await connection.beginTransaction();
     await requireActorRole(connection, organizationId, actorId, LEADERSHIP_ROLES);
-    await requireActorPermission(connection, actorId, 'organization.document_view');
-    await requireActorPermission(connection, actorId, 'organization.document_manage');
+    await requireActorPermission(connection, organizationId, actorId, 'organization.document_view');
+    await requireActorPermission(connection, organizationId, actorId, 'organization.document_manage');
     const [rows] = await connection.execute(
       `SELECT id FROM organization_documents
        WHERE id = ? AND organization_id = ? AND archived_at IS NULL FOR UPDATE`,

@@ -49,7 +49,7 @@ test('only active System Admins receive the implicit organization-management per
     accountStatus: 'active',
     roles: ['student'],
     permissions: ['organization.event_view'],
-  }, 'organization.event_view'), true);
+  }, 'organization.event_view'), false);
 });
 
 test('active System Admin can create, edit, change status, and attempt a protected organization deletion without a direct grant', async (t) => {

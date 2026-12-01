@@ -26,7 +26,18 @@ function createWorkspaceApp(user) {
 
 function mockOrganizationAuthorization(t, membershipRole, positionTitle) {
   t.mock.method(pool, 'execute', async (sql) => {
-    if (sql.includes('SELECT * FROM organizations WHERE id = ? LIMIT 1')) {
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      return [[{
+        id: 1,
+        position_id: 3,
+        position_title: 'Governor',
+        position_is_active: 1,
+      }]];
+    }
+    if (sql.includes('FROM organizations WHERE id = ?')) {
       return [[{
         id: 17,
         name: 'Organization 17',
@@ -43,6 +54,14 @@ function mockOrganizationAuthorization(t, membershipRole, positionTitle) {
         organization_status: 'active',
       }]];
     }
+    if (sql.includes('FROM organization_permission_grants')) {
+      return [[{
+        permission_key: 'organization.membership_manage',
+        effect: 'allow',
+        expires_at: null,
+      }]];
+    }
+    if (sql.includes("r.name = 'system_admin'")) return [[]];
     if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
     throw new Error(`Unexpected pool query: ${sql}`);
   });
@@ -87,8 +106,10 @@ function createStatusConnection(t, {
           ? [{ membership_role: membershipRole, membership_status: membershipStatus, account_status: accountStatus }]
           : []];
       }
-      if (sql.includes("FROM user_permissions") && sql.includes('organization.membership_manage')) {
-        return [hasPermission ? [{ id: 1 }] : []];
+      if (sql.includes('FROM organization_permission_grants')) {
+        return [hasPermission && params[1] === 'organization.membership_manage'
+          ? [{ permission_key: params[1], effect: 'allow', expires_at: null }]
+          : []];
       }
       if (sql.includes("r.name = 'system_admin'")) {
         return [isSystemAdmin ? [{ user_id: params[0] }] : []];
@@ -149,7 +170,7 @@ test('organization president can close and reopen only the selected organization
       .type('form')
       .send({ status: 'closed' });
 
-    assert.equal(response.status, 302);
+    assert.equal(response.status, 302, JSON.stringify(response.body));
     assert.equal(response.headers.location, '/organizations/17/workspace');
     assert.deepEqual(fake.organizationWrites.map(({ params }) => params), [[0, 17]]);
   });
@@ -168,7 +189,7 @@ test('organization president can close and reopen only the selected organization
       .type('form')
       .send({ status: 'closed' });
 
-    assert.equal(response.status, 403);
+    assert.equal(response.status, 403, JSON.stringify(response.body));
   });
 
   assert.deepEqual(fake.organizationWrites.map(({ params }) => params), [[0, 17], [1, 17]]);

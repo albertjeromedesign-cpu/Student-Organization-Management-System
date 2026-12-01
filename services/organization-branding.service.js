@@ -1,6 +1,8 @@
 const { pool } = require('../config/database');
 const { logAuditEvent } = require('./audit.service');
 const { removeOrganizationImage } = require('../utils/organization-branding');
+const { hasOrganizationPermission } = require('./organization-authorization-policy');
+const { getCurrentOrganizationYearAssignment } = require('./organization-academic-year.service');
 
 const BRANDING_COLUMNS = Object.freeze({ logo: 'logo_path', cover: 'cover_path' });
 
@@ -19,11 +21,7 @@ async function updateOrganizationImage({ organizationId, asset, imagePath, actor
   try {
     await connection.beginTransaction();
     const [accessRows] = await connection.execute(
-      `SELECT om.position_title,
-              EXISTS (
-                SELECT 1 FROM user_permissions up
-                WHERE up.user_id = om.user_id AND up.permission_key = 'organization.branding_manage'
-              ) AS has_permission
+      `SELECT om.user_id
        FROM organization_members om
        INNER JOIN users u ON u.id = om.user_id
        INNER JOIN organizations o ON o.id = om.organization_id
@@ -33,10 +31,21 @@ async function updateOrganizationImage({ organizationId, asset, imagePath, actor
        FOR UPDATE`,
       [organizationId, actorId]
     );
+    const assignment = accessRows.length
+      ? await getCurrentOrganizationYearAssignment(organizationId, actorId, connection)
+      : null;
+    const hasPermission = accessRows.length && await hasOrganizationPermission(connection, {
+      userId: actorId,
+      organizationId,
+      permissionKey: 'organization.branding_manage',
+      lock: true,
+    });
     if (
       !accessRows.length
-      || Number(accessRows[0].has_permission) !== 1
-      || !isPublicRelationsOfficer(accessRows[0].position_title)
+      || !assignment
+      || assignment.position_id === null
+      || !hasPermission
+      || !isPublicRelationsOfficer(assignment.position_title)
     ) {
       const error = new Error('Branding permission and the active Public Relations Officer position are both required.');
       error.status = 403;

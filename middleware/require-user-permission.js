@@ -1,5 +1,6 @@
 const { logAuditEvent } = require('../services/audit.service');
 const { userHasPermission } = require('../utils/permissions');
+const { ORGANIZATION_PERMISSION_KEYS } = require('../config/permission-keys');
 
 function requireUserPermission(permissionKey) {
   const keys = Array.isArray(permissionKey) ? permissionKey : [permissionKey];
@@ -8,7 +9,16 @@ function requireUserPermission(permissionKey) {
       return res.status(401).json({ status: 'error', message: 'Authentication required.' });
     }
 
-    const hasPermission = keys.some((key) => userHasPermission(req.currentUser, key));
+    const hasPermission = keys.some((key) => {
+      if (!ORGANIZATION_PERMISSION_KEYS.includes(key)) {
+        return userHasPermission(req.currentUser, key);
+      }
+      const requestedOrganizationId = Number(req.params?.organizationId);
+      return Number.isSafeInteger(requestedOrganizationId)
+        && Number(req.currentOrganization?.id) === requestedOrganizationId
+        && Array.isArray(req.currentOrganizationPermissions)
+        && req.currentOrganizationPermissions.includes(key);
+    });
     if (!hasPermission) {
       await logAuditEvent({
         actorUserId: req.currentUser.id,

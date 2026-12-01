@@ -12,6 +12,8 @@ const {
 } = require('../services/organization-workspace.service');
 const directoryService = require('../services/organization-academic-year.service');
 const { isPublicRelationsOfficer } = require('../services/organization-branding.service');
+const { getEffectiveOrganizationPermissions } = require('../services/organization-authorization-policy');
+const { pool } = require('../config/database');
 const { sendDocumentFile } = require('../utils/document-files');
 const {
   OrganizationFollowError,
@@ -73,6 +75,10 @@ async function showOrganizationDetail(req, res, next) {
     const isFollowingOrganization = req.currentUser
       ? await isOrganizationFollowedByUser(organization.id, req.currentUser.id)
       : false;
+    const organizationPermissions = req.currentUser
+      && organization.user_membership_status === 'active'
+      ? await getEffectiveOrganizationPermissions(pool, req.currentUser.id, organization.id)
+      : [];
 
     res.renderPage('student/organization-detail', {
       pageTitle: `${organization.name}`,
@@ -86,7 +92,7 @@ async function showOrganizationDetail(req, res, next) {
       documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),
       documents,
       canManageBranding: organization.user_membership_status === 'active' &&
-        (req.currentUser?.permissions || []).includes('organization.branding_manage') &&
+        organizationPermissions.includes('organization.branding_manage') &&
         isPublicRelationsOfficer(organization.user_position_title),
       brandingAction: `/organizations/${organization.id}/branding`,
       brandingReturnTo: `/student/organizations/${organization.id}`,

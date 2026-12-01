@@ -58,6 +58,46 @@ test('registration renders active department names as a required database-backed
   assert.doesNotMatch(html, /\b[A-Z]{2,}(?:-[A-Z]{2,})+\b/);
 });
 
+test('registration explains when no active College Departments are available', async (t) => {
+  t.mock.method(pool, 'execute', async () => [[], []]);
+
+  let locals;
+  await authController.showRegister({}, {
+    status(code) {
+      assert.equal(code, 200);
+      return this;
+    },
+    renderPage(view, pageLocals) {
+      assert.equal(view, 'pages/auth/register');
+      locals = pageLocals;
+    },
+  }, (error) => { throw error; });
+
+  const html = await renderEjs('pages/auth/register', {
+    ...locals,
+    csrfToken: 'test-token',
+    errors: {},
+    values: {},
+  });
+  assert.match(html, /No College Departments are currently available/);
+  assert.match(html, /Registration requires a College Department/);
+  assert.match(html, /<select id="collegeDepartmentId" name="collegeDepartmentId" class="form-input" required>/);
+  assert.doesNotMatch(html, /<option value="\d+"/);
+});
+
+test('registration forwards department catalog database errors to the application error handler', async (t) => {
+  const databaseError = new Error('department catalog unavailable');
+  t.mock.method(pool, 'execute', async () => {
+    throw databaseError;
+  });
+
+  let forwardedError;
+  await authController.showRegister({}, {}, (error) => {
+    forwardedError = error;
+  });
+  assert.equal(forwardedError, databaseError);
+});
+
 test('profile displays the assigned department name on repeated page loads without changing it', async (t) => {
   let queryCount = 0;
   t.mock.method(pool, 'execute', async (sql, params) => {

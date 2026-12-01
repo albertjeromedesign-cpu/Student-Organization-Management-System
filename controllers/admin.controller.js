@@ -3,7 +3,7 @@ const { pool } = require('../config/database');
 const { logAuditEvent } = require('../services/audit.service');
 const { createNotification } = require('../services/notification.service');
 const {
-  GLOBAL_PERMISSION_KEYS,
+  SYSTEM_PERMISSION_KEYS,
   PERMISSION_DETAILS,
   PERMISSION_DEPENDENCIES,
   findPermissionDependencyViolations,
@@ -115,8 +115,10 @@ function respondToUserDeletion(req, res, { status = 200, type = 'success', messa
 
 async function fetchUserPermissionKeys(userId, executor = pool) {
   const [rows] = await executor.execute(
-    'SELECT permission_key FROM user_permissions WHERE user_id = ? ORDER BY permission_key',
-    [userId]
+    `SELECT permission_key FROM user_permissions
+     WHERE user_id = ? AND permission_key IN (${SYSTEM_PERMISSION_KEYS.map(() => '?').join(', ')})
+     ORDER BY permission_key`,
+    [userId, ...SYSTEM_PERMISSION_KEYS]
   );
   return rows.map((row) => row.permission_key);
 }
@@ -220,11 +222,13 @@ async function showDashboard(req, res, next) {
     const [[{ count: activeOrg }]] = await pool.execute("SELECT COUNT(*) AS count FROM organizations WHERE organization_status = 'active'");
     const canViewUserAdministration = hasPermission(req, 'system.user_manage') || hasPermission(req, 'system.permission_manage');
     const canManageOrganizations = hasPermission(req, 'system.organization_manage');
+    const canManagePermissions = hasPermission(req, 'system.permission_manage');
     res.renderPage('admin/dashboard', {
       pageTitle: 'System Administrator Dashboard',
       stats: { userCount, orgCount, activeOrg },
       canViewUserAdministration,
       canManageOrganizations,
+      canManagePermissions,
     });
   } catch (err) {
     next(err);
@@ -323,7 +327,12 @@ async function showUser(req, res, next) {
       [userId]
     );
     const roles = await getRoleList();
-    const [permissionRows] = await pool.execute('SELECT permission_key FROM user_permissions WHERE user_id = ? ORDER BY permission_key', [userId]);
+    const [permissionRows] = await pool.execute(
+      `SELECT permission_key FROM user_permissions
+       WHERE user_id = ? AND permission_key IN (${SYSTEM_PERMISSION_KEYS.map(() => '?').join(', ')})
+       ORDER BY permission_key`,
+      [userId, ...SYSTEM_PERMISSION_KEYS]
+    );
 
     res.renderPage('admin/user-detail', {
       pageTitle: `${user.email} | User Detail`,
@@ -334,7 +343,7 @@ async function showUser(req, res, next) {
       hasAmbiguousCollegeDepartment: councilAffiliations.length > 1,
       allRoles: roles,
       allOrganizations: orgRows,
-      allPermissions: GLOBAL_PERMISSION_KEYS,
+      allPermissions: SYSTEM_PERMISSION_KEYS,
       permissionDetails: PERMISSION_DETAILS,
       permissionDependencies: PERMISSION_DEPENDENCIES,
       userPermissions: permissionRows.map((row) => row.permission_key),
@@ -884,7 +893,7 @@ async function updateUserPermissions(req, res, next) {
     const userId = Number(req.params.userId);
     const selectedPermissions = Array.isArray(req.body.permissions) ? req.body.permissions : (req.body.permissions ? [req.body.permissions] : []);
     if (selectedPermissions.some((permissionName) =>
-      typeof permissionName !== 'string' || !GLOBAL_PERMISSION_KEYS.includes(permissionName)
+      typeof permissionName !== 'string' || !SYSTEM_PERMISSION_KEYS.includes(permissionName)
     )) {
       setFlash(req, 'error', 'One or more selected permissions are not supported.');
       return res.redirect(`/admin/users/${userId}`);
@@ -934,7 +943,11 @@ async function updateUserPermissions(req, res, next) {
       return res.redirect(`/admin/users/${userId}`);
     }
 
-    await connection.execute('DELETE FROM user_permissions WHERE user_id = ?', [userId]);
+    await connection.execute(
+      `DELETE FROM user_permissions
+       WHERE user_id = ? AND permission_key IN (${SYSTEM_PERMISSION_KEYS.map(() => '?').join(', ')})`,
+      [userId, ...SYSTEM_PERMISSION_KEYS]
+    );
     if (valid.length) {
       const values = valid.map(() => '(?, ?, ?, CURRENT_TIMESTAMP)').join(', ');
       const params = valid.flatMap((permissionName) => [userId, permissionName, req.currentUser.id]);

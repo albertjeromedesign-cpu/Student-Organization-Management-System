@@ -429,6 +429,17 @@ test('requireOrganizationMembership middleware unit behavior', async (t) => {
           organization_status: 'active',
         }]];
       }
+      if (sql.includes('FROM organization_year_catalog oy')) {
+        return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+      }
+      if (sql.includes('FROM organization_year_members m')) {
+        return [[{
+          id: 1,
+          position_id: 3,
+          position_title: 'Officer',
+          position_is_active: 1,
+        }]];
+      }
       return [[]];
     });
     const req = {

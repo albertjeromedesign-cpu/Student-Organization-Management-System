@@ -137,7 +137,7 @@ function uploadBranding(req, res, next) {
 }
 
 async function requireBrandingPermission(req, res, next) {
-  const hasPermission = (req.currentUser?.permissions || []).includes('organization.branding_manage');
+  const hasPermission = (req.currentOrganizationPermissions || []).includes('organization.branding_manage');
   const hasPosition = isPublicRelationsOfficer(req.currentMembership?.position_title);
   if (hasPermission && hasPosition) {
     return next();

@@ -10,7 +10,9 @@ const { toSqlDateTime } = require('../utils/organization-validation');
 const { canEditEvent, getEventTransition } = require('../utils/event-workflow');
 const { shiftCalendarMonth } = require('../utils/calendar');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
+const { hasOrganizationPermission } = require('./organization-authorization-policy');
 const { isPublicRelationsOfficer } = require('./organization-branding.service');
+const { getCurrentOrganizationYearAssignment } = require('./organization-academic-year.service');
 
 const LEADERSHIP_ROLES = ['officer', 'president'];
 const ORGANIZATION_EVENT_PAGE_SIZE = 5;
@@ -64,7 +66,7 @@ async function requireActiveOrganizationMember(connection, organizationId, actor
 
 async function requireOrganizationPublicRelationsOfficer(connection, organizationId, actorId, action) {
   const [rows] = await connection.execute(
-    `SELECT om.position_title
+    `SELECT om.user_id
      FROM organization_members om
      INNER JOIN users u ON u.id = om.user_id
      INNER JOIN organizations o ON o.id = om.organization_id
@@ -74,19 +76,29 @@ async function requireOrganizationPublicRelationsOfficer(connection, organizatio
      FOR UPDATE`,
     [organizationId, actorId]
   );
-  if (!rows.length || !isPublicRelationsOfficer(rows[0].position_title)) {
+  const assignment = rows.length
+    ? await getCurrentOrganizationYearAssignment(organizationId, actorId, connection)
+    : null;
+  if (
+    !assignment
+    || assignment.position_id === null
+    || !isPublicRelationsOfficer(assignment.position_title)
+  ) {
     throw new EventManagementError(`Only the active Public Relations Officer of this organization can ${action}.`, 403);
   }
 }
 
-async function requirePermission(connection, userId, permissionKey) {
+async function requirePermission(connection, organizationId, userId, permissionKey) {
   const keys = Array.isArray(permissionKey) ? permissionKey : [permissionKey];
   for (const key of keys) {
-    const [rows] = await connection.execute(
-      'SELECT id FROM user_permissions WHERE user_id = ? AND permission_key = ? LIMIT 1 FOR UPDATE',
-      [userId, key]
-    );
-    if (!rows.length) throw new EventManagementError('Your account does not have permission to perform this action.', 403);
+    if (!await hasOrganizationPermission(connection, {
+      userId,
+      organizationId,
+      permissionKey: key,
+      lock: true,
+    })) {
+      throw new EventManagementError('Your account does not have permission to perform this action.', 403);
+    }
   }
 }
 
@@ -553,7 +565,7 @@ async function saveOrganizationEvent({
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    await requirePermission(connection, actorId, [
+    await requirePermission(connection, organizationId, actorId, [
       'organization.event_view',
       eventId ? 'organization.event_edit' : 'organization.event_create',
     ]);
@@ -743,7 +755,7 @@ async function saveOrganizationEventDraft({
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    await requirePermission(connection, actorId, [
+    await requirePermission(connection, organizationId, actorId, [
       'organization.event_view',
       eventId ? 'organization.event_edit' : 'organization.event_create',
     ]);
@@ -882,7 +894,7 @@ async function deleteOrganizationEvent({ organizationId, eventId, actorId, ipAdd
       actorId,
       'delete draft events'
     );
-    await requirePermission(connection, actorId, ['organization.event_view', 'organization.event_delete']);
+    await requirePermission(connection, organizationId, actorId, ['organization.event_view', 'organization.event_delete']);
     const [rows] = await connection.execute(
       `SELECT id, status FROM events
        WHERE id = ? AND organization_id = ? AND deleted_at IS NULL FOR UPDATE`,
@@ -927,7 +939,7 @@ async function submitOrganizationEvent({ organizationId, eventId, actorId, ipAdd
   try {
     await connection.beginTransaction();
     await requireActiveOrganizationMember(connection, organizationId, actorId);
-    await requirePermission(connection, actorId, ['organization.event_view', 'organization.event_submit']);
+    await requirePermission(connection, organizationId, actorId, ['organization.event_view', 'organization.event_submit']);
     const [rows] = await connection.execute(
       `SELECT e.id, e.title, COALESCE(NULLIF(e.description, ''), e.summary) AS description,
               e.location, e.start_at, e.end_at,
@@ -1021,7 +1033,7 @@ async function cancelOrganizationEvent({ organizationId, eventId, actorId, ipAdd
   try {
     await connection.beginTransaction();
     await requireOrganizationActor(connection, organizationId, actorId);
-    await requirePermission(connection, actorId, ['organization.event_view', 'organization.event_cancel']);
+    await requirePermission(connection, organizationId, actorId, ['organization.event_view', 'organization.event_cancel']);
     const [rows] = await connection.execute(
       `SELECT id, title, status FROM events
        WHERE id = ? AND organization_id = ? AND deleted_at IS NULL FOR UPDATE`,

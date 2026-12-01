@@ -1,6 +1,6 @@
 const { pool } = require('../config/database');
 const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
-const { GLOBAL_PERMISSION_KEYS } = require('../config/permission-keys');
+const { SYSTEM_PERMISSION_KEYS } = require('../config/permission-keys');
 const { logAuditEvent } = require('./audit.service');
 const {
   getCollegeDepartmentName,
@@ -333,7 +333,9 @@ async function getUserPermissions(userId) {
     'SELECT permission_key FROM user_permissions WHERE user_id = ? ORDER BY permission_key',
     [userId]
   );
-  return rows.map((row) => row.permission_key);
+  return rows
+    .map((row) => row.permission_key)
+    .filter((permissionKey) => SYSTEM_PERMISSION_KEYS.includes(permissionKey));
 }
 
 /**
@@ -347,7 +349,7 @@ async function getUserAuthContext(userId) {
   const roles = await getUserRoles(userId);
   const memberships = await getUserMemberships(userId);
   const permissions = roles.some((role) => role.name === 'system_admin')
-    ? [...GLOBAL_PERMISSION_KEYS]
+    ? [...SYSTEM_PERMISSION_KEYS]
     : await getUserPermissions(userId);
 
   return {

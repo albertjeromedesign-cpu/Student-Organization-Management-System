@@ -327,6 +327,35 @@ async function getCurrentOrganizationYear(organizationId, executor = pool, lock 
   return rows[0] || null;
 }
 
+async function getCurrentOrganizationYearAssignment(organizationId, userId, executor = pool) {
+  const orgId = parseId(organizationId);
+  const user = parseId(userId);
+  if (!orgId || !user) return null;
+
+  const academicYear = await getCurrentOrganizationYear(orgId, executor);
+  if (!academicYear) return null;
+
+  const [rows] = await executor.execute(
+    `SELECT m.id, m.position_id, p.title AS position_title, p.is_active AS position_is_active
+     FROM organization_year_members m
+     LEFT JOIN organization_year_positions p
+       ON p.id = m.position_id
+       AND p.organization_id = m.organization_id
+       AND p.academic_year_id = m.academic_year_id
+     WHERE m.organization_id = ? AND m.academic_year_id = ? AND m.user_id = ?
+     LIMIT 1`,
+    [orgId, academicYear.id, user]
+  );
+  const assignment = rows[0] || null;
+  if (
+    !assignment
+    || (assignment.position_id !== null && Number(assignment.position_is_active) !== 1)
+  ) {
+    return null;
+  }
+  return assignment;
+}
+
 async function listCurrentOrganizationYearPositions(organizationId) {
   const orgId = parseId(organizationId);
   if (!orgId) throw new DirectoryError('Organization not found.', 404);
@@ -1198,6 +1227,7 @@ module.exports = {
   listAcademicYears,
   listOrganizationAcademicYears,
   getCurrentOrganizationYear,
+  getCurrentOrganizationYearAssignment,
   listCurrentOrganizationYearPositions,
   validateNewOrganizationYearMemberAssignment,
   insertNewOrganizationYearMemberAssignment,

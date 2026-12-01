@@ -46,6 +46,7 @@ test('Hostinger fresh schema targets the selected database and seeds only canoni
     'organization_year_positions',
     'organization_year_members',
     'user_permissions',
+    'organization_permission_grants',
     'event_interests',
     'audit_logs',
     'sessions',

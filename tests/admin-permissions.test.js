@@ -4,7 +4,12 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const { pool } = require('../config/database');
-const { GLOBAL_PERMISSION_KEYS, PERMISSION_DETAILS } = require('../config/permission-keys');
+const {
+  GLOBAL_PERMISSION_KEYS,
+  SYSTEM_PERMISSION_KEYS,
+  ORGANIZATION_PERMISSION_KEYS,
+  PERMISSION_DETAILS,
+} = require('../config/permission-keys');
 const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
 const {
   deleteUser,
@@ -35,7 +40,7 @@ test('user detail renders account status and supported direct permission grants'
       return [[{ id: 2, name: 'student', description: 'Student' }], []];
     }
     if (sql.includes('FROM organization_members')) return [[], []];
-    if (sql.includes('FROM user_permissions WHERE user_id')) return [[], []];
+    if (sql.includes('FROM user_permissions')) return [[], []];
     if (sql.includes('SELECT name FROM organizations WHERE id = ?')) return [[{ name: 'College of Computer Studies' }], []];
     if (sql.includes('SELECT id, name FROM organizations WHERE id = ?')) return [[{ id: 6, name: 'CAS Council' }], []];
     if (sql.includes('SELECT id, name') && sql.includes('join_department_id = id')) return [[{ id: 6, name: 'College of Computer Studies – Student Council' }], []];
@@ -94,27 +99,18 @@ test('user detail renders account status and supported direct permission grants'
   assert.match(html, /<option value="suspended" >Suspended<\/option>/);
   assert.match(html, /action="\/admin\/users\/42\/status" method="POST"/);
 
-  const permissionList = html.match(/<fieldset class="admin-permission-list">\s*<legend class="section-heading">Supported permissions<\/legend>[\s\S]*?<\/fieldset>/)[0];
+  const permissionList = html.match(/<fieldset class="admin-permission-list">\s*<legend class="section-heading">System-level permissions<\/legend>[\s\S]*?<\/fieldset>/)[0];
   const displayedPermissions = [...permissionList.matchAll(/name="permissions" value="([^"]+)"/g)]
     .map((match) => match[1]);
-  const organizationPermissions = GLOBAL_PERMISSION_KEYS.filter((permission) => permission.startsWith('organization.'));
   assert.deepEqual(renderedLocals.allPermissions, GLOBAL_PERMISSION_KEYS);
-  assert.equal(organizationPermissions.length, 13);
-  assert.deepEqual(
-    GLOBAL_PERMISSION_KEYS.filter((permission) => permission.startsWith('system.')),
-    [
-      'system.user_manage',
-      'system.organization_manage',
-      'system.audit_view',
-      'system.permission_manage',
-    ],
-  );
-  assert.deepEqual(displayedPermissions, organizationPermissions);
-  for (const permission of organizationPermissions) {
+  assert.deepEqual(GLOBAL_PERMISSION_KEYS, SYSTEM_PERMISSION_KEYS);
+  assert.equal(ORGANIZATION_PERMISSION_KEYS.length, 13);
+  assert.deepEqual(displayedPermissions, SYSTEM_PERMISSION_KEYS);
+  for (const permission of SYSTEM_PERMISSION_KEYS) {
     assert.ok(permissionList.includes(`<strong>${PERMISSION_DETAILS[permission].label}</strong>`));
     assert.ok(permissionList.includes(`<small>${permission} · ${PERMISSION_DETAILS[permission].description}</small>`));
   }
-  assert.match(permissionList, /value="organization\.event_create" data-requires-permissions="organization\.event_view"/);
+  assert.doesNotMatch(permissionList, /organization\./);
 });
 
 test('organization deletion is blocked with a clear message while assigned as a user department', async (t) => {
@@ -575,8 +571,8 @@ test('permission replacement rolls back if inserting the selected permissions fa
       body: {
         permissions: [
           'system.permission_manage',
-          'organization.document_view',
-          'organization.document_upload',
+          'system.user_manage',
+          'system.audit_view',
         ],
       },
       currentUser: { id: 1 },
@@ -586,7 +582,9 @@ test('permission replacement rolls back if inserting the selected permissions fa
     });
 
     assert.equal(forwardedError, insertError);
-    assert.ok(statements.some(({ sql }) => sql.startsWith('DELETE FROM user_permissions')));
+    const deletePermissions = statements.find(({ sql }) => sql.includes('DELETE FROM user_permissions'));
+    assert.ok(deletePermissions, JSON.stringify(statements));
+    assert.deepEqual(deletePermissions.params, [42, ...SYSTEM_PERMISSION_KEYS]);
     assert.equal(committed, false);
     assert.equal(rolledBack, true);
     assert.equal(released, true);
@@ -698,8 +696,8 @@ test('permission replacement commits its delete, inserts, baseline grants, and a
       body: {
         permissions: [
           'system.permission_manage',
-          'organization.document_view',
-          'organization.document_upload',
+          'system.user_manage',
+          'system.audit_view',
         ],
       },
       currentUser: { id: 1 },
@@ -710,12 +708,14 @@ test('permission replacement commits its delete, inserts, baseline grants, and a
 
     assert.equal(forwardedError, undefined);
     assert.equal(redirect, '/admin/users/42');
-    assert.ok(statements.some(({ sql }) => sql.startsWith('DELETE FROM user_permissions')));
+    const deletePermissions = statements.find(({ sql }) => sql.includes('DELETE FROM user_permissions'));
+    assert.ok(deletePermissions, JSON.stringify(statements));
+    assert.deepEqual(deletePermissions.params, [42, ...SYSTEM_PERMISSION_KEYS]);
     const insert = statements.find(({ sql }) => sql.startsWith('INSERT INTO user_permissions'));
     assert.ok(insert);
     assert.deepEqual(
       insert.params.filter((_, index) => index % 3 === 1),
-      ['system.permission_manage', 'organization.document_view', 'organization.document_upload'],
+      ['system.permission_manage', 'system.user_manage', 'system.audit_view'],
     );
     assert.equal(statements.some(({ sql }) => sql.includes('system.user_manage') && sql.startsWith('INSERT INTO user_permissions')), false);
     assert.ok(statements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')));

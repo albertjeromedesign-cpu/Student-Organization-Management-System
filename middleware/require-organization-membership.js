@@ -3,6 +3,9 @@ const {
   getUserOrganizationMembership,
 } = require('../services/organization.service');
 const { logAuditEvent } = require('../services/audit.service');
+const { pool } = require('../config/database');
+const { getEffectiveOrganizationPermissions } = require('../services/organization-authorization-policy');
+const { getCurrentOrganizationYearAssignment } = require('../services/organization-academic-year.service');
 const { sanitizeReturnUrl } = require('../utils/validation');
 
 /**
@@ -145,9 +148,54 @@ function requireOrganizationMembership({
         });
       }
 
+      const isSystemAdmin = Array.isArray(req.currentUser.roles)
+        && req.currentUser.roles.includes('system_admin');
+      const currentYearAssignment = isSystemAdmin
+        ? null
+        : await getCurrentOrganizationYearAssignment(orgId, req.currentUser.id);
+      if (
+        !isSystemAdmin
+        && (
+          !currentYearAssignment
+          || (membership.membership_role !== 'member' && currentYearAssignment.position_id === null)
+        )
+      ) {
+        await logAuditEvent({
+          actorUserId: req.currentUser.id,
+          action: 'auth.access_denied',
+          targetType: 'organization',
+          targetId: orgId,
+          details: {
+            reason: 'no_current_academic_year_assignment',
+            membershipRole: membership.membership_role,
+          },
+          ipAddress: req.ip,
+        });
+
+        res.status(403);
+        if (req.accepts(['html', 'json']) === 'json') {
+          return res.json({
+            status: 'error',
+            message: 'A valid assignment in the current academic year is required to access this workspace.',
+          });
+        }
+        return res.renderPage('pages/403', {
+          pageTitle: 'Access Denied | CSPC ORBIT',
+          forbiddenTitle: 'Current-Year Assignment Required',
+          forbiddenMessage: "You do not have a valid assignment in this organization's current academic year.",
+        });
+      }
+
       // Attach verified organization context to request
       req.currentOrganization = organization;
-      req.currentMembership = membership;
+      req.currentMembership = currentYearAssignment
+        ? { ...membership, position_title: currentYearAssignment.position_title }
+        : membership;
+      req.currentOrganizationPermissions = await getEffectiveOrganizationPermissions(
+        pool,
+        req.currentUser.id,
+        orgId
+      );
       if (req.session) req.session.lastOrganizationWorkspaceId = orgId;
       return next();
     } catch (error) {

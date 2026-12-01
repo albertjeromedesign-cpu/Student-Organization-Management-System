@@ -6,6 +6,7 @@ const path = require('path');
 const { pool } = require('../config/database');
 const {
   GLOBAL_PERMISSION_KEYS,
+  ORGANIZATION_PERMISSION_KEYS,
   PERMISSION_DEPENDENCIES,
   findPermissionDependencyViolations,
 } = require('../config/permission-keys');
@@ -21,7 +22,7 @@ test('event action permissions are independently configurable', () => {
     'organization.event_submit',
     'organization.event_cancel',
   ]) {
-    assert.ok(GLOBAL_PERMISSION_KEYS.includes(permission), `${permission} should be assignable by an administrator`);
+    assert.ok(ORGANIZATION_PERMISSION_KEYS.includes(permission), `${permission} should be organization-scoped`);
   }
   for (const permission of [
     'organization.activity_view',
@@ -31,14 +32,15 @@ test('event action permissions are independently configurable', () => {
     'organization.activity_submit',
     'organization.activity_cancel',
   ]) {
-    assert.ok(!GLOBAL_PERMISSION_KEYS.includes(permission), `${permission} should no longer be supported`);
+    assert.ok(!ORGANIZATION_PERMISSION_KEYS.includes(permission), `${permission} should no longer be supported`);
   }
-  assert.ok(!GLOBAL_PERMISSION_KEYS.includes('organization.event_publish'));
-  assert.ok(!GLOBAL_PERMISSION_KEYS.some((permission) => permission.startsWith('organization.proposal_')));
+  assert.ok(!ORGANIZATION_PERMISSION_KEYS.includes('organization.event_publish'));
+  assert.ok(!ORGANIZATION_PERMISSION_KEYS.some((permission) => permission.startsWith('organization.proposal_')));
+  assert.ok(GLOBAL_PERMISSION_KEYS.every((permission) => permission.startsWith('system.')));
 });
 
 test('action grants require explicit module-view grants in the permission catalog', () => {
-  assert.ok(GLOBAL_PERMISSION_KEYS.includes('organization.document_upload'));
+  assert.ok(ORGANIZATION_PERMISSION_KEYS.includes('organization.document_upload'));
   assert.deepEqual(PERMISSION_DEPENDENCIES['organization.document_upload'], ['organization.document_view']);
   assert.deepEqual(
     findPermissionDependencyViolations(['organization.document_upload']),
@@ -50,10 +52,10 @@ test('action grants require explicit module-view grants in the permission catalo
   );
 });
 
-test('permission middleware requires the exact assigned key', async () => {
+test('global permission middleware only authorizes system-level keys', async () => {
   let passed = false;
-  await requireUserPermission('organization.event_edit')({
-    currentUser: { id: 42, permissions: ['organization.event_edit'] },
+  await requireUserPermission('system.audit_view')({
+    currentUser: { id: 42, permissions: ['system.audit_view'] },
   }, {}, (error) => {
     assert.equal(error, undefined);
     passed = true;
@@ -64,14 +66,24 @@ test('permission middleware requires the exact assigned key', async () => {
   pool.execute = async () => [{ affectedRows: 1 }];
   try {
     let denied;
-    await requireUserPermission('organization.event_delete')({
-      currentUser: { id: 42, permissions: ['organization.event_edit'] },
-      originalUrl: '/organizations/1/events/2/delete',
+    await requireUserPermission('system.user_manage')({
+      currentUser: { id: 42, permissions: ['system.audit_view'] },
+      originalUrl: '/admin/users',
       ip: '127.0.0.1',
     }, {}, (error) => {
       denied = error;
     });
     assert.equal(denied.status, 403);
+
+    let organizationPermissionDenied;
+    await requireUserPermission('organization.event_edit')({
+      currentUser: { id: 42, permissions: ['organization.event_edit'] },
+      originalUrl: '/admin/users/1/permissions',
+      ip: '127.0.0.1',
+    }, {}, (error) => {
+      organizationPermissionDenied = error;
+    });
+    assert.equal(organizationPermissionDenied.status, 403);
   } finally {
     pool.execute = originalExecute;
   }

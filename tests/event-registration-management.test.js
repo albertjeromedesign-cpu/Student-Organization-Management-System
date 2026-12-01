@@ -222,6 +222,7 @@ test('event list only exposes registration management for users with event-view 
     membership: { membership_role: 'officer', position_title: 'Officer' },
     events: [{
       id: 22,
+      organization_id: 9,
       title: 'Arts Night',
       location: 'Main Hall',
       start_at: new Date('2026-10-24T10:00:00Z'),
@@ -254,6 +255,7 @@ test('Organization Workspace calendar links to details while All Events retains 
   const viewPath = path.join(__dirname, '..', 'views', 'organization', 'calendar.ejs');
   const event = {
     id: 22,
+    organization_id: 9,
     title: 'Arts Night',
     location: 'Main Hall',
     start_at: new Date('2026-10-24T10:00:00Z'),
@@ -287,7 +289,7 @@ test('Organization Workspace calendar links to details while All Events retains 
   };
 
   const monthHtml = await ejs.renderFile(viewPath, locals);
-  assert.match(monthHtml, /href="\/organizations\/9\/events\/22">Details/);
+  assert.match(monthHtml, /href="\/organizations\/9\/events\/22" aria-label="Open event details for Arts Night"/);
   assert.doesNotMatch(monthHtml, /href="\/organizations\/9\/events\/22\/registrations"/);
 
   const tableHtml = await ejs.renderFile(viewPath, {
@@ -311,7 +313,24 @@ test('the mounted Organization Workspace renders the calendar action and serves 
   let permissions = ['organization.event_view'];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     statements.push({ sql, params });
-    if (sql.includes('SELECT * FROM organizations WHERE id = ?')) {
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      return [[{
+        id: 1,
+        position_id: 3,
+        position_title: 'Officer',
+        position_is_active: 1,
+      }]];
+    }
+    if (sql.includes('FROM organization_permission_grants')) {
+      return [permissions
+        .filter((permissionKey) => !params[1] || permissionKey === params[1])
+        .map((permission_key) => ({ permission_key, effect: 'allow', expires_at: null }))];
+    }
+    if (sql.includes("r.name = 'system_admin'")) return [[]];
+    if (sql.includes('FROM organizations WHERE id = ?')) {
       return [[{
         id: Number(params[0]),
         name: 'Student Council',
@@ -348,6 +367,7 @@ test('the mounted Organization Workspace renders the calendar action and serves 
     }
     if (sql.includes('SELECT COUNT(*) AS total FROM organization_members')) return [[{ total: 0 }]];
     if (sql.includes('SELECT om.id AS membership_id')) return [[]];
+    if (sql.includes('SELECT ec.event_id, o.id')) return [[]];
     if (sql.includes('FROM events e') && sql.includes('e.deleted_at IS NULL')) {
       return params[1] === 9
         ? [[{
@@ -406,7 +426,7 @@ test('the mounted Organization Workspace renders the calendar action and serves 
 
   const client = request(app);
   const calendar = await client.get('/organizations/9/calendar?month=2026-10&view=list');
-  assert.equal(calendar.status, 200);
+  assert.equal(calendar.status, 200, JSON.stringify(calendar.body));
   assert.match(calendar.text, /Manage Registrations/);
   assert.match(calendar.text, /href="\/organizations\/9\/events\/22\/registrations"/);
 

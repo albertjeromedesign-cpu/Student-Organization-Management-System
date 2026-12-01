@@ -16,11 +16,23 @@ async function notifyEventManagers(connection, event, actorId, type, title, mess
     `SELECT DISTINCT u.id
      FROM organization_members om
      INNER JOIN users u ON u.id = om.user_id
-     INNER JOIN user_permissions up
-       ON up.user_id = u.id AND up.permission_key = 'organization.event_view'
      WHERE om.organization_id = ? AND om.membership_status = 'active'
        AND om.membership_role IN ('officer', 'president', 'adviser')
-       AND u.account_status = 'active' AND u.id <> ?`,
+       AND u.account_status = 'active' AND u.id <> ?
+       AND EXISTS (
+         SELECT 1 FROM organization_permission_grants allow_grant
+         WHERE allow_grant.organization_id = om.organization_id
+           AND allow_grant.permission_key = 'organization.event_view'
+           AND allow_grant.effect = 'allow'
+           AND (allow_grant.expires_at IS NULL OR allow_grant.expires_at > CURRENT_TIMESTAMP)
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM organization_permission_grants deny_grant
+         WHERE deny_grant.organization_id = om.organization_id
+           AND deny_grant.permission_key = 'organization.event_view'
+           AND deny_grant.effect = 'deny'
+           AND (deny_grant.expires_at IS NULL OR deny_grant.expires_at > CURRENT_TIMESTAMP)
+       )`,
     [event.organization_id, actorId]
   );
 

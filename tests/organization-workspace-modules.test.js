@@ -29,10 +29,18 @@ const {
 const { loadConfig } = require('../config/env');
 const {
   GLOBAL_PERMISSION_KEYS,
+  ORGANIZATION_PERMISSION_KEYS,
   PERMISSION_DETAILS,
   PERMISSION_DEPENDENCIES,
 } = require('../config/permission-keys');
 const root = path.join(__dirname, '..');
+const MINUTES_VIEW = 'organization.minutes_view';
+
+function organizationGrantRows(permissionKeys, params = []) {
+  return [permissionKeys
+    .filter((permissionKey) => !params[1] || permissionKey === params[1])
+    .map((permission_key) => ({ permission_key, effect: 'allow', expires_at: null }))];
+}
 
 const sourceMinutes = {
   id: 31,
@@ -59,6 +67,12 @@ function mockConnection(t, {
     beginTransaction: async () => steps.push('begin'),
     execute: async (sql, params = []) => {
       calls.push({ sql, params });
+      if (sql.includes('FROM organization_permission_grants')) {
+        const canGrant = params[1] === MINUTES_VIEW ? canView : canManage;
+        return [canGrant
+          ? [{ permission_key: params[1], effect: 'allow', expires_at: null }]
+          : []];
+      }
       if (sql.includes('FROM organization_members om')) {
         return [allowAccess ? [{
           id: 1,
@@ -155,7 +169,7 @@ test('monthly calendar cells fill complete Sunday-first weeks across month bound
 test('meeting minutes permissions remain explicitly assignable', async () => {
   const addedKeys = ['organization.minutes_view', 'organization.minutes_manage'];
   for (const key of addedKeys) {
-    assert.ok(GLOBAL_PERMISSION_KEYS.includes(key));
+    assert.ok(ORGANIZATION_PERMISSION_KEYS.includes(key));
     assert.ok(PERMISSION_DETAILS[key]);
   }
 });
@@ -173,7 +187,7 @@ test('calendar week helpers preserve Sunday-first dates and place items on exact
   assert.deepEqual(cells[4].items.map((item) => item.id), [8]);
 });
 
-test('System Admin permission assignment page exposes minutes grants but no removed settings grant', async () => {
+test('System Admin user page shows system permissions separately from organization grants', async () => {
   const html = await ejs.renderFile(path.join(root, 'views', 'admin', 'user-detail.ejs'), {
     currentUser: { permissions: ['system.permission_manage'] },
     user: { id: 54, fullName: 'Test User', email: 'user@example.test', username: 'test', account_status: 'active', roleNames: [] },
@@ -193,10 +207,9 @@ test('System Admin permission assignment page exposes minutes grants but no remo
   assert.match(html, /name="roles" value="student"/);
   assert.match(html, /name="_csrf" value="test-csrf"/);
   assert.match(html, /status-badge--active">Active/);
-  assert.match(html, /name="permissions" value="organization\.minutes_view"[^>]*checked/);
-  assert.match(html, /name="permissions" value="organization\.minutes_manage"/);
-  assert.match(html, /value="organization\.minutes_manage" data-requires-permissions="organization\.minutes_view"/);
-  assert.match(html, /value="organization\.document_upload" data-requires-permissions="organization\.document_view"/);
+  assert.match(html, /System-level permissions/);
+  assert.match(html, /name="permissions" value="system\.permission_manage"/);
+  assert.doesNotMatch(html, /name="permissions" value="organization\./);
   assert.doesNotMatch(html, /settings_manage|Organization Settings/);
 });
 
@@ -311,56 +324,60 @@ test('minutes upload requires both view and manage permissions', async (t) => {
   const capturedQueries = [];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     capturedQueries.push({ sql, params });
-    return [[{
+    if (sql.includes('FROM organization_permission_grants')) {
+      return organizationGrantRows(
+        params[1] === 'organization.minutes_view' ? ['organization.minutes_view'] : [],
+        params
+      );
+    }
+    if (sql.includes('FROM organization_members om')) return [[{
       membership_role: 'officer',
       position_title: 'Treasurer',
-      can_view: 1,
-      can_manage: 0,
     }]];
+    return [[]];
   });
 
   await assert.rejects(
     verifyMeetingMinutesManage(7, 88),
     (error) => error.status === 403 && /View and manage/.test(error.message)
   );
-  assert.match(capturedQueries[0].sql, /up\.permission_key = \?/);
-  assert.match(capturedQueries[0].sql, /om\.membership_status = 'active'/);
-  assert.deepEqual(capturedQueries[0].params, [
-    'organization.minutes_view',
-    'organization.minutes_manage',
-    7,
-    88,
-  ]);
-  assert.doesNotMatch(capturedQueries[0].sql, /om\.position_title/);
+  assert.deepEqual(
+    capturedQueries.filter(({ sql }) => sql.includes('FROM organization_permission_grants'))
+      .map(({ params }) => params),
+    [[7, 'organization.minutes_view'], [7, 'organization.minutes_manage']]
+  );
+  assert.ok(capturedQueries.some(({ sql }) =>
+    sql.includes('FROM organization_members om') && sql.includes("om.membership_status = 'active'")
+  ));
 });
 
 test('minutes upload is allowed for an otherwise ineligible position with both permissions', async (t) => {
   const capturedQueries = [];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     capturedQueries.push({ sql, params });
-    return [[{
-      position_title: 'Treasurer',
-      can_view: 1,
-      can_manage: 1,
-    }]];
+    if (sql.includes('FROM organization_permission_grants')) {
+      return organizationGrantRows(['organization.minutes_view', 'organization.minutes_manage'], params);
+    }
+    if (sql.includes('FROM organization_members om')) return [[{ position_title: 'Treasurer' }]];
+    return [[]];
   });
 
   await assert.doesNotReject(verifyMeetingMinutesManage(7, 88));
-  assert.deepEqual(capturedQueries[0].params, [
-    'organization.minutes_view',
-    'organization.minutes_manage',
-    7,
-    88,
-  ]);
+  assert.deepEqual(
+    capturedQueries.filter(({ sql }) => sql.includes('FROM organization_permission_grants'))
+      .map(({ params }) => params),
+    [[7, 'organization.minutes_view'], [7, 'organization.minutes_manage']]
+  );
 });
 
 test('upload is denied when view permission is disabled even if manage permission is enabled', async (t) => {
-  t.mock.method(pool, 'execute', async () => [[{
-    membership_role: 'president',
-    position_title: 'Treasurer',
-    can_view: 0,
-    can_manage: 1,
-  }]]);
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('FROM organization_members om')) return [[{ membership_role: 'president', position_title: 'Treasurer' }]];
+    if (sql.includes('FROM organization_permission_grants')) {
+      return organizationGrantRows(['organization.minutes_manage'], params);
+    }
+    return [[]];
+  });
 
   await assert.rejects(
     verifyMeetingMinutesManage(7, 88),
@@ -369,7 +386,13 @@ test('upload is denied when view permission is disabled even if manage permissio
 });
 
 test('other recorded organization positions can view shared minutes without upload access', async (t) => {
-  t.mock.method(pool, 'execute', async (sql) => {
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('FROM organization_permission_grants')) {
+      return organizationGrantRows(
+        params[1] === 'organization.minutes_view' ? ['organization.minutes_view'] : [],
+        params
+      );
+    }
     if (sql.includes('FROM organization_members om')) {
       return [[{
         membership_role: 'member',
@@ -391,6 +414,9 @@ test('officers in the same organization can list, open, and download shared meet
   const queries = [];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     queries.push({ sql, params });
+    if (sql.includes('FROM organization_permission_grants')) {
+      return organizationGrantRows(['organization.minutes_view'], params);
+    }
     if (sql.includes('FROM organization_members om')) {
       return [[{ can_view: 1, can_manage: 0 }]];
     }
@@ -418,7 +444,11 @@ test('officers in the same organization can list, open, and download shared meet
   assert.equal(secondOfficerDocument.original_filename, 'official-minutes.pdf');
   assert.ok(queries.filter(({ sql }) => sql.includes('FROM organization_meeting_minutes m')).every(({ params }) => params.at(-1) === 7));
   assert.ok(queries.some(({ sql }) => /om\.membership_status = 'active'/.test(sql)));
-  assert.ok(queries.some(({ sql }) => /EXISTS\s*\([\s\S]*user_permissions/.test(sql)));
+  assert.ok(queries.some(({ sql, params }) =>
+    sql.includes('FROM organization_permission_grants')
+      && sql.includes('organization_id = ?')
+      && params[0] === 7
+  ));
 });
 
 test('the meeting document route serves the same organization file to two officers and denies another organization', async (t) => {
@@ -430,7 +460,24 @@ test('the meeting document route serves the same organization file to two office
   t.after(() => fs.rm(filePath, { force: true }));
 
   t.mock.method(pool, 'execute', async (sql, params = []) => {
-    if (sql.includes('SELECT * FROM organizations WHERE id')) {
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      const userId = Number(params[2]);
+      return [[{
+        id: 1,
+        position_id: 3,
+        position_title: userId === 77 ? 'Auditor' : 'Officer',
+        position_is_active: 1,
+      }]];
+    }
+    if (sql.includes('FROM organization_permission_grants')) {
+      return Number(params[0]) === 7 && [54, 66, 77].includes(currentUserId)
+        ? organizationGrantRows(['organization.minutes_view'], params)
+        : [[]];
+    }
+    if (sql.includes('FROM organizations WHERE id')) {
       const organizationId = Number(params[0]);
       return [[{
         id: organizationId,
@@ -522,6 +569,7 @@ test('an officer from another organization and a regular student cannot access m
   const queries = [];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     queries.push({ sql, params });
+    if (sql.includes('FROM organization_permission_grants')) return [[]];
     if (sql.includes('FROM organization_members om')) {
       return Number(params[3]) === 99
         ? [[{ can_view: 0, can_manage: 0 }]]
@@ -538,10 +586,13 @@ test('an officer from another organization and a regular student cannot access m
 });
 
 test('an explicitly authorized non-officer can access minutes through the existing permission system', async (t) => {
-  let accessQuery;
+  const accessQueries = [];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('FROM organization_permission_grants')) {
+      accessQueries.push({ sql, params });
+      return organizationGrantRows(['organization.minutes_view'], params);
+    }
     if (sql.includes('FROM organization_members om')) {
-      accessQuery = { sql, params };
       return [[{ can_view: 1, can_manage: 0 }]];
     }
     if (sql.includes('FROM organization_meeting_minutes m')) return [[sourceMinutes]];
@@ -551,14 +602,11 @@ test('an explicitly authorized non-officer can access minutes through the existi
   const record = await getMeetingMinutes(7, 99, 31);
 
   assert.equal(record.minutes.id, 31);
-  assert.deepEqual(accessQuery.params, [
-    'organization.minutes_view',
-    'organization.minutes_manage',
-    7,
-    99,
+  assert.deepEqual(accessQueries.map(({ params }) => params), [
+    [7, 'organization.minutes_view'],
+    [7, 'organization.minutes_manage'],
   ]);
-  assert.match(accessQuery.sql, /om\.membership_status = 'active'/);
-  assert.match(accessQuery.sql, /u\.account_status = 'active'/);
+  assert.match(accessQueries[0].sql, /organization_id = \?/);
 });
 
 test('minutes upload denies users without active organization membership before inserting', async (t) => {
@@ -616,7 +664,13 @@ test('minutes upload rejects a file whose content does not match its declared PD
 
 test('organization settings endpoints are removed for active members', async (t) => {
   t.mock.method(pool, 'execute', async (sql, params = []) => {
-    if (sql.includes('SELECT * FROM organizations WHERE id')) {
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      return [[{ id: 1, position_id: 3, position_title: 'Officer', position_is_active: 1 }]];
+    }
+    if (sql.includes('FROM organizations WHERE id')) {
       return [[{ id: Number(params[0]), organization_status: 'active', name: 'Council' }]];
     }
     if (sql.includes('SELECT om.*, o.name AS organization_name')) {
@@ -649,7 +703,16 @@ test('direct HTTP requests cannot bypass minutes or branding permission checks',
   const membershipStatus = 'active';
   let currentPermissions = [];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
-    if (sql.includes('SELECT * FROM organizations WHERE id')) return [[organizations.get(Number(params[0]))].filter(Boolean)];
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      return [[{ id: 1, position_id: null, position_title: null, position_is_active: null }]];
+    }
+    if (sql.includes('FROM organization_permission_grants')) {
+      return organizationGrantRows(currentPermissions, params);
+    }
+    if (sql.includes('FROM organizations WHERE id')) return [[organizations.get(Number(params[0]))].filter(Boolean)];
     if (sql.includes('SELECT om.*, o.name AS organization_name')) {
       const orgId = Number(params[0]);
       return orgId === 7
@@ -720,15 +783,22 @@ test('direct HTTP requests cannot bypass minutes or branding permission checks',
   assert.equal(deniedUserList.status, 403);
   assert.equal(deniedStatusUpdate.status, 403);
   assert.equal(deniedRoleUpdate.status, 403);
-  assert.equal(deniedOrganizationList.status, 403);
+  assert.equal(deniedOrganizationList.status, 200);
   assert.equal(invalidUserId.status, 400);
 
   adminPermissions = ['system.permission_manage'];
   const permissionManagerUserList = await request(adminApp).get('/admin/users').set('Accept', 'application/json');
   assert.equal(permissionManagerUserList.status, 200);
   assert.equal(permissionManagerUserList.body.view, 'admin/users');
+  const globalOrganizationPermissionAssignment = await request(adminApp)
+    .post('/admin/users/54/permissions')
+    .type('form')
+    .send({ permissions: 'organization.minutes_manage' });
+  assert.equal(globalOrganizationPermissionAssignment.status, 302);
+  assert.equal(globalOrganizationPermissionAssignment.headers.location, '/admin/users/54');
   const permissionManagerOrganizationList = await request(adminApp).get('/admin/organizations').set('Accept', 'application/json');
-  assert.equal(permissionManagerOrganizationList.status, 403);
+  assert.equal(permissionManagerOrganizationList.status, 200);
+  assert.equal(permissionManagerOrganizationList.body.view, 'admin/organizations');
 
   const permissionWrites = [];
   const permissionConnection = {
@@ -771,7 +841,21 @@ test('minutes upload page and route authorization depend on permissions, not pos
   let assignedPermissions = ['organization.minutes_view', 'organization.minutes_manage'];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     queries.push({ sql, params });
-    if (sql.includes('SELECT * FROM organizations WHERE id')) {
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      return [[{
+        id: 1,
+        position_id: positionTitle ? 3 : null,
+        position_title: positionTitle,
+        position_is_active: 1,
+      }]];
+    }
+    if (sql.includes('FROM organization_permission_grants')) {
+      return organizationGrantRows(assignedPermissions, params);
+    }
+    if (sql.includes('FROM organizations WHERE id')) {
       return [[{ id: Number(params[0]), name: 'Council', organization_status: 'active' }]];
     }
     if (sql.includes('SELECT om.*, o.name AS organization_name')) {
@@ -912,7 +996,7 @@ test('workspace navigation and minutes render from the existing organization con
     activeNav: 'workspace-calendar',
     canManageRegistrations: true,
     events: [{
-      id: 8, title: 'Council assembly', start_at: new Date('2026-06-15T10:00:00Z'),
+      id: 8, organization_id: 7, title: 'Council assembly', start_at: new Date('2026-06-15T10:00:00Z'),
       calendar_date: '2026-06-15', location: 'Campus', status: 'published',
     }],
     calendarTasks: [{
@@ -953,7 +1037,7 @@ test('workspace navigation and minutes render from the existing organization con
       ...taskCalendarLocals,
       view: 'month',
       cells: buildCalendarCells('2026-06', [
-        { id: 8, title: 'Council assembly', start_at: new Date('2026-06-15T10:00:00Z'), calendar_date: '2026-06-15', status: 'published', itemType: 'event' },
+        { id: 8, organization_id: 7, title: 'Council assembly', start_at: new Date('2026-06-15T10:00:00Z'), calendar_date: '2026-06-15', status: 'published', itemType: 'event' },
         { ...taskCalendarLocals.calendarTasks[0], itemType: 'task' },
       ]),
     }

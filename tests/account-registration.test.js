@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { pool } = require('../config/database');
 const { createStudentUser } = require('../services/user.service');
+const authController = require('../controllers/auth.controller');
 
 test('password and Google student registrations are active and receive only the student role', async () => {
   const originalGetConnection = pool.getConnection;
@@ -97,6 +98,58 @@ test('registration rolls back and creates no account when the selected College D
     assert.equal(rolledBack, true);
     assert.equal(committed, false);
   } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
+test('registration submits the selected College Department ID through account creation', async () => {
+  const originalExecute = pool.execute;
+  const originalGetConnection = pool.getConnection;
+  const statements = [];
+  const connection = {
+    beginTransaction: async () => {},
+    execute: async (sql, params = []) => {
+      statements.push({ sql, params });
+      if (sql.includes('FROM organizations') && sql.includes('join_department_id = id')) {
+        return [[{ id: 6, name: 'College of Computer Studies – Student Council' }], []];
+      }
+      if (sql.startsWith('INSERT INTO users')) return [{ insertId: 83 }, []];
+      if (sql.includes("SELECT id FROM roles WHERE name = 'student'")) return [[{ id: 3 }], []];
+      return [{ affectedRows: 1 }, []];
+    },
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+  };
+  pool.execute = async () => [[], []];
+  pool.getConnection = async () => connection;
+
+  try {
+    let redirect;
+    await authController.processRegister({
+      body: {
+        firstName: 'Jamie',
+        middleName: '',
+        lastName: 'Student',
+        email: 'jamie@example.test',
+        studentId: '2026-001',
+        collegeDepartmentId: '6',
+        password: 'StrongPass123',
+        confirmPassword: 'StrongPass123',
+      },
+      session: {},
+      ip: '127.0.0.1',
+    }, {
+      redirect(location) {
+        redirect = location;
+      },
+    }, (error) => { throw error; });
+
+    const userInsert = statements.find(({ sql }) => sql.startsWith('INSERT INTO users'));
+    assert.equal(redirect, '/login?registered=1');
+    assert.equal(userInsert.params[6], 6);
+  } finally {
+    pool.execute = originalExecute;
     pool.getConnection = originalGetConnection;
   }
 });

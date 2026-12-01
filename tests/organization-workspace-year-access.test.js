@@ -1,0 +1,226 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { pool } = require('../config/database');
+const requireOrganizationMembership = require('../middleware/require-organization-membership');
+const { getPublicOrganizationYearMembers } = require('../services/organization-academic-year.service');
+
+function installDatabaseMock(t, {
+  userId = 44,
+  membershipRole = 'officer',
+  oldPositionTitle = 'Public Relations Officer',
+  currentYearId = 2026,
+  assignments = [],
+  systemAdmin = false,
+  organizationGrants = [],
+  historicalMembers = [],
+} = {}) {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('FROM organizations WHERE id = ?')) {
+      return [[{ id: 7, organization_status: 'active' }]];
+    }
+    if (sql.includes('FROM organization_members om')) {
+      return [[{
+        organization_id: 7,
+        user_id: userId,
+        membership_role: membershipRole,
+        membership_status: 'active',
+        position_title: oldPositionTitle,
+      }]];
+    }
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return currentYearId === null
+        ? [[]]
+        : [[{ id: currentYearId, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+    }
+    if (sql.includes('m.profile_image_path')) return [historicalMembers];
+    if (sql.includes('FROM organization_year_members m')) {
+      return [assignments.filter((assignment) =>
+        Number(assignment.organization_id) === Number(params[0])
+        && Number(assignment.academic_year_id) === Number(params[1])
+        && Number(assignment.user_id) === Number(params[2])
+      ).map((assignment) => ({
+        id: assignment.id,
+        position_id: assignment.position_id,
+        position_title: assignment.position_title,
+        position_is_active: assignment.position_is_active,
+      }))];
+    }
+    if (sql.includes("r.name = 'system_admin'")) {
+      return [systemAdmin ? [{ 1: 1 }] : []];
+    }
+    if (sql.includes('FROM organization_permission_grants')) {
+      return [organizationGrants];
+    }
+    return [[]];
+  });
+  return queries;
+}
+
+async function checkWorkspaceAccess(userId = 44) {
+  const req = {
+    currentUser: {
+      id: userId,
+      roles: ['student', 'college_council'],
+      accountStatus: 'active',
+    },
+    params: { orgId: '7' },
+    session: {},
+    originalUrl: '/organizations/7/workspace',
+    ip: '127.0.0.1',
+    accepts: () => 'json',
+  };
+  let statusCode = 200;
+  let responseBody;
+  let nextCalled = false;
+  const res = {
+    status(code) {
+      statusCode = code;
+      return this;
+    },
+    json(body) {
+      responseBody = body;
+      return this;
+    },
+  };
+
+  await requireOrganizationMembership()(req, res, () => {
+    nextCalled = true;
+  });
+  return { req, statusCode, responseBody, nextCalled };
+}
+
+test('workspace access requires a current-year officer assignment and uses its position title', async (t) => {
+  installDatabaseMock(t, {
+    assignments: [{
+      id: 10,
+      organization_id: 7,
+      academic_year_id: 2026,
+      user_id: 44,
+      position_id: 3,
+      position_title: 'Secretary',
+      position_is_active: 1,
+    }],
+  });
+
+  const result = await checkWorkspaceAccess();
+  assert.equal(result.nextCalled, true);
+  assert.equal(result.req.currentOrganization.id, 7);
+  assert.equal(result.req.currentMembership.position_title, 'Secretary');
+});
+
+test('a former-year officer is denied while their historical assignment remains available', async (t) => {
+  const history = [{
+    user_id: 44,
+    google_subject: null,
+    google_profile_photo_url: null,
+    first_name: 'Former',
+    last_name: 'Officer',
+    position_title: 'Public Relations Officer',
+  }];
+  const queries = installDatabaseMock(t, {
+    assignments: [{
+      id: 9,
+      organization_id: 7,
+      academic_year_id: 2025,
+      user_id: 44,
+      position_id: 3,
+      position_title: 'Public Relations Officer',
+      position_is_active: 1,
+    }],
+    historicalMembers: history,
+  });
+
+  const result = await checkWorkspaceAccess();
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.statusCode, 403);
+  assert.equal(result.responseBody.message.includes('current academic year'), true);
+
+  const historic = await getPublicOrganizationYearMembers(7, 2025);
+  assert.deepEqual(historic, history);
+  assert.equal(queries.some(({ sql }) => /^\s*(DELETE|UPDATE)\s/i.test(sql)), false);
+});
+
+test('a newly assigned officer can access the same organization workspace', async (t) => {
+  installDatabaseMock(t, {
+    userId: 55,
+    assignments: [{
+      id: 11,
+      organization_id: 7,
+      academic_year_id: 2026,
+      user_id: 55,
+      position_id: 5,
+      position_title: 'Treasurer',
+      position_is_active: 1,
+    }],
+  });
+
+  const result = await checkWorkspaceAccess(55);
+  assert.equal(result.nextCalled, true);
+  assert.equal(result.req.currentOrganization.id, 7);
+  assert.equal(result.req.session.lastOrganizationWorkspaceId, 7);
+});
+
+test('an organization permission grant cannot replace a current-year assignment', async (t) => {
+  const queries = installDatabaseMock(t, {
+    assignments: [],
+    organizationGrants: [{
+      permission_key: 'organization.event_manage',
+      effect: 'allow',
+      expires_at: null,
+    }],
+  });
+
+  const result = await checkWorkspaceAccess();
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.statusCode, 403);
+  assert.equal(queries.some(({ sql }) => sql.includes('FROM organization_permission_grants')), false);
+});
+
+test('an assignment to an inactive current-year position does not authorize workspace access', async (t) => {
+  installDatabaseMock(t, {
+    assignments: [{
+      id: 12,
+      organization_id: 7,
+      academic_year_id: 2026,
+      user_id: 44,
+      position_id: 3,
+      position_title: 'Public Relations Officer',
+      position_is_active: 0,
+    }],
+  });
+
+  const result = await checkWorkspaceAccess();
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.statusCode, 403);
+});
+
+test('System Admin access does not require an organization-year assignment', async (t) => {
+  const queries = installDatabaseMock(t, {
+    assignments: [],
+    systemAdmin: true,
+  });
+  const req = {
+    currentUser: {
+      id: 44,
+      roles: ['system_admin'],
+      accountStatus: 'active',
+    },
+    params: { orgId: '7' },
+    session: {},
+    originalUrl: '/organizations/7/workspace',
+    ip: '127.0.0.1',
+    accepts: () => 'json',
+  };
+  let nextCalled = false;
+  await requireOrganizationMembership()(req, {
+    status() { return this; },
+    json() {},
+  }, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, true);
+  assert.equal(queries.some(({ sql }) => sql.includes('FROM organization_year_catalog oy')), false);
+});

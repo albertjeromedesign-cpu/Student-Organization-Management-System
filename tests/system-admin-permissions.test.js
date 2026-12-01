@@ -46,16 +46,16 @@ test('system administrators receive all supported permissions without manual ass
   assert.equal(statements.some((sql) => sql.includes('FROM user_permissions')), false);
 });
 
-test('other roles continue to receive only explicitly assigned permissions', async (t) => {
+test('other roles receive only explicitly assigned system permissions in their global context', async (t) => {
   const statements = mockUserQueries(t, ['student'], ['organization.event_view']);
 
   const user = await userService.getUserAuthContext(17);
 
-  assert.deepEqual(user.permissions, ['organization.event_view']);
+  assert.deepEqual(user.permissions, []);
   assert.equal(statements.some((sql) => sql.includes('FROM user_permissions')), true);
 });
 
-test('permission updates are reflected when the authentication context is loaded again', async (t) => {
+test('organization permissions are not returned as global permissions', async (t) => {
   let assignedPermissions = ['organization.document_view'];
   let permissionReads = 0;
   t.mock.method(pool, 'execute', async (sql) => {
@@ -76,11 +76,7 @@ test('permission updates are reflected when the authentication context is loaded
     throw new Error(`Unexpected user context query: ${sql}`);
   });
 
-  const beforeUpdate = await userService.getUserAuthContext(17);
-  assignedPermissions = ['organization.document_view', 'organization.document_upload'];
-  const afterUpdate = await userService.getUserAuthContext(17);
-
-  assert.deepEqual(beforeUpdate.permissions, ['organization.document_view']);
-  assert.deepEqual(afterUpdate.permissions, ['organization.document_view', 'organization.document_upload']);
-  assert.equal(permissionReads, 2);
+  const context = await userService.getUserAuthContext(17);
+  assert.deepEqual(context.permissions, []);
+  assert.equal(permissionReads, 1);
 });

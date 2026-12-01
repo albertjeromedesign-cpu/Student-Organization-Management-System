@@ -31,8 +31,10 @@ const { getOrganizationDetailsById } = require('../services/organization.service
 
 function createConnection({
   membershipRows = [{ membership_role: 'officer', position_title: 'Public Relations Officer' }],
+  currentYearRows = [{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }],
+  yearAssignmentRows = null,
   permissionRows = [{ id: 1 }],
-  reviewerRows = [{ id: 33 }],
+  reviewerRows = [],
   eventRows = [{
     id: 21,
     title: 'Student Forum',
@@ -75,9 +77,26 @@ function createConnection({
     release: () => {},
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
+      if (sql.includes('FROM organization_year_catalog oy')) return [currentYearRows];
+      if (sql.includes('FROM organization_year_members m')) {
+        const rows = yearAssignmentRows === null
+          ? (membershipRows[0]?.position_title
+            ? [{
+              id: 1,
+              position_id: 3,
+              position_title: membershipRows[0].position_title,
+              position_is_active: 1,
+            }]
+            : [])
+          : yearAssignmentRows;
+        return [rows];
+      }
       if (sql.includes('FROM organization_members om')) return [membershipRows];
-      if (sql.includes('SELECT id FROM user_permissions')) {
-        return [typeof permissionRows === 'function' ? permissionRows(params[1]) : permissionRows];
+      if (sql.includes('FROM organization_permission_grants')) {
+        const rows = typeof permissionRows === 'function' ? permissionRows(params[1]) : permissionRows;
+        return [rows.map((row) => row.permission_key
+          ? row
+          : { permission_key: params[1], effect: 'allow', expires_at: null })];
       }
       if (sql.includes('SELECT id FROM organization_documents')) return [selectedDocumentRows];
       if (sql.includes('SELECT e.id, e.organization_id, e.status, e.poster_path')) {
@@ -192,7 +211,7 @@ test('event creation and editing require their action grant, view grant, and act
         assert.ok(!insert.sql.includes('proposal_id'));
       }
       const grantedKeys = statements
-        .filter(({ sql }) => sql.includes('SELECT id FROM user_permissions'))
+        .filter(({ sql }) => sql.includes('FROM organization_permission_grants'))
         .map(({ params }) => params[1]);
       assert.deepEqual(grantedKeys, [
         'organization.event_view',
@@ -216,7 +235,7 @@ test('event actions are denied when the action grant is present but event view i
   );
   assert.ok(!statements.some(({ sql }) => sql.includes('INSERT INTO events')));
   assert.deepEqual(
-    statements.filter(({ sql }) => sql.includes('SELECT id FROM user_permissions')).map(({ params }) => params[1]),
+    statements.filter(({ sql }) => sql.includes('FROM organization_permission_grants')).map(({ params }) => params[1]),
     ['organization.event_view'],
   );
 });
@@ -230,7 +249,7 @@ test('event creation, editing, and deletion require their own action grants beyo
     (error) => error instanceof EventManagementError && error.status === 403,
   );
   assert.deepEqual(
-    create.statements.filter(({ sql }) => sql.includes('SELECT id FROM user_permissions')).map(({ params }) => params[1]),
+    create.statements.filter(({ sql }) => sql.includes('FROM organization_permission_grants')).map(({ params }) => params[1]),
     ['organization.event_view', 'organization.event_create'],
   );
 
@@ -244,7 +263,7 @@ test('event creation, editing, and deletion require their own action grants beyo
     (error) => error instanceof EventManagementError && error.status === 403,
   );
   assert.deepEqual(
-    edit.statements.filter(({ sql }) => sql.includes('SELECT id FROM user_permissions')).map(({ params }) => params[1]),
+    edit.statements.filter(({ sql }) => sql.includes('FROM organization_permission_grants')).map(({ params }) => params[1]),
     ['organization.event_view', 'organization.event_edit'],
   );
   assert.ok(!edit.statements.some(({ sql }) => sql.includes('UPDATE events')));
@@ -1304,13 +1323,55 @@ test('event service rejects non-Public Relations Officer create and edit attempt
   }
 });
 
+test('a stale Public Relations Officer membership title cannot authorize event creation', async (t) => {
+  const { connection, statements } = createConnection({
+    membershipRows: [{ membership_role: 'officer', position_title: 'Public Relations Officer' }],
+    yearAssignmentRows: [{
+      id: 8,
+      position_id: 3,
+      position_title: 'Secretary',
+      position_is_active: 1,
+    }],
+  });
+  mockConnection(t, connection, false);
+
+  await assert.rejects(
+    saveOrganizationEvent({
+      organizationId: 7,
+      actorId: 33,
+      values: validEventValues,
+    }),
+    (error) => error instanceof EventManagementError && error.status === 403
+  );
+  assert.ok(!statements.some(({ sql }) => sql.includes('INSERT INTO events')));
+});
+
 test('event direct URLs deny other officers while members with event-view access can open the calendar', async (t) => {
   const statements = [];
   const membershipChecks = [];
   let membershipRole = 'officer';
   let positionTitle = 'Secretary';
+  let assignedPermissions = ['organization.event_view', 'organization.event_delete'];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     statements.push({ sql, params });
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      return [[{
+        id: 1,
+        position_id: positionTitle ? 3 : null,
+        position_title: positionTitle,
+        position_is_active: 1,
+      }]];
+    }
+    if (sql.includes('FROM organization_permission_grants')) {
+      return [assignedPermissions.map((permission_key) => ({
+        permission_key,
+        effect: 'allow',
+        expires_at: null,
+      })).filter((grant) => !params[1] || grant.permission_key === params[1])];
+    }
     if (sql.includes('FROM organizations WHERE id = ?')) {
       return [[{ id: Number(params[0]), name: 'Council', organization_status: 'active' }]];
     }
@@ -1386,7 +1447,6 @@ test('event direct URLs deny other officers while members with event-view access
   app.use(express.urlencoded({ extended: false }));
   app.use(session({ secret: 'test-only-session-secret', resave: false, saveUninitialized: true }));
   app.use(renderPage);
-  let assignedPermissions = ['organization.event_view', 'organization.event_delete'];
   app.use((req, res, next) => {
     req.currentUser = {
       id: 33,
@@ -1811,7 +1871,23 @@ test('direct event publication requests require active membership and explicit g
     release: () => {},
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
-      if (sql.includes('SELECT id FROM user_permissions')) return [[{ id: 1 }]];
+      if (sql.includes('FROM organization_year_catalog oy')) {
+        return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+      }
+      if (sql.includes('FROM organization_year_members m')) {
+        const positionTitle = positionsByOrganization.get(Number(params[0]));
+        return [positionTitle
+          ? [{
+            id: 1,
+            position_id: 3,
+            position_title: positionTitle,
+            position_is_active: 1,
+          }]
+          : []];
+      }
+      if (sql.includes('FROM organization_permission_grants')) {
+        return [[{ permission_key: params[1], effect: 'allow', expires_at: null }]];
+      }
       if (sql.includes('FROM organization_members om')) {
         const positionTitle = positionsByOrganization.get(Number(params[0]));
         return positionTitle ? [[{ membership_role: 'officer', position_title: positionTitle }]] : [[]];
@@ -1841,6 +1917,29 @@ test('direct event publication requests require active membership and explicit g
   t.mock.method(fs, 'access', async () => {});
   t.mock.method(fs, 'readFile', async () => Buffer.from('%PDF-1.7\nApproved document'));
   t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      const positionTitle = positionsByOrganization.get(Number(params[0]));
+      return [positionTitle
+        ? [{
+          id: 1,
+          position_id: 3,
+          position_title: positionTitle,
+          position_is_active: 1,
+        }]
+        : []];
+    }
+    if (sql.includes('FROM organization_permission_grants')) {
+      return [['organization.event_view', 'organization.event_submit']
+        .filter((permission_key) => !params[1] || permission_key === params[1])
+        .map((permission_key) => ({
+          permission_key,
+          effect: 'allow',
+          expires_at: null,
+        }))];
+    }
     if (sql.includes('FROM organizations WHERE id = ?')) {
       return [[{
         id: Number(params[0]),

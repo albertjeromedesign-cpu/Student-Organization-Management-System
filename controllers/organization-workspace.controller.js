@@ -85,7 +85,7 @@ function idOr404(value, label) {
 }
 
 function baseLocals(req) {
-  const permissions = new Set(req.currentUser.permissions || []);
+  const permissions = new Set(req.currentOrganizationPermissions || []);
   const membershipRole = req.currentMembership.membership_role;
   const positionTitle = req.currentMembership.position_title;
   const canViewDocuments = permissions.has('organization.document_view');
@@ -158,7 +158,7 @@ async function loadWorkspaceContext(req, res, next) {
   }
 
   try {
-    const permissions = req.currentUser.permissions || [];
+    const permissions = req.currentOrganizationPermissions || [];
     const todayDate = currentDateString();
     const currentMonth = todayDate.slice(0, 7);
     let month = currentMonth;
@@ -313,7 +313,7 @@ async function showNewMeetingMinutes(req, res, next) {
 }
 
 function requireMeetingMinutesManage(req, res, next) {
-  const permissions = req.currentUser.permissions || [];
+  const permissions = req.currentOrganizationPermissions || [];
   if (
     permissions.includes('organization.minutes_view')
     && permissions.includes('organization.minutes_manage')
@@ -438,7 +438,7 @@ async function showWorkspace(req, res, next) {
       req.currentOrganization.id,
       req.currentMembership.membership_role,
       req.currentUser.id,
-      req.currentUser.permissions || []
+      req.currentOrganizationPermissions || []
     );
     res.renderPage('organization/workspace', {
       ...baseLocals(req),
@@ -566,7 +566,7 @@ async function showDocuments(req, res, next) {
 }
 
 function requireDocumentView(req, res, next) {
-  const hasPermission = (req.currentUser.permissions || []).includes('organization.document_view');
+  const hasPermission = (req.currentOrganizationPermissions || []).includes('organization.document_view');
   if (hasPermission) return next();
   return next(new WorkspaceError(
     'View organization documents permission is required.',

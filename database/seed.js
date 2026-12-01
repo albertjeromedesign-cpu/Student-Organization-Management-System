@@ -832,6 +832,111 @@ async function seedCouncilOrganizations() {
   );
 }
 
+async function seedCollegeDepartments(connection) {
+  const ownsConnection = !connection;
+  const executor = connection || await pool.getConnection();
+  const departments = COUNCIL_ORGANIZATIONS.filter(
+    (organization) => organization.joinEligibility === "department_only",
+  );
+  let inserted = 0;
+  let repaired = 0;
+  let alreadyPresent = 0;
+
+  try {
+    await executor.beginTransaction();
+    for (const department of departments) {
+      const [existingRows] = await executor.execute(
+        `SELECT id, join_eligibility, join_department_id, organization_status
+         FROM organizations
+         WHERE name = ?
+         ORDER BY id
+         LIMIT 2
+         FOR UPDATE`,
+        [department.name],
+      );
+      if (existingRows.length > 1) {
+        throw new Error(
+          `[seed] Multiple organizations match College Department "${department.name}"; resolve the duplicate before seeding.`,
+        );
+      }
+
+      if (existingRows.length === 1) {
+        const existing = existingRows[0];
+        if (existing.organization_status !== "active") {
+          throw new Error(
+            `[seed] Existing organization "${department.name}" is inactive; no existing data was changed.`,
+          );
+        }
+
+        if (
+          existing.join_eligibility === "department_only" &&
+          Number(existing.join_department_id) === Number(existing.id)
+        ) {
+          alreadyPresent += 1;
+          continue;
+        }
+
+        if (
+          existing.join_eligibility === "all_students" &&
+          existing.join_department_id === null
+        ) {
+          const [updateResult] = await executor.execute(
+            `UPDATE organizations
+             SET join_eligibility = 'department_only',
+                 join_department_id = id
+             WHERE id = ?
+               AND organization_status = 'active'
+               AND join_eligibility = 'all_students'
+               AND join_department_id IS NULL`,
+            [existing.id],
+          );
+          if (updateResult.affectedRows !== 1) {
+            throw new Error(
+              `[seed] Existing organization "${department.name}" changed during repair; no changes were committed.`,
+            );
+          }
+          repaired += 1;
+          continue;
+        }
+
+        throw new Error(
+          `[seed] Existing organization "${department.name}" has an unexpected eligibility or department link; no changes were committed.`,
+        );
+      }
+
+      const [result] = await executor.execute(
+        `INSERT INTO organizations
+         (name, description, organization_status, join_eligibility, join_department_id)
+         VALUES (?, ?, 'active', 'department_only', NULL)`,
+        [department.name, department.description],
+      );
+      const [updateResult] = await executor.execute(
+        `UPDATE organizations
+         SET join_department_id = id
+         WHERE id = ?
+           AND organization_status = 'active'
+           AND join_eligibility = 'department_only'
+           AND join_department_id IS NULL`,
+        [result.insertId],
+      );
+      if (updateResult.affectedRows !== 1) {
+        throw new Error(
+          `[seed] Could not self-link the new College Department "${department.name}".`,
+        );
+      }
+      inserted += 1;
+    }
+
+    await executor.commit();
+    return { inserted, repaired, alreadyPresent };
+  } catch (error) {
+    await executor.rollback();
+    throw error;
+  } finally {
+    if (ownsConnection) executor.release();
+  }
+}
+
 async function seedCouncilAccounts(isProduction) {
   console.log(
     "[seed] Generic council account seeding is disabled; the dedicated 70-account organization seed is used.",
@@ -1022,6 +1127,7 @@ module.exports = {
   ensureDevelopmentBootstrap,
   seedRoles,
   seedCouncilOrganizations,
+  seedCollegeDepartments,
   seedCouncilAccounts,
   seedOrganizationDemoAccounts,
   seedCollegeCouncilPositionAccounts,

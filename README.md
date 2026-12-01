@@ -169,6 +169,8 @@ What the seed script does:
 
 For local development, apply the database schema and required migrations, configure one active academic year for each council, then run `npm run db:seed` from the project root. The seeder aborts its account transaction if a council is missing, inactive, or has zero or multiple active academic years.
 
+College Department options are active, self-linked College Council organizations. If the registration dropdown is empty in a deployed database, first inspect the matching organization records, then run `npm run db:seed-college-departments` with that database's environment configured. This targeted command inserts missing canonical departments and repairs only active matching rows in the exact legacy state (`all_students` with a null department link), within one transaction. It leaves correctly configured rows and all unrelated organization fields unchanged, and aborts and rolls back if a name is duplicated or its state is otherwise unexpected.
+
 All 70 accounts use the shared development password `OrbitDemo#2026!`. Passwords are stored as bcrypt hashes through the project's password helper. Rerunning the seed reconciles only recognized designated accounts, preserves unrelated accounts, and fails on identity conflicts. Sign in at [http://localhost:3000/login](http://localhost:3000/login) (the default `PORT`; substitute your configured port if different).
 
 #### SSC Position Demo Accounts

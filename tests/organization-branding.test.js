@@ -29,6 +29,7 @@ function makeRequest({ role, positionTitle, permissions = [] }) {
   return {
     currentMembership: { membership_role: role, position_title: positionTitle },
     currentUser: { id: 50, permissions },
+    currentOrganizationPermissions: permissions,
     currentOrganization: { id: 8 },
     originalUrl: '/organizations/8/branding/logo',
     ip: '127.0.0.1',
@@ -164,8 +165,23 @@ test('branding updates commit before safely removing the replaced image', async 
     beginTransaction: async () => steps.push('begin'),
     execute: async (sql, params) => {
       steps.push(sql.startsWith('SELECT') ? 'select' : 'update');
+      if (sql.includes("r.name = 'system_admin'")) return [[], []];
+      if (sql.includes('FROM organization_year_catalog oy')) {
+        return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }], []];
+      }
+      if (sql.includes('FROM organization_year_members m')) {
+        return [[{
+          id: 1,
+          position_id: 3,
+          position_title: 'Public Relations Officer',
+          position_is_active: 1,
+        }], []];
+      }
+      if (sql.includes('FROM organization_permission_grants')) {
+        return [[{ permission_key: params[1], effect: 'allow', expires_at: null }], []];
+      }
       if (sql.includes('FROM organization_members om')) {
-        return [[{ position_title: 'Public Relations Officer', has_permission: 1 }], []];
+        return [[{ position_title: 'Public Relations Officer' }], []];
       }
       return sql.startsWith('SELECT') ? [[{ logo_path: previousPath }], []] : [{ affectedRows: 1 }];
     },
@@ -185,7 +201,7 @@ test('branding updates commit before safely removing the replaced image', async 
       ipAddress: '127.0.0.1',
       permissions: ['organization.branding_manage'],
     });
-    assert.deepEqual(steps, ['begin', 'select', 'select', 'update', 'commit', 'release']);
+    assert.deepEqual(steps, ['begin', 'select', 'select', 'select', 'select', 'select', 'select', 'update', 'commit', 'release']);
     await assert.rejects(fs.access(previousFile), { code: 'ENOENT' });
   } finally {
     pool.execute = originalExecute;
@@ -261,7 +277,10 @@ test('public organization profile displays branding controls only for the record
   const request = require('supertest');
   const originalExecute = pool.execute;
   let positionTitle = 'Public Relations Officer';
-  pool.execute = async (sql) => {
+  pool.execute = async (sql, params = []) => {
+    if (sql.includes('FROM organization_permission_grants')) {
+      return [[{ permission_key: 'organization.branding_manage', effect: 'allow', expires_at: null }], []];
+    }
     if (sql.includes('FROM organizations o')) {
       return [[{
         id: 8,
@@ -333,6 +352,22 @@ test('multipart branding upload validates CSRF, updates only its organization im
   await fs.writeFile(oldLogoFile, 'previous logo');
 
   pool.execute = async (sql, params = []) => {
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }], []];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      return [[{
+        id: 1,
+        position_id: actor.positionTitle ? 3 : null,
+        position_title: actor.positionTitle,
+        position_is_active: 1,
+      }], []];
+    }
+    if (sql.includes('FROM organization_permission_grants')) {
+      return actor.permissions.includes('organization.branding_manage')
+        ? [[{ permission_key: 'organization.branding_manage', effect: 'allow', expires_at: null }], []]
+        : [[], []];
+    }
     if (sql.includes('FROM organizations WHERE id = ?')) {
       return [[{ id: Number(params[0]), organization_status: 'active' }], []];
     }
@@ -353,11 +388,27 @@ test('multipart branding upload validates CSRF, updates only its organization im
     beginTransaction: async () => {},
     execute: async (sql, params) => {
       const column = sql.includes('logo_path') ? 'logo_path' : 'cover_path';
+      if (sql.includes('FROM organization_year_catalog oy')) {
+        return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }], []];
+      }
+      if (sql.includes('FROM organization_year_members m')) {
+        return [[{
+          id: 1,
+          position_id: actor.positionTitle ? 3 : null,
+          position_title: actor.positionTitle,
+          position_is_active: 1,
+        }], []];
+      }
       if (sql.includes('FROM organization_members om')) {
         return [[{
           position_title: actor.positionTitle,
-          has_permission: Number(actor.permissions.includes('organization.branding_manage')),
         }], []];
+      }
+      if (sql.includes("r.name = 'system_admin'")) return [[], []];
+      if (sql.includes('FROM organization_permission_grants')) {
+        return actor.permissions.includes('organization.branding_manage')
+          ? [[{ permission_key: params[1], effect: 'allow', expires_at: null }], []]
+          : [[], []];
       }
       if (sql.startsWith('SELECT')) return [[{ [column]: values[column] }], []];
       values[column] = params[0];
