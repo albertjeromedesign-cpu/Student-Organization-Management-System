@@ -29,7 +29,9 @@
       if (confirmationError) {
         confirmationError.hidden = false;
         confirmationError.classList.add('flash', 'flash--error');
+        confirmationError.setAttribute('role', 'alert');
         confirmationError.textContent = 'Could not open the confirmation dialog. Please try again.';
+        window.OrbitAlertIcons.ensure(confirmationError, 'error');
       }
       return;
     }
@@ -47,6 +49,7 @@
     if (feedback) {
       feedback.hidden = false;
       feedback.className = 'admin-user-delete-feedback admin-user-delete-feedback--loading';
+      feedback.setAttribute('role', 'status');
       feedback.textContent = 'Deleting user...';
     }
 
@@ -75,7 +78,6 @@
         });
       })
       .then(function (data) {
-        if (feedback) feedback.textContent = data.message || 'User deleted successfully.';
         window.location.assign(data.redirectUrl || '/admin/users');
       })
       .catch(function (error) {
@@ -83,7 +85,9 @@
         if (feedback) {
           feedback.classList.add('flash', 'flash--error');
           feedback.hidden = false;
+          feedback.setAttribute('role', 'alert');
           feedback.textContent = error.message || 'User deletion failed. Please try again.';
+          window.OrbitAlertIcons.ensure(feedback, 'error');
         }
         if (button) {
           button.disabled = false;

@@ -32,6 +32,7 @@
       form.appendChild(error);
     }
     error.textContent = text;
+    window.OrbitAlertIcons.ensure(error, 'error');
   }
 
   dialog.addEventListener('close', function () {

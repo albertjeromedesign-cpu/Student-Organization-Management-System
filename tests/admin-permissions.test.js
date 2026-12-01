@@ -634,7 +634,12 @@ test('permission editor warns on missing dependencies without silently enabling 
   };
   const checkboxes = [actionPermission, viewPermission];
   const listeners = {};
-  const errorMessage = { textContent: '', hidden: true, focus() {} };
+  const errorText = { textContent: '' };
+  const errorMessage = {
+    hidden: true,
+    focus() {},
+    querySelector: () => errorText,
+  };
   const form = {
     querySelector: () => errorMessage,
     querySelectorAll: () => checkboxes,
@@ -652,7 +657,7 @@ test('permission editor warns on missing dependencies without silently enabling 
   listeners.submit({ preventDefault: () => { prevented = true; } });
   assert.equal(prevented, true);
   assert.equal(viewPermission.checked, false);
-  assert.match(errorMessage.textContent, /organization\.document_upload requires organization\.document_view/);
+  assert.match(errorText.textContent, /organization\.document_upload requires organization\.document_view/);
 
   viewPermission.checked = true;
   listeners.change();

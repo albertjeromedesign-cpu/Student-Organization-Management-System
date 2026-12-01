@@ -18,9 +18,11 @@
     var preview = form.querySelector('[data-branding-preview]');
     var zoomInput = form.querySelector('[data-branding-zoom]');
     var errorMessage = form.querySelector('[data-branding-error]');
+    var errorText = errorMessage && errorMessage.querySelector('[data-alert-message]');
     var formErrorMessage = form.querySelector('[data-branding-form-error]');
+    var formErrorText = formErrorMessage && formErrorMessage.querySelector('[data-alert-message]');
     var saveButton = form.querySelector('[data-branding-save]');
-    if (!input || !openButton || !dialog || !stage || !stageImage || !preview || !zoomInput || !errorMessage || !formErrorMessage || !saveButton) return;
+    if (!input || !openButton || !dialog || !stage || !stageImage || !preview || !zoomInput || !errorMessage || !errorText || !formErrorMessage || !formErrorText || !saveButton) return;
 
     var objectUrl = null;
     var image = null;
@@ -41,22 +43,22 @@
     var saving = false;
 
     function clearError() {
-      errorMessage.textContent = '';
+      errorText.textContent = '';
       errorMessage.hidden = true;
     }
 
     function clearFormError() {
-      formErrorMessage.textContent = '';
+      formErrorText.textContent = '';
       formErrorMessage.hidden = true;
     }
 
     function showError(message) {
-      errorMessage.textContent = message;
+      errorText.textContent = message;
       errorMessage.hidden = false;
     }
 
     function showFormError(message) {
-      formErrorMessage.textContent = message;
+      formErrorText.textContent = message;
       formErrorMessage.hidden = false;
     }
 

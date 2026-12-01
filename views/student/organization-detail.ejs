@@ -49,9 +49,15 @@
           <button class="button button--secondary" type="submit">Withdraw application</button>
         </form>
       <% } else if (!joinEligibilityConfigured) { %>
-        <p class="form-alert form-alert--danger" role="alert">This organization&#39;s join eligibility is not configured. Please contact an administrator.</p>
+        <p class="form-alert form-alert--danger" role="alert">
+          <%- include('../partials/alert-icon', { severity: 'error' }) %>
+          <span class="form-alert__message">This organization&#39;s join eligibility is not configured. Please contact an administrator.</span>
+        </p>
       <% } else if (!userCanApplyByDepartment) { %>
-        <p class="form-alert form-alert--danger" role="alert">Only students whose saved College Department matches <%= organization.join_department_name || 'the selected department' %> can apply to this organization.</p>
+        <p class="form-alert form-alert--danger" role="alert">
+          <%- include('../partials/alert-icon', { severity: 'error' }) %>
+          <span class="form-alert__message">Only students whose saved College Department matches <%= organization.join_department_name || 'the selected department' %> can apply to this organization.</span>
+        </p>
       <% } else { %>
         <% if (Number(organization.membership_applications_open) === 1) { %>
           <form class="workspace-form" action="/student/organizations/<%= organization.id %>/apply" method="POST">

@@ -1,0 +1,5 @@
+<div hidden>
+  <% ['success', 'error', 'warning', 'info'].forEach(function(severity) { %>
+    <template data-alert-icon-template="<%= severity %>"><%- include('alert-icon', { severity }) %></template>
+  <% }) %>
+</div>

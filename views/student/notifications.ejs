@@ -10,8 +10,11 @@
           data-load-more-url="/notifications/load-more"
           data-cursor-created-at="<%= nextCursor.createdAt %>"
           data-cursor-id="<%= nextCursor.id %>">Load More</button>
-        <span class="caption" role="status" aria-live="polite" data-notification-load-status hidden></span>
-        <span class="notification-menu__error" role="alert" data-notification-load-error hidden></span>
+        <span class="caption" role="status" data-notification-load-status hidden></span>
+        <span class="form-alert form-alert--danger notification-menu__error" role="alert" data-notification-load-error data-dismissible-alert hidden>
+          <%- include('../partials/alert-icon', { severity: 'error' }) %>
+          <span class="form-alert__message" data-alert-message></span>
+        </span>
       </div>
     <% } %>
   <% } else { %><section class="bento-card workspace-empty"><h2>You’re all caught up</h2><p>New organization, activity, and account updates will appear here.</p></section><% } %>

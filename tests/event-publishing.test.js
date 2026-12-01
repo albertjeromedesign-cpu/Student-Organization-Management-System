@@ -1957,7 +1957,9 @@ test('student event queries apply the publication visibility predicate', async (
   assert.equal(await getActivityById(21), null);
   await getPublishedActivities();
   assert.ok(queries.length >= 5);
-  assert.ok(queries.every((sql) => sql.includes(EVENT_PUBLICATION_VISIBILITY_CONDITION)));
+  const eventQueries = queries.filter((sql) => sql.includes('FROM events e'));
+  assert.ok(eventQueries.every((sql) => sql.includes(EVENT_PUBLICATION_VISIBILITY_CONDITION)));
+  assert.ok(queries.some((sql) => sql.includes('FROM organizations o')));
 });
 
 test('student dashboard registered-event counts include newly reviewed publications', async (t) => {

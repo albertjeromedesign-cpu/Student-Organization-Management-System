@@ -1,0 +1,6 @@
+<% const alertIconNames = { success: 'check-circle', error: 'alert-circle', warning: 'triangle-alert', info: 'info' }; %>
+<%- include('nav-icon', {
+  name: alertIconNames[severity] || alertIconNames.info,
+  iconClass: `alert-icon alert-icon--${severity}`,
+  alertSeverity: severity
+}) %>

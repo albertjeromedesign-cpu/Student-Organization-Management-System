@@ -5,7 +5,10 @@
       <h1>My profile</h1>
       <p>Update the personal details used across your CSPC ORBIT account.</p>
       <% if (locals.isProfileCompletion) { %>
-        <p class="form-alert form-alert--info" role="status">Complete your required profile information before continuing to the Dashboard.</p>
+        <p class="form-alert form-alert--info" role="status">
+          <%- include('../partials/alert-icon', { severity: 'info' }) %>
+          <span class="form-alert__message">Complete your required profile information before continuing to the Dashboard.</span>
+        </p>
       <% } %>
     </div>
   </header>

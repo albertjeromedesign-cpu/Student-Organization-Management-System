@@ -11,7 +11,10 @@
   <div class="admin-user-detail-grid">
     <section class="bento-card">
       <% if (locals.errors && locals.errors.general) { %>
-        <div class="form-alert form-alert--danger"><span><%= errors.general %></span></div>
+        <div class="form-alert form-alert--danger" role="alert" data-dismissible-alert>
+          <%- include('../partials/alert-icon', { severity: 'error' }) %>
+          <span class="form-alert__message"><%= errors.general %></span>
+        </div>
       <% } %>
       <div class="stack stack--tight">
         <h2 class="section-heading">Account Status</h2>
@@ -87,7 +90,10 @@
       <% if (canManagePermissions) { %>
         <form action="/admin/users/<%= user.id %>/permissions" method="POST" class="stack" data-permission-assignment-form>
           <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
-          <p class="form-alert form-alert--danger" role="alert" data-permission-dependency-error hidden></p>
+          <p class="form-alert form-alert--danger" role="alert" data-permission-dependency-error data-dismissible-alert hidden>
+            <%- include('../partials/alert-icon', { severity: 'error' }) %>
+            <span class="form-alert__message" data-alert-message></span>
+          </p>
           <fieldset class="admin-permission-list">
             <legend class="section-heading">Supported permissions</legend>
             <% allPermissions.filter(function(permission) { return permission.startsWith('organization.'); }).forEach(function(permission) { %>
@@ -117,7 +123,7 @@
         </header>
         <form action="/admin/users/<%= user.id %>/delete" method="POST" data-admin-user-delete data-user-name="<%= `${user.first_name} ${user.last_name}`.trim() %>" data-confirm-context="Delete user" data-confirm-title="Delete this user account?" data-confirm-message="Delete <%= `${user.first_name} ${user.last_name}`.trim() %>? Historical records may be retained without the user's identity." data-confirm-label="Delete user" data-confirm-variant="danger">
           <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
-          <span class="admin-user-delete-feedback" role="status" aria-live="polite" hidden></span>
+          <span class="admin-user-delete-feedback" role="status" hidden></span>
           <button type="submit" class="button button--danger">Delete User</button>
         </form>
       </section>

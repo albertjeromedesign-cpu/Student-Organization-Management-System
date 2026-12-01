@@ -12,11 +12,11 @@
         <h1 class="auth-split__title">Welcome back</h1>
         <p class="auth-split__desc">Sign in to your CSPC ORBIT account to continue.</p>
       </header>
-      <% if (locals.flash && locals.flash.message) { %>
-        <div class="flash flash--<%= locals.flash.type || 'info' %>" role="status"><%= locals.flash.message %></div>
-      <% } %>
       <% if (locals.errors && locals.errors.general) { %>
-        <div class="form-alert form-alert--danger" role="alert"><span><%= errors.general %></span></div>
+        <div class="form-alert form-alert--danger" role="alert" data-dismissible-alert>
+          <%- include('../../partials/alert-icon', { severity: 'error' }) %>
+          <span class="form-alert__message"><%= errors.general %></span>
+        </div>
       <% } %>
       <form class="auth-split__form auth-form" action="/login" method="POST" aria-label="Sign in with CSPC ORBIT Account">
         <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">

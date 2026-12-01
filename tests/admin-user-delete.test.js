@@ -15,6 +15,7 @@ function createAdminApp(user) {
   app.use((req, res, next) => {
     req.currentUser = user;
     req.session = {};
+    app.locals.lastSession = req.session;
     res.renderPage = (view, locals) => res.status(res.statusCode || 200).json({ view, ...locals });
     next();
   });
@@ -98,6 +99,10 @@ test('System Administrator can delete an eligible account and receives a refresh
     message: 'User deleted successfully.',
     redirectUrl: '/admin/users',
   });
+  assert.deepEqual(app.locals.lastSession.flash, {
+    type: 'success',
+    message: 'User deleted successfully.',
+  });
   assert.equal(fake.committed, true);
   assert.equal(fake.rolledBack, false);
   assert.ok(fake.statements.some(({ sql, params }) =>
@@ -115,6 +120,27 @@ test('System Administrator can delete an eligible account and receives a refresh
   assert.ok(fake.statements.some(({ sql }) => sql.includes('DELETE FROM users')));
   assert.ok(!fake.statements.some(({ sql }) => sql.includes('DELETE FROM membership_applications')));
   assert.ok(!fake.statements.some(({ sql }) => sql.includes('DELETE FROM event_attendance')));
+});
+
+test('non-AJAX user deletion still redirects with a success flash', async (t) => {
+  mockDeleteConnection(t);
+  const app = createAdminApp({
+    id: 10,
+    roles: ['system_admin'],
+    permissions: ['system.user_manage'],
+  });
+
+  const response = await request(app)
+    .post('/admin/users/42/delete')
+    .type('form')
+    .send({ _csrf: 'test-token' });
+
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.location, '/admin/users');
+  assert.deepEqual(app.locals.lastSession.flash, {
+    type: 'success',
+    message: 'User deleted successfully.',
+  });
 });
 
 test('System Administrator authorization is enforced on the delete route', async (t) => {
@@ -487,7 +513,13 @@ test('confirmed deletion shows loading state and blocks duplicate submissions', 
   let location;
   let resolveFetch;
   let confirmCalls = 0;
-  const feedback = { hidden: true, className: '', textContent: '', classList: { add() {} } };
+  const feedback = {
+    hidden: true,
+    className: '',
+    textContent: '',
+    classList: { add() {} },
+    setAttribute() {},
+  };
   const button = { disabled: false, textContent: 'Delete', dataset: {} };
   const form = {
     dataset: { userName: 'Taylor Student' },
@@ -559,4 +591,5 @@ test('confirmed deletion shows loading state and blocks duplicate submissions', 
   });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(location, '/admin/users');
+  assert.equal(feedback.textContent, 'Deleting user...');
 });

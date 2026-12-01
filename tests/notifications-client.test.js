@@ -99,7 +99,11 @@ function createHarness({ groups = [], fetchImpl }) {
   const groupsRoot = new FakeGroupsRoot(groups);
   const button = new FakeButton();
   const status = { hidden: true, textContent: '' };
-  const error = { hidden: true, textContent: '' };
+  const errorText = { textContent: '' };
+  const error = {
+    hidden: true,
+    querySelector: (selector) => selector === '[data-alert-message]' ? errorText : null,
+  };
   const htmlGroups = new Map();
   const document = {
     addEventListener(type, callback) {
@@ -131,7 +135,7 @@ function createHarness({ groups = [], fetchImpl }) {
     context
   );
 
-  return { button, error, groupsRoot, htmlGroups, status };
+  return { button, error, errorText, groupsRoot, htmlGroups, status };
 }
 
 function response(html, groups, { hasMore = false, nextCursor = null } = {}) {
@@ -220,6 +224,7 @@ test('Load More prevents concurrent requests and preserves retry state after fai
   resolveFirstRequest({ ok: false, status: 500 });
   await firstRequest;
   assert.equal(harness.error.hidden, false);
+  assert.match(harness.errorText.textContent, /Could not load additional notifications/);
   assert.equal(harness.button.disabled, false);
   assert.equal(harness.button.dataset.cursorId, '1');
   assert.deepEqual(harness.groupsRoot.groups[0].grid.children.map((card) => card.dataset.notificationId), ['1']);

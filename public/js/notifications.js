@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const status = document.querySelector('[data-notification-load-status]');
   const errorMessage = document.querySelector('[data-notification-load-error]');
+  const errorText = errorMessage?.querySelector('[data-alert-message]');
   const loadedIds = new Set(
     Array.from(groupsRoot.querySelectorAll('[data-notification-id]'))
       .map((notification) => notification.dataset.notificationId)
@@ -18,7 +19,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const cursorId = button.dataset.cursorId;
     if (!cursorCreatedAt || !cursorId) {
       if (errorMessage) {
-        errorMessage.textContent = 'Could not load additional notifications. Please try again.';
+        errorText.textContent = 'Could not load additional notifications. Please try again.';
         errorMessage.hidden = false;
       }
       return;
@@ -129,7 +130,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (error) {
       console.error('[notifications] Could not load more notifications:', error);
       if (errorMessage) {
-        errorMessage.textContent = 'Could not load additional notifications. Please try again.';
+        errorText.textContent = 'Could not load additional notifications. Please try again.';
         errorMessage.hidden = false;
       }
     } finally {

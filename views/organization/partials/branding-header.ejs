@@ -38,7 +38,10 @@
           <label for="organization-logo-upload">Logo (JPG, PNG, WebP; max 5 MB)</label>
           <input class="organization-branding__file" id="organization-logo-upload" type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
           <button class="button button--secondary button--small" type="button" data-branding-open>Choose &amp; crop logo</button>
-          <p class="branding-crop-dialog__error" role="alert" aria-live="polite" data-branding-form-error hidden></p>
+          <p class="form-alert form-alert--danger branding-crop-dialog__error" role="alert" data-branding-form-error data-dismissible-alert hidden>
+            <%- include('../../partials/alert-icon', { severity: 'error' }) %>
+            <span class="form-alert__message" data-alert-message></span>
+          </p>
           <%- include('branding-crop-dialog', { asset: 'logo', title: 'Crop organization logo', description: 'Drag the image to reposition it and use the zoom control. The circular outline shows the visible profile picture.' }) %>
         </form>
         <form class="organization-branding__form" action="<%= brandingAction %>/cover" method="POST" enctype="multipart/form-data" data-branding-crop="cover">
@@ -47,7 +50,10 @@
           <label for="organization-cover-upload">Cover photo (JPG, PNG, WebP; max 5 MB)</label>
           <input class="organization-branding__file" id="organization-cover-upload" type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
           <button class="button button--secondary button--small" type="button" data-branding-open>Choose &amp; crop cover</button>
-          <p class="branding-crop-dialog__error" role="alert" aria-live="polite" data-branding-form-error hidden></p>
+          <p class="form-alert form-alert--danger branding-crop-dialog__error" role="alert" data-branding-form-error data-dismissible-alert hidden>
+            <%- include('../../partials/alert-icon', { severity: 'error' }) %>
+            <span class="form-alert__message" data-alert-message></span>
+          </p>
           <%- include('branding-crop-dialog', { asset: 'cover', title: 'Crop organization cover photo', description: 'Drag the image to choose its position and use the zoom control. The wide frame shows the cover that will be saved.' }) %>
         </form>
       </div>

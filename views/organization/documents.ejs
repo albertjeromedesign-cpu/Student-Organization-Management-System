@@ -27,8 +27,6 @@
     <% } %>
   </header>
 
-  <% if (locals.flash && locals.flash.message) { %><div class="flash flash--<%= locals.flash.type || 'info' %>" role="status"><%= locals.flash.message %></div><% } %>
-
   <div class="organization-document-toolbar" role="search">
     <%- include('../partials/live-search-controls', {
       searchId: 'organization-document-search',

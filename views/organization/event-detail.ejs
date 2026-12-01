@@ -18,7 +18,6 @@
       <span class="pill"><%= event.status.replace('_', ' ') %></span>
     <% } %>
   </header>
-  <% if (locals.flash && locals.flash.message) { %><div class="flash flash--<%= locals.flash.type || 'info' %>" role="status"><%= locals.flash.message %></div><% } %>
   <section class="workspace-grid workspace-grid--single">
     <article class="bento-card workspace-panel workspace-panel--wide">
       <img class="event-poster" src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= event.poster_path ? `Poster for ${event.title || 'Untitled draft'}` : 'Event poster placeholder' %>">

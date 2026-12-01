@@ -3,6 +3,7 @@
   if (!form) return;
 
   const errorMessage = form.querySelector('[data-permission-dependency-error]');
+  const errorText = errorMessage.querySelector('[data-alert-message]');
   const checkboxes = Array.from(form.querySelectorAll('input[name="permissions"]'));
 
   function getMissingDependencies() {
@@ -25,7 +26,7 @@
 
   function updateDependencyMessage() {
     const missing = getMissingDependencies();
-    errorMessage.textContent = missing.join(' ');
+    errorText.textContent = missing.join(' ');
     errorMessage.hidden = missing.length === 0;
     return missing.length === 0;
   }

@@ -9,8 +9,6 @@
     <div><p class="eyebrow"><%= organization.name %></p><h1>Meetings</h1><p>Official meeting minutes uploaded for this organization.</p></div>
     <% if (canManageMinutes) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/minutes/new">Upload official minutes</a><% } %>
   </header>
-  <% if (locals.flash && locals.flash.message) { %><div class="flash flash--<%= locals.flash.type || 'info' %>" role="status"><%= locals.flash.message %></div><% } %>
-
   <% if (minutes.length) { %>
     <section class="bento-card workspace-panel">
       <div class="organization-document-toolbar organization-minutes-search">

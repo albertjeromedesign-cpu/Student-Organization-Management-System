@@ -220,6 +220,8 @@ test('branding display includes defaults and controls only when enabled', async 
   assert.equal((workspaceHtml.match(/data-branding-preview/g) || []).length, 2);
   assert.equal((workspaceHtml.match(/data-branding-change/g) || []).length, 2);
   assert.equal((workspaceHtml.match(/data-branding-cancel/g) || []).length, 4);
+  assert.equal((workspaceHtml.match(/data-alert-icon="error"/g) || []).length, 4);
+  assert.doesNotMatch(workspaceHtml, /role="alert" aria-live=/);
 
   const brandedHtml = await ejs.renderFile(file, {
     organization: {

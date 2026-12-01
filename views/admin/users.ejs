@@ -61,7 +61,7 @@
                     <% if (canManageUsers && locals.currentUser && Number(user.id) !== Number(locals.currentUser.id)) { %>
                       <form method="POST" action="/admin/users/<%= user.id %>/delete" class="inline-form" data-admin-user-delete data-user-name="<%= `${user.first_name} ${user.last_name}`.trim() %>" data-confirm-context="Delete user" data-confirm-title="Delete this user account?" data-confirm-message="Delete <%= `${user.first_name} ${user.last_name}`.trim() %>? Historical records may be retained without the user's identity." data-confirm-label="Delete user" data-confirm-variant="danger">
                         <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
-                        <span class="admin-user-delete-feedback" role="status" aria-live="polite" hidden></span>
+                        <span class="admin-user-delete-feedback" role="status" hidden></span>
                         <button type="submit" class="button button--danger button--small">Delete</button>
                       </form>
                     <% } else { %>

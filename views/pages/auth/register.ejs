@@ -17,16 +17,24 @@
       </header>
 
       <% if (locals.values && locals.values.googleMessage) { %>
-        <div class="form-alert form-alert--info" role="status"><%= locals.values.googleMessage %></div>
+        <div class="form-alert form-alert--info" role="status" data-dismissible-alert>
+          <%- include('../../partials/alert-icon', { severity: 'info' }) %>
+          <span class="form-alert__message"><%= locals.values.googleMessage %></span>
+        </div>
       <% } %>
 
       <% if (locals.errors && locals.errors.general) { %>
-        <div class="form-alert form-alert--danger" role="alert"><span><%= errors.general %></span>
+        <div class="form-alert form-alert--danger" role="alert" data-dismissible-alert>
+          <%- include('../../partials/alert-icon', { severity: 'error' }) %>
+          <span class="form-alert__message"><%= errors.general %></span>
         </div>
       <% } %>
 
       <% if (locals.googleRegistration) { %>
-        <div class="form-alert form-alert--info" role="status">Google identity verified: <strong><%= locals.values.email %></strong>. No ORBIT password is needed.</div>
+        <div class="form-alert form-alert--info" role="status" data-dismissible-alert>
+          <%- include('../../partials/alert-icon', { severity: 'info' }) %>
+          <span class="form-alert__message">Google identity verified: <strong><%= locals.values.email %></strong>. No ORBIT password is needed.</span>
+        </div>
       <% } %>
 
       <form action="/register" method="POST" class="auth-form auth-split__form auth-register__form">

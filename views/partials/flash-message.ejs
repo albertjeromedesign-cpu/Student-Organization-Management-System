@@ -1,6 +1,9 @@
-<%# Reserved for later phases. Pass flash = { type: 'success' | 'error' | 'info', message: '...' }. Renders nothing when no flash is given. %>
+<%# Pass flash = { type: 'success' | 'error' | 'warning' | 'info', message: '...' }. Renders nothing when no flash is given. %>
 <% if (locals.flash && locals.flash.message) { %>
-  <div class="flash flash--<%= locals.flash.type || 'info' %>" role="status">
-    <%= locals.flash.message %>
+  <% const severity = ['success', 'error', 'warning', 'info'].includes(locals.flash.type) ? locals.flash.type : 'info'; %>
+  <div class="flash flash--<%= severity %>" role="<%= severity === 'error' ? 'alert' : 'status' %>" data-dismissible-alert>
+    <%- include('alert-icon', { severity }) %>
+    <span class="flash__message"><%= locals.flash.message %></span>
+    <button class="alert-dismiss" type="button" data-alert-dismiss aria-label="Dismiss <%= severity %> message"><span aria-hidden="true">&times;</span></button>
   </div>
 <% } %>
