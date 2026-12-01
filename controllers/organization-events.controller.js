@@ -221,6 +221,29 @@ function validatedDraftEvent(input) {
   return result;
 }
 
+function hasCreateEventInput(values) {
+  const hasValue = (value) => Array.isArray(value)
+    ? value.some((item) => String(item).trim() !== '')
+    : value !== undefined && value !== null && String(value).trim() !== '';
+  const contentFields = [
+    'title',
+    'description',
+    'proposedLocation',
+    'category',
+    'proposedStartAt',
+    'proposedEndAt',
+    'registrationOpensAt',
+    'registrationClosesAt',
+    'capacity',
+    'approvedEventDocumentId',
+    'collaboratorOrganizationIds',
+  ];
+  return contentFields.some((field) => hasValue(values[field]))
+    || ['waitlistEnabled', 'registrationRequired'].some((field) =>
+      hasValue(values[field]) && String(values[field]) !== '1'
+    );
+}
+
 async function renderEventForm(req, res, status, values, errors, event) {
   const eligibleEventDocuments = await getEligibleEventDocuments(req.currentOrganization.id);
   const activeOrganizations = await listActiveOrganizations();
@@ -230,6 +253,7 @@ async function renderEventForm(req, res, status, values, errors, event) {
     event,
     values,
     errors,
+    createEventInitiallyDirty: !event && req.method === 'POST' && hasCreateEventInput(values),
     maxPosterBytes: MAX_EVENT_POSTER_BYTES,
     eligibleEventDocuments,
     eventCategories: EVENT_CATEGORIES,
@@ -237,7 +261,12 @@ async function renderEventForm(req, res, status, values, errors, event) {
     eventCategories: EVENT_CATEGORIES,
     activeOrganizations: (Array.isArray(activeOrganizations) ? activeOrganizations : []).filter((organization) => organization.id !== req.currentOrganization.id),
     collaboratorOrganizationIds: collaborators.map((organization) => organization.id),
-    extraScripts: ['/js/event-poster-preview.js', '/js/event-document-selector.js', '/js/event-collaboration.js'],
+    extraScripts: [
+      '/js/event-poster-preview.js',
+      '/js/event-document-selector.js',
+      '/js/event-collaboration.js',
+      ...(!event ? ['/js/create-event-unsaved-changes.js'] : []),
+    ],
     pageTitle: `${event ? 'Edit Event' : 'Create Event'} | ${req.currentOrganization.name}`,
   });
 }

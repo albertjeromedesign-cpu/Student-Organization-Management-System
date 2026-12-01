@@ -7,7 +7,13 @@
     </div>
     <a class="button button--secondary" href="/organizations/<%= organization.id %>/calendar">Back to calendar</a>
   </header>
-  <form class="bento-card workspace-form" novalidate action="<%= event ? `/organizations/${organization.id}/events/${event.id}/update` : `/organizations/${organization.id}/events` %>" method="POST" enctype="multipart/form-data">
+  <% if (!event) { %>
+    <div class="flash flash--error" role="alert" data-create-event-draft-error hidden>
+      <%- include('../partials/alert-icon', { severity: 'error' }) %>
+      <span class="flash__message" data-create-event-draft-error-message></span>
+    </div>
+  <% } %>
+  <form class="bento-card workspace-form" novalidate<% if (!event) { %> data-create-event-unsaved<% if (createEventInitiallyDirty) { %> data-create-event-initially-dirty<% } %><% } %> action="<%= event ? `/organizations/${organization.id}/events/${event.id}/update` : `/organizations/${organization.id}/events` %>" method="POST" enctype="multipart/form-data">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <%- include('partials/event-form-fields', { organization, event, values, errors, maxPosterBytes, eligibleEventDocuments: typeof eligibleEventDocuments === 'undefined' ? [] : eligibleEventDocuments }) %>
     <div class="workspace-actions">
@@ -20,4 +26,18 @@
       <a class="button button--secondary" href="/organizations/<%= organization.id %>/calendar">Cancel</a>
     </div>
   </form>
+  <% if (!event) { %>
+    <dialog class="confirmation-dialog" data-unsaved-event-dialog aria-labelledby="unsaved-event-title" aria-describedby="unsaved-event-message">
+      <section class="confirmation-dialog__panel">
+        <p class="eyebrow">Unsaved changes</p>
+        <h2 id="unsaved-event-title">Leave this event?</h2>
+        <p id="unsaved-event-message">Your event details have not been saved. Save them as a draft before leaving, discard your changes, or stay on this page.</p>
+        <div class="confirmation-dialog__actions">
+          <button class="button button--secondary" type="button" data-unsaved-event-stay autofocus>Stay on Page</button>
+          <button class="button button--secondary" type="button" data-unsaved-event-save>Save as Draft</button>
+          <button class="button button--danger" type="button" data-unsaved-event-discard>Discard Changes</button>
+        </div>
+      </section>
+    </dialog>
+  <% } %>
 </div>

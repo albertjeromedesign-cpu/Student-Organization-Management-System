@@ -1524,8 +1524,12 @@ test('event direct URLs deny other officers while members with event-view access
   assert.ok(proDeletionStatements.some(({ sql }) => sql.includes('UPDATE events SET deleted_at')));
   const proNewDraft = await client.get('/organizations/7/events/new').set('Accept', 'text/html');
   assert.equal(proNewDraft.status, 200);
+  assert.match(proNewDraft.text, /data-create-event-unsaved/);
+  assert.match(proNewDraft.text, /data-unsaved-event-dialog/);
+  assert.match(proNewDraft.text, /\/js\/create-event-unsaved-changes\.js/);
   const proEditDraft = await client.get('/organizations/7/events/21/edit').set('Accept', 'text/html');
   assert.equal(proEditDraft.status, 200);
+  assert.doesNotMatch(proEditDraft.text, /data-create-event-unsaved|data-unsaved-event-dialog|create-event-unsaved-changes/);
   assert.match(proEditDraft.text, /data-open-on-load="true"/);
   assert.match(proEditDraft.text, /data-event-edit-dialog/);
   assignedPermissions = ['organization.event_view'];
@@ -1622,6 +1626,14 @@ test('event direct URLs deny other officers while members with event-view access
   assert.match(incompletePublish.text, /This field is required/);
   assert.match(incompletePublish.text, /valid start date and time/i);
   assert.match(incompletePublish.text, /Select an event category/);
+  assert.doesNotMatch(incompletePublish.text, /data-create-event-initially-dirty/);
+  const failedPublishWithInput = await submitEventForm(client, '/organizations/7/events', {
+    _csrf: csrfToken,
+    eventAction: 'publish',
+    title: 'Unsaved title after validation',
+  });
+  assert.equal(failedPublishWithInput.status, 400);
+  assert.match(failedPublishWithInput.text, /data-create-event-initially-dirty/);
 
   const eventFormBody = {
     _csrf: csrfToken,
