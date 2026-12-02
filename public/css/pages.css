@@ -290,6 +290,8 @@ body:has(.page-auth--split) > main.container--app {
 }
 
 .page-auth--split:not(.page-auth--register) .auth-login__forgot-password {
+  -webkit-appearance: none;
+  appearance: none;
   justify-self: end;
   min-height: 24px;
   margin-top: 2px;
@@ -735,6 +737,11 @@ body:has(.page-auth--register) > main.container--app {
   cursor: pointer;
 }
 
+.page-auth--split:not(.page-auth--register) .auth-password-toggle {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 .auth-password-toggle:hover,
 .auth-password-toggle[aria-pressed="true"] {
   color: var(--color-text);
@@ -753,6 +760,10 @@ body:has(.page-auth--register) > main.container--app {
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 1.75;
+}
+
+.page-auth--split:not(.page-auth--register) .auth-password-toggle__icon {
+  display: block;
 }
 
 /* Submit button — full width, same height as login */
