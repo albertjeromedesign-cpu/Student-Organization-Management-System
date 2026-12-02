@@ -640,6 +640,53 @@ body:has(.page-auth--register) > main.container--app {
   font-size: var(--text-caption);
 }
 
+.auth-password-field {
+  position: relative;
+  min-width: 0;
+}
+
+.page-auth--split:not(.page-auth--register) .auth-split__left .auth-password-field .form-input,
+.auth-register__form .auth-password-field .form-input {
+  padding-right: 52px;
+}
+
+.auth-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  place-items: center;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.auth-password-toggle:hover,
+.auth-password-toggle[aria-pressed="true"] {
+  color: var(--color-text);
+}
+
+.auth-password-toggle:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -3px;
+}
+
+.auth-password-toggle__icon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+}
+
 /* Submit button — full width, same height as login */
 .auth-register__actions {
   margin-top: 4px;

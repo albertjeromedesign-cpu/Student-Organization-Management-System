@@ -155,15 +155,20 @@
           <div class="form-row auth-register__password-row">
             <div class="form-group<% if (locals.errors && locals.errors.password) { %> form-group--error<% } %>">
               <label for="password" class="form-label">Password <span class="required-mark" aria-hidden="true">*</span></label>
-              <input
-                type="password"
-                id="password"
-                name="password"
-                class="form-input"
-                required
-                autocomplete="new-password"
-                placeholder="Minimum 8 characters"
-              >
+              <div class="auth-password-field">
+                <input
+                  type="password"
+                  id="password"
+                  name="password"
+                  class="form-input"
+                  required
+                  autocomplete="new-password"
+                  placeholder="Minimum 8 characters"
+                >
+                <button class="auth-password-toggle" type="button" data-password-toggle aria-controls="password" aria-label="Show password" aria-pressed="false">
+                  <svg class="auth-password-toggle__icon" data-password-icon viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path data-password-icon-path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a15.4 15.4 0 0 1-3.1 3.9M6.2 6.2C3.5 8.1 2 12 2 12s3.6 7 10 7c1 0 2-.2 2.9-.5"/></svg>
+                </button>
+              </div>
               <p class="form-hint">At least 8 characters, including a letter and a number.</p>
               <% if (locals.errors && locals.errors.password) { %>
                 <p class="form-error" role="alert"><%= errors.password %></p>
@@ -172,15 +177,20 @@
 
             <div class="form-group<% if (locals.errors && locals.errors.confirmPassword) { %> form-group--error<% } %>">
               <label for="confirmPassword" class="form-label">Confirm Password <span class="required-mark" aria-hidden="true">*</span></label>
-              <input
-                type="password"
-                id="confirmPassword"
-                name="confirmPassword"
-                class="form-input"
-                required
-                autocomplete="new-password"
-                placeholder="Repeat your password"
-              >
+              <div class="auth-password-field">
+                <input
+                  type="password"
+                  id="confirmPassword"
+                  name="confirmPassword"
+                  class="form-input"
+                  required
+                  autocomplete="new-password"
+                  placeholder="Repeat your password"
+                >
+                <button class="auth-password-toggle" type="button" data-password-toggle aria-controls="confirmPassword" aria-label="Show password" aria-pressed="false">
+                  <svg class="auth-password-toggle__icon" data-password-icon viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path data-password-icon-path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a15.4 15.4 0 0 1-3.1 3.9M6.2 6.2C3.5 8.1 2 12 2 12s3.6 7 10 7c1 0 2-.2 2.9-.5"/></svg>
+                </button>
+              </div>
               <% if (locals.errors && locals.errors.confirmPassword) { %>
                 <p class="form-error" role="alert"><%= errors.confirmPassword %></p>
               <% } %>
