@@ -867,8 +867,9 @@ test('year directory candidates include active students and active members of th
   assert.match(candidateQuery.sql, /om\.membership_status = 'active'/);
 });
 
-test('yearly assignments validate active students or same-organization members and never update current memberships', async (t) => {
+test('active-year officer assignment creates an active organization membership for an eligible student', async (t) => {
   const statements = [];
+  let membershipCreated = false;
   const connection = {
     async beginTransaction() {},
     async commit() {},
@@ -876,9 +877,19 @@ test('yearly assignments validate active students or same-organization members a
     release() {},
     async execute(sql, params) {
       statements.push({ sql, params });
-      if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1 }]];
+      if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1, is_active: 1 }]];
+      if (sql.includes('SELECT id, membership_status FROM organization_members')) {
+        return [membershipCreated ? [{ id: 71, membership_status: 'active' }] : []];
+      }
       if (sql.includes('user_roles')) return [[{ id: 42 }]];
       if (sql.includes('FROM organization_year_positions')) return [[{ id: 9, title: 'President' }]];
+      if (sql.includes('INSERT INTO organization_members')) {
+        membershipCreated = true;
+        return [{ insertId: 71, affectedRows: 1 }];
+      }
+      if (sql.includes("SELECT id FROM roles WHERE name = 'organization_member'")) return [[{ id: 3 }]];
+      if (sql.includes('SELECT 1') && sql.includes('FROM organization_members om')) return [[{ 1: 1 }]];
+      if (sql.startsWith('INSERT IGNORE INTO user_roles')) return [{ affectedRows: 1 }];
       if (sql.includes('INSERT INTO organization_year_members')) return [{ insertId: 31, affectedRows: 1 }];
       return [[]];
     },
@@ -896,12 +907,82 @@ test('yearly assignments validate active students or same-organization members a
 
   const insert = statements.find((entry) => entry.sql.includes('INSERT INTO organization_year_members'));
   assert.deepEqual(insert.params, [7, 12, 42, 9, 5, 5]);
+  const membershipInsert = statements.find((entry) => entry.sql.includes('INSERT INTO organization_members'));
+  assert.deepEqual(membershipInsert.params, [7, 42]);
+  assert.equal(membershipCreated, true);
   const eligibilityCheck = statements.find((entry) => entry.sql.includes('FROM users u'));
   assert.deepEqual(eligibilityCheck.params, [42, 7]);
   assert.match(eligibilityCheck.sql, /r\.name = 'student'/);
   assert.match(eligibilityCheck.sql, /om\.organization_id = \?/);
   assert.match(eligibilityCheck.sql, /om\.membership_status = 'active'/);
-  assert.ok(statements.every((entry) => !entry.sql.includes('UPDATE organization_members')));
+  assert.ok(statements.some((entry) => entry.sql.startsWith('INSERT IGNORE INTO user_roles')));
+});
+
+test('historical-year officer assignments do not create active organization memberships', async (t) => {
+  const statements = [];
+  const connection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, params) {
+      statements.push({ sql, params });
+      if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1, is_active: 0 }]];
+      if (sql.includes('FROM users u')) return [[{ id: 42 }]];
+      if (sql.includes('FROM organization_year_positions')) return [[{ id: 9, title: 'President' }]];
+      if (sql.includes('INSERT INTO organization_year_members')) return [{ insertId: 31, affectedRows: 1 }];
+      return [[]];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(pool, 'execute', async () => [[]]);
+
+  await directoryService.saveOrganizationYearMember({
+    organizationId: 7,
+    academicYearId: 12,
+    userId: 42,
+    positionId: 9,
+    actorId: 5,
+  });
+
+  assert.ok(statements.some((entry) => entry.sql.includes('INSERT INTO organization_year_members')));
+  assert.equal(statements.some((entry) => entry.sql.includes('INSERT INTO organization_members')), false);
+});
+
+test('active-year officer assignment rejects an existing non-active organization membership', async (t) => {
+  const statements = [];
+  let rolledBack = false;
+  const connection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() { rolledBack = true; },
+    release() {},
+    async execute(sql, params) {
+      statements.push({ sql, params });
+      if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1, is_active: 1 }]];
+      if (sql.includes('FROM users u')) return [[{ id: 42 }]];
+      if (sql.includes('FROM organization_year_positions')) return [[{ id: 9, title: 'President' }]];
+      if (sql.includes('SELECT id, membership_status FROM organization_members')) {
+        return [[{ id: 71, membership_status: 'inactive' }]];
+      }
+      return [[]];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+
+  await assert.rejects(
+    directoryService.saveOrganizationYearMember({
+      organizationId: 7,
+      academicYearId: 12,
+      userId: 42,
+      positionId: 9,
+      actorId: 5,
+    }),
+    /non-active organization membership/
+  );
+  assert.equal(rolledBack, true);
+  assert.equal(statements.some((entry) => entry.sql.includes('INSERT INTO organization_members')), false);
+  assert.equal(statements.some((entry) => entry.sql.includes('INSERT INTO organization_year_members')), false);
 });
 
 test('yearly assignments accept an active same-organization member without the student role', async (t) => {
@@ -913,8 +994,11 @@ test('yearly assignments accept an active same-organization member without the s
     release() {},
     async execute(sql, params) {
       statements.push({ sql, params });
-      if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1 }]];
+      if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1, is_active: 1 }]];
       if (sql.includes('FROM users u')) return [[{ id: 42 }]];
+      if (sql.includes('SELECT id, membership_status FROM organization_members')) {
+        return [[{ id: 71, membership_status: 'active' }]];
+      }
       if (sql.includes('SELECT id, user_id, profile_image_path')) return [[]];
       if (sql.includes('FROM organization_year_positions')) return [[{ id: 9, title: 'President' }]];
       if (sql.includes('SELECT id FROM organization_year_members') && sql.includes('position_id')) return [[]];
@@ -1091,9 +1175,12 @@ test('changing an officer to an existing organization member preserves both memb
     release() {},
     async execute(sql, params) {
       statements.push({ sql, params });
-      if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1 }]];
+      if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1, is_active: 1 }]];
       if (sql.includes('FROM users u')) return [[{ id: 43 }]];
       if (sql.includes('FROM organization_year_positions')) return [[{ id: 9 }]];
+      if (sql.includes('SELECT id, membership_status FROM organization_members')) {
+        return [[{ id: 72, membership_status: 'active' }]];
+      }
       if (sql.includes('WHERE m.id = ?')) {
         return [[{
           user_id: 42,
@@ -1138,7 +1225,109 @@ test('changing an officer to an existing organization member preserves both memb
   assert.equal(statements.some((entry) => entry.sql.includes('DELETE FROM organization_year_members')), false);
 });
 
-test('removing a position assignment preserves its yearly directory record as an unassigned member', async (t) => {
+test('changing an officer creates and links the replacement active member for permissions', async (t) => {
+  const statements = [];
+  let membershipCreated = false;
+  const connection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, params) {
+      statements.push({ sql, params });
+      if (sql.includes('FROM organization_year_catalog')) return [[{ id: 12, is_active: 1 }]];
+      if (sql.includes('FROM users u')) return [[{ id: 43 }]];
+      if (sql.includes('FROM organization_year_positions')) return [[{ id: 9, title: 'President' }]];
+      if (sql.includes('FROM organization_year_members') && /position_id = \?/.test(sql)) return [[]];
+      if (sql.includes('SELECT id, membership_status FROM organization_members')) {
+        return [membershipCreated ? [{ id: 72, membership_status: 'active' }] : []];
+      }
+      if (sql.includes('INSERT INTO organization_members')) {
+        membershipCreated = true;
+        return [{ insertId: 72, affectedRows: 1 }];
+      }
+      if (sql.includes('WHERE m.id = ?')) {
+        return [[{
+          user_id: 42,
+          position_id: 8,
+          position_title: 'Former President',
+          member_name: 'Former President',
+          profile_image_path: null,
+        }]];
+      }
+      if (sql.includes('SELECT id, position_id FROM organization_year_members')) return [[]];
+      if (sql.includes("SELECT id FROM roles WHERE name = 'organization_member'")) return [[{ id: 3 }]];
+      if (sql.includes('SELECT 1') && sql.includes('FROM organization_members om')) return [[{ 1: 1 }]];
+      if (sql.startsWith('INSERT IGNORE INTO user_roles')) return [{ affectedRows: 1 }];
+      if (sql.includes('UPDATE organization_year_members')) return [{ affectedRows: 1 }];
+      return [[]];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  let permissionJoin;
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('INSERT INTO audit_logs')) return [{ insertId: 1 }, []];
+    if (sql.includes('FROM organizations WHERE id = ? LIMIT 1')) {
+      return [[{ id: 7, name: 'CSPC Council', logo_path: null }], []];
+    }
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 12, name: '2026-2027', is_active: 1 }], []];
+    }
+    if (sql.includes('FROM organization_year_positions p')) {
+      permissionJoin = { sql, params };
+      return [[{
+        id: 9,
+        title: 'President',
+        is_active: 1,
+        assignment_id: 31,
+        assigned_user_id: 43,
+        assigned_first_name: 'New',
+        assigned_last_name: 'Officer',
+        assigned_membership_id: 72,
+      }], []];
+    }
+    if (sql.startsWith('SELECT u.id, u.first_name')) return [[], []];
+    throw new Error(`Unexpected replacement officer query: ${sql}`);
+  });
+
+  await directoryService.saveOrganizationYearMember({
+    organizationId: 7,
+    academicYearId: 12,
+    assignmentId: 31,
+    userId: 43,
+    positionId: 9,
+    actorId: 5,
+  });
+
+  const membershipInsert = statements.find((entry) => entry.sql.includes('INSERT INTO organization_members'));
+  const assignmentUpdate = statements.find((entry) => entry.sql.includes('UPDATE organization_year_members'));
+  assert.deepEqual(membershipInsert.params, [7, 43]);
+  assert.equal(assignmentUpdate.params[0], 43);
+  assert.equal(membershipCreated, true);
+
+  const yearData = await directoryService.getOrganizationYearAdminData(7, 12);
+  assert.equal(yearData.positions[0].assigned_user_id, 43);
+  assert.equal(yearData.positions[0].assigned_membership_id, 72);
+  assert.deepEqual(permissionJoin.params, [7, 12]);
+  assert.match(permissionJoin.sql, /p\.organization_id = \? AND p\.academic_year_id = \?/);
+  assert.match(permissionJoin.sql, /assignedMembership\.user_id = m\.user_id/);
+  assert.match(permissionJoin.sql, /assignedMembership\.membership_status = 'active'/);
+  assert.match(permissionJoin.sql, /u\.account_status = 'active'/);
+  const html = await ejs.renderFile(path.join(__dirname, '..', 'views', 'admin', 'organization-members.ejs'), {
+    organization: yearData.organization,
+    academicYears: [yearData.academicYear],
+    academicYear: yearData.academicYear,
+    activeAcademicYearCount: 1,
+    positions: yearData.positions,
+    candidates: [],
+    directoryPath: '/admin/organizations/7/academic-years/12',
+    csrfToken: 'test-token',
+  });
+  assert.match(html, /href="\/admin\/organizations\/7\/members\/72\/permissions"[\s\S]*?Manage Permission/);
+  assert.doesNotMatch(html, /\/members\/71\/permissions/);
+});
+
+test('unassigning an officer preserves the directory entry and disables Manage Permission', async (t) => {
   const statements = [];
   const connection = {
     async beginTransaction() {},
@@ -1181,6 +1370,129 @@ test('removing a position assignment preserves its yearly directory record as an
   assert.deepEqual(update.params, [42, null, '/uploads/organizations/member.png', 5, 31, 7, 12]);
   assert.match(update.sql, /WHERE id = \? AND organization_id = \? AND academic_year_id = \?/);
   assert.equal(statements.some((entry) => entry.sql.startsWith('DELETE FROM organization_year_members')), false);
+  assert.equal(statements.some((entry) => entry.sql.includes('INSERT INTO organization_members')), false);
+
+  const academicYear = { id: 12, name: '2026-2027', is_active: 1 };
+  const html = await ejs.renderFile(
+    path.join(__dirname, '..', 'views', 'admin', 'organization-members.ejs'),
+    {
+      organization: { id: 7, name: 'CSPC Council' },
+      academicYears: [academicYear],
+      academicYear,
+      activeAcademicYearCount: 1,
+      positions: [{ id: 9, title: 'President', is_active: 1 }],
+      candidates: [],
+      directoryPath: '/admin/organizations/7/academic-years/12',
+      csrfToken: 'test-token',
+    }
+  );
+  assert.match(html, /disabled title="Assign an active organization member before managing permissions."[\s\S]*?Manage Permission/);
+  assert.doesNotMatch(html, /\/members\/31\/permissions/);
+});
+
+test('unassignment rolls back if assignment history cannot be recorded', async (t) => {
+  const statements = [];
+  const historyError = new Error('history write failed');
+  let committed = false;
+  let rolledBack = false;
+  const connection = {
+    async beginTransaction() {},
+    async commit() { committed = true; },
+    async rollback() { rolledBack = true; },
+    release() {},
+    async execute(sql, params) {
+      statements.push({ sql, params });
+      if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1 }]];
+      if (sql.includes('FROM users u')) return [[{ id: 42 }]];
+      if (sql.includes('WHERE m.id = ?')) {
+        return [[{
+          user_id: 42,
+          position_id: 9,
+          position_title: 'President',
+          member_name: 'Assigned Member',
+          profile_image_path: null,
+        }]];
+      }
+      if (sql.includes('INSERT INTO organization_year_member_assignment_history')) {
+        throw historyError;
+      }
+      return [{ affectedRows: 1 }];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+
+  await assert.rejects(
+    directoryService.saveOrganizationYearMember({
+      organizationId: 7,
+      academicYearId: 12,
+      assignmentId: 31,
+      userId: 42,
+      positionId: '',
+      actorId: 5,
+    }),
+    (error) => error === historyError
+  );
+
+  assert.equal(rolledBack, true);
+  assert.equal(committed, false);
+  assert.equal(statements.some((entry) => entry.sql.includes('UPDATE organization_year_members')), false);
+});
+
+test('repeating an unassignment records history only for the actual position removal', async (t) => {
+  const statements = [];
+  let positionId = 9;
+  let historyCount = 0;
+  let commitCount = 0;
+  const connection = {
+    async beginTransaction() {},
+    async commit() { commitCount += 1; },
+    async rollback() {},
+    release() {},
+    async execute(sql, params) {
+      statements.push({ sql, params });
+      if (sql.includes('FROM organization_year_catalog')) return [[{ id: 1 }]];
+      if (sql.includes('FROM users u')) return [[{ id: 42 }]];
+      if (sql.includes('WHERE m.id = ?')) {
+        return [[{
+          user_id: 42,
+          position_id: positionId,
+          position_title: 'President',
+          member_name: 'Assigned Member',
+          profile_image_path: null,
+        }]];
+      }
+      if (sql.includes('INSERT INTO organization_year_member_assignment_history')) {
+        historyCount += 1;
+        return [{ insertId: historyCount, affectedRows: 1 }];
+      }
+      if (sql.includes('UPDATE organization_year_members')) {
+        positionId = params[1];
+        return [{ affectedRows: 1 }];
+      }
+      return [{ affectedRows: 1 }];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(pool, 'execute', async () => [[]]);
+
+  const unassign = () => directoryService.saveOrganizationYearMember({
+    organizationId: 7,
+    academicYearId: 12,
+    assignmentId: 31,
+    userId: 42,
+    positionId: '',
+    actorId: 5,
+  });
+  await unassign();
+  await unassign();
+
+  assert.equal(positionId, null);
+  assert.equal(historyCount, 1);
+  assert.equal(
+    statements.filter((entry) => entry.sql.includes('UPDATE organization_year_members')).length,
+    2
+  );
+  assert.equal(commitCount, 2);
 });
 
 test('public directory renders a clear empty state when no real school years exist', async () => {

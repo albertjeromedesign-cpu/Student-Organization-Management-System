@@ -247,8 +247,8 @@ test('Manage Members view uses layered edit dialogs and a non-wrapping actions c
   assert.match(html, /aria-label="Close Add New Position dialog"[^>]*data-close-add-position-dialog>×/);
   assert.equal((html.match(/<table\b/g) || []).length, 1);
   assert.doesNotMatch(html, /Member name|Account information|Current position/);
-  assert.match(html, /href="\/admin\/organizations\/7\/members\/501\/permissions"[\s\S]*?Manage Permission/);
-  assert.match(html, /disabled title="Assign an active organization member before managing permissions."[\s\S]*?Manage Permission/);
+  assert.doesNotMatch(html, /href="\/admin\/organizations\/7\/members\/501\/permissions"/);
+  assert.match(html, /disabled title="Manage Permission is available only in the active academic year."[\s\S]*?Manage Permission/);
   assert.doesNotMatch(html, /<button[^>]*>\s*Archive\s*<\/button>/);
   assert.match(organizationCss, /\.organization-year-admin__member-positions \.organization-year-admin__positions-table\s*\{[^}]*min-width:\s*1120px;[^}]*table-layout:\s*fixed/);
   assert.match(organizationCss, /\.organization-year-admin__member-row-actions\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*white-space:\s*nowrap/);
@@ -264,6 +264,42 @@ test('Manage Members view uses layered edit dialogs and a non-wrapping actions c
   assert.match(yearAdminScript, /form\.dataset\.submitting === 'true'/);
   assert.match(responsiveCss, /@media \(max-width: 1024px\) \{[\s\S]*?\.is-enhanced \.nav-toggle/);
   assert.doesNotMatch(responsiveCss, /@media \(max-width: 1280px\) \{[\s\S]*?\.is-enhanced \.nav-toggle/);
+});
+
+test('Manage Permission requires an assigned active member, active position, and active academic year', async () => {
+  const renderRow = (academicYear, position) => ejs.renderFile(
+    path.join(root, 'views', 'admin', 'organization-members.ejs'),
+    {
+      organization: { id: 7, name: 'CSPC Council' },
+      academicYears: [academicYear],
+      academicYear,
+      activeAcademicYearCount: Number(academicYear.is_active) === 1 ? 1 : 0,
+      positions: [{ id: 45, title: 'President', sort_order: 1, is_active: 1, ...position }],
+      candidates: [],
+      directoryPath: `/admin/organizations/7/academic-years/${academicYear.id}`,
+      csrfToken: 'test-token',
+    }
+  );
+  const activeYear = { id: 12, name: '2026-2027', is_active: 1 };
+  const assignedPosition = {
+    assignment_id: 61,
+    assigned_user_id: 77,
+    assigned_membership_id: 501,
+  };
+
+  const unassignedHtml = await renderRow(activeYear, {});
+  assert.match(unassignedHtml, /disabled title="Assign an active organization member before managing permissions."[\s\S]*?Manage Permission/);
+
+  const assignedHtml = await renderRow(activeYear, assignedPosition);
+  assert.match(assignedHtml, /href="\/admin\/organizations\/7\/members\/501\/permissions"[\s\S]*?Manage Permission/);
+
+  const historicalHtml = await renderRow({ ...activeYear, is_active: 0 }, assignedPosition);
+  assert.match(historicalHtml, /disabled title="Manage Permission is available only in the active academic year."[\s\S]*?Manage Permission/);
+  assert.doesNotMatch(historicalHtml, /href="\/admin\/organizations\/7\/members\/501\/permissions"/);
+
+  const archivedHtml = await renderRow(activeYear, { ...assignedPosition, is_active: 0 });
+  assert.match(archivedHtml, /disabled title="Archived positions cannot manage permissions."[\s\S]*?Manage Permission/);
+  assert.doesNotMatch(archivedHtml, /href="\/admin\/organizations\/7\/members\/501\/permissions"/);
 });
 
 test('Add Position modal opens, closes without saving, and blocks repeated submissions', async () => {

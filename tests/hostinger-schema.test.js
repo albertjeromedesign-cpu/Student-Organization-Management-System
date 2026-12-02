@@ -61,6 +61,23 @@ test('Hostinger fresh schema targets the selected database and seeds only canoni
   }
 });
 
+test('assignment history migration is repeatable and matches both canonical schemas', () => {
+  const migration = fs.readFileSync(
+    path.join(root, 'database', 'migrations', '058_organization_year_assignment_history.sql'),
+    'utf8',
+  );
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS `organization_year_member_assignment_history`/);
+  assert.match(migration, /`change_type` ENUM\('reassigned', 'unassigned'\) NOT NULL/);
+  assert.match(migration, /INSERT IGNORE INTO `schema_migrations`[\s\S]*?058_organization_year_assignment_history/);
+  assert.doesNotMatch(migration, /DROP TABLE|DELETE\s+FROM|TRUNCATE/i);
+
+  for (const relativePath of ['database/schema.sql', 'database/hostinger-schema.sql']) {
+    const schema = fs.readFileSync(path.join(root, relativePath), 'utf8');
+    assert.match(schema, /CREATE TABLE IF NOT EXISTS `organization_year_member_assignment_history`/);
+    assert.match(schema, /VALUES \('058_organization_year_assignment_history'\)/);
+  }
+});
+
 test('fresh schemas avoid redundant secondary indexes already covered by unique keys', () => {
   for (const relativePath of ['database/schema.sql', 'database/hostinger-schema.sql']) {
     const schema = fs.readFileSync(path.join(root, relativePath), 'utf8');

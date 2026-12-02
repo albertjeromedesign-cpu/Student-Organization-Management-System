@@ -84,6 +84,11 @@
             <td>
               <strong><%= position.title %></strong>
               <% if (Number(position.is_active) !== 1) { %><span class="pill">Archived</span><% } %>
+              <% const canManagePermissions = academicYear
+                && Number(academicYear.is_active) === 1
+                && Number(position.is_active) === 1
+                && position.assignment_id
+                && position.assigned_membership_id; %>
             </td>
             <td>
               <% if (position.assignment_id) { %>
@@ -107,12 +112,12 @@
                     Change Officer
                   </button>
                 <% } %>
-                <% if (position.assigned_membership_id) { %>
+                <% if (canManagePermissions) { %>
                   <a class="button button--secondary button--small" href="/admin/organizations/<%= organization.id %>/members/<%= position.assigned_membership_id %>/permissions">
                     Manage Permission
                   </a>
                 <% } else { %>
-                  <button class="button button--secondary button--small" type="button" disabled title="Assign an active organization member before managing permissions.">
+                  <button class="button button--secondary button--small" type="button" disabled title="<%= Number(position.is_active) !== 1 ? 'Archived positions cannot manage permissions.' : (!academicYear || Number(academicYear.is_active) !== 1) ? 'Manage Permission is available only in the active academic year.' : 'Assign an active organization member before managing permissions.' %>">
                     Manage Permission
                   </button>
                 <% } %>

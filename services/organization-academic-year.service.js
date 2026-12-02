@@ -1,5 +1,6 @@
 const { pool } = require('../config/database');
 const { logAuditEvent } = require('./audit.service');
+const { syncOrganizationMemberRole } = require('./system-role.service');
 const { normalizeGoogleProfilePhotoUrl } = require('../utils/google-profile-photo');
 
 class DirectoryError extends Error {
@@ -1263,7 +1264,7 @@ async function saveOrganizationYearMember({
   try {
     await connection.beginTransaction();
     const [organizationYear] = await connection.execute(
-      `SELECT id FROM organization_year_catalog
+      `SELECT id, is_active FROM organization_year_catalog
        WHERE organization_id = ? AND academic_year_id = ? LIMIT 1 FOR UPDATE`,
       [orgId, yearId]
     );
@@ -1337,6 +1338,56 @@ async function saveOrganizationYearMember({
         positionId: position,
         ignoreAssignmentId: assignment,
       });
+      if (Number(organizationYear[0].is_active) === 1) {
+        const [memberships] = await connection.execute(
+          `SELECT id, membership_status FROM organization_members
+           WHERE organization_id = ? AND user_id = ?
+           LIMIT 1 FOR UPDATE`,
+          [orgId, user]
+        );
+        if (memberships.length && memberships[0].membership_status !== 'active') {
+          throw new DirectoryError(
+            'This account has a non-active organization membership. Activate it before assigning the officer.',
+            409
+          );
+        }
+        if (!memberships.length) {
+          let membershipResult;
+          try {
+            [membershipResult] = await connection.execute(
+              `INSERT INTO organization_members
+                 (organization_id, user_id, membership_role, membership_status, joined_at)
+               VALUES (?, ?, 'member', 'active', CURRENT_TIMESTAMP)`,
+              [orgId, user]
+            );
+          } catch (error) {
+            if (error.code === 'ER_DUP_ENTRY') {
+              throw new DirectoryError(
+                'This account received an organization membership while you were assigning the officer. Refresh and try again.',
+                409
+              );
+            }
+            throw error;
+          }
+          await syncOrganizationMemberRole(connection, user);
+          await logAuditEvent({
+            actorUserId: actor,
+            action: 'admin.membership.added',
+            targetType: 'membership',
+            targetId: membershipResult.insertId,
+            details: {
+              organizationId: orgId,
+              userId: user,
+              role: 'member',
+              status: 'active',
+              academicYearId: String(yearId),
+              positionId: position,
+              source: 'academic_year_position_assignment',
+            },
+            connection,
+          });
+        }
+      }
     }
     if (assignment) {
       const [existing] = await connection.execute(
