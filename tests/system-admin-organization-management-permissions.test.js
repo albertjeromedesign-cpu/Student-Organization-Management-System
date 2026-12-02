@@ -56,8 +56,26 @@ test('active System Admin can create, edit, change status, and attempt a protect
   const statements = [];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     statements.push({ sql, params });
-    if (sql.includes('SELECT id, name, organization_status FROM organizations ORDER BY name')) {
-      return [[{ id: 7, name: 'Protected Organization', organization_status: 'active' }], []];
+    if (sql.includes('FROM organizations ORDER BY name')) {
+      return [[{
+        id: 7,
+        name: 'Protected Organization',
+        description: 'Existing organization details.',
+        join_eligibility: 'department_only',
+        join_department_id: 8,
+        organization_status: 'active',
+      }], []];
+    }
+    if (sql.includes('WHERE is_college_department = 1')) {
+      return [[], []];
+    }
+    if (sql.includes('FROM organizations WHERE id IN (')) {
+      return [[{
+        id: 8,
+        name: 'College of Computer Studies – Department',
+        is_college_department: 1,
+        organization_status: 'inactive',
+      }], []];
     }
     if (sql.includes('INSERT INTO organizations')) return [{ insertId: 90, affectedRows: 1 }, []];
     if (sql.includes('SELECT id FROM organizations WHERE id = ?')) return [[{ id: 7 }], []];
@@ -90,6 +108,17 @@ test('active System Admin can create, edit, change status, and attempt a protect
     .expect(200);
   assert.equal(organizationList.body.view, 'admin/organizations');
   assert.equal(organizationList.body.data.canManageOrganizations, true);
+  assert.equal(organizationList.body.data.organizations[0].description, 'Existing organization details.');
+  assert.equal(organizationList.body.data.organizations[0].join_department_id, 8);
+  assert.deepEqual(organizationList.body.data.collegeDepartments, [{
+    id: 8,
+    name: 'College of Computer Studies',
+    inactive: true,
+  }]);
+  assert.deepEqual(
+    organizationList.body.data.extraScripts,
+    ['/js/admin-organization-eligibility.js', '/js/admin-organization-edit.js']
+  );
 
   await request(app)
     .post('/admin/organizations/create')

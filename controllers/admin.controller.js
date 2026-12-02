@@ -322,8 +322,7 @@ async function showUser(req, res, next) {
        WHERE om.user_id = ?
          AND om.membership_status = 'active'
          AND o.organization_status = 'active'
-         AND o.join_eligibility = 'department_only'
-         AND o.join_department_id = o.id`,
+         AND o.is_college_department = 1`,
       [userId]
     );
     const roles = await getRoleList();
@@ -371,7 +370,7 @@ async function updateUserCollegeDepartment(req, res, next) {
     transactionStarted = true;
 
     const [departmentRows] = await connection.execute(
-      `SELECT id, join_eligibility, join_department_id FROM organizations
+      `SELECT id, is_college_department FROM organizations
        WHERE id = ? AND organization_status = 'active'
        FOR UPDATE`,
       [collegeDepartmentId]
@@ -1106,11 +1105,40 @@ async function removeUserMembership(req, res, next) {
 
 async function listOrganizations(req, res, next) {
   try {
-    const [rows] = await pool.execute('SELECT id, name, organization_status FROM organizations ORDER BY name');
+    const [rows] = await pool.execute(
+      `SELECT id, name, description, join_eligibility, join_department_id, organization_status
+       FROM organizations ORDER BY name`
+    );
+    const collegeDepartments = await listCollegeDepartments();
+    const activeDepartmentIds = new Set(collegeDepartments.map((department) => Number(department.id)));
+    const inactiveDepartmentIds = [...new Set(rows
+      .filter((organization) => organization.join_eligibility === 'department_only')
+      .map((organization) => Number(organization.join_department_id))
+      .filter((id) => Number.isSafeInteger(id) && id > 0 && !activeDepartmentIds.has(id)))];
+
+    if (inactiveDepartmentIds.length) {
+      const placeholders = inactiveDepartmentIds.map(() => '?').join(', ');
+      const [inactiveDepartmentRows] = await pool.execute(
+        `SELECT id, name, is_college_department, organization_status
+         FROM organizations WHERE id IN (${placeholders})`,
+        inactiveDepartmentIds
+      );
+      inactiveDepartmentRows.forEach((department) => {
+        if (!isCollegeDepartmentOrganization(department)) return;
+        collegeDepartments.push({
+          id: department.id,
+          name: getCollegeDepartmentName(department),
+          inactive: department.organization_status !== 'active',
+        });
+      });
+    }
+
     res.renderPage('admin/organizations', {
       pageTitle: 'Organization Management',
       organizations: rows,
+      collegeDepartments,
       canManageOrganizations: hasPermission(req, 'system.organization_manage'),
+      extraScripts: ['/js/admin-organization-eligibility.js', '/js/admin-organization-edit.js'],
     });
   } catch (err) {
     next(err);
@@ -1163,6 +1191,9 @@ async function createOrganization(req, res, next) {
 async function updateOrganization(req, res, next) {
   const orgId = parsePositiveInteger(req.params.orgId);
   if (!orgId) {
+    if (isAjaxRequest(req)) {
+      return res.status(400).json({ success: false, message: 'Invalid organization.' });
+    }
     setFlash(req, 'error', 'Invalid organization.');
     return res.redirect('/admin/organizations');
   }
@@ -1170,6 +1201,9 @@ async function updateOrganization(req, res, next) {
   try {
     const parsed = await parseOrganizationForm(req.body);
     if (parsed.error) {
+      if (isAjaxRequest(req)) {
+        return res.status(400).json({ success: false, message: parsed.error });
+      }
       setFlash(req, 'error', parsed.error);
       return res.redirect(`/admin/organizations/${orgId}`);
     }
@@ -1179,6 +1213,9 @@ async function updateOrganization(req, res, next) {
       [orgId]
     );
     if (!orgRows.length) {
+      if (isAjaxRequest(req)) {
+        return res.status(404).json({ success: false, message: 'Organization not found.' });
+      }
       setFlash(req, 'error', 'Organization not found.');
       return res.redirect('/admin/organizations');
     }
@@ -1199,6 +1236,20 @@ async function updateOrganization(req, res, next) {
       targetId: orgId,
       details: { name, status, joinEligibility, joinDepartmentId },
     });
+
+    if (isAjaxRequest(req)) {
+      return res.json({
+        success: true,
+        organization: {
+          id: orgId,
+          name,
+          description: description || '',
+          status,
+          joinEligibility,
+          joinDepartmentId,
+        },
+      });
+    }
 
     setFlash(req, 'success', 'Organization settings updated.');
     return res.redirect(`/admin/organizations/${orgId}`);
@@ -1227,7 +1278,7 @@ async function showOrganization(req, res, next) {
       !collegeDepartments.some((department) => Number(department.id) === Number(organization.join_department_id))
     ) {
       const [savedDepartmentRows] = await pool.execute(
-        `SELECT id, name, join_eligibility, join_department_id, organization_status
+        `SELECT id, name, is_college_department, organization_status
          FROM organizations
          WHERE id = ?
          LIMIT 1`,

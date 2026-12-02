@@ -15,8 +15,8 @@ async function renderEjs(view, locals) {
 
 test('registration renders active department names as a required database-backed dropdown', async (t) => {
   t.mock.method(pool, 'execute', async (sql) => {
-    assert.match(sql, /join_eligibility = 'department_only'/);
-    assert.match(sql, /join_department_id = id/);
+    assert.match(sql, /is_college_department = 1/);
+    assert.doesNotMatch(sql, /join_eligibility|join_department_id/);
     assert.match(sql, /organization_status = 'active'/);
     return [[
       { id: 6, name: 'College of Arts and Sciences – College Student Council' },

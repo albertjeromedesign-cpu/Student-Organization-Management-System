@@ -1063,7 +1063,7 @@ test('organization detail loads assigned position titles for the current year ro
         created_at: new Date(),
       }], []];
     }
-    if (sql.includes('join_department_id = id')) return [[], []];
+    if (sql.includes('is_college_department = 1')) return [[], []];
     if (sql.includes('FROM organization_year_catalog oy')) {
       return [[{ id: 12, name: '2025-2026', start_year: 2025, end_year: 2026 }], []];
     }

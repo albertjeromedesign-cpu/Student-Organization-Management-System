@@ -5,36 +5,87 @@ const test = require('node:test');
 
 const root = path.join(__dirname, '..');
 
-test('organization list preserves profile and delete actions and only links active workspaces', async () => {
+test('organization list opens edit modal and preserves management, delete, and active-workspace actions', async () => {
   const organizations = [
-    { id: 11, name: 'Active Organization', organization_status: 'active' },
-    { id: 12, name: 'Inactive Organization', organization_status: 'inactive' },
-    { id: 13, name: 'Pending Organization', organization_status: 'pending' },
+    {
+      id: 11,
+      name: 'Active Organization',
+      description: 'Active description',
+      organization_status: 'active',
+      join_eligibility: 'all_students',
+      join_department_id: null,
+    },
+    {
+      id: 12,
+      name: 'Inactive Organization',
+      description: 'Inactive description',
+      organization_status: 'inactive',
+      join_eligibility: 'department_only',
+      join_department_id: 5,
+    },
+    {
+      id: 13,
+      name: 'Pending Organization',
+      description: '',
+      organization_status: 'pending',
+      join_eligibility: 'all_students',
+      join_department_id: null,
+    },
   ];
   const html = await ejs.renderFile(
     path.join(root, 'views', 'admin', 'organizations.ejs'),
-    { organizations, canManageOrganizations: true, csrfToken: 'test-token' }
+    {
+      organizations,
+      collegeDepartments: [{ id: 5, name: 'College of Computer Studies', inactive: true }],
+      canManageOrganizations: true,
+      csrfToken: 'test-token',
+    }
   );
-  const rows = Array.from(html.matchAll(/<tr>([\s\S]*?)<\/tr>/g), (match) => match[1]);
+  const rows = Array.from(html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g), (match) => match[1]);
 
   for (const organization of organizations) {
     const row = rows.find((content) => content.includes(
-      `href="/admin/organizations/${organization.id}"`
+      `data-organization-id="${organization.id}"`
     ));
-    assert.ok(row, `expected profile action for organization ${organization.id}`);
-    assert.match(row, />Open Profile<\/a>/);
+    assert.ok(row, `expected edit action for organization ${organization.id}`);
+    assert.match(row, />\s*Edit Organization\s*<\/button>/);
+    assert.match(row, new RegExp(
+      `data-organization-name="${organization.name}"`
+    ));
+    assert.match(row, new RegExp(
+      `data-organization-join-department-id="${organization.join_department_id || ''}"`
+    ));
+    assert.doesNotMatch(row, /Open Profile/);
     assert.match(row, new RegExp(
       `action="/admin/organizations/${organization.id}/delete"`
+    ));
+    assert.match(row, new RegExp(
+      `href="/admin/organizations/${organization.id}/members">Manage Members</a>`
     ));
 
     if (organization.organization_status === 'active') {
       assert.match(row, new RegExp(
-        `href="/organizations/${organization.id}/workspace">Open Workspace</a>`
+        `href="/organizations/${organization.id}/workspace" data-organization-workspace-action>Open Workspace</a>`
       ));
     } else {
       assert.doesNotMatch(row, /Open Workspace/);
     }
   }
+
+  assert.match(html, /<dialog class="organization-edit-dialog" data-organization-edit-dialog/);
+  const editDialog = html.match(/<dialog\b[\s\S]*?<\/dialog>/)?.[0] || '';
+  assert.match(editDialog, /<input type="hidden" name="_csrf" value="test-token"/);
+  assert.match(html, /name="name" maxlength="255" required/);
+  assert.match(html, /name="description" rows="5" maxlength="65535"/);
+  assert.match(html, /value="active">Active/);
+  assert.match(html, /value="pending">Pending/);
+  assert.match(html, /value="inactive">Inactive/);
+  assert.match(html, /value="all_students">All Students/);
+  assert.match(html, /value="department_only">Specific College Department Only/);
+  assert.match(html, /College of Computer Studies \(Inactive\)/);
+  assert.match(html, /data-organization-edit-dismiss>&times;<\/button>/);
+  assert.match(html, />Cancel<\/button>/);
+  assert.match(html, />Save Organization<\/button>/);
 });
 
 test('organization detail links to workspace only when the organization is active', async () => {

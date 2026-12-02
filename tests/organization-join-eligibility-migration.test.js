@@ -27,14 +27,35 @@ test('fresh schemas define matching join eligibility fields, index, and self-ref
     const schema = fs.readFileSync(path.join(root, relativePath), 'utf8');
     assert.match(schema, /`join_eligibility` ENUM\('all_students', 'department_only'\) NOT NULL DEFAULT 'all_students'/);
     assert.match(schema, /`join_department_id` INT NULL/);
+    assert.match(schema, /`is_college_department` TINYINT\(1\) NOT NULL DEFAULT 0/);
     assert.match(schema, /INDEX `idx_organizations_join_department_id` \(`join_department_id`\)/);
+    assert.match(schema, /INDEX `idx_organizations_college_department_status` \(`is_college_department`, `organization_status`\)/);
     assert.match(schema, /CONSTRAINT `fk_organizations_join_department`[\s\S]*?REFERENCES `organizations` \(`id`\) ON DELETE RESTRICT/);
     assert.match(schema, /VALUES \('052_organization_join_eligibility'\)/);
     assert.doesNotMatch(schema, /`organization_type`|`idx_orgs_type`/);
     assert.match(schema, /VALUES \('053_remove_organization_type'\)/);
     assert.doesNotMatch(schema, /`organization_code`/);
     assert.match(schema, /VALUES \('054_remove_organization_code'\)/);
+    assert.match(schema, /VALUES \('060_organization_department_classification'\)/);
   }
+});
+
+test('department classification migration backfills known departments without changing join settings or status', () => {
+  const migration = fs.readFileSync(
+    path.join(root, 'database', 'migrations', '060_organization_department_classification.sql'),
+    'utf8'
+  );
+
+  assert.match(migration, /ADD COLUMN `is_college_department` TINYINT\(1\) NOT NULL DEFAULT 0/);
+  assert.match(migration, /idx_organizations_college_department_status/);
+  assert.match(migration, /SET `is_college_department` = 1/);
+  assert.match(migration, /`join_eligibility` = 'department_only'[\s\S]*?`join_department_id` = `id`/);
+  assert.match(migration, /College of Computer Studies – Student Council/);
+  assert.match(migration, /SELECT DISTINCT `college_department_id`[\s\S]*?FROM `users`/);
+  assert.match(migration, /NOT EXISTS[\s\S]*?060_organization_department_classification/);
+  assert.match(migration, /VALUES \('060_organization_department_classification'\)/);
+  assert.doesNotMatch(migration, /SET\s+`(?:join_eligibility|join_department_id|organization_status)`\s*=/);
+  assert.doesNotMatch(migration, /DELETE\s+FROM|TRUNCATE|DROP\s+TABLE/i);
 });
 
 test('organization-code migration removes only the column and exact matching name suffixes', () => {
@@ -50,14 +71,21 @@ test('organization-code migration removes only the column and exact matching nam
   assert.doesNotMatch(migration, /DELETE\s+FROM|TRUNCATE|DROP\s+TABLE/i);
 });
 
-test('council seeds initialize department-only restrictions without resetting existing settings', () => {
+test('council seeds preserve department classification without resetting existing join settings', () => {
   const seed = fs.readFileSync(path.join(root, 'database', 'seed.js'), 'utf8');
-  const seedFunction = seed.slice(seed.indexOf('async function seedCouncilOrganizations()'));
+  const seedFunction = seed.slice(
+    seed.indexOf('async function seedCouncilOrganizations()'),
+    seed.indexOf('async function seedCollegeDepartments()')
+  );
+  const existingUpdate = seedFunction.match(
+    /if \(organizationRows\.length\) \{([\s\S]*?)\n    \} else \{/
+  )?.[1] || '';
 
-  assert.match(seedFunction, /org\.joinEligibility/);
+  assert.match(seedFunction, /org\.isCollegeDepartment/);
   assert.doesNotMatch(seedFunction, /organization_type|org\.type/);
-  assert.match(seedFunction, /join_eligibility, join_department_id/);
-  assert.match(seedFunction, /join_department_id = id/);
+  assert.match(seedFunction, /is_college_department/);
+  assert.match(existingUpdate, /is_college_department/);
+  assert.doesNotMatch(existingUpdate, /join_eligibility|join_department_id/);
   assert.doesNotMatch(seedFunction, /ON DUPLICATE KEY UPDATE[^;]*join_eligibility/i);
 });
 

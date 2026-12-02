@@ -16,17 +16,14 @@ function getCollegeDepartmentName({ name } = {}) {
 }
 
 function isCollegeDepartmentOrganization(organization = {}) {
-  return organization.join_eligibility === 'department_only'
-    && Number(organization.id) > 0
-    && Number(organization.join_department_id) === Number(organization.id);
+  return Number(organization.id) > 0 && Number(organization.is_college_department) === 1;
 }
 
 async function listCollegeDepartments(executor = pool) {
   const [rows] = await executor.execute(
     `SELECT id, name
      FROM organizations
-     WHERE join_eligibility = 'department_only'
-       AND join_department_id = id
+     WHERE is_college_department = 1
        AND organization_status = 'active'
      ORDER BY name`,
   );
@@ -71,8 +68,7 @@ async function backfillMissingCollegeDepartments(connection, chooseIndex = rando
          WHERE om.user_id = ?
            AND om.membership_status = 'active'
            AND o.organization_status = 'active'
-           AND o.join_eligibility = 'department_only'
-           AND o.join_department_id = o.id
+           AND o.is_college_department = 1
          ORDER BY o.id`,
         [user.id]
       );
@@ -99,8 +95,7 @@ async function backfillMissingCollegeDepartments(connection, chooseIndex = rando
            FROM organization_members om
            INNER JOIN organizations o ON o.id = om.organization_id
            WHERE om.user_id = ?
-             AND o.join_eligibility = 'department_only'
-             AND o.join_department_id = o.id
+             AND o.is_college_department = 1
            LIMIT 1`,
           [user.id]
         );

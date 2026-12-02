@@ -693,34 +693,40 @@ const COUNCIL_ORGANIZATIONS = [
   {
     name: "College of Arts and Sciences – College Student Council",
     description: "College of Arts and Sciences – College Student Council",
+    isCollegeDepartment: true,
     joinEligibility: "department_only",
   },
   {
     name: "College of Computer Studies – Student Council",
     description: "College of Computer Studies – Student Council",
+    isCollegeDepartment: true,
     joinEligibility: "department_only",
   },
   {
     name: "College of Engineering and Architecture – College Student Council",
     description:
       "College of Engineering and Architecture – College Student Council",
+    isCollegeDepartment: true,
     joinEligibility: "department_only",
   },
   {
     name: "College of Health Sciences – Student Council",
     description: "College of Health Sciences – Student Council",
+    isCollegeDepartment: true,
     joinEligibility: "department_only",
   },
   {
     name: "College of Technological and Developmental Education – College Student Council",
     description:
       "College of Technological and Developmental Education – College Student Council",
+    isCollegeDepartment: true,
     joinEligibility: "department_only",
   },
   {
     name: "College of Tourism, Hospitality and Business Management – College Student Council",
     description:
       "College of Tourism, Hospitality and Business Management – College Student Council",
+    isCollegeDepartment: true,
     joinEligibility: "department_only",
   },
 ];
@@ -764,27 +770,33 @@ async function seedCouncilOrganizations() {
     if (organizationRows.length) {
       organizationId = Number(organizationRows[0].id);
       await pool.execute(
-        "UPDATE organizations SET description = ? WHERE id = ?",
-        [org.description, organizationId],
+        `UPDATE organizations
+         SET description = ?,
+             is_college_department = CASE
+               WHEN ? = 1 THEN 1
+               ELSE is_college_department
+             END
+         WHERE id = ?`,
+        [org.description, org.isCollegeDepartment ? 1 : 0, organizationId],
       );
     } else {
       const [result] = await pool.execute(
         `INSERT INTO organizations
-         (name, description, organization_status, join_eligibility, join_department_id)
-         VALUES (?, ?, 'active', ?, NULL)`,
-        [org.name, org.description, org.joinEligibility],
+         (name, description, organization_status, join_eligibility, join_department_id, is_college_department)
+         VALUES (?, ?, 'active', ?, NULL, ?)`,
+        [org.name, org.description, org.joinEligibility, org.isCollegeDepartment ? 1 : 0],
       );
       organizationId = Number(result.insertId);
-    }
-
-    if (org.joinEligibility === "department_only") {
-      await pool.execute(
-        `UPDATE organizations
-         SET join_eligibility = 'department_only',
-             join_department_id = id
-         WHERE id = ?`,
-        [organizationId],
-      );
+      if (org.isCollegeDepartment && org.joinEligibility === "department_only") {
+        await pool.execute(
+          `UPDATE organizations
+           SET join_department_id = id
+           WHERE id = ? AND is_college_department = 1
+             AND join_eligibility = 'department_only'
+             AND join_department_id IS NULL`,
+          [organizationId],
+        );
+      }
     }
   }
   console.log(
@@ -795,9 +807,7 @@ async function seedCouncilOrganizations() {
 async function seedCollegeDepartments(connection) {
   const ownsConnection = !connection;
   const executor = connection || await pool.getConnection();
-  const departments = COUNCIL_ORGANIZATIONS.filter(
-    (organization) => organization.joinEligibility === "department_only",
-  );
+  const departments = COUNCIL_ORGANIZATIONS.filter((organization) => organization.isCollegeDepartment);
   let inserted = 0;
   let repaired = 0;
   let alreadyPresent = 0;
@@ -806,7 +816,7 @@ async function seedCollegeDepartments(connection) {
     await executor.beginTransaction();
     for (const department of departments) {
       const [existingRows] = await executor.execute(
-        `SELECT id, join_eligibility, join_department_id, organization_status
+        `SELECT id, is_college_department, join_eligibility, join_department_id, organization_status
          FROM organizations
          WHERE name = ?
          ORDER BY id
@@ -828,46 +838,32 @@ async function seedCollegeDepartments(connection) {
           );
         }
 
-        if (
-          existing.join_eligibility === "department_only" &&
-          Number(existing.join_department_id) === Number(existing.id)
-        ) {
+        if (Number(existing.is_college_department) === 1) {
           alreadyPresent += 1;
           continue;
         }
 
-        if (
-          existing.join_eligibility === "all_students" &&
-          existing.join_department_id === null
-        ) {
-          const [updateResult] = await executor.execute(
-            `UPDATE organizations
-             SET join_eligibility = 'department_only',
-                 join_department_id = id
-             WHERE id = ?
-               AND organization_status = 'active'
-               AND join_eligibility = 'all_students'
-               AND join_department_id IS NULL`,
-            [existing.id],
-          );
-          if (updateResult.affectedRows !== 1) {
-            throw new Error(
-              `[seed] Existing organization "${department.name}" changed during repair; no changes were committed.`,
-            );
-          }
-          repaired += 1;
-          continue;
-        }
-
-        throw new Error(
-          `[seed] Existing organization "${department.name}" has an unexpected eligibility or department link; no changes were committed.`,
+        const [updateResult] = await executor.execute(
+          `UPDATE organizations
+           SET is_college_department = 1
+           WHERE id = ?
+             AND organization_status = 'active'
+             AND is_college_department = 0`,
+          [existing.id],
         );
+        if (updateResult.affectedRows !== 1) {
+          throw new Error(
+            `[seed] Existing organization "${department.name}" changed during repair; no changes were committed.`,
+          );
+        }
+        repaired += 1;
+        continue;
       }
 
       const [result] = await executor.execute(
         `INSERT INTO organizations
-         (name, description, organization_status, join_eligibility, join_department_id)
-         VALUES (?, ?, 'active', 'department_only', NULL)`,
+         (name, description, organization_status, join_eligibility, join_department_id, is_college_department)
+         VALUES (?, ?, 'active', 'department_only', NULL, 1)`,
         [department.name, department.description],
       );
       const [updateResult] = await executor.execute(
@@ -875,6 +871,7 @@ async function seedCollegeDepartments(connection) {
          SET join_department_id = id
          WHERE id = ?
            AND organization_status = 'active'
+           AND is_college_department = 1
            AND join_eligibility = 'department_only'
            AND join_department_id IS NULL`,
         [result.insertId],

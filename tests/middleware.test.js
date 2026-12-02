@@ -1,9 +1,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const express = require('express');
+const session = require('express-session');
+const request = require('supertest');
 const requireAuth = require('../middleware/require-auth');
 const requireRole = require('../middleware/require-role');
 const requireOrganizationMembership = require('../middleware/require-organization-membership');
-const { csrfProtection, multipartCsrfProtection } = require('../middleware/csrf');
+const {
+  csrfProtection,
+  attachCsrfToken,
+  handleCsrfError,
+  multipartCsrfProtection,
+} = require('../middleware/csrf');
 const { processLogout } = require('../controllers/auth.controller');
 const attachCurrentUser = require('../middleware/attach-current-user');
 const userService = require('../services/user.service');
@@ -34,6 +42,15 @@ test('multipart upload CSRF exceptions are limited to active upload routes', () 
     removedMemberPhotoUploadError = error;
   });
   assert.equal(removedMemberPhotoUploadError.code, 'EBADCSRFTOKEN');
+
+  let organizationUpdateCsrfError;
+  csrfProtection({
+    ...uploadRequest,
+    path: '/admin/organizations/7/update',
+  }, {}, (error) => {
+    organizationUpdateCsrfError = error;
+  });
+  assert.equal(organizationUpdateCsrfError.code, 'EBADCSRFTOKEN');
 
   let unrelatedAdminUploadError;
   csrfProtection({
@@ -73,6 +90,49 @@ test('multipart upload CSRF exceptions are limited to active upload routes', () 
     multipartError = error;
   });
   assert.equal(multipartError.code, 'EBADCSRFTOKEN');
+});
+
+test('organization update accepts the current URL-encoded CSRF token and rejects missing or multipart tokens', async () => {
+  const app = express();
+  app.use(express.urlencoded({ extended: false }));
+  app.use(session({
+    secret: 'middleware-test-session-secret',
+    resave: false,
+    saveUninitialized: true,
+  }));
+  app.use((req, res, next) => {
+    req.currentUser = { id: 1 };
+    next();
+  });
+  app.use(csrfProtection);
+  app.use(attachCsrfToken);
+  app.get('/token', (req, res) => res.json({ token: res.locals.csrfToken }));
+  app.post('/admin/organizations/7/update', (req, res) => res.json({ name: req.body.name }));
+  app.use(handleCsrfError);
+
+  const client = request.agent(app);
+  const { body: { token } } = await client.get('/token').expect(200);
+  assert.ok(token);
+
+  await client
+    .post('/admin/organizations/7/update')
+    .type('form')
+    .send({ _csrf: token, name: 'Updated Organization' })
+    .expect(200, { name: 'Updated Organization' });
+
+  await client
+    .post('/admin/organizations/7/update')
+    .set('Accept', 'application/json')
+    .type('form')
+    .send({ name: 'Missing Token' })
+    .expect(403);
+
+  await client
+    .post('/admin/organizations/7/update')
+    .set('Accept', 'application/json')
+    .field('_csrf', token)
+    .field('name', 'Multipart Token')
+    .expect(403);
 });
 
 test('requireAuth middleware', async (t) => {

@@ -74,12 +74,14 @@ CREATE TABLE IF NOT EXISTS `organizations` (
   `logo_path` VARCHAR(500) NULL,
   `cover_path` VARCHAR(500) NULL,
   `membership_applications_open` TINYINT(1) NOT NULL DEFAULT 1,
+  `is_college_department` TINYINT(1) NOT NULL DEFAULT 0,
   `join_eligibility` ENUM('all_students', 'department_only') NOT NULL DEFAULT 'all_students',
   `join_department_id` INT NULL,
   `organization_status` ENUM('active', 'inactive', 'pending') NOT NULL DEFAULT 'active',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX `idx_orgs_status` (`organization_status`),
+  INDEX `idx_organizations_college_department_status` (`is_college_department`, `organization_status`),
   INDEX `idx_organizations_join_department_id` (`join_department_id`),
   CONSTRAINT `fk_organizations_join_department`
     FOREIGN KEY (`join_department_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT
@@ -628,3 +630,6 @@ VALUES ('053_remove_organization_type');
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('054_remove_organization_code');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('060_organization_department_classification');

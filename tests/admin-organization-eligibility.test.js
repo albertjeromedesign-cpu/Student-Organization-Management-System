@@ -9,6 +9,7 @@ const adminController = require('../controllers/admin.controller');
 
 const root = path.join(__dirname, '..');
 const departments = [
+  { id: 3, name: 'College of Arts and Sciences' },
   { id: 5, name: 'College of Computer Studies' },
 ];
 
@@ -22,12 +23,25 @@ function makeRequest(body, orgId = null) {
     params: orgId ? { orgId: String(orgId) } : {},
     session: {},
     currentUser: { id: 71 },
+    get(name) {
+      return name === 'X-Requested-With' && this.isAjax ? 'XMLHttpRequest' : undefined;
+    },
   };
 }
 
 function makeResponse() {
   return {
+    statusCode: 200,
     redirectUrl: null,
+    jsonBody: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.jsonBody = body;
+      return this;
+    },
     redirect(url) {
       this.redirectUrl = url;
       return this;
@@ -121,7 +135,7 @@ test('creating an organization does not generate or require an organization code
 test('creating a department-restricted organization requires and saves an active department', async (t) => {
   let inserted;
   mockDatabase(t, async (sql, params = []) => {
-    if (sql.includes('SELECT id, name') && sql.includes('join_department_id = id')) {
+    if (sql.includes('SELECT id, name') && sql.includes('is_college_department = 1')) {
       return [departments, []];
     }
     if (sql.includes('INSERT INTO organizations')) {
@@ -151,7 +165,7 @@ test('creating a department-restricted organization requires and saves an active
 test('a restricted organization cannot be created without an active department', async (t) => {
   let insertAttempted = false;
   mockDatabase(t, async (sql) => {
-    if (sql.includes('SELECT id, name') && sql.includes('join_department_id = id')) {
+    if (sql.includes('SELECT id, name') && sql.includes('is_college_department = 1')) {
       return [departments, []];
     }
     if (sql.includes('INSERT INTO organizations')) insertAttempted = true;
@@ -177,7 +191,7 @@ test('editing saves eligibility and changes only the organization row', async (t
   const statements = [];
   mockDatabase(t, async (sql, params = []) => {
     statements.push(sql);
-    if (sql.includes('SELECT id, name') && sql.includes('join_department_id = id')) {
+    if (sql.includes('SELECT id, name') && sql.includes('is_college_department = 1')) {
       return [departments, []];
     }
     if (sql.includes('SELECT id FROM organizations WHERE id')) return [[{ id: 12 }], []];
@@ -204,6 +218,133 @@ test('editing saves eligibility and changes only the organization row', async (t
     statements.filter((sql) => /\b(?:INSERT|UPDATE|DELETE)\b/i.test(sql) && sql.includes('organization_members')),
     []
   );
+});
+
+test('AJAX organization edits return the saved organization for the list modal', async (t) => {
+  const statements = [];
+  mockDatabase(t, async (sql, params = []) => {
+    statements.push({ sql, params });
+    if (sql.includes('SELECT id, name') && sql.includes('is_college_department = 1')) {
+      return [departments, []];
+    }
+    if (sql.includes('SELECT id FROM organizations WHERE id')) return [[{ id: 12 }], []];
+    if (sql.includes('UPDATE organizations')) return [{ affectedRows: 1 }, []];
+    if (sql.includes('INSERT INTO audit_logs')) return [{ insertId: 1 }, []];
+    throw new Error(`Unexpected query: ${sql}`);
+  });
+
+  const req = makeRequest({
+    name: 'Updated Organization',
+    description: 'Updated description',
+    status: 'active',
+    joinEligibility: 'department_only',
+    joinDepartmentId: '5',
+  }, 12);
+  req.isAjax = true;
+  const res = makeResponse();
+  await adminController.updateOrganization(req, res, nextOrThrow);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.jsonBody, {
+    success: true,
+    organization: {
+      id: 12,
+      name: 'Updated Organization',
+      description: 'Updated description',
+      status: 'active',
+      joinEligibility: 'department_only',
+      joinDepartmentId: 5,
+    },
+  });
+  assert.ok(statements.some(({ sql }) => sql.includes('UPDATE organizations')));
+  assert.ok(statements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')));
+});
+
+test('editing can switch between active departments repeatedly using their submitted IDs', async (t) => {
+  const updates = [];
+  const organizationState = { is_college_department: 1 };
+  mockDatabase(t, async (sql, params = []) => {
+    if (sql.includes('SELECT id, name') && sql.includes('is_college_department = 1')) {
+      return [departments, []];
+    }
+    if (sql.includes('SELECT id FROM organizations WHERE id')) return [[{ id: 12 }], []];
+    if (sql.includes('UPDATE organizations')) {
+      assert.doesNotMatch(sql, /is_college_department/);
+      updates.push({ sql, params });
+      organizationState.join_eligibility = params[3];
+      organizationState.join_department_id = params[4];
+      return [{ affectedRows: 1 }, []];
+    }
+    if (sql.includes('INSERT INTO audit_logs')) return [{ insertId: 1 }, []];
+    throw new Error(`Unexpected query: ${sql}`);
+  });
+
+  for (const departmentId of ['3', '5', '3']) {
+    const req = makeRequest({
+      name: 'Updated Organization',
+      description: '',
+      status: 'active',
+      joinEligibility: 'department_only',
+      joinDepartmentId: departmentId,
+    }, 12);
+    req.isAjax = true;
+    const res = makeResponse();
+    await adminController.updateOrganization(req, res, nextOrThrow);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.jsonBody.organization.joinDepartmentId, Number(departmentId));
+  }
+
+  assert.deepEqual(updates.map(({ params }) => params[4]), [3, 5, 3]);
+  assert.equal(organizationState.is_college_department, 1);
+});
+
+test('AJAX organization edit returns the existing validation message without updating', async (t) => {
+  let updateAttempted = false;
+  mockDatabase(t, async (sql) => {
+    if (sql.includes('UPDATE organizations')) updateAttempted = true;
+    throw new Error(`Unexpected query: ${sql}`);
+  });
+
+  const req = makeRequest({
+    name: '',
+    description: '',
+    status: 'active',
+    joinEligibility: 'all_students',
+  }, 12);
+  req.isAjax = true;
+  const res = makeResponse();
+  await adminController.updateOrganization(req, res, nextOrThrow);
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.jsonBody.success, false);
+  assert.match(res.jsonBody.message, /valid organization name/);
+  assert.equal(updateAttempted, false);
+});
+
+test('AJAX organization edit rejects a department ID that is not active', async (t) => {
+  let updateAttempted = false;
+  mockDatabase(t, async (sql) => {
+    if (sql.includes('SELECT id, name') && sql.includes('is_college_department = 1')) {
+      return [departments, []];
+    }
+    if (sql.includes('UPDATE organizations')) updateAttempted = true;
+    throw new Error(`Unexpected query: ${sql}`);
+  });
+
+  const req = makeRequest({
+    name: 'Updated Organization',
+    description: '',
+    status: 'active',
+    joinEligibility: 'department_only',
+    joinDepartmentId: '6',
+  }, 12);
+  req.isAjax = true;
+  const res = makeResponse();
+  await adminController.updateOrganization(req, res, nextOrThrow);
+
+  assert.equal(res.statusCode, 400);
+  assert.match(res.jsonBody.message, /Select an active College Department/);
+  assert.equal(updateAttempted, false);
 });
 
 test('editing to All Students clears the department selection', async (t) => {

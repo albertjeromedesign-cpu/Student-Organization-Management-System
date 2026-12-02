@@ -25,20 +25,29 @@
         <tbody>
           <% if (Array.isArray(organizations) && organizations.length) { %>
             <% organizations.forEach(function(org) { %>
-              <tr>
-                <td><%= org.name %></td>
+              <tr data-organization-row="<%= org.id %>">
+                <td data-organization-name-cell><%= org.name %></td>
                 <td>
-                  <span class="status-badge status-badge--<%= org.organization_status %>"><%= org.organization_status %></span>
+                  <span class="status-badge status-badge--<%= org.organization_status %>" data-organization-status><%= org.organization_status %></span>
                 </td>
                 <td>
                   <div class="inline-actions">
                     <% if (canManageOrganizations) { %>
-                      <a class="button button--secondary button--small" href="/admin/organizations/<%= org.id %>">Open Profile</a>
+                      <button class="button button--secondary button--small" type="button"
+                        data-edit-organization
+                        data-organization-id="<%= org.id %>"
+                        data-organization-name="<%= org.name %>"
+                        data-organization-description="<%= org.description || '' %>"
+                        data-organization-status="<%= org.organization_status %>"
+                        data-organization-join-eligibility="<%= org.join_eligibility || 'all_students' %>"
+                        data-organization-join-department-id="<%= org.join_department_id || '' %>">
+                        Edit Organization
+                      </button>
                       <a class="button button--secondary button--small" href="/admin/organizations/<%= org.id %>/members">Manage Members</a>
                       <% if (org.organization_status === 'active') { %>
-                        <a class="button button--secondary button--small" href="/organizations/<%= org.id %>/workspace">Open Workspace</a>
+                        <a class="button button--secondary button--small" href="/organizations/<%= org.id %>/workspace" data-organization-workspace-action>Open Workspace</a>
                       <% } %>
-                      <form method="POST" action="/admin/organizations/<%= org.id %>/delete" class="inline-form" data-confirm-context="Delete organization" data-confirm-title="Delete this organization?" data-confirm-message="Delete “<%= org.name %>” and its organization record and memberships? This cannot be undone." data-confirm-label="Delete organization" data-confirm-variant="danger">
+                      <form method="POST" action="/admin/organizations/<%= org.id %>/delete" class="inline-form" data-confirm-context="Delete organization" data-confirm-title="Delete this organization?" data-confirm-message="Delete “<%= org.name %>” and its organization record and memberships? This cannot be undone." data-confirm-label="Delete organization" data-confirm-variant="danger" data-organization-delete-form>
                         <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
                         <button type="submit" class="button button--danger button--small">Delete</button>
                       </form>
@@ -56,4 +65,65 @@
       </table>
     </div>
   </section>
+
+  <% if (canManageOrganizations) { %>
+    <dialog class="organization-edit-dialog" data-organization-edit-dialog aria-labelledby="organization-edit-title">
+      <form class="organization-edit-dialog__form" method="POST" data-organization-edit-form data-organization-eligibility-form>
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+        <header class="organization-edit-dialog__header">
+          <div>
+            <p class="eyebrow">System Administrator</p>
+            <h2 id="organization-edit-title">Edit Organization</h2>
+          </div>
+          <button class="organization-edit-dialog__close" type="button" aria-label="Close dialog" data-organization-edit-dismiss>&times;</button>
+        </header>
+
+        <p class="form-error organization-edit-dialog__error" role="alert" aria-live="assertive" data-organization-edit-error hidden></p>
+
+        <label class="field">
+          <span>Organization Name</span>
+          <input type="text" name="name" maxlength="255" required />
+        </label>
+
+        <label class="field">
+          <span>Description</span>
+          <textarea name="description" rows="5" maxlength="65535"></textarea>
+        </label>
+
+        <label class="field">
+          <span>Status</span>
+          <select name="status" required>
+            <% ['active', 'pending', 'inactive'].forEach(function(status) { %>
+              <option value="<%= status %>"><%= status.charAt(0).toUpperCase() + status.slice(1) %></option>
+            <% }); %>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Who can join this organization?</span>
+          <select name="joinEligibility" data-join-eligibility required>
+            <option value="all_students">All Students</option>
+            <option value="department_only">Specific College Department Only</option>
+          </select>
+        </label>
+
+        <div data-join-department-field hidden>
+          <label class="field">
+            <span>College Department</span>
+            <select name="joinDepartmentId" data-join-department required disabled>
+              <option value="">Select a College Department</option>
+              <% (Array.isArray(locals.collegeDepartments) ? locals.collegeDepartments : []).forEach(function(department) { %>
+                <option value="<%= department.id %>"><%= department.name %><%= department.inactive ? ' (Inactive)' : '' %></option>
+              <% }); %>
+            </select>
+          </label>
+        </div>
+
+        <div class="organization-edit-dialog__actions">
+          <button class="button button--secondary" type="button" data-organization-edit-dismiss>Cancel</button>
+          <button class="button button--primary" type="submit" data-organization-edit-submit>Save Organization</button>
+        </div>
+      </form>
+    </dialog>
+  <% } %>
 </div>

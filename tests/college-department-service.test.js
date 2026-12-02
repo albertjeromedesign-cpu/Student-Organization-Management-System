@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
   InvalidCollegeDepartmentError,
+  isCollegeDepartmentOrganization,
   listCollegeDepartments,
   validateCollegeDepartmentId,
   backfillMissingCollegeDepartments,
@@ -10,9 +11,9 @@ const {
 test('department selection loads active self-linked department councils and rejects invalid IDs', async () => {
   const executor = {
     execute: async (sql) => {
-      assert.match(sql, /join_eligibility = 'department_only'/);
-      assert.match(sql, /join_department_id = id/);
+      assert.match(sql, /is_college_department = 1/);
       assert.match(sql, /organization_status = 'active'/);
+      assert.doesNotMatch(sql, /join_eligibility|join_department_id/);
       return [[
         { id: 3, name: 'College of Arts and Sciences – College Student Council' },
         { id: 5, name: 'College of Computer Studies – Student Council' },
@@ -23,14 +24,11 @@ test('department selection loads active self-linked department councils and reje
       ], []];
     },
   };
+  assert.equal(await validateCollegeDepartmentId('3', executor), 3);
   assert.equal(await validateCollegeDepartmentId('5', executor), 5);
   await assert.rejects(validateCollegeDepartmentId('99', executor), InvalidCollegeDepartmentError);
   await assert.rejects(validateCollegeDepartmentId('invalid', executor), InvalidCollegeDepartmentError);
-
-  await assert.rejects(
-    validateCollegeDepartmentId('6', { execute: async () => [[], []] }),
-    InvalidCollegeDepartmentError
-  );
+  await assert.rejects(validateCollegeDepartmentId('6', executor), InvalidCollegeDepartmentError);
 
   const departments = await listCollegeDepartments(executor);
   assert.deepEqual(departments.map(({ name }) => name), [
@@ -43,12 +41,33 @@ test('department selection loads active self-linked department councils and reje
   ]);
 });
 
+test('department classification is independent of organization join eligibility and selected department', () => {
+  assert.equal(isCollegeDepartmentOrganization({
+    id: 5,
+    is_college_department: 1,
+    join_eligibility: 'department_only',
+    join_department_id: 3,
+  }), true);
+  assert.equal(isCollegeDepartmentOrganization({
+    id: 5,
+    is_college_department: 1,
+    join_eligibility: 'all_students',
+    join_department_id: null,
+  }), true);
+  assert.equal(isCollegeDepartmentOrganization({
+    id: 5,
+    is_college_department: 0,
+    join_eligibility: 'department_only',
+    join_department_id: 5,
+  }), false);
+});
+
 test('legacy backfill maps council affiliation, randomizes eligible accounts, and preserves ambiguous/protected accounts for review', async () => {
   const updates = [];
   const connection = {
     beginTransaction: async () => {},
     execute: async (sql, params = []) => {
-      if (sql.includes('SELECT id, name') && sql.includes("join_department_id = id")) {
+      if (sql.includes('SELECT id, name') && sql.includes('is_college_department = 1')) {
         return [[
           { id: 5, name: 'College of Arts and Sciences – College Student Council' },
           { id: 6, name: 'College of Computer Studies – Student Council' },
@@ -58,6 +77,8 @@ test('legacy backfill maps council affiliation, randomizes eligible accounts, an
         return [[{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }, { id: 6 }], []];
       }
       if (sql.includes('SELECT DISTINCT o.id')) {
+        assert.match(sql, /o\.is_college_department = 1/);
+        assert.doesNotMatch(sql, /join_eligibility|join_department_id/);
         if (params[0] === 1) return [[{ id: 5 }], []];
         if (params[0] === 2) return [[{ id: 5 }, { id: 6 }], []];
         return [[], []];
@@ -68,7 +89,8 @@ test('legacy backfill maps council affiliation, randomizes eligible accounts, an
         if (params[0] === 5) return [[{ name: 'organization_member' }, { name: 'student' }], []];
         if (params[0] === 6) return [[{ name: 'organization_member' }, { name: 'student' }], []];
       }
-      if (sql.includes('o.join_department_id = o.id') && sql.includes('SELECT 1')) {
+      if (sql.includes('SELECT 1') && sql.includes('o.is_college_department = 1')) {
+        assert.doesNotMatch(sql, /join_eligibility|join_department_id/);
         return params[0] === 5 ? [[{ 1: 1 }], []] : [[], []];
       }
       if (sql.startsWith('UPDATE users SET college_department_id')) {

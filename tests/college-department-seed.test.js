@@ -38,6 +38,7 @@ function createSeedConnection(existingOrganizations = []) {
           organization_status: "active",
           join_eligibility: "department_only",
           join_department_id: null,
+          is_college_department: 1,
         });
         return [{ insertId: id }];
       }
@@ -46,14 +47,12 @@ function createSeedConnection(existingOrganizations = []) {
         const organization = organizations.find(
           ({ id }) => Number(id) === Number(params[0]),
         );
-        if (sql.includes("SET join_eligibility = 'department_only'")) {
+        if (sql.includes("SET is_college_department = 1")) {
           if (
             organization?.organization_status === "active" &&
-            organization.join_eligibility === "all_students" &&
-            organization.join_department_id === null
+            Number(organization.is_college_department) !== 1
           ) {
-            organization.join_eligibility = "department_only";
-            organization.join_department_id = organization.id;
+            organization.is_college_department = 1;
             return [{ affectedRows: 1 }];
           }
           return [{ affectedRows: 0 }];
@@ -62,6 +61,7 @@ function createSeedConnection(existingOrganizations = []) {
         if (sql.includes("SET join_department_id = id")) {
           if (
             organization?.organization_status === "active" &&
+            Number(organization.is_college_department) === 1 &&
             organization.join_eligibility === "department_only" &&
             organization.join_department_id === null
           ) {
@@ -145,6 +145,7 @@ test("targeted seed repairs five exact legacy records and inserts only missing C
       id: existingIds[index],
       description: `Preserved description for ${existingIds[index]}`,
       organization_status: "active",
+      is_college_department: 0,
       join_eligibility: "all_students",
       join_department_id: null,
       membership_applications_open: 1,
@@ -167,8 +168,9 @@ test("targeted seed repairs five exact legacy records and inserts only missing C
     assert.equal(repaired.description, original.description);
     assert.equal(repaired.organization_status, original.organization_status);
     assert.equal(repaired.membership_applications_open, original.membership_applications_open);
-    assert.equal(repaired.join_eligibility, "department_only");
-    assert.equal(Number(repaired.join_department_id), Number(original.id));
+    assert.equal(repaired.is_college_department, 1);
+    assert.equal(repaired.join_eligibility, original.join_eligibility);
+    assert.equal(repaired.join_department_id, original.join_department_id);
   }
 
   const inserted = fake.organizations.find(({ name }) => name === chs.name);
@@ -176,6 +178,7 @@ test("targeted seed repairs five exact legacy records and inserts only missing C
   assert.equal(inserted.id, 100);
   assert.equal(inserted.description, chs.description);
   assert.equal(inserted.organization_status, "active");
+  assert.equal(inserted.is_college_department, 1);
   assert.equal(inserted.join_eligibility, "department_only");
   assert.equal(Number(inserted.join_department_id), Number(inserted.id));
 
@@ -227,24 +230,27 @@ test("targeted seed rejects inactive matching organizations", async () => {
   assert.equal(fake.rollbackCount, 1);
 });
 
-test("targeted seed rejects unexpected eligibility values and department links", async () => {
+test("targeted seed classifies known departments without changing their join restrictions", async () => {
   const canonical = await getCanonicalOrganizations();
-  const invalidStates = [
-    { ...canonical[0], join_eligibility: "unexpected" },
-    { ...canonical[0], join_eligibility: "department_only", join_department_id: null },
-    { ...canonical[0], join_eligibility: "department_only", join_department_id: 999 },
-    { ...canonical[0], join_eligibility: "all_students", join_department_id: 999 },
+  const departmentStates = [
+    { join_eligibility: "all_students", join_department_id: null },
+    { join_eligibility: "department_only", join_department_id: null },
+    { join_eligibility: "department_only", join_department_id: 5 },
+    { join_eligibility: "all_students", join_department_id: 5 },
   ];
 
-  for (const invalidState of invalidStates) {
-    const fake = createSeedConnection([invalidState]);
-    await assert.rejects(
-      seedCollegeDepartments(fake.connection),
-      /unexpected eligibility or department link/,
-    );
-    assert.deepEqual(fake.organizations, [invalidState]);
-    assert.equal(fake.commitCount, 0);
-    assert.equal(fake.rollbackCount, 1);
+  for (const departmentState of departmentStates) {
+    const existing = { ...canonical[0], id: 50, is_college_department: 0, ...departmentState };
+    const fake = createSeedConnection([existing]);
+    assert.deepEqual(await seedCollegeDepartments(fake.connection), {
+      inserted: 5,
+      repaired: 1,
+      alreadyPresent: 0,
+    });
+    const repaired = fake.organizations.find(({ id }) => id === existing.id);
+    assert.equal(repaired.is_college_department, 1);
+    assert.equal(repaired.join_eligibility, departmentState.join_eligibility);
+    assert.equal(repaired.join_department_id, departmentState.join_department_id);
   }
 });
 
@@ -253,13 +259,15 @@ test("targeted seed rolls back earlier repairs when a later record is inconsiste
   const firstLegacyRecord = {
     ...canonical[0],
     id: 2,
+    is_college_department: 0,
     join_eligibility: "all_students",
     join_department_id: null,
   };
   const laterInconsistentRecord = {
     ...canonical[1],
     id: 3,
-    join_eligibility: "unexpected",
+    organization_status: "inactive",
+    is_college_department: 0,
     join_department_id: null,
   };
   const fake = createSeedConnection([firstLegacyRecord, laterInconsistentRecord]);
@@ -267,12 +275,12 @@ test("targeted seed rolls back earlier repairs when a later record is inconsiste
 
   await assert.rejects(
     seedCollegeDepartments(fake.connection),
-    /unexpected eligibility or department link/,
+    /is inactive/,
   );
   assert.ok(
     fake.statements.some(
       ({ sql }) => sql.startsWith("UPDATE organizations") &&
-        sql.includes("SET join_eligibility = 'department_only'"),
+        sql.includes("SET is_college_department = 1"),
     ),
   );
   assert.deepEqual(fake.organizations, before);

@@ -43,7 +43,7 @@ test('user detail renders account status and supported direct permission grants'
     if (sql.includes('FROM user_permissions')) return [[], []];
     if (sql.includes('SELECT name FROM organizations WHERE id = ?')) return [[{ name: 'College of Computer Studies' }], []];
     if (sql.includes('SELECT id, name FROM organizations WHERE id = ?')) return [[{ id: 6, name: 'CAS Council' }], []];
-    if (sql.includes('SELECT id, name') && sql.includes('join_department_id = id')) return [[{ id: 6, name: 'College of Computer Studies – Student Council' }], []];
+    if (sql.includes('SELECT id, name') && sql.includes('is_college_department = 1')) return [[{ id: 6, name: 'College of Computer Studies – Student Council' }], []];
     if (sql.includes('SELECT DISTINCT o.id')) return [[], []];
     if (sql === 'SELECT id, name FROM organizations ORDER BY name') return [[], []];
     if (sql.startsWith('SELECT id, name, description FROM roles WHERE name IN')) {
@@ -150,7 +150,7 @@ test('admin can update a user department only to an active College Council', asy
     beginTransaction: async () => {},
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
-      if (sql.includes('SELECT id, join_eligibility, join_department_id FROM organizations')) return [[{ id: 6, join_eligibility: 'department_only', join_department_id: 6 }], []];
+      if (sql.includes('SELECT id, is_college_department FROM organizations')) return [[{ id: 6, is_college_department: 1 }], []];
       if (sql.includes('SELECT id, college_department_id FROM users')) {
         return [[{ id: 42, college_department_id: null }], []];
       }
@@ -193,7 +193,7 @@ test('admin department update rejects inactive or non-council organizations with
   const connection = {
     beginTransaction: async () => {},
     execute: async (sql) => {
-      if (sql.includes('SELECT id, join_eligibility, join_department_id FROM organizations')) return [[], []];
+      if (sql.includes('SELECT id, is_college_department FROM organizations')) return [[], []];
       if (sql.startsWith('UPDATE users SET college_department_id')) userUpdated = true;
       return [{ affectedRows: 1 }, []];
     },

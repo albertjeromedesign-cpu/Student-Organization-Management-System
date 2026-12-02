@@ -330,7 +330,7 @@ test("Google registration profile completion writes a department only for eligib
     statements.push({ sql, params });
     if (
       sql.includes("FROM organizations") &&
-      sql.includes('join_department_id = id')
+      sql.includes('is_college_department = 1')
     ) {
       return [[{ id: 4, name: "College Council" }], []];
     }

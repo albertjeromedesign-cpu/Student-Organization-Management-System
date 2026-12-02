@@ -1629,6 +1629,116 @@ main > [class^="page-admin-"] {
   text-align: center;
 }
 
+.organization-edit-dialog {
+  position: fixed;
+  z-index: 1000;
+  inset: 50% auto auto 50%;
+  width: min(42rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: min(90vh, 48rem);
+  max-height: min(90dvh, 48rem);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-dialog);
+}
+
+.organization-edit-dialog::backdrop {
+  background: var(--color-overlay);
+  backdrop-filter: blur(2px);
+}
+
+.organization-edit-dialog__form {
+  display: grid;
+  gap: 16px;
+  padding: clamp(18px, 4vw, 30px);
+}
+
+.organization-edit-dialog__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.organization-edit-dialog__header h2 {
+  margin: 4px 0 0;
+}
+
+.organization-edit-dialog__close {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 1.5rem;
+  cursor: pointer;
+}
+
+.organization-edit-dialog .field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.organization-edit-dialog .field > span {
+  color: var(--color-text);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.organization-edit-dialog .field input,
+.organization-edit-dialog .field select,
+.organization-edit-dialog .field textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 9px 11px;
+}
+
+.organization-edit-dialog .field textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+
+.organization-edit-dialog__error {
+  margin: 0;
+}
+
+.organization-edit-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.organization-edit-dialog [aria-busy="true"] {
+  cursor: wait;
+}
+
+@media (max-width: 520px) {
+  .organization-edit-dialog__actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .organization-edit-dialog__actions .button {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
 .page-admin-organization-detail .member-list {
   display: grid;
   gap: 10px;

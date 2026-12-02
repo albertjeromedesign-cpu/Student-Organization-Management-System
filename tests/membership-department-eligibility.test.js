@@ -46,6 +46,7 @@ function createApplicationConnection({
       if (sql.includes("FROM organizations") && sql.includes("organization_status = 'active'") && sql.includes('ORDER BY name')) {
         return [departmentRows, []];
       }
+      if (sql.startsWith('SELECT id, membership_status FROM organization_members')) return [[], []];
       if (sql.includes('SELECT id, membership_status, membership_role FROM organization_members')) return [[], []];
       if (sql.includes('SELECT id FROM membership_applications')) return [[], []];
       if (sql.includes('SELECT DISTINCT u.id')) return [[], []];

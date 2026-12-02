@@ -144,8 +144,7 @@ async function cleanupDemoData() {
     // 5. Update the six College Student Councils to their official names.
     const [departmentOrganizations] = await connection.execute(
       `SELECT id, name FROM organizations
-       WHERE join_eligibility = 'department_only'
-         AND join_department_id = id
+       WHERE is_college_department = 1
        FOR UPDATE`
     );
     const collegeOrganizationIds = new Map();
@@ -158,7 +157,7 @@ async function cleanupDemoData() {
       }
       const [result] = await connection.execute(
         `UPDATE organizations 
-         SET name = ?, description = ?, organization_status = 'active'
+         SET name = ?, description = ?
          WHERE id = ?`,
         [college.name, college.description, currentOrganization.id]
       );
