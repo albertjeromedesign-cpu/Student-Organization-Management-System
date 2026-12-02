@@ -131,7 +131,7 @@ test('password visibility changes the same icon independently without changing v
     },
   };
 
-  vm.runInNewContext(script, { document });
+  vm.runInNewContext(script, { document, window: {} });
 
   const loginInput = inputs.get('login-password');
   const registrationInput = inputs.get('password');

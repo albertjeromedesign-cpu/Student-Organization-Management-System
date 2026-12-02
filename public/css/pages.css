@@ -147,6 +147,7 @@ body:has(.page-auth--split) > main.container--app {
   width: min(100%, 400px);
   min-width: 0;
   margin-block: 0;
+  padding-block-start: clamp(28px, 1.5vh, 16px);
 }
 
 .auth-split__center {
@@ -213,7 +214,12 @@ body:has(.page-auth--split) > main.container--app {
     linear-gradient(
       145deg,
       color-mix(in srgb, var(--color-brand) 8%, var(--color-surface)) 0%,
-      color-mix(in srgb, var(--color-secondary) 6%, var(--color-surface-secondary)) 55%,
+      color-mix(
+          in srgb,
+          var(--color-secondary) 6%,
+          var(--color-surface-secondary)
+        )
+        55%,
       var(--color-surface) 100%
     );
   box-shadow: var(--shadow-card);
@@ -283,8 +289,41 @@ body:has(.page-auth--split) > main.container--app {
   background-color: var(--color-surface-secondary);
 }
 
-html[data-theme="dark"] .page-auth--split:not(.page-auth--register) .auth-split__left .form-input {
-  background-color: color-mix(in srgb, var(--color-surface) 55%, var(--color-page));
+.page-auth--split:not(.page-auth--register) .auth-login__forgot-password {
+  justify-self: end;
+  min-height: 24px;
+  margin-top: 2px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-brand);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.page-auth--split:not(.page-auth--register) .auth-login__forgot-password:hover {
+  color: var(--color-brand-hover);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.page-auth--split:not(.page-auth--register) .auth-login__forgot-password:focus-visible {
+  border-radius: var(--radius-control);
+  outline: 2px solid var(--color-brand-focus);
+  outline-offset: 3px;
+}
+
+html[data-theme="dark"]
+  .page-auth--split:not(.page-auth--register)
+  .auth-split__left
+  .form-input {
+  background-color: color-mix(
+    in srgb,
+    var(--color-surface) 55%,
+    var(--color-page)
+  );
 }
 
 .auth-split__left .form-input::placeholder {
@@ -310,7 +349,10 @@ html[data-theme="dark"] .page-auth--split:not(.page-auth--register) .auth-split_
 /* Login only — 44px (h-11) controls in both the credential form and the
    Google action, matching the inputs for a single crisp column. */
 .page-auth--split:not(.page-auth--register) .auth-split__form > .button,
-.page-auth--split:not(.page-auth--register) .auth-split__form .form-actions .button,
+.page-auth--split:not(.page-auth--register)
+  .auth-split__form
+  .form-actions
+  .button,
 .page-auth--split:not(.page-auth--register) .auth-split__google {
   min-height: 44px;
 }
@@ -549,7 +591,7 @@ body:has(.page-auth--register) > main.container--app {
   width: min(100%, 400px);
   align-content: start;
   gap: 16px;
-  margin-block: clamp(12px, 2vh, 20px);
+  margin-block: clamp(30px, 2vh, 20px);
 }
 
 .auth-register__header {
@@ -640,12 +682,38 @@ body:has(.page-auth--register) > main.container--app {
   font-size: var(--text-caption);
 }
 
+.auth-turnstile {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.page-auth--split:not(.page-auth--register) .auth-turnstile {
+  width: 100%;
+  justify-items: stretch;
+}
+
+.page-auth--register .auth-turnstile {
+  width: 100%;
+  justify-items: stretch;
+}
+
+.auth-turnstile .form-hint,
+.auth-turnstile__unavailable {
+  margin: 0;
+  text-align: center;
+}
+
 .auth-password-field {
   position: relative;
   min-width: 0;
 }
 
-.page-auth--split:not(.page-auth--register) .auth-split__left .auth-password-field .form-input,
+.page-auth--split:not(.page-auth--register)
+  .auth-split__left
+  .auth-password-field
+  .form-input,
 .auth-register__form .auth-password-field .form-input {
   padding-right: 52px;
 }
@@ -781,6 +849,11 @@ body:has(.page-auth--register) > main.container--app {
     padding: 24px clamp(20px, 6vw, 32px);
   }
 
+  /* Keep the flexible Turnstile's 300px minimum within narrow mobile screens. */
+  .page-auth--split:not(.page-auth--register) .auth-split__left {
+    padding-inline: clamp(0px, calc((100% - 300px) / 2), 24px);
+  }
+
   .auth-split__right {
     display: none;
   }
@@ -799,6 +872,7 @@ body:has(.page-auth--register) > main.container--app {
     gap: 0;
     overflow: visible;
     padding: 22px clamp(18px, 5vw, 28px);
+    padding-inline: clamp(0px, calc((100% - 300px) / 2), 18px);
   }
 
   .page-auth--register .auth-register__center {
@@ -853,7 +927,6 @@ body:has(.page-auth--register) > main.container--app {
   .page-auth--register .auth-split__left {
     padding: 20px 24px;
   }
-
 }
 
 /* Short viewport — allow scrolling */
@@ -1458,7 +1531,9 @@ main > [class^="page-admin-"] {
   align-items: flex-start;
 }
 
-.page-admin-organization-detail .organization-overview-card__header .status-badge {
+.page-admin-organization-detail
+  .organization-overview-card__header
+  .status-badge {
   align-self: flex-start;
   flex: 0 0 auto;
 }
@@ -1503,7 +1578,9 @@ main > [class^="page-admin-"] {
 }
 
 @media (max-width: 560px) {
-  .page-admin-organization-detail .organization-overview-card .organization-overview-card__header {
+  .page-admin-organization-detail
+    .organization-overview-card
+    .organization-overview-card__header {
     flex-direction: row;
   }
 
@@ -1517,12 +1594,11 @@ main > [class^="page-admin-"] {
     border-left: 0;
   }
 
-  .page-admin-organization-detail .organization-overview-card__item:first-child {
+  .page-admin-organization-detail
+    .organization-overview-card__item:first-child {
     padding-top: 0;
     border-top: 0;
   }
-
-
 
   .page-admin-organization-detail .organization-overview-card__description {
     margin-top: 8px;
@@ -1914,7 +1990,10 @@ main > [class^="page-admin-"] {
 }
 
 @media (max-width: 760px) {
-  .page-admin-organization-detail form[action$="/update"] > .form-actions > .button {
+  .page-admin-organization-detail
+    form[action$="/update"]
+    > .form-actions
+    > .button {
     flex: 0 0 auto;
   }
 }
@@ -1957,13 +2036,19 @@ main > [class^="page-admin-"] {
   min-width: 0;
 }
 
-.page-admin-user-detail > .admin-user-detail-grid > .bento-card:first-child > .stack--tight {
+.page-admin-user-detail
+  > .admin-user-detail-grid
+  > .bento-card:first-child
+  > .stack--tight {
   gap: 8px;
   padding-bottom: var(--gap);
   border-bottom: 1px solid var(--color-border);
 }
 
-.page-admin-user-detail > .admin-user-detail-grid > .bento-card:first-child > .stack--tight:last-child {
+.page-admin-user-detail
+  > .admin-user-detail-grid
+  > .bento-card:first-child
+  > .stack--tight:last-child {
   padding-bottom: 0;
   border-bottom: 0;
 }
@@ -2012,11 +2097,16 @@ main > [class^="page-admin-"] {
   font-weight: 650;
 }
 
-.page-admin-user-detail form[data-permission-assignment-form] .admin-permission-list {
+.page-admin-user-detail
+  form[data-permission-assignment-form]
+  .admin-permission-list {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.page-admin-user-detail form[data-permission-assignment-form] .admin-permission-list > legend {
+.page-admin-user-detail
+  form[data-permission-assignment-form]
+  .admin-permission-list
+  > legend {
   grid-column: 1 / -1;
 }
 
@@ -2382,11 +2472,16 @@ main > [class^="page-admin-"] {
     justify-self: start;
   }
 
-  .page-admin-user-detail form[data-permission-assignment-form] .admin-permission-list {
+  .page-admin-user-detail
+    form[data-permission-assignment-form]
+    .admin-permission-list {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .page-admin-user-detail form[data-permission-assignment-form] .admin-permission-list > legend {
+  .page-admin-user-detail
+    form[data-permission-assignment-form]
+    .admin-permission-list
+    > legend {
     grid-column: auto;
   }
 }

@@ -9,6 +9,7 @@ const userService = require("../services/user.service");
 const auditService = require("../services/audit.service");
 const googleOAuth = require("../services/google-oauth.service");
 const passwordUtils = require("../utils/password");
+const turnstileService = require("../services/turnstile.service");
 const { resolveGoogleOAuthConfig } = require("../config/env");
 
 test("Google OAuth config accepts legacy .env names but requires an allowed domain", () => {
@@ -370,6 +371,7 @@ test("Google registration profile completion writes a department only for eligib
 });
 
 test("Google registration creates an active student account using verified email without a password", async (t) => {
+  t.mock.method(turnstileService, "verifyTurnstileToken", async () => true);
   let created;
   t.mock.method(userService, "findUserByGoogleSubject", async () => null);
   t.mock.method(userService, "findUserByExactEmail", async () => null);
@@ -395,6 +397,7 @@ test("Google registration creates an active student account using verified email
       email: "forged@example.com",
       studentId: "",
       collegeDepartmentId: "4",
+      "cf-turnstile-response": "test-token",
     },
     session: {
       googleRegistration: {

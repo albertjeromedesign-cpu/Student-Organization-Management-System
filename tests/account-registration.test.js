@@ -3,6 +3,7 @@ const test = require('node:test');
 const { pool } = require('../config/database');
 const { createStudentUser } = require('../services/user.service');
 const authController = require('../controllers/auth.controller');
+const turnstileService = require('../services/turnstile.service');
 
 test('password and Google student registrations are active and receive only the student role', async () => {
   const originalGetConnection = pool.getConnection;
@@ -102,7 +103,8 @@ test('registration rolls back and creates no account when the selected College D
   }
 });
 
-test('registration submits the selected College Department ID through account creation', async () => {
+test('registration submits the selected College Department ID through account creation', async (t) => {
+  t.mock.method(turnstileService, 'verifyTurnstileToken', async () => true);
   const originalExecute = pool.execute;
   const originalGetConnection = pool.getConnection;
   const statements = [];
@@ -136,6 +138,7 @@ test('registration submits the selected College Department ID through account cr
         collegeDepartmentId: '6',
         password: 'StrongPass123',
         confirmPassword: 'StrongPass123',
+        'cf-turnstile-response': 'test-token',
       },
       session: {},
       ip: '127.0.0.1',

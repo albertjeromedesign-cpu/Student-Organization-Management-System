@@ -37,7 +37,7 @@
         </div>
       <% } %>
 
-      <form action="/register" method="POST" class="auth-form auth-split__form auth-register__form">
+      <form action="/register" method="POST" class="auth-form auth-split__form auth-register__form" data-turnstile-form>
         <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
 
         <fieldset class="auth-register__fieldset">
@@ -199,8 +199,17 @@
         </fieldset>
         <% } %>
 
+        <% if (locals.turnstileConfigured && locals.turnstileSiteKey) { %>
+          <div class="auth-turnstile">
+            <div class="cf-turnstile" data-sitekey="<%= locals.turnstileSiteKey %>" data-size="flexible" data-callback="authTurnstileSuccess" data-expired-callback="authTurnstileExpired" data-timeout-callback="authTurnstileExpired" data-error-callback="authTurnstileError"></div>
+            <p class="form-hint" data-turnstile-status role="status">Complete the security check to continue.</p>
+          </div>
+        <% } else { %>
+          <p class="form-error auth-turnstile__unavailable" data-turnstile-status role="alert">Security verification is unavailable. Please try again later.</p>
+        <% } %>
+
         <div class="form-actions auth-register__actions">
-          <button type="submit" class="button button--primary button--full"><%= locals.googleRegistration ? 'Complete Google Registration' : 'Create Student Account' %></button>
+          <button type="submit" class="button button--primary button--full" disabled><%= locals.googleRegistration ? 'Complete Google Registration' : 'Create Student Account' %></button>
         </div>
       </form>
 

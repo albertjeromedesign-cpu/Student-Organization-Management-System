@@ -28,8 +28,37 @@ const {
   validateRegistrationData,
   sanitizeReturnUrl,
 } = require("../utils/validation");
+const turnstileService = require("../services/turnstile.service");
 
 const config = loadConfig();
+const TURNSTILE_SCRIPT_URL =
+  "https://challenges.cloudflare.com/turnstile/v0/api.js";
+
+function getTurnstilePageLocals() {
+  const siteKey = (process.env.TURNSTILE_SITE_KEY || "").trim();
+  const secretKey = (process.env.TURNSTILE_SECRET_KEY || "").trim();
+  const configured = Boolean(siteKey && secretKey);
+  return {
+    turnstileConfigured: configured,
+    turnstileSiteKey: configured ? siteKey : "",
+    extraScripts: [
+      "/js/auth-form.js",
+      ...(configured ? [TURNSTILE_SCRIPT_URL] : []),
+    ],
+  };
+}
+
+function getTurnstileFailure(error) {
+  const unavailable = ["not_configured", "service_unavailable"].includes(
+    error.code,
+  );
+  return {
+    status: unavailable ? 503 : 400,
+    message: unavailable
+      ? "Security verification is temporarily unavailable. Please try again later."
+      : "Security verification failed or expired. Please complete the challenge and try again.",
+  };
+}
 
 async function resolvePostLoginRedirect(
   rawReturnTo,
@@ -196,8 +225,8 @@ async function showLogin(req, res, next) {
     errors: {},
     values: { email: "" },
     returnTo,
+    ...getTurnstilePageLocals(),
     extraStyles: ["/css/crt-warp.css"],
-    extraScripts: ["/js/auth-form.js"],
   });
 }
 
@@ -217,8 +246,30 @@ async function processLogin(req, res, next) {
       },
       values: { email: normalizedEmail },
       returnTo,
+      ...getTurnstilePageLocals(),
       extraStyles: ["/css/crt-warp.css"],
-      extraScripts: ["/js/auth-form.js"],
+    });
+  }
+
+  try {
+    await turnstileService.verifyTurnstileToken(
+      req.body["cf-turnstile-response"],
+    );
+  } catch (error) {
+    if (!(error instanceof turnstileService.TurnstileVerificationError)) {
+      return next(error);
+    }
+    const failure = getTurnstileFailure(error);
+    return res.status(failure.status).renderPage("pages/auth/login", {
+      hideChrome: true,
+      pageTitle: "Sign In",
+      activeNav: "signin",
+      flash: null,
+      errors: { general: failure.message },
+      values: { email: normalizedEmail },
+      returnTo,
+      ...getTurnstilePageLocals(),
+      extraStyles: ["/css/crt-warp.css"],
     });
   }
 
@@ -254,8 +305,8 @@ async function processLogin(req, res, next) {
         },
         values: { email: normalizedEmail },
         returnTo,
+        ...getTurnstilePageLocals(),
         extraStyles: ["/css/crt-warp.css"],
-        extraScripts: ["/js/auth-form.js"],
       });
     }
 
@@ -286,8 +337,8 @@ async function processLogin(req, res, next) {
         errors: { general: message },
         values: { email: normalizedEmail },
         returnTo,
+        ...getTurnstilePageLocals(),
         extraStyles: ["/css/crt-warp.css"],
-        extraScripts: ["/js/auth-form.js"],
       });
     }
 
@@ -349,8 +400,8 @@ async function renderRegisterPage(
     collegeDepartments,
     googleRegistration: Boolean(values.googleRegistration),
     googleAuthEnabled: googleOAuth.isEnabled(),
+    ...getTurnstilePageLocals(),
     extraStyles: ["/css/crt-warp.css"],
-    extraScripts: ["/js/auth-form.js"],
   });
 }
 
@@ -423,6 +474,22 @@ async function processRegister(req, res, next) {
       status: 400,
       errors: validation.errors,
       values: validation.values, // Never repopulate password fields
+    }).catch(next);
+  }
+
+  try {
+    await turnstileService.verifyTurnstileToken(
+      req.body["cf-turnstile-response"],
+    );
+  } catch (error) {
+    if (!(error instanceof turnstileService.TurnstileVerificationError)) {
+      return next(error);
+    }
+    const failure = getTurnstileFailure(error);
+    return renderRegisterPage(res, {
+      status: failure.status,
+      errors: { general: failure.message },
+      values: validation.values,
     }).catch(next);
   }
 

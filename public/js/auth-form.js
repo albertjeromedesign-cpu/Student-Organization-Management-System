@@ -4,8 +4,55 @@
   var eyeIconPath = 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z';
   var eyeOffIconPath = 'M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a15.4 15.4 0 0 1-3.1 3.9M6.2 6.2C3.5 8.1 2 12 2 12s3.6 7 10 7c1 0 2-.2 2.9-.5';
 
+  function setTurnstileState(form, verified, message) {
+    form.dataset.turnstileVerified = String(verified);
+    var button = form.querySelector('button[type="submit"]');
+    if (button) button.disabled = !verified;
+    var status = form.querySelector('[data-turnstile-status]');
+    if (status) {
+      status.textContent = message;
+      status.hidden = !message;
+    }
+  }
+
+  function getTurnstileForm() {
+    return document.querySelector('form[data-turnstile-form]');
+  }
+
+  window.authTurnstileSuccess = function (token) {
+    var form = getTurnstileForm();
+    if (form) {
+      var successMessage = form.hasAttribute('data-turnstile-hide-success-message')
+        ? ''
+        : 'Security check complete.';
+      setTurnstileState(
+        form,
+        Boolean(token),
+        token ? successMessage : 'Please complete the security check.',
+      );
+    }
+  };
+
+  window.authTurnstileExpired = function () {
+    var form = getTurnstileForm();
+    if (form) setTurnstileState(form, false, 'Security check expired. Please try again.');
+  };
+
+  window.authTurnstileError = function () {
+    var form = getTurnstileForm();
+    if (form) setTurnstileState(form, false, 'Security check failed to load. Please try again.');
+  };
+
   document.querySelectorAll('.auth-form').forEach(function (form) {
-    form.addEventListener('submit', function () {
+    form.addEventListener('submit', function (event) {
+      if (form.hasAttribute('data-turnstile-form')) {
+        var response = form.querySelector('input[name="cf-turnstile-response"]');
+        if (form.dataset.turnstileVerified !== 'true' || !response || !response.value) {
+          event.preventDefault();
+          return;
+        }
+      }
+
       var button = form.querySelector('button[type="submit"]');
       if (!button) return;
       button.disabled = true;

@@ -40,6 +40,8 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         'default-src': ["'self'"],
+        'script-src': ["'self'", 'https://challenges.cloudflare.com'],
+        'frame-src': ["'self'", 'https://challenges.cloudflare.com'],
         'style-src': ["'self'", 'https://fonts.googleapis.com'],
         'font-src': ["'self'", 'https://fonts.gstatic.com'],
         'img-src': [

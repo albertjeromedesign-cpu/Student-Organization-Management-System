@@ -4,6 +4,7 @@ const auditService = require("../services/audit.service");
 const passwordUtils = require("../utils/password");
 const userService = require("../services/user.service");
 const { pool } = require("../config/database");
+const turnstileService = require("../services/turnstile.service");
 const {
   resolvePostLoginRedirect,
   showLogin,
@@ -192,7 +193,8 @@ test("authenticated visitors to sign-in are returned to the requested local page
   assert.equal(destination, "/admin");
 });
 
-test("only pending system administrators bypass activation during password login", async () => {
+test("only pending system administrators bypass activation during password login", async (t) => {
+  t.mock.method(turnstileService, "verifyTurnstileToken", async () => true);
   const originalFindUserByEmail = userService.findUserByEmail;
   const originalGetUserRoles = userService.getUserRoles;
   const originalUpdateLastLogin = userService.updateLastLogin;
@@ -232,7 +234,11 @@ test("only pending system administrators bypass activation during password login
       let rendered;
       let regenerated = false;
       const req = {
-        body: { email: "account@example.test", password: "correct-password" },
+        body: {
+          email: "account@example.test",
+          password: "correct-password",
+          "cf-turnstile-response": "test-token",
+        },
         ip: "127.0.0.1",
         session: {
           regenerate: () => {
@@ -266,7 +272,11 @@ test("only pending system administrators bypass activation during password login
     let redirected;
     let regenerated = false;
     const req = {
-      body: { email: "account@example.test", password: "correct-password" },
+      body: {
+        email: "account@example.test",
+        password: "correct-password",
+        "cf-turnstile-response": "test-token",
+      },
       ip: "127.0.0.1",
       session: {
         regenerate(callback) {
@@ -295,7 +305,11 @@ test("only pending system administrators bypass activation during password login
     let invalidSessionRegenerated = false;
     await processLogin(
       {
-        body: { email: "account@example.test", password: "wrong-password" },
+        body: {
+          email: "account@example.test",
+          password: "wrong-password",
+          "cf-turnstile-response": "test-token",
+        },
         ip: "127.0.0.1",
         session: {
           regenerate() {
@@ -330,6 +344,7 @@ test("only pending system administrators bypass activation during password login
 });
 
 test("successful logins honor safe destinations and validate workspace assignments", async (t) => {
+  t.mock.method(turnstileService, "verifyTurnstileToken", async () => true);
   const originalFindUserByEmail = userService.findUserByEmail;
   const originalGetUserRoles = userService.getUserRoles;
   const originalGetUserMemberships = userService.getUserMemberships;
@@ -499,6 +514,7 @@ test("successful logins honor safe destinations and validate workspace assignmen
           email: "active@example.test",
           password: "correct-password",
           returnTo: loginCase.returnTo,
+          "cf-turnstile-response": "test-token",
         },
         ip: "127.0.0.1",
         session: {
