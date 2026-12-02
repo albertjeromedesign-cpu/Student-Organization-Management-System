@@ -86,6 +86,7 @@ async function showOrganizationDetail(req, res, next) {
       pageTitle: `${organization.name}`,
       activeNav: 'organizations',
       workspaceReturnId: organization.user_membership_status === 'active' ? organization.id : null,
+      canAccessOrganizationWorkspace: Boolean(currentYearAssignment),
       extraStyles: ['/css/organization.css'],
       extraScripts: ['/js/organization-document-search.js'],
       organization,
@@ -163,10 +164,9 @@ async function showOrganizationMembers(req, res, next) {
       : [];
 
     return res.renderPage('student/organization-members', {
-      pageTitle: `${organization.name} Members Directory`,
+      pageTitle: `${organization.name} Officers Directory`,
       activeNav: 'organizations',
       extraStyles: ['/css/organization.css'],
-      extraScripts: ['/js/organization-members-directory.js'],
       extraScripts: ['/js/organization-members-directory.js'],
       organization,
       academicYears,

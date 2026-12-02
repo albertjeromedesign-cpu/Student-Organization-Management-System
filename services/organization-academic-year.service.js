@@ -351,7 +351,9 @@ async function getCurrentOrganizationYearAssignment(organizationId, userId, exec
   const assignment = rows[0] || null;
   if (
     !assignment
-    || (assignment.position_id !== null && Number(assignment.position_is_active) !== 1)
+    || assignment.position_id === null
+    || assignment.position_id === undefined
+    || Number(assignment.position_is_active) !== 1
   ) {
     return null;
   }
@@ -583,6 +585,130 @@ async function createAcademicYear({ organizationId, startYear, endYear, previous
   return { id: academicYearId, organizationId: orgId, name: range.name, copiedPositionCount };
 }
 
+async function synchronizeAcademicYearMemberships(
+  connection,
+  organizationId,
+  previousAcademicYearIds,
+  activeAcademicYearId,
+) {
+  const listAssignedUsers = async (academicYearIds) => {
+    if (!academicYearIds.length) return [];
+    const placeholders = academicYearIds.map(() => '?').join(', ');
+    const [rows] = await connection.execute(
+      `SELECT m.user_id, m.academic_year_id
+       FROM organization_year_members m
+       LEFT JOIN organization_year_positions p
+         ON p.id = m.position_id
+         AND p.organization_id = m.organization_id
+         AND p.academic_year_id = m.academic_year_id
+       WHERE m.organization_id = ?
+         AND m.academic_year_id IN (${placeholders})
+         AND m.user_id IS NOT NULL
+         AND m.position_id IS NOT NULL
+         AND p.is_active = 1
+       ORDER BY m.user_id, m.academic_year_id DESC
+       FOR UPDATE`,
+      [organizationId, ...academicYearIds],
+    );
+    return rows;
+  };
+
+  const previousAssignments = await listAssignedUsers(previousAcademicYearIds);
+  const activeAssignments = await listAssignedUsers([activeAcademicYearId]);
+  const previousYearByUser = new Map();
+  for (const assignment of previousAssignments) {
+    const userId = Number(assignment.user_id);
+    if (!previousYearByUser.has(userId)) {
+      previousYearByUser.set(userId, Number(assignment.academic_year_id));
+    }
+  }
+  const activeUserIds = new Set(activeAssignments.map((assignment) => Number(assignment.user_id)));
+  const affectedUserIds = [...new Set([
+    ...previousYearByUser.keys(),
+    ...activeUserIds,
+  ])].sort((a, b) => a - b);
+
+  if (!affectedUserIds.length) {
+    return { deactivatedUserIds: [], restoredUserIds: [] };
+  }
+
+  const placeholders = affectedUserIds.map(() => '?').join(', ');
+  await connection.execute(
+    `SELECT id FROM users
+     WHERE id IN (${placeholders})
+     ORDER BY id
+     FOR UPDATE`,
+    affectedUserIds,
+  );
+  const [memberships] = await connection.execute(
+    `SELECT id, user_id, membership_status, academic_year_deactivated_id
+     FROM organization_members
+     WHERE organization_id = ? AND user_id IN (${placeholders})
+     ORDER BY user_id
+     FOR UPDATE`,
+    [organizationId, ...affectedUserIds],
+  );
+  const membershipByUser = new Map(
+    memberships.map((membership) => [Number(membership.user_id), membership]),
+  );
+  const deactivatedUserIds = [];
+  const restoredUserIds = [];
+
+  for (const [userId, previousYearId] of previousYearByUser) {
+    if (activeUserIds.has(userId)) continue;
+    const membership = membershipByUser.get(userId);
+    if (!membership || membership.membership_status !== 'active') continue;
+
+    await connection.execute(
+      `UPDATE organization_members
+       SET membership_status = 'inactive', academic_year_deactivated_id = ?
+       WHERE id = ? AND membership_status = 'active'`,
+      [previousYearId, membership.id],
+    );
+    membership.membership_status = 'inactive';
+    membership.academic_year_deactivated_id = previousYearId;
+    deactivatedUserIds.push(userId);
+  }
+
+  for (const userId of activeUserIds) {
+    const membership = membershipByUser.get(userId);
+    if (!membership) continue;
+
+    if (
+      membership.membership_status === 'inactive'
+      && Number(membership.academic_year_deactivated_id) === activeAcademicYearId
+    ) {
+      await connection.execute(
+        `UPDATE organization_members
+         SET membership_status = 'active', academic_year_deactivated_id = NULL
+         WHERE id = ? AND membership_status = 'inactive'
+           AND academic_year_deactivated_id = ?`,
+        [membership.id, activeAcademicYearId],
+      );
+      membership.membership_status = 'active';
+      membership.academic_year_deactivated_id = null;
+      restoredUserIds.push(userId);
+    } else if (
+      membership.membership_status === 'active'
+      && membership.academic_year_deactivated_id !== null
+    ) {
+      await connection.execute(
+        `UPDATE organization_members
+         SET academic_year_deactivated_id = NULL
+         WHERE id = ? AND membership_status = 'active'`,
+        [membership.id],
+      );
+      membership.academic_year_deactivated_id = null;
+    }
+  }
+
+  for (const userId of affectedUserIds) {
+    await syncOrganizationMemberRole(connection, userId);
+  }
+
+  return { deactivatedUserIds, restoredUserIds };
+}
+
 async function activateOrganizationAcademicYear({
   organizationId, academicYearId, actorId, ipAddress = null,
 }) {
@@ -671,6 +797,12 @@ async function activateOrganizationAcademicYear({
         throw new DirectoryError('The active academic year could not be verified. No changes were saved.', 409);
       }
 
+      const membershipChanges = await synchronizeAcademicYearMemberships(
+        connection,
+        orgId,
+        previousActiveAcademicYears.map((year) => Number(year.id)),
+        yearId,
+      );
       await logAuditEvent({
         actorUserId: actor,
         action: 'organization.academic_year_activated',
@@ -681,6 +813,7 @@ async function activateOrganizationAcademicYear({
           previousActiveAcademicYears,
           academicYearId: yearId,
           academicYearName: targetYear.name,
+          membershipChanges,
         },
         ipAddress,
         connection,
@@ -970,8 +1103,10 @@ async function getPublicOrganizationYearMembers(organizationId, academicYearId) 
          AND p.academic_year_id = m.academic_year_id
      WHERE m.organization_id = ? AND m.academic_year_id = ? AND m.is_listed = 1
        AND u.account_status = 'active'
-     ORDER BY CASE WHEN m.position_id IS NULL THEN 1 ELSE 0 END,
-              p.sort_order, LOWER(u.last_name), LOWER(u.first_name), u.id, m.id`,
+              AND m.position_id IS NOT NULL
+              AND p.is_active = 1
+              AND p.title IS NOT NULL
+            ORDER BY p.sort_order, LOWER(u.last_name), LOWER(u.first_name), u.id, m.id`,
     [orgId, yearId]
   );
   return rows.map((member) => ({

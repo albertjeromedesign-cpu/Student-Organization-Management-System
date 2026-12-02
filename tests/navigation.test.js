@@ -14,6 +14,7 @@ const organizationsController = require('../controllers/organizations.controller
 const renderPage = require('../middleware/render-page');
 const { resolveActiveNav } = require('../utils/navigation');
 const auditService = require('../services/audit.service');
+const attachWorkspaceNavigation = require('../middleware/attach-workspace-navigation');
 
 const root = path.join(__dirname, '..');
 
@@ -60,6 +61,85 @@ test('navigation active states follow routes for all portal roles', () => {
   }
   assert.equal(resolveActiveNav('/organizations/7/settings'), null);
   assert.equal(resolveActiveNav('/unknown'), null);
+});
+
+test('workspace navigation follows the current academic-year assignment on every request', async (t) => {
+  let activeYearId = 2026;
+  const assignments = [{
+    organizationId: 7,
+    academicYearId: 2026,
+    userId: 44,
+    positionId: 3,
+    positionIsActive: 1,
+  }];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: activeYearId, name: `${activeYearId}-${activeYearId + 1}` }]];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      const assignment = assignments.find((item) =>
+        item.organizationId === Number(params[0])
+        && item.academicYearId === Number(params[1])
+        && item.userId === Number(params[2])
+      );
+      return [assignment ? [{
+        id: 1,
+        position_id: assignment.positionId,
+        position_title: 'Officer',
+        position_is_active: assignment.positionIsActive,
+      }] : []];
+    }
+    return [[]];
+  });
+
+  const header = path.join(root, 'views', 'partials', 'header.ejs');
+  const user = {
+    id: 44,
+    accountStatus: 'active',
+    roles: ['student', 'organization_member'],
+    permissions: [],
+    memberships: [{
+      organization_id: 7,
+      organization_name: 'Student Council',
+      membership_role: 'officer',
+      membership_status: 'active',
+      organization_status: 'active',
+    }],
+  };
+  const renderWorkspaceLink = async (currentUser = user) => {
+    const req = { currentUser, method: 'GET' };
+    const res = { locals: {} };
+    let middlewareError;
+    await attachWorkspaceNavigation(req, res, (error) => { middlewareError = error; });
+    if (middlewareError) throw middlewareError;
+    return ejs.renderFile(header, {
+      currentUser,
+      ...res.locals,
+      activeNav: 'dashboard',
+      currentPath: '/student/dashboard',
+      csrfToken: 'test-token',
+    });
+  };
+
+  assert.match(await renderWorkspaceLink(), /href="\/organizations\/7\/workspace"/);
+
+  activeYearId = 2027;
+  assert.doesNotMatch(await renderWorkspaceLink(), /site-nav__organization-link/);
+
+  assignments.push({
+    organizationId: 7,
+    academicYearId: 2027,
+    userId: 44,
+    positionId: 4,
+    positionIsActive: 1,
+  });
+  assert.match(await renderWorkspaceLink(), /href="\/organizations\/7\/workspace"/);
+
+  const unassignedUser = {
+    ...user,
+    id: 55,
+  };
+  assert.doesNotMatch(await renderWorkspaceLink(unassignedUser), /site-nav__organization-link/);
 });
 
 test('shared system type branding stays compact and on one line responsively', async () => {
@@ -158,6 +238,10 @@ test('primary navigation exposes role-appropriate destinations and route state',
         logo_path: '/uploads/organizations/council-logo.png',
       }],
     },
+    workspaceMemberships: [{
+      organization_id: 9, membership_role: 'member', organization_name: 'College Student Council',
+      membership_status: 'active', organization_status: 'active',
+    }],
     activeNav: resolveActiveNav('/student/activities'),
     currentPath: '/student/activities',
     csrfToken: 'test-token',
@@ -186,6 +270,10 @@ test('primary navigation exposes role-appropriate destinations and route state',
         organization_status: 'active',
       }],
     },
+    workspaceMemberships: [{
+      organization_id: 4, membership_role: 'officer', organization_name: 'Supreme Student Council',
+      membership_status: 'active', organization_status: 'active',
+    }],
     activeNav: 'home',
     currentPath: '/',
     csrfToken: 'test-token',
@@ -214,6 +302,16 @@ test('primary navigation exposes role-appropriate destinations and route state',
         },
       ],
     },
+    workspaceMemberships: [
+      {
+        organization_id: 4, membership_role: 'officer', organization_name: 'Supreme Student Council',
+        logo_path: '/uploads/organizations/ssc-logo.png', membership_status: 'active', organization_status: 'active',
+      },
+      {
+        organization_id: 9, membership_role: 'officer', organization_name: 'College Student Council',
+        logo_path: '/uploads/organizations/csc-logo.png', membership_status: 'active', organization_status: 'active',
+      },
+    ],
     activeNav: null,
     currentPath: '/organizations/4/workspace',
     workspaceReturnId: 4,
@@ -232,6 +330,10 @@ test('primary navigation exposes role-appropriate destinations and route state',
         organization_status: 'active',
       }],
     },
+    workspaceMemberships: [{
+      organization_id: 4, membership_role: 'officer', organization_name: 'Supreme Student Council',
+      membership_status: 'active', organization_status: 'active',
+    }],
     activeNav: 'dashboard',
     currentPath: '/student/dashboard',
     workspaceReturnId: 4,
@@ -250,6 +352,11 @@ test('primary navigation exposes role-appropriate destinations and route state',
         organization_status: 'active',
       }],
     },
+    workspaceMemberships: [{
+      organization_id: 9, membership_role: 'officer',
+      organization_name: 'College of Computer Studies Student Council',
+      membership_status: 'active', organization_status: 'active',
+    }],
     activeNav: 'dashboard',
     currentPath: '/student/dashboard',
     workspaceReturnId: 9,
@@ -265,6 +372,10 @@ test('primary navigation exposes role-appropriate destinations and route state',
         membership_status: 'active', organization_status: 'active',
       }],
     },
+    workspaceMemberships: [{
+      organization_id: 9, membership_role: 'officer', organization_name: 'College Student Council',
+      membership_status: 'active', organization_status: 'active',
+    }],
     activeNav: null,
     currentPath: '/organizations/9/workspace',
     csrfToken: 'test-token',
@@ -302,6 +413,13 @@ test('primary navigation exposes role-appropriate destinations and route state',
         organization_status: 'active',
       }],
     },
+    workspaceMemberships: [{
+      organization_id: 9,
+      organization_name: 'Home Council',
+      membership_role: 'member',
+      membership_status: 'active',
+      organization_status: 'active',
+    }],
     activeNav: 'home',
     currentPath: '/',
     csrfToken: 'test-token',
@@ -331,6 +449,16 @@ test('primary navigation exposes role-appropriate destinations and route state',
         },
       ],
     },
+    workspaceMemberships: [
+      {
+        organization_id: 9, membership_role: 'member', organization_name: 'First Council',
+        membership_status: 'active', organization_status: 'active',
+      },
+      {
+        organization_id: 12, membership_role: 'officer', organization_name: 'Selected Council',
+        membership_status: 'active', organization_status: 'active',
+      },
+    ],
     activeNav: 'home',
     currentPath: '/',
     workspaceReturnId: 12,
@@ -467,6 +595,16 @@ test('primary navigation exposes role-appropriate destinations and route state',
         },
       ],
     },
+    workspaceMemberships: [
+      {
+        organization_id: 9, membership_role: 'member', organization_name: 'First Council',
+        membership_status: 'active', organization_status: 'active',
+      },
+      {
+        organization_id: 12, membership_role: 'officer', organization_name: 'Currently Selected Council',
+        membership_status: 'active', organization_status: 'active',
+      },
+    ],
     activeNav: 'workspace-workspace',
     currentPath: '/organizations/12/workspace',
     csrfToken: 'test-token',
@@ -487,6 +625,16 @@ test('primary navigation exposes role-appropriate destinations and route state',
         },
       ],
     },
+    workspaceMemberships: [
+      {
+        organization_id: 9, membership_role: 'member', organization_name: 'First Council',
+        membership_status: 'active', organization_status: 'active',
+      },
+      {
+        organization_id: 12, membership_role: 'officer', organization_name: 'Second Council',
+        membership_status: 'active', organization_status: 'active',
+      },
+    ],
     activeNav: 'dashboard',
     currentPath: '/student/dashboard',
     csrfToken: 'test-token',
@@ -501,6 +649,10 @@ test('primary navigation exposes role-appropriate destinations and route state',
         membership_status: 'active', organization_status: 'active',
       }],
     },
+    workspaceMemberships: [{
+      organization_id: 9, membership_role: 'member', organization_name: 'Only Council',
+      membership_status: 'active', organization_status: 'active',
+    }],
     activeNav: 'dashboard',
     currentPath: '/student/dashboard',
     csrfToken: 'test-token',
@@ -671,7 +823,19 @@ test('organization workspace fixes both sidebars while the center uses natural p
 });
 
 test('organization profiles render the full primary navbar for SSC and college council members', async (t) => {
+  let hasCurrentYearAssignment = true;
   t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      return [hasCurrentYearAssignment ? [{
+        id: 1,
+        position_id: 3,
+        position_title: 'Public Relations Officer',
+        position_is_active: 1,
+      }] : []];
+    }
     if (sql.includes('FROM organizations o') && sql.includes('o.id, o.name')) {
       const organizationId = Number(params[params.length - 1]);
       const isSsc = organizationId === 4;
@@ -729,6 +893,7 @@ test('organization profiles render the full primary navbar for SSC and college c
     res.locals.csrfToken = 'navigation-test-token';
     next();
   });
+  pageApp.use(attachWorkspaceNavigation);
   pageApp.use(renderPage);
   pageApp.get('/student/organizations/:id', organizationsController.showOrganizationDetail);
   pageApp.use((error, req, res, next) => res.status(error.status || 500).send(error.stack));
@@ -754,6 +919,11 @@ test('organization profiles render the full primary navbar for SSC and college c
     assert.match(html, new RegExp(`<h1>${organizationName}</h1>`));
     assert.match(html, /\/css\/responsive\.css/);
   }
+
+  hasCurrentYearAssignment = false;
+  const formerOfficerResponse = await browser.get('/student/organizations/4').expect(200);
+  assert.doesNotMatch(formerOfficerResponse.text, /href="\/organizations\/4\/workspace"/);
+  assert.match(formerOfficerResponse.text, /Workspace access requires an assignment in the current academic year/);
 
   const responsiveCss = await fs.promises.readFile(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
   assert.match(responsiveCss, /@media \(min-width: 1281px\)[\s\S]*?\.site-nav__list\s*\{[^}]*flex-wrap:\s*wrap/s);

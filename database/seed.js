@@ -517,7 +517,7 @@ async function seedOrganizationDemoAccount({
     ) {
       await connection.execute(
         `UPDATE organization_members
-         SET position_title = ?, membership_status = 'active'
+         SET position_title = ?, membership_status = 'active', academic_year_deactivated_id = NULL
          WHERE id = ?`,
         [account.position, membership.id],
       );

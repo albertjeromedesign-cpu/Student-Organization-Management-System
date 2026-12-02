@@ -118,7 +118,11 @@ test('Workspace All Events search debounces typing and retains filters and sorti
 test('Workspace All Events controller forwards selected filters and scoped filter options', async (t) => {
   const eventService = require('../services/organization-events.service');
   const organizationService = require('../services/organization.service');
+  const academicYearService = require('../services/organization-academic-year.service');
   let listingArguments;
+  const academicYears = [{ id: 8, name: '2026-2027', is_active: 1 }];
+  const academicYearLookups = [];
+  const currentYearLookups = [];
   const options = {
     organizations: [{ id: 9, name: 'Partner Organization' }],
     categories: ['Academic'],
@@ -141,6 +145,14 @@ test('Workspace All Events controller forwards selected filters and scoped filte
   });
   t.mock.method(eventService, 'getOrganizationEventFilterOptions', async () => options);
   t.mock.method(organizationService, 'listActiveOrganizations', async () => []);
+  t.mock.method(academicYearService, 'listOrganizationDirectoryYears', async (organizationId) => {
+    academicYearLookups.push(organizationId);
+    return academicYears;
+  });
+  t.mock.method(academicYearService, 'getCurrentOrganizationYear', async (organizationId) => {
+    currentYearLookups.push(organizationId);
+    return { id: 2026, name: '2026-2027' };
+  });
   const { showEvents } = require('../controllers/organization-events.controller');
   let renderedView;
   let renderedLocals;
@@ -150,6 +162,7 @@ test('Workspace All Events controller forwards selected filters and scoped filte
     currentOrganization: { id: 7, name: 'Workspace Organization' },
     currentMembership: { membership_role: 'member', position_title: 'Member' },
     currentUser: { permissions: [] },
+    isSystemAdminForOrganization: true,
     originalUrl: '/organizations/7/events?search=campus&orgId=9',
     query: {
       page: '4',
@@ -185,5 +198,30 @@ test('Workspace All Events controller forwards selected filters and scoped filte
   ]);
   assert.deepEqual(renderedLocals.eventFilterOrganizations, options.organizations);
   assert.deepEqual(renderedLocals.eventFilterCategories, options.categories);
+  assert.deepEqual(renderedLocals.academicYears, academicYears);
+  assert.equal(renderedLocals.currentAcademicYearId, 2026);
+  assert.deepEqual(academicYearLookups, [7]);
   assert.equal(renderedLocals.extraScripts.includes('/js/organization-events-search.js'), true);
+
+  let nonAdminLocals;
+  await showEvents({
+    currentOrganization: { id: 7, name: 'Workspace Organization' },
+    currentMembership: { membership_role: 'member', position_title: 'Member' },
+    currentUser: { permissions: [] },
+    isSystemAdminForOrganization: false,
+    originalUrl: '/organizations/7/events',
+    query: {},
+  }, {
+    renderPage(_view, locals) {
+      nonAdminLocals = locals;
+    },
+  }, (error) => {
+    forwardedError = error;
+  });
+
+  assert.equal(forwardedError, undefined);
+  assert.deepEqual(nonAdminLocals.academicYears, []);
+  assert.equal(nonAdminLocals.currentAcademicYearId, 2026);
+  assert.deepEqual(academicYearLookups, [7]);
+  assert.deepEqual(currentYearLookups, [7, 7]);
 });

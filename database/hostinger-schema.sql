@@ -135,6 +135,7 @@ CREATE TABLE IF NOT EXISTS `organization_members` (
   `membership_role` ENUM('member', 'officer', 'president', 'vice_president', 'secretary', 'treasurer', 'adviser') NOT NULL DEFAULT 'member',
   `position_title` VARCHAR(100) NULL,
   `membership_status` ENUM('pending', 'active', 'rejected', 'inactive') NOT NULL DEFAULT 'active',
+  `academic_year_deactivated_id` BIGINT NULL,
   `joined_at` TIMESTAMP NULL DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -633,3 +634,6 @@ VALUES ('054_remove_organization_code');
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('060_organization_department_classification');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('061_organization_member_academic_year_status');

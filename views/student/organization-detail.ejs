@@ -31,7 +31,6 @@
     <article class="bento-card workspace-panel">
       <h2>About the organization</h2>
       <p><%= organization.description || 'Organization details will be added by its members.' %></p>
-      <p class="caption"><%= Number(organization.active_members_count) %> active members</p>
       <% if (!locals.currentUser) { %>
         <% if (Number(organization.membership_applications_open) === 1) { %>
           <p>Sign in to apply for membership in this organization.</p>
@@ -40,8 +39,10 @@
           <button class="button button--primary" type="button" disabled>Membership Closed</button>
           <p class="caption">Organization membership applications are currently closed. Please check back later.</p>
         <% } %>
-      <% } else if (organization.user_membership_status === 'active') { %>
+      <% } else if (organization.user_membership_status === 'active' && canAccessOrganizationWorkspace) { %>
         <a class="button button--primary" href="/organizations/<%= organization.id %>/workspace">Open organization workspace</a>
+      <% } else if (organization.user_membership_status === 'active') { %>
+        <p class="caption">Workspace access requires an assignment in the current academic year.</p>
       <% } else if (organization.user_has_pending_app) { %>
         <p>Your membership application is pending review.</p><a class="text-link" href="/student/membership-applications">Track application status</a>
         <form action="/student/organizations/<%= organization.id %>/withdraw-application" method="POST">

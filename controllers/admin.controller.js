@@ -1008,7 +1008,7 @@ async function addUserMembership(req, res, next) {
       await connection.execute(
         `INSERT INTO organization_members (organization_id, user_id, membership_role, membership_status, joined_at)
          VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-         ON DUPLICATE KEY UPDATE membership_role = VALUES(membership_role), membership_status = VALUES(membership_status)`,
+         ON DUPLICATE KEY UPDATE membership_role = VALUES(membership_role), membership_status = VALUES(membership_status), academic_year_deactivated_id = NULL`,
         [orgId, userId, role, status]
       );
       await logAuditEvent({
@@ -1052,6 +1052,7 @@ async function updateUserMembership(req, res, next) {
       }
       updates.push('membership_status = ?');
       params.push(status);
+      updates.push('academic_year_deactivated_id = NULL');
     }
 
     if (!updates.length) {
@@ -1395,6 +1396,7 @@ async function updateMembership(req, res, next) {
       }
       updates.push('membership_status = ?');
       params.push(status);
+      updates.push('academic_year_deactivated_id = NULL');
     }
 
     if (!updates.length) {

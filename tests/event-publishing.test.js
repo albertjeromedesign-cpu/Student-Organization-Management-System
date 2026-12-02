@@ -32,6 +32,7 @@ const { getOrganizationDetailsById } = require('../services/organization.service
 function createConnection({
   membershipRows = [{ membership_role: 'officer', position_title: 'Public Relations Officer' }],
   currentYearRows = [{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }],
+  currentYearRowsByOrganization = null,
   yearAssignmentRows = null,
   permissionRows = [{ id: 1 }],
   reviewerRows = [],
@@ -81,7 +82,11 @@ function createConnection({
     release: () => {},
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
-      if (sql.includes('FROM organization_year_catalog oy')) return [currentYearRows];
+      if (sql.includes('FROM organization_year_catalog oy')) {
+        return [currentYearRowsByOrganization
+          ? currentYearRowsByOrganization[Number(params[0])] || []
+          : currentYearRows];
+      }
       if (sql.includes('FROM organization_year_members m')) {
         const rows = yearAssignmentRows === null
           ? (membershipRows[0]?.position_title
@@ -226,6 +231,7 @@ test('event creation and editing require explicit action and view grants plus ac
       if (action === 'create') {
         const insert = statements.find(({ sql }) => sql.includes('INSERT INTO events'));
         assert.ok(!insert.sql.includes('proposal_id'));
+        assert.equal(insert.params[1], 2026);
       }
       const grantedKeys = statements
         .filter(({ sql }) => sql.includes('FROM organization_permission_grants'))
@@ -297,7 +303,11 @@ test('event creation, editing, and deletion require their own action grants beyo
 test('collaborating organization editors update the shared event without changing its primary-owned relationships', async (t) => {
   await t.test('published event', async (subtest) => {
     const { connection, statements } = createConnection({
-      editableEventRows: [{ id: 21, organization_id: 7, status: 'published', poster_path: null }],
+      currentYearRowsByOrganization: {
+        7: [{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }],
+        9: [{ id: 2027, name: '2027-2028', start_year: 2027, end_year: 2028 }],
+      },
+      editableEventRows: [{ id: 21, organization_id: 7, academic_year_id: 2027, status: 'published', poster_path: null }],
       documentRows: [{
         id: 52,
         stored_filename: 'proposal.pdf',
@@ -324,11 +334,20 @@ test('collaborating organization editors update the shared event without changin
     ));
     const history = statements.find(({ sql }) => sql.includes('INSERT INTO event_review_history'));
     assert.equal(history.params[1], 7);
+    const activeYearLookups = statements
+      .filter(({ sql }) => sql.includes('FROM organization_year_catalog oy'))
+      .map(({ params }) => Number(params[0]));
+    assert.ok(activeYearLookups.includes(9));
+    assert.ok(!activeYearLookups.includes(7));
   });
 
   await t.test('draft event', async (subtest) => {
     const { connection, statements } = createConnection({
-      editableEventRows: [{ id: 21, organization_id: 7, status: 'draft', poster_path: null }],
+      currentYearRowsByOrganization: {
+        7: [{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }],
+        9: [{ id: 2027, name: '2027-2028', start_year: 2027, end_year: 2028 }],
+      },
+      editableEventRows: [{ id: 21, organization_id: 7, academic_year_id: 2027, status: 'draft', poster_path: null }],
     });
     mockConnection(subtest, connection, false);
 
@@ -347,7 +366,54 @@ test('collaborating organization editors update the shared event without changin
       || sql.includes('INSERT INTO event_collaborators')
       || sql.includes('INSERT INTO event_approved_proposal_documents')
     ));
+    const activeYearLookups = statements
+      .filter(({ sql }) => sql.includes('FROM organization_year_catalog oy'))
+      .map(({ params }) => Number(params[0]));
+    assert.ok(activeYearLookups.includes(9));
+    assert.ok(!activeYearLookups.includes(7));
   });
+});
+
+test('collaborative draft saves and published updates reject different or unassigned workspace years', async (t) => {
+  for (const [yearLabel, academicYearId] of [
+    ['previous year', 2026],
+    ['different year', 2028],
+    ['unassigned year', null],
+  ]) {
+    for (const [operation, status, save] of [
+      ['draft save', 'draft', saveOrganizationEventDraft],
+      ['published update', 'published', saveOrganizationEvent],
+    ]) {
+      await t.test(`${operation} rejects ${yearLabel}`, async (subtest) => {
+        const { connection, statements } = createConnection({
+          currentYearRowsByOrganization: {
+            7: [{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }],
+            9: [{ id: 2027, name: '2027-2028', start_year: 2027, end_year: 2028 }],
+          },
+          editableEventRows: [{
+            id: 21,
+            organization_id: 7,
+            academic_year_id: academicYearId,
+            status,
+            poster_path: null,
+          }],
+        });
+        mockConnection(subtest, connection, false);
+
+        await assert.rejects(
+          save({
+            organizationId: 9,
+            eventId: 21,
+            actorId: 33,
+            values: validEventValues,
+          }),
+          (error) => error.status === 403
+            && error.message === 'Only resources assigned to the current academic year can be changed by organization members.'
+        );
+        assert.ok(!statements.some(({ sql }) => sql.includes('UPDATE events')));
+      });
+    }
+  }
 });
 
 test('an unrelated organization cannot update a shared event', async (t) => {
@@ -386,6 +452,8 @@ test('collaborating organization can retrieve the same event with both organizat
       return [[{
         id: 21,
         organization_id: 7,
+        academic_year_id: 2026,
+        academic_year_name: '2026-2027',
         title: 'Student Forum',
         status: 'published',
         event_organization_name: 'Primary Organization',
@@ -397,9 +465,12 @@ test('collaborating organization can retrieve the same event with both organizat
 
   const result = await getOrganizationEvent(9, 21);
   assert.equal(result.event.organization_id, 7);
+  assert.equal(result.event.academic_year_name, '2026-2027');
   assert.equal(result.collaborators[0].name, 'Partner Organization');
   const detailQuery = queries.find(({ sql }) => sql.includes('SELECT e.id, e.organization_id, e.academic_year_id, e.created_by'));
   assert.match(detailQuery.sql, /EXISTS\s*\(\s*SELECT 1 FROM event_collaborators ec/s);
+  assert.match(detailQuery.sql, /organization_year_catalog event_year_scope/);
+  assert.match(detailQuery.sql, /organization_academic_years event_academic_year/);
   assert.deepEqual(detailQuery.params, [21, 9, 9]);
 });
 
@@ -452,6 +523,7 @@ test('saving an event draft does not require a supporting document or publish th
   const insert = statements.find(({ sql }) => sql.includes('INSERT INTO events'));
   assert.ok(insert.sql.includes("'draft'"));
   assert.ok(insert.sql.includes("'draft', ?, NULL"));
+  assert.equal(insert.params[1], 2026);
   assert.ok(!statements.some(({ sql }) => sql.includes('INSERT INTO event_approved_proposal_documents')));
   assert.ok(!statements.some(({ sql }) => sql.includes('publication_approved_at = CURRENT_TIMESTAMP')));
   assert.ok(!statements.some(({ sql }) => sql.includes('FROM organization_follows f')));
@@ -460,7 +532,7 @@ test('saving an event draft does not require a supporting document or publish th
   ));
 });
 
-test('active System Admin can create, edit, and soft-delete historical organization events without membership', async (t) => {
+test('active System Admin can create current-year events and manage historical events without membership', async (t) => {
   const systemAdminRows = [{ 1: 1 }];
   const historicalValues = {
     ...validEventValues,
@@ -468,15 +540,29 @@ test('active System Admin can create, edit, and soft-delete historical organizat
     startAt: '2023-02-15T09:00:00',
     endAt: '2023-02-15T10:00:00',
   };
+  const rejectedCreate = createConnection({ systemAdminRows });
+  mockConnection(t, rejectedCreate.connection, false);
+  await assert.rejects(
+    saveOrganizationEventDraft({
+      organizationId: 7,
+      actorId: 50,
+      values: historicalValues,
+    }),
+    (error) => error instanceof EventManagementError && error.status === 403
+  );
+  assert.ok(!rejectedCreate.statements.some(({ sql }) => sql.includes('INSERT INTO events')));
+
   const create = createConnection({ systemAdminRows });
   mockConnection(t, create.connection, false);
   const created = await saveOrganizationEventDraft({
     organizationId: 7,
     actorId: 50,
-    values: historicalValues,
+    values: { ...historicalValues, academicYearId: '2026' },
   });
   assert.equal(created.eventId, 901);
-  assert.ok(create.statements.some(({ sql }) => sql.includes('INSERT INTO events')));
+  const createdEvent = create.statements.find(({ sql }) => sql.includes('INSERT INTO events'));
+  assert.ok(createdEvent);
+  assert.equal(createdEvent.params[1], 2026);
   assert.equal(create.statements.some(({ sql }) => sql.includes('FROM organization_members om')), false);
   assert.equal(create.statements.some(({ sql }) => sql.includes('organization_year_catalog')), true);
   assert.equal(create.statements.some(({ sql }) => sql.includes('organization_year_members')), false);
@@ -666,6 +752,25 @@ test('cancelled events can be soft-deleted through the existing permission and a
     sql.includes('INSERT INTO audit_logs') && params.includes('organization.event.deleted')
   ));
   assert.ok(!statements.some(({ sql }) => /DELETE FROM organization_documents/.test(sql)));
+});
+
+test('organization members cannot delete a cancelled event from a different Academic Year', async (t) => {
+  const { connection, statements } = createConnection({
+    currentYearRows: [{ id: 2027, name: '2027-2028', start_year: 2027, end_year: 2028 }],
+    deletableEventRows: [{ id: 21, status: 'cancelled', academic_year_id: 2026 }],
+  });
+  mockConnection(t, connection, false);
+
+  await assert.rejects(
+    deleteOrganizationEvent({
+      organizationId: 7,
+      eventId: 21,
+      actorId: 33,
+    }),
+    (error) => error.status === 403
+      && error.message === 'Only resources assigned to the current academic year can be changed by organization members.'
+  );
+  assert.ok(!statements.some(({ sql }) => sql.includes('UPDATE events SET deleted_at')));
 });
 
 test('explicit event-delete permission allows any active assigned organization member to delete drafts', async (t) => {
@@ -914,6 +1019,9 @@ test('organization calendar query includes owner-scoped drafts for the requested
   assert.ok(query.includes('e.organization_id = ?'));
   assert.ok(query.includes("COALESCE(NULLIF(e.description, ''), e.summary) AS description"));
   assert.ok(query.includes('e.registration_opens_at, e.registration_closes_at, e.capacity'));
+  assert.match(query, /COALESCE\(event_year_scope\.display_name, event_academic_year\.name\) AS academic_year_name/);
+  assert.match(query, /LEFT JOIN organization_year_catalog event_year_scope[\s\S]*event_year_scope\.organization_id = e\.organization_id[\s\S]*event_year_scope\.academic_year_id = e\.academic_year_id/);
+  assert.match(query, /LEFT JOIN organization_academic_years event_academic_year[\s\S]*event_academic_year\.id = e\.academic_year_id/);
   assert.match(query, /CASE WHEN \(e\.registration_opens_at IS NOT NULL AND e\.registration_closes_at IS NOT NULL\) THEN 1 ELSE 0 END AS registration_required/);
   assert.ok(query.includes("e.status = 'draft' AND e.start_at >= ? AND e.start_at < ?"));
   assert.ok(query.includes('e.start_at < ? AND e.end_at > ?'));
@@ -1443,33 +1551,35 @@ test('event direct URLs follow explicit permissions regardless of legacy positio
         organization_status: 'active',
       }]];
     }
-    if (sql.includes('SELECT e.id, e.organization_id, e.created_by')) {
+    if (sql.includes('SELECT e.id, e.organization_id, e.academic_year_id, e.created_by')) {
       return [[{
         id: 21,
         organization_id: 7,
+        academic_year_id: 2026,
         title: 'Student Forum',
         description: 'A detailed forum description.',
         location: 'Academic Hall',
         category: 'Academic',
-        start_at: new Date('2026-11-10T09:00:00.000Z'),
-        end_at: new Date('2026-11-10T10:00:00.000Z'),
+        start_at: '2026-11-10 09:00:00',
+        end_at: '2026-11-10 10:00:00',
         registration_opens_at: null,
         registration_closes_at: null,
-        capacity: null,
+        capacity: 75,
         waitlist_enabled: false,
         status: 'draft',
         publication_approved_at: null,
-        approved_proposal_document_id: null,
+        approved_proposal_document_id: 52,
+        approved_proposal_document_name: 'SSC approved-event.pdf',
         creator_name: 'Organization Public Relations Officer',
-        poster_path: null,
+        poster_path: '/uploads/events/shared-event-poster.png',
         publication_document_available: 1,
       }]];
     }
     if (sql.includes('FROM event_review_history h')) return [[]];
-    if (
-      sql.includes('SELECT ec.event_id, o.id')
-      || sql.includes('SELECT o.id, o.name, o.logo_path')
-    ) return [[]];
+    if (sql.includes('SELECT ec.event_id, o.id')) return [[]];
+    if (sql.includes('SELECT o.id, o.name, o.logo_path')) {
+      return [[{ id: 8, name: 'Partner Organization', logo_path: '/uploads/partner.svg' }]];
+    }
     if (sql.includes('FROM organization_documents d')) return [[]];
     if (sql.startsWith('SELECT COUNT(*) AS total FROM organization_members om')) return [[{ total: 0 }]];
     if (sql.includes('SELECT om.id AS membership_id')) return [[]];
@@ -1672,10 +1782,55 @@ test('event direct URLs follow explicit permissions regardless of legacy positio
   assert.match(collaboratorEdit.text, /data-open-on-load="true"/);
   assert.match(collaboratorEdit.text, /Collaboration is managed by the primary organizing organization/);
   assert.doesNotMatch(collaboratorEdit.text, /data-approved-document-select/);
+  const collaboratorEditForm = collaboratorEdit.text.match(
+    /<form[^>]*data-event-edit-form[^>]*>[\s\S]*?<\/form>/
+  )?.[0];
+  assert.ok(collaboratorEditForm);
+  assert.match(collaboratorEditForm, /name="title"[^>]*value="Student Forum"/);
+  assert.match(collaboratorEditForm, /name="description"[^>]*>A detailed forum description\.<\/textarea>/);
+  assert.match(collaboratorEditForm, /<option value="Academic" selected>Academic<\/option>/);
+  assert.match(collaboratorEditForm, /name="proposedLocation"[^>]*value="Academic Hall"/);
+  assert.match(collaboratorEditForm, /name="proposedStartAt"[^>]*value="2026-11-10T09:00"/);
+  assert.match(collaboratorEditForm, /name="proposedEndAt"[^>]*value="2026-11-10T10:00"/);
+  assert.match(collaboratorEditForm, /name="capacity"[^>]*value="75"/);
+  assert.match(collaboratorEditForm, /src="\/uploads\/events\/shared-event-poster\.png"/);
+  assert.match(collaboratorEditForm, /Currently attached: <strong>SSC approved-event\.pdf<\/strong>/);
+  assert.match(collaboratorEditForm, /The primary organizing organization manages this document\./);
+  assert.doesNotMatch(collaboratorEditForm, /name="approvedEventDocumentId"|data-approved-document-select/);
+  assert.match(collaboratorEditForm, /Partner Organization/);
+  assert.doesNotMatch(collaboratorEditForm, /name="collaboratorOrganizationIds"/);
+  assert.doesNotMatch(collaboratorEditForm, /name="academicYearId"/);
+
+  const collaboratorValidationError = await client
+    .post('/organizations/8/events/21/update')
+    .set('Accept', 'text/html')
+    .type('form')
+    .send({
+      _csrf: csrfToken,
+      eventAction: 'publish',
+      title: 'Submitted title after validation',
+      description: 'Submitted description after validation',
+      category: 'Academic',
+      proposedLocation: 'Updated Hall',
+      proposedStartAt: '',
+      proposedEndAt: '',
+    });
+  assert.equal(collaboratorValidationError.status, 400);
+  const collaboratorErrorForm = collaboratorValidationError.text.match(
+    /<form[^>]*data-event-edit-form[^>]*>[\s\S]*?<\/form>/
+  )?.[0];
+  assert.ok(collaboratorErrorForm);
+  assert.match(collaboratorErrorForm, /name="title"[^>]*value="Submitted title after validation"/);
+  assert.match(collaboratorErrorForm, /name="description"[^>]*>Submitted description after validation<\/textarea>/);
+  assert.match(collaboratorErrorForm, /name="proposedLocation"[^>]*value="Updated Hall"/);
+  assert.match(collaboratorErrorForm, /name="capacity"[^>]*value="75"/);
+
   const proEventDetails = await client.get('/organizations/7/events/21').set('Accept', 'text/html');
   assert.equal(proEventDetails.status, 200);
   assert.match(proEventDetails.text, /data-open-event-edit-modal/);
   assert.match(proEventDetails.text, /data-event-edit-dialog/);
+  assert.match(proEventDetails.text, /data-open-on-load="false"/);
+  assert.match(proEventDetails.text, /data-event-values="[^"]*Student Forum/);
   assert.match(proEventDetails.text, /name="eventAction" value="draft" data-save-event-draft/);
   assert.match(proEventDetails.text, /novalidate/);
   assert.doesNotMatch(proEventDetails.text, /href="\/organizations\/7\/events\/21\/edit"/);

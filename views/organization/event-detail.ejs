@@ -1,6 +1,18 @@
 <div class="workspace-page workspace-page--with-nav">
   <% const isSystemAdmin = locals.isSystemAdmin === true; const academicYears = Array.isArray(locals.academicYears) ? locals.academicYears : []; %>
   <% const isPrimaryOrganization = Number(event.organization_id) === Number(organization.id); %>
+  <% const isEventInCurrentAcademicYear = Boolean(
+    event.academic_year_id
+    && locals.currentAcademicYearId
+    && Number(event.academic_year_id) === Number(locals.currentAcademicYearId)
+  ); %>
+  <% const canManageEvent = isSystemAdmin || isEventInCurrentAcademicYear; %>
+  <% const eventAcademicYearLabel = event.academic_year_id
+    ? (event.academic_year_name ? String(event.academic_year_name).replace(/(\d{4})-(\d{4})/, '$1–$2') : 'Unavailable')
+    : 'Unassigned'; %>
+  <% const eventReadOnlyLabel = event.academic_year_id
+    ? `Read-only · ${/^AY(?:\s|$)/i.test(eventAcademicYearLabel) ? eventAcademicYearLabel : `AY ${eventAcademicYearLabel}`}`
+    : 'Read-only · Academic Year Unassigned'; %>
   <% const eventCollaborators = typeof collaborators !== 'undefined' && Array.isArray(collaborators)
     ? collaborators
     : (Array.isArray(event.collaborators) ? event.collaborators : []); %>
@@ -55,7 +67,7 @@
           <% } else { %><em>No Approved Event Document is attached.</em><% } %>
         </dd>
         <dt>Schedule</dt><dd><%= event.start_at ? event.start_at.toLocaleString() : 'Not scheduled' %> – <%= event.end_at ? event.end_at.toLocaleString() : 'Not set' %></dd>
-        <dt>Academic year</dt><dd><%= (academicYears.find(function(year) { return Number(year.id) === Number(event.academic_year_id); }) || {}).name || (event.academic_year_id ? 'Unavailable' : 'Unassigned') %></dd>
+        <dt>Academic Year</dt><dd><%= eventAcademicYearLabel %></dd>
         <dt>Registration</dt>
         <dd>
           <% if (event.registration_opens_at && event.registration_closes_at) { %>
@@ -68,6 +80,7 @@
         <dt>Created by</dt><dd><%= event.creator_name || 'Former account' %></dd>
       </dl>
       <div class="workspace-actions">
+        <% if (!canManageEvent && !isSystemAdmin) { %><span class="pill"><%= eventReadOnlyLabel %></span><% } %>
         <% if (isSystemAdmin && isPrimaryOrganization) { %>
           <form action="/organizations/<%= organization.id %>/resources/event/<%= event.id %>/academic-year" method="POST">
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -76,7 +89,7 @@
             <button class="button button--secondary button--small" type="submit"><%= event.academic_year_id ? 'Save year' : 'Assign year' %></button>
           </form>
         <% } %>
-        <% if (canEditEvent && ['draft', 'published'].includes(event.status)) { %>
+        <% if (canManageEvent && canEditEvent && ['draft', 'published'].includes(event.status)) { %>
           <button class="button button--secondary" type="button" data-open-event-edit-modal
             data-update-url="/organizations/<%= organization.id %>/events/<%= event.id %>/update"
             data-event-values="<%= JSON.stringify(eventFormValues || {}) %>"
@@ -85,7 +98,7 @@
             data-document-url="<%= isCollaboratorEditor ? '' : `/organizations/${event.organization_id}/documents/${event.approved_proposal_document_id || ''}/download` %>"
             data-poster-path="<%= event.poster_path || '' %>">Edit Event</button>
         <% } %>
-        <% if (isPrimaryOrganization && canSubmitEvent && event.status === 'draft' && event.approved_proposal_document_id) { %>
+        <% if (canManageEvent && isPrimaryOrganization && canSubmitEvent && event.status === 'draft' && event.approved_proposal_document_id) { %>
             <form action="/organizations/<%= organization.id %>/events/<%= event.id %>/submit" method="POST">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <button class="button button--primary" type="submit"
@@ -95,8 +108,8 @@
                 data-confirm-label="Publish event">Publish event</button>
             </form>
         <% } %>
-        <% if (isPrimaryOrganization && canDeleteEvent && ['draft', 'cancelled'].includes(event.status)) { %><%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: null }) %><% } %>
-        <% if (isPrimaryOrganization && canCancelEvent && event.status === 'published') { %><form action="/organizations/<%= organization.id %>/events/<%= event.id %>/cancel" method="POST" data-confirm-context="Cancel event" data-confirm-title="Cancel this event?" data-confirm-message="Cancel “<%= event.title || 'Untitled event' %>”? Registered students will be notified." data-confirm-label="Cancel event" data-confirm-variant="danger"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary" type="submit">Cancel event</button></form><% } %>
+        <% if (canManageEvent && isPrimaryOrganization && canDeleteEvent && ['draft', 'cancelled'].includes(event.status)) { %><%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: null }) %><% } %>
+        <% if (canManageEvent && isPrimaryOrganization && canCancelEvent && event.status === 'published') { %><form action="/organizations/<%= organization.id %>/events/<%= event.id %>/cancel" method="POST" data-confirm-context="Cancel event" data-confirm-title="Cancel this event?" data-confirm-message="Cancel “<%= event.title || 'Untitled event' %>”? Registered students will be notified." data-confirm-label="Cancel event" data-confirm-variant="danger"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary" type="submit">Cancel event</button></form><% } %>
       </div>
       <% if (event.status === 'draft' && !event.approved_proposal_document_id) { %>
         <p class="workspace-note">An Approved Event Document must be attached before this event can be published.</p>
@@ -106,5 +119,5 @@
       <% } %>
     </article>
   </section>
-  <% if (canEditEvent) { %><%- include('partials/event-edit-modal') %><% } %>
+  <% if (canManageEvent && canEditEvent) { %><%- include('partials/event-edit-modal') %><% } %>
 </div>

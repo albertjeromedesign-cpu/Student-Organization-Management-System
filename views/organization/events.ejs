@@ -1,5 +1,4 @@
 <div class="workspace-page workspace-page--with-nav">
-  <% const academicYears = Array.isArray(locals.academicYears) ? locals.academicYears : []; %>
   <% const isDraftsPage = locals.eventPage === 'drafts'; %>
   <% const eventCurrentPage = Number.isSafeInteger(Number(locals.page)) && Number(locals.page) > 0 ? Number(locals.page) : 1; %>
   <% const eventTotalPages = Number.isSafeInteger(Number(locals.totalPages)) && Number(locals.totalPages) > 0 ? Number(locals.totalPages) : 0; %>
@@ -9,6 +8,21 @@
   <% const draftFilters = locals.draftFilters || { search: '', eventDate: '', registration: '', sort: 'newest' }; %>
   <% const eventFilterOrganizations = Array.isArray(locals.eventFilterOrganizations) ? locals.eventFilterOrganizations : []; %>
   <% const eventFilterCategories = Array.isArray(locals.eventFilterCategories) ? locals.eventFilterCategories : []; %>
+  <% const isSystemAdmin = locals.isSystemAdmin === true; %>
+  <% const eventMatchesCurrentAcademicYear = function(event) {
+    return isSystemAdmin || Boolean(
+      event.academic_year_id
+      && locals.currentAcademicYearId
+      && Number(event.academic_year_id) === Number(locals.currentAcademicYearId)
+    );
+  }; %>
+  <% const eventReadOnlyLabel = function(event) {
+    if (!event.academic_year_id) return 'Read-only · Academic Year Unassigned';
+    const savedYear = event.academic_year_name
+      ? String(event.academic_year_name).replace(/(\d{4})-(\d{4})/, '$1–$2')
+      : 'Unavailable';
+    return `Read-only · ${/^AY(?:\s|$)/i.test(savedYear) ? savedYear : `AY ${savedYear}`}`;
+  }; %>
   <% const hasActiveEventFilters = Boolean(eventFilters.search || eventFilters.orgId || eventFilters.availability || eventFilters.category); %>
   <% const hasActiveDraftFilters = Boolean(draftFilters.search || draftFilters.eventDate || draftFilters.registration); %>
   <% const eventPageUrl = function(pageNumber) {
@@ -65,12 +79,13 @@
               <span class="caption"><%= event.location || 'Venue not set' %> • <%= event.start_at ? event.start_at.toLocaleString() : 'No scheduled date' %></span>
             </div>
             <span class="pill">Draft</span>
+            <% if (!eventMatchesCurrentAcademicYear(event)) { %><span class="pill"><%= eventReadOnlyLabel(event) %></span><% } %>
           </div>
           </div>
           <div class="workspace-actions list-action-row__actions">
             <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>">Details</a>
-            <% if (canEditEvent && Number(event.organization_id) !== Number(organization.id)) { %><a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/edit">Edit Event</a><% } else if (canEditEvent) { %><button class="button button--secondary button--small" type="button" data-open-event-edit-modal data-update-url="/organizations/<%= organization.id %>/events/<%= event.id %>/update" data-event-values="<%= JSON.stringify(event.formValues || {}) %>" data-event-status="<%= event.status %>" data-document-name="<%= event.approved_proposal_document_name || '' %>" data-document-url="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id || '' %>" data-poster-path="<%= event.poster_path || '' %>">Edit Event</button><% } %>
-            <% if (Number(event.organization_id) === Number(organization.id) && canSubmitEvent && event.approved_proposal_document_id) { %>
+            <% if (eventMatchesCurrentAcademicYear(event) && canEditEvent && Number(event.organization_id) !== Number(organization.id)) { %><a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/edit">Edit Event</a><% } else if (eventMatchesCurrentAcademicYear(event) && canEditEvent) { %><button class="button button--secondary button--small" type="button" data-open-event-edit-modal data-update-url="/organizations/<%= organization.id %>/events/<%= event.id %>/update" data-event-values="<%= JSON.stringify(event.formValues || {}) %>" data-event-status="<%= event.status %>" data-document-name="<%= event.approved_proposal_document_name || '' %>" data-document-url="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id || '' %>" data-poster-path="<%= event.poster_path || '' %>">Edit Event</button><% } %>
+            <% if (eventMatchesCurrentAcademicYear(event) && Number(event.organization_id) === Number(organization.id) && canSubmitEvent && event.approved_proposal_document_id) { %>
               <form action="/organizations/<%= organization.id %>/events/<%= event.id %>/submit" method="POST">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                 <button class="button button--primary button--small" type="submit"
@@ -80,7 +95,7 @@
                   data-confirm-label="Publish event">Publish event</button>
               </form>
             <% } %>
-            <% if (Number(event.organization_id) === Number(organization.id) && canDeleteEvent) { %><%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: 'drafts' }) %><% } %>
+            <% if (eventMatchesCurrentAcademicYear(event) && Number(event.organization_id) === Number(organization.id) && canDeleteEvent) { %><%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: 'drafts' }) %><% } %>
           </div>
         </article>
       <% }) %>
@@ -152,9 +167,6 @@
               <div class="organization-event-card__meta-item">
                 <span><%= event.location || 'Venue not set' %></span>
               </div>
-              <div class="organization-event-card__meta-item">
-                <span>Academic year: <%= (academicYears.find(function(year) { return Number(year.id) === Number(event.academic_year_id); }) || {}).name || (event.academic_year_id ? 'Unavailable' : 'Unassigned') %></span>
-              </div>
             </div>
             <% if (event.status === 'published') { %>
               <span class="pill pill--success organization-event-card__status">Published</span>
@@ -165,24 +177,27 @@
             <% } else { %>
               <span class="pill organization-event-card__status"><%= event.status.replace('_', ' ') %></span>
             <% } %>
+            <% if (!eventMatchesCurrentAcademicYear(event)) { %>
+              <span class="pill"><%= eventReadOnlyLabel(event) %></span>
+            <% } %>
           </div>
           <div class="organization-event-card__actions">
             <a class="button button--secondary button--small organization-event-card__action" href="/organizations/<%= organization.id %>/events/<%= event.id %>">Details</a>
-            <% if (canEditEvent && ['draft', 'published'].includes(event.status) && Number(event.organization_id) !== Number(organization.id)) { %>
+            <% if (eventMatchesCurrentAcademicYear(event) && canEditEvent && ['draft', 'published'].includes(event.status) && Number(event.organization_id) !== Number(organization.id)) { %>
               <a class="button button--secondary button--small organization-event-card__action" href="/organizations/<%= organization.id %>/events/<%= event.id %>/edit">Edit Event</a>
-            <% } else if (canEditEvent && ['draft', 'published'].includes(event.status)) { %>
+            <% } else if (eventMatchesCurrentAcademicYear(event) && canEditEvent && ['draft', 'published'].includes(event.status)) { %>
               <button class="button button--secondary button--small organization-event-card__action" type="button" data-open-event-edit-modal data-update-url="/organizations/<%= organization.id %>/events/<%= event.id %>/update" data-event-values="<%= JSON.stringify(event.formValues || {}) %>" data-event-status="<%= event.status %>" data-document-name="<%= event.approved_proposal_document_name || '' %>" data-document-url="/organizations/<%= organization.id %>/documents/<%= event.approved_proposal_document_id || '' %>" data-poster-path="<%= event.poster_path || '' %>">Edit Event</button>
             <% } %>
-            <% if (Number(event.organization_id) === Number(organization.id) && canManageRegistrations) { %>
+            <% if (eventMatchesCurrentAcademicYear(event) && Number(event.organization_id) === Number(organization.id) && canManageRegistrations) { %>
               <a class="button button--secondary button--small organization-event-card__action" href="/organizations/<%= organization.id %>/events/<%= event.id %>/registrations">Manage Registrations</a>
             <% } %>
-            <% if (Number(event.organization_id) === Number(organization.id) && canCancelEvent && event.status === 'published') { %>
+            <% if (eventMatchesCurrentAcademicYear(event) && Number(event.organization_id) === Number(organization.id) && canCancelEvent && event.status === 'published') { %>
               <form class="organization-event-card__action-form" action="/organizations/<%= organization.id %>/events/<%= event.id %>/cancel" method="POST" data-confirm-context="Cancel event" data-confirm-title="Cancel this event?" data-confirm-message="Cancel “<%= event.title || 'Untitled event' %>”? Registered students will be notified." data-confirm-label="Cancel event" data-confirm-variant="danger">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                 <button class="button button--secondary button--small organization-event-card__action" type="submit">Cancel Event</button>
               </form>
             <% } %>
-            <% if (Number(event.organization_id) === Number(organization.id) && canSubmitEvent && event.status === 'draft' && event.approved_proposal_document_id) { %>
+            <% if (eventMatchesCurrentAcademicYear(event) && Number(event.organization_id) === Number(organization.id) && canSubmitEvent && event.status === 'draft' && event.approved_proposal_document_id) { %>
               <form class="organization-event-card__action-form" action="/organizations/<%= organization.id %>/events/<%= event.id %>/submit" method="POST">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                 <button class="button button--primary button--small organization-event-card__action" type="submit"
@@ -192,7 +207,7 @@
                   data-confirm-label="Publish event">Publish event</button>
               </form>
             <% } %>
-            <% if (Number(event.organization_id) === Number(organization.id) && canDeleteEvent && ['draft', 'cancelled'].includes(event.status)) { %>
+            <% if (eventMatchesCurrentAcademicYear(event) && Number(event.organization_id) === Number(organization.id) && canDeleteEvent && ['draft', 'cancelled'].includes(event.status)) { %>
               <div class="organization-event-card__action-form">
                 <%- include('partials/event-delete-form', { organization, event, csrfToken, returnTo: null }) %>
               </div>

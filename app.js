@@ -6,6 +6,7 @@ const { loadConfig } = require('./config/env');
 const { sessionMiddleware } = require('./config/session');
 const { csrfProtection, attachCsrfToken, handleCsrfError } = require('./middleware/csrf');
 const attachCurrentUser = require('./middleware/attach-current-user');
+const attachWorkspaceNavigation = require('./middleware/attach-workspace-navigation');
 const attachNotificationCount = require('./middleware/attach-notification-count');
 const flashMiddleware = require('./middleware/flash');
 const renderPage = require('./middleware/render-page');
@@ -75,6 +76,7 @@ app.use(sessionMiddleware);
 // 2. Load the authenticated user before CSRF checks so unauthenticated requests
 // to protected routes can be handled by those routes' authentication guards.
 app.use(attachCurrentUser);
+app.use(attachWorkspaceNavigation);
 
 // 3. CSRF protection & token exposure to templates
 app.use(csrfProtection);

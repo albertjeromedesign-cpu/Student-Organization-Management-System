@@ -12,6 +12,9 @@ const {
   getUserRoles,
   getUserMemberships,
 } = require("../services/user.service");
+const {
+  getCurrentOrganizationYearAssignment,
+} = require("../services/organization-academic-year.service");
 const { logAuditEvent } = require("../services/audit.service");
 const { hashPassword, verifyPassword } = require("../utils/password");
 const crypto = require("node:crypto");
@@ -28,7 +31,12 @@ const {
 
 const config = loadConfig();
 
-function resolvePostLoginRedirect(rawReturnTo, roles = [], memberships = []) {
+async function resolvePostLoginRedirect(
+  rawReturnTo,
+  roles = [],
+  memberships = [],
+  userId = null,
+) {
   const requestedDestination = sanitizeReturnUrl(rawReturnTo, "");
   const roleNames = roles.map((role) =>
     typeof role === "string" ? role : role.name,
@@ -42,16 +50,35 @@ function resolvePostLoginRedirect(rawReturnTo, roles = [], memberships = []) {
   }
 
   const isStudent = roleNames.includes("student");
+  const organizationDestination = requestedDestination.match(
+    /^\/organizations\/(\d+)(?:\/|$)/,
+  );
+  const isSscDestination =
+    requestedDestination && /^\/ssc(?:[/?]|$)/.test(requestedDestination);
+  if (requestedDestination && !organizationDestination && !isSscDestination) {
+    return requestedDestination;
+  }
+
   const activeMemberships = memberships.filter(
     (membership) =>
       membership.membership_status === "active" &&
       membership.organization_status === "active",
   );
-  const isSscDestination =
-    requestedDestination && /^\/ssc(?:[/?]|$)/.test(requestedDestination);
+  const assignments = await Promise.all(activeMemberships.map((membership) =>
+    getCurrentOrganizationYearAssignment(membership.organization_id, userId)
+  ));
+  const eligibleMemberships = activeMemberships.filter((_, index) => assignments[index]);
+  if (
+    organizationDestination
+    && eligibleMemberships.some((membership) =>
+      Number(membership.organization_id) === Number(organizationDestination[1])
+    )
+  ) {
+    return requestedDestination;
+  }
 
   if (isSscDestination) {
-    const workspaceMembership = activeMemberships.find(
+    const workspaceMembership = eligibleMemberships.find(
       (membership) => membership.organization_name === "Supreme Student Council",
     );
     if (workspaceMembership) {
@@ -60,9 +87,7 @@ function resolvePostLoginRedirect(rawReturnTo, roles = [], memberships = []) {
     return isStudent ? "/student/dashboard" : "/";
   }
 
-  if (requestedDestination) return requestedDestination;
-
-  const activeWorkspace = activeMemberships[0];
+  const activeWorkspace = eligibleMemberships[0];
   if (activeWorkspace) {
     return `/organizations/${activeWorkspace.organization_id}/workspace`;
   }
@@ -70,14 +95,19 @@ function resolvePostLoginRedirect(rawReturnTo, roles = [], memberships = []) {
   return "/student/profile";
 }
 
-function showLogin(req, res) {
+async function showLogin(req, res, next) {
   if (req.currentUser) {
-    const redirectUrl = resolvePostLoginRedirect(
-      req.query.returnTo,
-      req.currentUser.roles || [],
-      req.currentUser.memberships || [],
-    );
-    return res.redirect(redirectUrl);
+    try {
+      const redirectUrl = await resolvePostLoginRedirect(
+        req.query.returnTo,
+        req.currentUser.roles || [],
+        req.currentUser.memberships || [],
+        req.currentUser.id,
+      );
+      return res.redirect(redirectUrl);
+    } catch (error) {
+      return next(error);
+    }
   }
 
   let flash = null;
@@ -282,21 +312,23 @@ async function processLogin(req, res, next) {
 
       req.session.save(async (saveError) => {
         if (saveError) return next(saveError);
-        // Determine post-login dashboard based on role
-        const { getUserMemberships } = require("../services/user.service");
-        const hasMembershipRole = roles.some((role) =>
-          ["student", "organization_member"].includes(role.name),
-        );
-        const memberships = hasMembershipRole
-          ? await getUserMemberships(user.id)
-          : [];
-
-        const redirectUrl = resolvePostLoginRedirect(
-          returnTo,
-          roles,
-          memberships,
-        );
-        res.redirect(redirectUrl);
+        try {
+          const hasMembershipRole = roles.some((role) =>
+            ["student", "organization_member"].includes(role.name),
+          );
+          const memberships = hasMembershipRole
+            ? await getUserMemberships(user.id)
+            : [];
+          const redirectUrl = await resolvePostLoginRedirect(
+            returnTo,
+            roles,
+            memberships,
+            user.id,
+          );
+          return res.redirect(redirectUrl);
+        } catch (error) {
+          return next(error);
+        }
       });
     });
   } catch (error) {
@@ -324,10 +356,11 @@ async function renderRegisterPage(
 
 async function showRegister(req, res, next) {
   if (req.currentUser) {
-    const redirectUrl = resolvePostLoginRedirect(
+    const redirectUrl = await resolvePostLoginRedirect(
       "",
       req.currentUser.roles || [],
       req.currentUser.memberships || [],
+      req.currentUser.id,
     );
     return res.redirect(redirectUrl);
   }
@@ -649,9 +682,13 @@ async function processGoogleCallback(req, res, next) {
           const memberships = hasMembershipRole
             ? await getUserMemberships(user.id)
             : [];
-          return res.redirect(
-            resolvePostLoginRedirect(oauth.returnTo, roles, memberships),
+          const redirectUrl = await resolvePostLoginRedirect(
+            oauth.returnTo,
+            roles,
+            memberships,
+            user.id,
           );
+          return res.redirect(redirectUrl);
         } catch (error) {
           return next(error);
         }

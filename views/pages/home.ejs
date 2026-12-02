@@ -1,6 +1,6 @@
 <%
-  const homeMemberships = locals.currentUser && Array.isArray(locals.currentUser.memberships)
-    ? locals.currentUser.memberships.filter(function(item) {
+  const homeMemberships = locals.currentUser && Array.isArray(locals.workspaceMemberships)
+    ? locals.workspaceMemberships.filter(function(item) {
       return item.membership_status === 'active' &&
         item.organization_status === 'active' &&
         ['member', 'officer', 'president', 'adviser', 'vice_president', 'secretary', 'treasurer'].includes(item.membership_role);

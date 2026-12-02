@@ -37,6 +37,26 @@ function positiveId(value, label) {
   return id;
 }
 
+async function getEventCreationAcademicYearId({
+  executor,
+  organizationId,
+  actorId,
+  requestedAcademicYearId,
+}) {
+  const academicYearId = await getOrganizationYearIdForResource({
+    executor,
+    organizationId,
+    actorId,
+  });
+  const requestedYearId = requestedAcademicYearId
+    ? positiveId(requestedAcademicYearId, 'academic year')
+    : null;
+  if (requestedYearId && requestedYearId !== Number(academicYearId)) {
+    throw new EventManagementError('New events must use the active Academic Year of this workspace.', 403);
+  }
+  return Number(academicYearId);
+}
+
 async function allowActiveSystemAdministrator(connection, organizationId, actorId) {
   if (!await isActiveSystemAdministrator(connection, actorId)) return false;
   const [rows] = await connection.execute(
@@ -397,6 +417,7 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
             COALESCE(NULLIF(e.description, ''), e.summary) AS description,
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
             e.registration_opens_at, e.registration_closes_at, e.capacity,
+            COALESCE(event_year_scope.display_name, event_academic_year.name) AS academic_year_name,
             CASE WHEN ${REGISTRATION_REQUIRED_SQL} THEN 1 ELSE 0 END AS registration_required,
             e.status, e.created_at, e.updated_at,
             event_document.document_id AS approved_proposal_document_id,
@@ -405,6 +426,11 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
             DATE_FORMAT(e.end_at, '%Y-%m-%d') AS calendar_end_date,
             ${EVENT_PUBLICATION_VISIBILITY_CONDITION} AS publication_document_available
      FROM events e
+     LEFT JOIN organization_year_catalog event_year_scope
+       ON event_year_scope.organization_id = e.organization_id
+       AND event_year_scope.academic_year_id = e.academic_year_id
+     LEFT JOIN organization_academic_years event_academic_year
+       ON event_academic_year.id = e.academic_year_id
      LEFT JOIN event_approved_proposal_documents event_document ON event_document.event_id = e.id
        AND event_document.organization_id = e.organization_id
      LEFT JOIN organization_documents approved_document ON approved_document.id = event_document.document_id
@@ -482,6 +508,7 @@ async function getOrganizationEvent(organizationId, eventId) {
             CONCAT(u.first_name, ' ', u.last_name) AS creator_name,
             event_organization.name AS event_organization_name,
             event_organization.logo_path AS event_organization_logo_path,
+            COALESCE(event_year_scope.display_name, event_academic_year.name) AS academic_year_name,
             event_document.document_id AS approved_proposal_document_id,
             approved_document.original_filename AS approved_proposal_document_name,
             approved_document.mime_type AS approved_proposal_document_mime_type,
@@ -490,6 +517,11 @@ async function getOrganizationEvent(organizationId, eventId) {
      FROM events e
      LEFT JOIN users u ON u.id = e.created_by
      INNER JOIN organizations event_organization ON event_organization.id = e.organization_id
+     LEFT JOIN organization_year_catalog event_year_scope
+       ON event_year_scope.organization_id = e.organization_id
+       AND event_year_scope.academic_year_id = e.academic_year_id
+     LEFT JOIN organization_academic_years event_academic_year
+       ON event_academic_year.id = e.academic_year_id
      LEFT JOIN event_approved_proposal_documents event_document ON event_document.event_id = e.id
        AND event_document.organization_id = e.organization_id
      LEFT JOIN organization_documents approved_document ON approved_document.id = event_document.document_id
@@ -553,7 +585,7 @@ async function saveOrganizationEvent({
     assertCompleteEventDetails(values);
     const newResourceAcademicYearId = eventId
       ? null
-      : await getOrganizationYearIdForResource({
+      : await getEventCreationAcademicYearId({
         executor: connection,
         organizationId,
         actorId,
@@ -777,7 +809,7 @@ async function saveOrganizationEventDraft({
 
     const newResourceAcademicYearId = eventId
       ? null
-      : await getOrganizationYearIdForResource({
+      : await getEventCreationAcademicYearId({
         executor: connection,
         organizationId,
         actorId,

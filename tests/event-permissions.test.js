@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const ejs = require('ejs');
 const fs = require('node:fs');
 const path = require('path');
+const vm = require('node:vm');
 const { pool } = require('../config/database');
 const {
   GLOBAL_PERMISSION_KEYS,
@@ -174,6 +175,7 @@ test('All Events cards render the requested information and preserve published a
     title: 'SIKLAB 2026',
     description: 'This description should not appear on the card.',
     location: 'CSC Campus',
+    academic_year_id: 2026,
     start_at: new Date('2026-12-27T02:00:00.000Z'),
     end_at: new Date('2026-12-27T09:00:00.000Z'),
     status: 'published',
@@ -185,7 +187,9 @@ test('All Events cards render the requested information and preserve published a
     membership: { membership_role: 'officer' },
     csrfToken: 'csrf',
     eventPage: 'all',
+    currentAcademicYearId: 2026,
     events: [event],
+    academicYears: [{ id: 2026, name: '2026-2027' }],
     canCreateEvent: false,
     canEditEvent: true,
     canDeleteEvent: true,
@@ -212,6 +216,7 @@ test('All Events cards render the requested information and preserve published a
     minute: '2-digit',
   })));
   assert.match(card, /CSC Campus/);
+  assert.doesNotMatch(card, /Academic year|2026-2027|Unavailable|Unassigned/);
   assert.match(card, /pill pill--success organization-event-card__status">Published/);
   assert.doesNotMatch(card, /Featured Event|This description should not appear/);
   assert.doesNotMatch(card, /action="\/organizations\/3\/events\/64\/delete"/);
@@ -253,6 +258,303 @@ test('All Events cards render the requested information and preserve published a
   assert.ok(actionRules.every((rule) => !/\bborder(?:-(?:left|top))?\s*:/.test(rule)));
 });
 
+test('All Events marks non-current and unassigned events read-only while preserving current-year actions', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
+  const events = [
+    { id: 1, organization_id: 7, title: 'Previous collaborator event', academic_year_id: 2025, academic_year_name: '2025-2026', start_at: new Date('2028-04-15T09:00:00'), status: 'published' },
+    { id: 2, organization_id: 3, title: 'Different-year draft', academic_year_id: 2028, academic_year_name: 'AY 2027-2028', status: 'draft' },
+    { id: 3, organization_id: 3, title: 'Unassigned event', academic_year_id: null, status: 'cancelled' },
+    { id: 4, organization_id: 3, title: 'Current-year event', academic_year_id: 2026, status: 'published' },
+    { id: 5, organization_id: 7, title: 'Current collaborator event', academic_year_id: 2026, status: 'published' },
+  ];
+  const render = (isSystemAdmin) => ejs.renderFile(view, {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer' },
+    csrfToken: 'csrf',
+    eventPage: 'all',
+    events,
+    currentAcademicYearId: 2026,
+    isSystemAdmin,
+    canCreateEvent: false,
+    canEditEvent: true,
+    canDeleteEvent: true,
+    canSubmitEvent: true,
+    canCancelEvent: true,
+    canManageRegistrations: true,
+  });
+  const html = await render(false);
+  const cards = [...html.matchAll(
+    /<article class="bento-card workspace-panel organization-event-card">([\s\S]*?)<\/article>/g
+  )].map((match) => match[1]);
+  const cardFor = (title) => {
+    const card = cards.find((item) => item.includes(title));
+    assert.ok(card, `Expected card for ${title}`);
+    return card;
+  };
+  for (const [title, label] of [
+    ['Previous collaborator event', 'Read-only · AY 2025–2026'],
+    ['Different-year draft', 'Read-only · AY 2027–2028'],
+    ['Unassigned event', 'Read-only · Academic Year Unassigned'],
+  ]) {
+    const card = cardFor(title);
+    assert.match(card, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    const actions = card.match(/<div class="organization-event-card__actions">([\s\S]*?)<\/div>/)?.[1];
+    assert.ok(actions);
+    assert.match(actions, />Details</);
+    assert.doesNotMatch(actions, /Edit Event|Manage Registrations|Cancel Event|Publish event|\/delete|\/cancel/);
+  }
+  assert.match(cardFor('Current-year event'), /Edit Event/);
+  assert.match(cardFor('Current-year event'), /Manage Registrations/);
+  assert.match(cardFor('Current-year event'), /Cancel Event/);
+  assert.match(cardFor('Current collaborator event'), /href="\/organizations\/3\/events\/5\/edit">Edit Event/);
+  assert.doesNotMatch(cardFor('Current-year event'), /Read-only/);
+
+  const adminHtml = await render(true);
+  const adminPreviousCard = [...adminHtml.matchAll(
+    /<article class="bento-card workspace-panel organization-event-card">([\s\S]*?)<\/article>/g
+  )].map((match) => match[1]).find((card) => card.includes('Previous collaborator event'));
+  assert.ok(adminPreviousCard);
+  assert.doesNotMatch(adminPreviousCard, /Read-only/);
+  assert.match(adminPreviousCard, /Edit Event/);
+});
+
+test('Event Details displays the saved Academic Year or Unassigned and hides out-of-year mutations', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'event-detail.ejs');
+  const render = (event) => ejs.renderFile(view, {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer' },
+    event: {
+      id: 64,
+      organization_id: 3,
+      title: 'Event Details Test',
+      description: 'Details',
+      location: 'Campus',
+      category: 'Academic',
+      status: 'cancelled',
+      start_at: null,
+      end_at: null,
+      registration_opens_at: null,
+      registration_closes_at: null,
+      capacity: null,
+      ...event,
+    },
+    currentAcademicYearId: 2027,
+    csrfToken: 'csrf',
+    canViewDocuments: false,
+    canEditEvent: true,
+    canSubmitEvent: true,
+    canCancelEvent: true,
+    canDeleteEvent: true,
+  });
+
+  const previousYear = await render({
+    academic_year_id: 2026,
+    academic_year_name: '2026-2027',
+  });
+  assert.match(previousYear, /<dt>Academic Year<\/dt><dd>2026–2027<\/dd>/);
+  assert.match(previousYear, /Read-only · AY 2026–2027/);
+  assert.doesNotMatch(previousYear, /data-open-event-edit-modal|\/events\/64\/delete|\/events\/64\/cancel|\/events\/64\/submit/);
+
+  const unassigned = await render({
+    academic_year_id: null,
+    academic_year_name: null,
+  });
+  assert.match(unassigned, /<dt>Academic Year<\/dt><dd>Unassigned<\/dd>/);
+  assert.match(unassigned, /Read-only · Academic Year Unassigned/);
+  assert.doesNotMatch(unassigned, /data-open-event-edit-modal|\/events\/64\/delete|\/events\/64\/cancel|\/events\/64\/submit/);
+});
+
+test('Organization Calendar displays exact saved Academic Year labels for read-only events', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'calendar.ejs');
+  const html = await ejs.renderFile(view, {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer' },
+    month: '2026-11',
+    view: 'list',
+    currentAcademicYearId: 2026,
+    cells: [],
+    events: [
+      {
+        id: 31,
+        organization_id: 3,
+        title: 'Previous Calendar Event',
+        status: 'published',
+        academic_year_id: 2025,
+        academic_year_name: '2025-2026',
+      },
+      {
+        id: 32,
+        organization_id: 3,
+        title: 'Unassigned Calendar Event',
+        status: 'draft',
+        academic_year_id: null,
+        academic_year_name: null,
+      },
+    ],
+    previousMonth: '2026-10',
+    nextMonth: '2026-12',
+    canViewEvents: true,
+    canCreateEvent: false,
+    canEditEvent: true,
+    canDeleteEvent: true,
+    canManageRegistrations: true,
+    csrfToken: 'csrf',
+  });
+
+  const rows = [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((match) => match[1]);
+  const previousRow = rows.find((row) => row.includes('Previous Calendar Event'));
+  const unassignedRow = rows.find((row) => row.includes('Unassigned Calendar Event'));
+  assert.ok(previousRow);
+  assert.ok(unassignedRow);
+  assert.match(previousRow, /Read-only · AY 2025–2026/);
+  assert.match(unassignedRow, /Read-only · Academic Year Unassigned/);
+  for (const row of [previousRow, unassignedRow]) {
+    assert.match(row, />Details</);
+    assert.doesNotMatch(row, /Edit event|Manage Registrations|\/delete|\/cancel|\/submit/);
+  }
+});
+
+test('All Events edit modal selects saved Academic Year while null and non-admin cases stay unchanged', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
+  const year = { id: 2026, name: '2025-2026', is_active: 0 };
+  const renderPage = (academicYearId, isSystemAdmin) => ejs.renderFile(view, {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer' },
+    csrfToken: 'csrf',
+    eventPage: 'all',
+    events: [{
+      id: 64,
+      organization_id: 3,
+      title: 'Saved event',
+      status: 'published',
+      academic_year_id: academicYearId,
+      formValues: {
+        title: 'Saved event',
+        academicYearId: academicYearId || '',
+      },
+    }],
+    academicYears: isSystemAdmin ? [year] : [],
+    isSystemAdmin,
+    currentAcademicYearId: 2026,
+    canCreateEvent: false,
+    canEditEvent: true,
+    canDeleteEvent: false,
+    canSubmitEvent: false,
+    canCancelEvent: false,
+    canManageRegistrations: false,
+    activeOrganizations: [],
+    eligibleEventDocuments: [],
+  });
+
+  const clickEdit = (html) => {
+    const selectMarkup = html.match(/<select id="edit-event-academic-year"[\s\S]*?<\/select>/);
+    assert.ok(selectMarkup, 'System Admin modal should render the Academic Year select');
+    const yearOptions = [...selectMarkup[0].matchAll(/<option\b[^>]*value="([^"]*)"/g)]
+      .map((match) => match[1]);
+    const buttonMarkup = html.match(/<button(?=[^>]*data-open-event-edit-modal)[^>]*>/);
+    assert.ok(buttonMarkup, 'All Events should render an Edit button');
+    const decode = (value) => value
+      .replace(/&amp;/g, '&')
+      .replace(/&#34;/g, '"')
+      .replace(/&#39;/g, '\'')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>');
+    const dataset = Object.fromEntries(
+      [...buttonMarkup[0].matchAll(/([\w-]+)="([^"]*)"/g)]
+        .filter(([_, name]) => name.startsWith('data-'))
+        .map(([, name, value]) => [
+          name.slice(5).replace(/-([a-z])/g, (_match, letter) => letter.toUpperCase()),
+          decode(value),
+        ])
+    );
+    const fields = {
+      title: { value: '' },
+      academicYearId: (() => {
+        let selectedValue = '';
+        return {
+          options: yearOptions.map((value) => ({ value })),
+          get value() {
+            return selectedValue;
+          },
+          set value(value) {
+            const candidate = String(value);
+            selectedValue = yearOptions.includes(candidate) ? candidate : '';
+          },
+        };
+      })(),
+    };
+    const formListeners = {};
+    let modalOpened = false;
+    const form = {
+      action: '',
+      elements: { namedItem: (name) => fields[name] || null },
+      reset() {
+        fields.title.value = '';
+        fields.academicYearId.value = '';
+      },
+      querySelector() {
+        return null;
+      },
+      querySelectorAll() {
+        return [];
+      },
+    };
+    const title = { textContent: '' };
+    const dialog = {
+      dataset: { openOnLoad: 'false' },
+      querySelector: (selector) => selector === '[data-event-edit-form]' ? form : title,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      showModal() {
+        modalOpened = true;
+      },
+    };
+    const button = {
+      dataset,
+      addEventListener(type, callback) {
+        formListeners[type] = callback;
+      },
+    };
+    let onReady;
+    const document = {
+      addEventListener(_type, callback) {
+        onReady = callback;
+      },
+      querySelector: () => dialog,
+      querySelectorAll: () => [button],
+    };
+    const script = fs.readFileSync(
+      path.join(__dirname, '..', 'public', 'js', 'calendar-event-modal.js'),
+      'utf8'
+    );
+    vm.runInNewContext(script, {
+      document,
+      Event: class Event {},
+      Option: class Option {},
+    });
+    onReady();
+    formListeners.click();
+    return { fields, modalOpened };
+  };
+
+  const adminHtml = await renderPage(year.id, true);
+  assert.match(adminHtml, /<option value="2026"[^>]*>2025-2026/);
+  const card = adminHtml.match(
+    /<article class="bento-card workspace-panel organization-event-card">([\s\S]*?)<\/article>/
+  )[1];
+  assert.doesNotMatch(card, /Academic year|2025-2026|Unavailable|Unassigned/);
+  const adminModal = clickEdit(adminHtml);
+  assert.equal(adminModal.modalOpened, true);
+  assert.equal(adminModal.fields.academicYearId.value, '2026');
+
+  const nullYearHtml = await renderPage(null, true);
+  const nullYearModal = clickEdit(nullYearHtml);
+  assert.equal(nullYearModal.fields.academicYearId.value, '');
+
+  const nonAdminHtml = await renderPage(year.id, false);
+  assert.doesNotMatch(nonAdminHtml, /name="academicYearId"/);
+});
+
 test('All Events pagination stays below the list and disables boundary controls', async () => {
   const view = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
   const makeEvent = (id) => ({
@@ -268,6 +570,7 @@ test('All Events pagination stays below the list and disables boundary controls'
     membership: { membership_role: 'officer' },
     csrfToken: 'csrf',
     eventPage: 'all',
+    currentAcademicYearId: 2026,
     events,
     page,
     totalPages,
@@ -412,6 +715,7 @@ test('organization calendar remains available to authorized members without mana
       items: [{
         id: 21,
         organization_id: 3,
+        academic_year_id: 2026,
         title: 'Student Forum',
         status: 'draft',
         start_at: new Date('2026-11-10T09:00:00.000Z'),
@@ -436,6 +740,7 @@ test('organization calendar remains available to authorized members without mana
     canViewEvents: true,
     canCreateEvent: true,
     canEditEvent: true,
+    currentAcademicYearId: 2026,
     csrfToken: 'csrf',
     createEventValues: { category: 'General' },
     createEventErrors: {},
@@ -554,9 +859,11 @@ test('only the assigned Public Relations Officer sees event management controls'
     membership: { membership_role: 'officer' },
     csrfToken: 'csrf',
     eventPage: 'all',
+    currentAcademicYearId: 2026,
     events: [{
       id: 4,
       organization_id: 3,
+      academic_year_id: 2026,
       title: 'Draft Event',
       location: 'Hall',
       start_at: new Date('2026-11-03T08:00:00.000Z'),
@@ -567,6 +874,7 @@ test('only the assigned Public Relations Officer sees event management controls'
     drafts: [{
       id: 4,
       organization_id: 3,
+      academic_year_id: 2026,
       title: 'Draft Event',
       location: 'Hall',
       start_at: new Date('2026-11-03T08:00:00.000Z'),
@@ -603,9 +911,11 @@ test('authorized organization officers see draft deletion while members do not',
     membership: { membership_role: 'officer' },
     csrfToken: 'csrf',
     eventPage: 'drafts',
+    currentAcademicYearId: 2026,
     events: [{
       id: 4,
       organization_id: 3,
+      academic_year_id: 2026,
       title: 'Draft Event',
       location: 'Hall',
       start_at: new Date('2026-11-03T08:00:00.000Z'),
@@ -615,6 +925,7 @@ test('authorized organization officers see draft deletion while members do not',
     drafts: [{
       id: 4,
       organization_id: 3,
+      academic_year_id: 2026,
       title: 'Draft Event',
       location: 'Hall',
       start_at: new Date('2026-11-03T08:00:00.000Z'),
@@ -661,7 +972,9 @@ test('draft event details render a confirmed delete action only for authorized o
       capacity: null,
       waitlist_enabled: false,
       poster_path: null,
+      academic_year_id: 2026,
     },
+    currentAcademicYearId: 2026,
     history: [],
     canViewDocuments: false,
     canEditEvent: false,
@@ -687,6 +1000,7 @@ test('cancelled events can be deleted from every management view only with delet
     location: 'Academic Hall',
     category: 'General',
     status: 'cancelled',
+    academic_year_id: 2026,
     start_at: new Date('2026-11-10T09:00:00'),
     end_at: new Date('2026-11-10T10:00:00'),
     registration_opens_at: null,
@@ -705,6 +1019,7 @@ test('cancelled events can be deleted from every management view only with delet
       membership: { membership_role: 'officer' },
       csrfToken,
       eventPage: 'all',
+      currentAcademicYearId: 2026,
       events: [event],
       canCreateEvent: false,
       canEditEvent: false,
@@ -723,6 +1038,7 @@ test('cancelled events can be deleted from every management view only with delet
     previousMonth: '2026-10',
     nextMonth: '2026-12',
     canViewEvents: true,
+    currentAcademicYearId: 2026,
     canCreateEvent: false,
     canEditEvent: false,
     canDeleteEvent,
@@ -742,6 +1058,7 @@ test('cancelled events can be deleted from every management view only with delet
       membership: { membership_role: 'officer' },
       csrfToken,
       event,
+      currentAcademicYearId: 2026,
       canViewDocuments: false,
       canEditEvent: false,
       canSubmitEvent: false,
@@ -776,6 +1093,7 @@ test('cancelled events can be deleted from every management view only with delet
       membership: { membership_role: 'member' },
       csrfToken,
       eventPage: 'all',
+      currentAcademicYearId: 2026,
       events: [event],
       canCreateEvent: false,
       canEditEvent: false,
@@ -791,6 +1109,7 @@ test('cancelled events can be deleted from every management view only with delet
       membership: { membership_role: 'member' },
       csrfToken,
       event,
+      currentAcademicYearId: 2026,
       canViewDocuments: false,
       canEditEvent: false,
       canSubmitEvent: false,
@@ -812,6 +1131,7 @@ test('monthly calendar renders saved drafts as compact links while other views r
     membership: { membership_role: 'officer' },
     month: '2026-11',
     view: 'month',
+    currentAcademicYearId: 2026,
     cells: [{
       date: '2026-11-10',
       day: 10,
@@ -848,7 +1168,13 @@ test('monthly calendar renders saved drafts as compact links while other views r
 
   const undatedHtml = await ejs.renderFile(view, {
     ...locals,
-    undatedDrafts: [{ id: 23, organization_id: 3, title: 'Undated Draft', status: 'draft' }],
+    undatedDrafts: [{
+      id: 23,
+      organization_id: 3,
+      academic_year_id: 2026,
+      title: 'Undated Draft',
+      status: 'draft',
+    }],
     cells: [],
     events: [],
   });
@@ -860,8 +1186,26 @@ test('monthly calendar renders saved drafts as compact links while other views r
     ...locals,
     view: 'list',
     events: [
-      { id: 24, organization_id: 3, title: 'Listed Draft', status: 'draft', location: null, start_at: null, end_at: null },
-      { id: 25, organization_id: 3, title: 'Published Event', status: 'published', location: null, start_at: null, end_at: null },
+      {
+        id: 24,
+        organization_id: 3,
+        academic_year_id: 2026,
+        title: 'Listed Draft',
+        status: 'draft',
+        location: null,
+        start_at: null,
+        end_at: null,
+      },
+      {
+        id: 25,
+        organization_id: 3,
+        academic_year_id: 2026,
+        title: 'Published Event',
+        status: 'published',
+        location: null,
+        start_at: null,
+        end_at: null,
+      },
     ],
   });
   assert.match(listHtml, /action="\/organizations\/3\/events\/24\/delete"/);

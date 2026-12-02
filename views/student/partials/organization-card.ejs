@@ -1,7 +1,4 @@
 <article class="bento-card workspace-panel organization-card" data-magic-bento-card>
-  <div class="workspace-panel__heading">
-    <span class="pill"><%= Number(organization.active_members_count) %> members</span>
-  </div>
   <img class="organization-card__logo" src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.logo_path ? `${organization.name} logo` : 'Default organization logo' %>">
   <div>
     <h2><a class="text-link" href="/student/organizations/<%= organization.id %>"><%= organization.name %></a></h2>

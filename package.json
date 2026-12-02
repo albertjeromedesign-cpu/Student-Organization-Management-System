@@ -14,6 +14,7 @@
     "db:cleanup": "node database/cleanup-demo.js",
     "db:backup": "node database/backup.js",
     "db:backfill-college-departments": "node scripts/backfill-college-departments.js",
+    "db:backfill-event-academic-years": "node scripts/backfill-event-academic-years.js",
     "test": "node --test"
   },
   "author": "",

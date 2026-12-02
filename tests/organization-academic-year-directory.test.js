@@ -10,6 +10,7 @@ const { pool } = require('../config/database');
 const directoryService = require('../services/organization-academic-year.service');
 const organizationsController = require('../controllers/organizations.controller');
 const renderPage = require('../middleware/render-page');
+const root = path.join(__dirname, '..');
 
 test('System Admin can manage historical year positions through Admin routes without officer membership', async (t) => {
   const statements = [];
@@ -818,28 +819,103 @@ test('public directory query is scoped to one organization and year and follows 
         google_subject: 'linked-google-subject',
         google_profile_photo_url: 'https://lh3.googleusercontent.com/alex',
       },
-      {
-        id: 2,
-        first_name: 'Bailey',
-        last_name: 'Baker',
-        position_title: null,
-        sort_order: null,
-        google_subject: null,
-        google_profile_photo_url: 'https://lh3.googleusercontent.com/stale',
-      },
     ]];
   });
 
   const members = await directoryService.getPublicOrganizationYearMembers(7, 12);
-  assert.deepEqual(members.map((member) => member.position_title), ['President', null]);
+  assert.deepEqual(members.map((member) => member.position_title), ['President']);
   assert.equal(members[0].google_profile_photo_url, 'https://lh3.googleusercontent.com/alex');
-  assert.equal(members[1].google_profile_photo_url, null);
   assert.deepEqual(query.params, [7, 12]);
   assert.match(query.sql, /m\.organization_id = \? AND m\.academic_year_id = \? AND m\.is_listed = 1/);
-  assert.match(query.sql, /CASE WHEN m\.position_id IS NULL THEN 1 ELSE 0 END,\s*p\.sort_order/);
+  assert.match(query.sql, /m\.position_id IS NOT NULL/);
+  assert.match(query.sql, /p\.is_active = 1/);
+  assert.match(query.sql, /p\.title IS NOT NULL/);
   assert.match(query.sql, /LOWER\(u\.last_name\), LOWER\(u\.first_name\), u\.id, m\.id/);
   assert.match(query.sql, /u\.account_status = 'active'/);
   assert.doesNotMatch(query.sql, /u\.email|password_hash|student_id/);
+});
+
+test('Engineering ethics officer appears only in its historical 2026-2027 roster', async (t) => {
+  const accountEmail = 'council.engineering.and.chief.ethical.standards.officer@my.cspc.edu.ph';
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    assert.match(sql, /m\.position_id IS NOT NULL/);
+    assert.match(sql, /p\.is_active = 1/);
+    assert.equal(params[0], 7);
+    assert.ok([2026, 2027].includes(Number(params[1])));
+
+    if (Number(params[1]) === 2026) {
+      return [[{
+        id: 40,
+        first_name: 'Demo',
+        last_name: 'Chief Ethical Standards Officer',
+        position_title: 'Chief Ethical Standards Officer',
+        position_id: 40,
+        position_is_active: 1,
+        google_subject: null,
+        google_profile_photo_url: null,
+      }]];
+    }
+    return [[]];
+  });
+
+  const historical = await directoryService.getPublicOrganizationYearMembers(7, 2026);
+  const current = await directoryService.getPublicOrganizationYearMembers(7, 2027);
+
+  assert.equal(historical.length, 1);
+  assert.equal(historical[0].position_title, 'Chief Ethical Standards Officer');
+  assert.equal(historical[0].first_name, 'Demo');
+  assert.equal(historical[0].id, 40);
+  assert.equal(current.length, 0);
+  assert.doesNotMatch(accountEmail, /@example\.com/);
+});
+
+test('public profile templates contain no separate Members roster or active-member count', async () => {
+  const directoryHtml = await ejs.renderFile(
+    path.join(root, 'views/student/organization-members.ejs'),
+    {
+      organization: {
+        id: 7,
+        name: 'College of Engineering and Architecture – College Student Council',
+      },
+      academicYears: [
+        { id: 2027, name: '2027-2028' },
+        { id: 2026, name: '2026-2027' },
+      ],
+      selectedAcademicYear: { id: 2027, name: '2027-2028' },
+      members: [],
+      csrfToken: 'test-token',
+    }
+  );
+  assert.match(directoryHtml, /Officers/);
+  assert.doesNotMatch(directoryHtml, />Members?</i);
+  assert.doesNotMatch(directoryHtml, /regular members/i);
+  assert.doesNotMatch(directoryHtml, /active members/i);
+
+  const detailHtml = await ejs.renderFile(
+    path.join(root, 'views/student/organization-detail.ejs'),
+    {
+      organization: {
+        id: 7,
+        name: 'College of Engineering and Architecture – College Student Council',
+        description: 'Engineering council',
+        join_eligibility: 'all_students',
+        membership_applications_open: 1,
+        active_members_count: 12,
+        upcomingEvents: [],
+      },
+      documents: [],
+      documentCategories: [],
+      isFollowingOrganization: false,
+      canManageBranding: false,
+      canAccessOrganizationWorkspace: false,
+      organizationPermissions: [],
+      locals: {},
+      csrfToken: 'test-token',
+    }
+  );
+  assert.doesNotMatch(detailHtml, /active members/i);
+  assert.doesNotMatch(detailHtml, /directory-members-heading/i);
+  assert.doesNotMatch(detailHtml, />Members?</i);
 });
 
 test('year directory candidates include active students and active members of the selected organization', async (t) => {
@@ -1510,7 +1586,7 @@ test('public directory renders a clear empty state when no real school years exi
   assert.doesNotMatch(html, /2025-2026|2026-2027/);
 });
 
-test('public directory renders year tabs and aligned officer/member cards with image fallback', async () => {
+test('public directory renders year tabs and aligned officer cards with image fallback', async () => {
   const html = await ejs.renderFile(
     path.join(__dirname, '..', 'views', 'student', 'organization-members.ejs'),
     {
@@ -1523,7 +1599,6 @@ test('public directory renders year tabs and aligned officer/member cards with i
       members: [
         { first_name: 'Avery', middle_name: '', last_name: 'Officer', position_title: 'President', profile_image_path: '/uploads/organizations/avery.png' },
         { first_name: 'Jordan', middle_name: 'Lee', last_name: 'Jones', position_title: 'Vice President', profile_image_path: null },
-        { first_name: 'Taylor', middle_name: '', last_name: 'Member', position_title: null, profile_image_path: null },
       ],
     }
   );
@@ -1531,15 +1606,13 @@ test('public directory renders year tabs and aligned officer/member cards with i
   assert.match(html, /href="\/student\/organizations\/7\/members\/11"/);
   assert.match(html, /<h1>Officers<\/h1>/);
   assert.match(html, /Browse the organization's listed officers by school year/);
-  assert.doesNotMatch(html, />Executive Officers</);
-  assert.match(html, /Members/);
+  assert.doesNotMatch(html, />Members?</);
+  assert.doesNotMatch(html, /Executive Officers/);
   assert.match(html, /2 officers/);
-  assert.match(html, /1 member/);
   assert.match(html, /<img class="member-directory__photo" data-profile-photo-image src="\/uploads\/organizations\/avery\.png" alt="Profile photo of Avery Officer"/);
   assert.match(html, /data-profile-photo-fallback hidden aria-hidden="true">AO<\/span>/);
   assert.match(html, /member-directory__avatar" aria-hidden="true">JJ/);
   assert.match(html, /member-directory__details">[\s\S]*?member-directory__position">President/);
-  assert.match(html, /member-directory__details">[\s\S]*?member-directory__position">Member/);
   assert.match(html, /data-search-text="avery officer president"/);
   assert.doesNotMatch(html, /course|year level|address|phone|email|birthday/i);
   assert.match(html, /data-member-directory-search/);

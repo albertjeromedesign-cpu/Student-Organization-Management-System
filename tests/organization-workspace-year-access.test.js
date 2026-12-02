@@ -64,10 +64,12 @@ function installDatabaseMock(t, {
 async function checkWorkspaceAccess(userId = 44, {
   roles = ['student', 'college_council'],
   allowSystemAdmin = false,
+  email = null,
 } = {}) {
   const req = {
     currentUser: {
       id: userId,
+      email,
       roles,
       accountStatus: 'active',
     },
@@ -205,6 +207,85 @@ test('an inactive current-year position cannot authorize workspace access', asyn
   const result = await checkWorkspaceAccess();
   assert.equal(result.nextCalled, false);
   assert.equal(result.statusCode, 403);
+});
+
+test('Engineering ethics officer null active-year position does not authorize workspace access', async (t) => {
+  const accountEmail = 'council.engineering.and.chief.ethical.standards.officer@my.cspc.edu.ph';
+  const historicalAssignment = [{
+    id: 40,
+    organization_id: 7,
+    organization_name: 'College of Engineering and Architecture – College Student Council',
+    academic_year_id: 2026,
+    academic_year_name: '2026-2027',
+    user_id: 43,
+    position_id: 40,
+    position_title: 'Chief Ethical Standards Officer',
+    position_is_active: 1,
+  }];
+  const assignmentHistory = [{
+    prior_assignment_id: 81,
+    organization_id: 7,
+    academic_year_id: 2027,
+    user_id: 43,
+    position_id: null,
+    position_title: null,
+    change_type: 'unassigned',
+  }];
+
+  installDatabaseMock(t, {
+    userId: 43,
+    oldPositionTitle: 'Chief Ethical Standards Officer',
+    membershipRows: [{
+      organization_id: 7,
+      user_id: 43,
+      membership_role: 'member',
+      membership_status: 'active',
+      position_title: 'Chief Ethical Standards Officer',
+    }],
+    currentYearId: 2027,
+    assignments: [
+      ...historicalAssignment,
+      {
+        id: 81,
+        organization_id: 7,
+        academic_year_id: 2027,
+        user_id: 43,
+        position_id: null,
+        position_title: null,
+        position_is_active: null,
+      },
+    ],
+    historicalMembers: assignmentHistory,
+  });
+
+  const result = await checkWorkspaceAccess(43, {
+    email: accountEmail,
+  });
+
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.statusCode, 403);
+  assert.match(result.responseBody.message, /current academic year/i);
+  assert.equal(result.req.currentUser.email, accountEmail);
+  assert.deepEqual(historicalAssignment[0], {
+    id: 40,
+    organization_id: 7,
+    organization_name: 'College of Engineering and Architecture – College Student Council',
+    academic_year_id: 2026,
+    academic_year_name: '2026-2027',
+    user_id: 43,
+    position_id: 40,
+    position_title: 'Chief Ethical Standards Officer',
+    position_is_active: 1,
+  });
+  assert.deepEqual(assignmentHistory, [{
+    prior_assignment_id: 81,
+    organization_id: 7,
+    academic_year_id: 2027,
+    user_id: 43,
+    position_id: null,
+    position_title: null,
+    change_type: 'unassigned',
+  }]);
 });
 
 test('a former-year officer is denied while their historical assignment remains available', async (t) => {

@@ -285,7 +285,7 @@ async function changeMembershipStatus({ organizationId, membershipId, actorId, s
     const member = rows[0];
     if (member.membership_status !== 'active') throw new WorkspaceError('This membership is no longer active.', 409);
     await connection.execute(
-      "UPDATE organization_members SET membership_status = 'inactive' WHERE id = ?",
+      "UPDATE organization_members SET membership_status = 'inactive', academic_year_deactivated_id = NULL WHERE id = ?",
       [membershipId]
     );
     await syncOrganizationMemberRole(connection, member.user_id);
@@ -454,7 +454,7 @@ async function reviewApplication({ organizationId, applicationId, actorId, decis
       if (members.length) {
         await connection.execute(
           `UPDATE organization_members
-           SET membership_role = 'member', membership_status = 'active', joined_at = CURRENT_TIMESTAMP
+           SET membership_role = 'member', membership_status = 'active', academic_year_deactivated_id = NULL, joined_at = CURRENT_TIMESTAMP
            WHERE id = ?`,
           [members[0].id]
         );

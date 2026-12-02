@@ -3,24 +3,54 @@ const test = require("node:test");
 const auditService = require("../services/audit.service");
 const passwordUtils = require("../utils/password");
 const userService = require("../services/user.service");
+const { pool } = require("../config/database");
 const {
   resolvePostLoginRedirect,
   showLogin,
 } = require("../controllers/auth.controller");
 
-test("post-login routing returns to safe requested destinations and uses role defaults otherwise", () => {
+test("post-login routing preserves only workspace destinations with current-year assignments", async (t) => {
+  const assignments = [
+    { organizationId: 4, academicYearId: 2027, userId: 44 },
+    { organizationId: 9, academicYearId: 2027, userId: 44 },
+    { organizationId: 12, academicYearId: 2027, userId: 44 },
+  ];
+  const activeYears = new Map();
+  t.mock.method(pool, "execute", async (sql, params = []) => {
+    if (sql.includes("FROM organization_year_catalog oy")) {
+      const activeYearId = activeYears.get(Number(params[0])) || 2027;
+      return [[{ id: activeYearId, name: `${activeYearId}-${activeYearId + 1}` }]];
+    }
+    if (sql.includes("FROM organization_year_members m")) {
+      const assignment = assignments.find((item) =>
+        item.organizationId === Number(params[0])
+        && item.academicYearId === Number(params[1])
+        && item.userId === Number(params[2])
+      );
+      return [assignment ? [{
+        id: 1,
+        position_id: 3,
+        position_title: "Officer",
+        position_is_active: 1,
+      }] : []];
+    }
+    return [[]];
+  });
+  const resolve = (destination, roles, memberships) =>
+    resolvePostLoginRedirect(destination, roles, memberships, 44);
+
   assert.equal(
-    resolvePostLoginRedirect("/admin/users?search=alex", ["system_admin"]),
+    await resolve("/admin/users?search=alex", ["system_admin"]),
     "/admin/users?search=alex",
   );
-  assert.equal(resolvePostLoginRedirect("", ["system_admin"]), "/admin");
+  assert.equal(await resolve("", ["system_admin"]), "/admin");
   assert.equal(
-    resolvePostLoginRedirect("/student/activities", ["system_admin"]),
+    await resolve("/student/activities", ["system_admin"]),
     "/admin",
   );
-  assert.equal(resolvePostLoginRedirect("/", ["system_admin"]), "/admin");
+  assert.equal(await resolve("/", ["system_admin"]), "/admin");
   assert.equal(
-    resolvePostLoginRedirect("/admin/users", ["student", "system_admin"]),
+    await resolve("/admin/users", ["student", "system_admin"]),
     "/admin/users",
   );
   const sscMembership = [
@@ -33,16 +63,16 @@ test("post-login routing returns to safe requested destinations and uses role de
     },
   ];
   assert.equal(
-    resolvePostLoginRedirect("", ["student", "organization_member"], sscMembership),
+    await resolve("", ["student", "organization_member"], sscMembership),
     "/organizations/4/workspace",
   );
   assert.equal(
-    resolvePostLoginRedirect("", ["organization_member"], sscMembership),
+    await resolve("", ["organization_member"], sscMembership),
     "/organizations/4/workspace",
   );
-  assert.equal(resolvePostLoginRedirect("", ["student"]), "/student/dashboard");
+  assert.equal(await resolve("", ["student"]), "/student/dashboard");
   assert.equal(
-    resolvePostLoginRedirect(
+    await resolve(
       "",
       ["student", "organization_member"],
       [
@@ -57,11 +87,35 @@ test("post-login routing returns to safe requested destinations and uses role de
     "/organizations/9/workspace",
   );
   assert.equal(
-    resolvePostLoginRedirect("/ssc/dashboard", ["organization_member"], sscMembership),
+    await resolve("/organizations/4/workspace", ["student"], sscMembership),
+    "/organizations/4/workspace",
+    "a current officer retains an intended workspace destination",
+  );
+  assert.equal(
+    await resolve("/organizations/4/workspace", ["student"], [
+      { ...sscMembership[0], organization_id: 12 },
+    ]),
+    "/organizations/12/workspace",
+    "a stale destination falls back only to another eligible organization",
+  );
+  activeYears.set(4, 2028);
+  assert.equal(
+    await resolve("/organizations/4/workspace", ["student"], sscMembership),
+    "/student/dashboard",
+    "a former officer's remembered destination is discarded after the active year changes",
+  );
+  assert.equal(
+    await resolve("", ["student", "organization_member"], sscMembership),
+    "/student/dashboard",
+    "an active membership without an active-year assignment is not sufficient",
+  );
+  activeYears.delete(4);
+  assert.equal(
+    await resolve("/ssc/dashboard", ["organization_member"], sscMembership),
     "/organizations/4/workspace",
   );
   assert.equal(
-    resolvePostLoginRedirect("/ssc/dashboard", ["student", "organization_member"], [{
+    await resolve("/ssc/dashboard", ["student", "organization_member"], [{
       organization_id: 9,
       organization_name: "Another Organization",
       membership_role: "officer",
@@ -71,7 +125,7 @@ test("post-login routing returns to safe requested destinations and uses role de
     "/student/dashboard",
   );
   assert.equal(
-    resolvePostLoginRedirect(
+    await resolve(
       "",
       ["organization_member"],
       [{
@@ -84,16 +138,16 @@ test("post-login routing returns to safe requested destinations and uses role de
     "/organizations/12/workspace",
   );
   assert.equal(
-    resolvePostLoginRedirect("//external.example/path", ["system_admin"]),
+    await resolve("//external.example/path", ["system_admin"]),
     "/admin",
   );
-  assert.equal(resolvePostLoginRedirect("", ["student"]), "/student/dashboard");
+  assert.equal(await resolve("", ["student"]), "/student/dashboard");
   assert.equal(
-    resolvePostLoginRedirect("/student/activities", ["student"]),
+    await resolve("/student/activities", ["student"]),
     "/student/activities",
   );
   assert.equal(
-    resolvePostLoginRedirect(
+    await resolve(
       "/student/profile",
       ["organization_member"],
       [
@@ -109,9 +163,9 @@ test("post-login routing returns to safe requested destinations and uses role de
   );
 });
 
-test("authenticated visitors to sign-in are returned to the requested local page", () => {
+test("authenticated visitors to sign-in are returned to the requested local page", async () => {
   let destination;
-  showLogin(
+  await showLogin(
     {
       currentUser: { roles: ["system_admin"], memberships: [] },
       query: { returnTo: "/admin/users" },
@@ -124,7 +178,7 @@ test("authenticated visitors to sign-in are returned to the requested local page
   );
   assert.equal(destination, "/admin/users");
 
-  showLogin(
+  await showLogin(
     {
       currentUser: { roles: ["system_admin"], memberships: [] },
       query: { returnTo: "/student/activities" },
@@ -275,7 +329,7 @@ test("only pending system administrators bypass activation during password login
   }
 });
 
-test("successful logins honor safe return destinations and use role destinations by default", async () => {
+test("successful logins honor safe destinations and validate workspace assignments", async (t) => {
   const originalFindUserByEmail = userService.findUserByEmail;
   const originalGetUserRoles = userService.getUserRoles;
   const originalGetUserMemberships = userService.getUserMemberships;
@@ -286,6 +340,29 @@ test("successful logins honor safe return destinations and use role destinations
   const cachedController = require.cache[controllerPath];
   let roles;
   let memberships;
+  let activeAssignments = [];
+  let activeYears = new Map();
+
+  t.mock.method(pool, "execute", async (sql, params = []) => {
+    if (sql.includes("FROM organization_year_catalog oy")) {
+      const activeYearId = activeYears.get(Number(params[0])) || 2027;
+      return [[{ id: activeYearId, name: `${activeYearId}-${activeYearId + 1}` }]];
+    }
+    if (sql.includes("FROM organization_year_members m")) {
+      const assignment = activeAssignments.find((item) =>
+        item.organizationId === Number(params[0])
+        && item.academicYearId === Number(params[1])
+        && item.userId === 81
+      );
+      return [assignment ? [{
+        id: 1,
+        position_id: 3,
+        position_title: "Officer",
+        position_is_active: 1,
+      }] : []];
+    }
+    return [[]];
+  });
 
   userService.findUserByEmail = async () => ({
     id: 81,
@@ -321,8 +398,60 @@ test("successful logins honor safe return destinations and use role destinations
             organization_status: "active",
           },
         ],
-        returnTo: "",
+        assignments: [{ organizationId: 12, academicYearId: 2027 }],
+        returnTo: "/organizations/12/workspace",
         expected: "/organizations/12/workspace",
+      },
+      {
+        label: "former officer with a stale remembered workspace",
+        roles: ["student", "organization_member"],
+        memberships: [{
+          organization_id: 12,
+          membership_role: "officer",
+          membership_status: "active",
+          organization_status: "active",
+        }],
+        assignments: [{ organizationId: 12, academicYearId: 2026 }],
+        returnTo: "/organizations/12/workspace",
+        lastOrganizationWorkspaceId: 12,
+        expected: "/student/dashboard",
+      },
+      {
+        label: "multiple organizations use only the active-year assignment",
+        roles: ["student", "organization_member"],
+        memberships: [
+          {
+            organization_id: 12,
+            membership_role: "officer",
+            membership_status: "active",
+            organization_status: "active",
+          },
+          {
+            organization_id: 14,
+            membership_role: "officer",
+            membership_status: "active",
+            organization_status: "active",
+          },
+        ],
+        assignments: [
+          { organizationId: 12, academicYearId: 2026 },
+          { organizationId: 14, academicYearId: 2027 },
+        ],
+        returnTo: "/organizations/12/workspace",
+        expected: "/organizations/14/workspace",
+      },
+      {
+        label: "active membership without any assignment",
+        roles: ["student", "organization_member"],
+        memberships: [{
+          organization_id: 12,
+          membership_role: "officer",
+          membership_status: "active",
+          organization_status: "active",
+        }],
+        assignments: [],
+        returnTo: "",
+        expected: "/student/dashboard",
       },
       {
         label: "student with a pending protected destination",
@@ -358,6 +487,13 @@ test("successful logins honor safe return destinations and use role destinations
     for (const loginCase of cases) {
       roles = loginCase.roles;
       memberships = loginCase.memberships;
+      activeAssignments = (loginCase.assignments || []).map((assignment) => ({
+        ...assignment,
+        userId: 81,
+      }));
+      activeYears = new Map(Object.entries(loginCase.activeYears || {}).map(
+        ([organizationId, yearId]) => [Number(organizationId), yearId],
+      ));
       const req = {
         body: {
           email: "active@example.test",
@@ -366,6 +502,7 @@ test("successful logins honor safe return destinations and use role destinations
         },
         ip: "127.0.0.1",
         session: {
+          lastOrganizationWorkspaceId: loginCase.lastOrganizationWorkspaceId,
           regenerate(callback) {
             callback(null);
           },

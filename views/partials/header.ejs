@@ -5,7 +5,7 @@
 <% const isSystemAdmin = navigationRoles.includes('system_admin'); %>
 <% const isHomepage = currentPath === '/'; %>
 <% const navigationWorkspaces = navigationUser && navigationUser.accountStatus === 'active'
-  ? (navigationUser.memberships || []).filter(function(item) {
+  ? (locals.workspaceMemberships || []).filter(function(item) {
     return item.membership_status === 'active' &&
       item.organization_status === 'active' &&
       ['member', 'officer', 'president', 'adviser', 'vice_president', 'secretary', 'treasurer'].includes(item.membership_role);

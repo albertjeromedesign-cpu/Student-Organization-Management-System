@@ -29,7 +29,10 @@ const {
   startOfCalendarWeek,
 } = require('../utils/calendar');
 const { listActiveOrganizations } = require('../services/organization.service');
-const { listOrganizationDirectoryYears } = require('../services/organization-academic-year.service');
+const {
+  getCurrentOrganizationYear,
+  listOrganizationDirectoryYears,
+} = require('../services/organization-academic-year.service');
 const { OrganizationResourceYearError } = require('../services/organization-resource-year.service');
 const {
   getEventRegistrationPage,
@@ -228,7 +231,8 @@ async function renderEventForm(req, res, status, values, errors, event) {
   const eligibleEventDocuments = await getEligibleEventDocuments(req.currentOrganization.id);
   const activeOrganizations = await listActiveOrganizations();
   const academicYears = req.isSystemAdminForOrganization === true
-    ? await listOrganizationDirectoryYears(req.currentOrganization.id)
+    ? (await listOrganizationDirectoryYears(req.currentOrganization.id))
+      .filter((academicYear) => Number(academicYear.is_active) === 1)
     : [];
   const collaborators = event ? (await getEventCollaborators(event.id)) : [];
   return res.status(status).renderPage('organization/event-form', {
@@ -349,7 +353,7 @@ async function showEvents(req, res, next) {
     const eventPage = req.query.section === 'drafts' ? 'drafts' : 'all';
     const isAllEventsPage = eventPage === 'all';
     const draftFilters = isAllEventsPage ? null : normalizeDraftFilters(req.query);
-    const [eventListing, eligibleEventDocuments, activeOrganizations, eventFilterOptions] = await Promise.all([
+    const [eventListing, eligibleEventDocuments, activeOrganizations, eventFilterOptions, currentAcademicYear] = await Promise.all([
       isAllEventsPage
         ? listOrganizationEvents(req.currentOrganization.id, null, null, {
             page: req.query.page,
@@ -369,6 +373,7 @@ async function showEvents(req, res, next) {
       isAllEventsPage
         ? getOrganizationEventFilterOptions(req.currentOrganization.id)
         : Promise.resolve({ organizations: [], categories: [] }),
+      getCurrentOrganizationYear(req.currentOrganization.id),
     ]);
     const listedEvents = isAllEventsPage
       ? eventListing.events
@@ -386,6 +391,7 @@ async function showEvents(req, res, next) {
       drafts: events.filter((event) => event.status === 'draft'),
       events,
       academicYears,
+      currentAcademicYearId: currentAcademicYear ? currentAcademicYear.id : null,
       page: isAllEventsPage ? eventListing.page : 1,
       totalPages: isAllEventsPage ? eventListing.totalPages : 0,
       eventFilters: isAllEventsPage ? eventListing.filters : null,
@@ -511,9 +517,11 @@ async function showCalendar(req, res, next) {
     const queryMonths = view === 'week'
       ? [...new Set([weekStart.slice(0, 7), weekLastDay.slice(0, 7)])]
       : [month];
-    const rawEvents = (await Promise.all(
-      queryMonths.map((queryMonth) => listOrganizationEvents(req.currentOrganization.id, queryMonth))
-    )).flat();
+    const [eventGroups, currentAcademicYear] = await Promise.all([
+      Promise.all(queryMonths.map((queryMonth) => listOrganizationEvents(req.currentOrganization.id, queryMonth))),
+      getCurrentOrganizationYear(req.currentOrganization.id),
+    ]);
+    const rawEvents = eventGroups.flat();
     const events = [...new Map(rawEvents.map((event) => [String(event.id), event])).values()]
       .map((event) => ({ ...event, formValues: eventFormValues(event) }));
     const locals = baseLocals(req);
@@ -554,6 +562,7 @@ async function showCalendar(req, res, next) {
       ...locals,
       events,
       academicYears,
+      currentAcademicYearId: currentAcademicYear ? currentAcademicYear.id : null,
       calendarEvents,
       drafts: events.filter((event) => event.status === 'draft'),
       undatedDrafts,
@@ -632,22 +641,26 @@ async function renderEventDetail(req, res, result, {
   const canEditEvents = locals.canCreateEvent || locals.canEditEvent;
   const isCollaboratorEditor = Number(result.event.organization_id) !== Number(req.currentOrganization.id);
   const event = { ...result.event, collaborators: result.collaborators || [] };
-  const eligibleEventDocuments = canEditEvents && !isCollaboratorEditor
-    ? await getEligibleEventDocuments(event.organization_id)
-    : [];
-  const activeOrganizations = canEditEvents && !isCollaboratorEditor
-    ? await listActiveOrganizations()
-    : [];
-  const academicYears = req.isSystemAdminForOrganization === true && !isCollaboratorEditor
-    ? await listOrganizationDirectoryYears(req.currentOrganization.id)
-    : [];
+  const [eligibleEventDocuments, activeOrganizations, academicYears, currentAcademicYear] = await Promise.all([
+    canEditEvents && !isCollaboratorEditor
+      ? getEligibleEventDocuments(event.organization_id)
+      : Promise.resolve([]),
+    canEditEvents && !isCollaboratorEditor
+      ? listActiveOrganizations()
+      : Promise.resolve([]),
+    req.isSystemAdminForOrganization === true && !isCollaboratorEditor
+      ? listOrganizationDirectoryYears(req.currentOrganization.id)
+      : Promise.resolve([]),
+    getCurrentOrganizationYear(req.currentOrganization.id),
+  ]);
   return res.status(status).renderPage('organization/event-detail', {
     ...locals,
     ...result,
     event,
     academicYears,
+    currentAcademicYearId: currentAcademicYear ? currentAcademicYear.id : null,
     eventFormValues: eventFormValues(event),
-    eventEditValues: values,
+    eventEditValues: values ?? eventFormValues(event),
     eventEditErrors: errors,
     eventEditOpen: openEditModal,
     eligibleEventDocuments,
