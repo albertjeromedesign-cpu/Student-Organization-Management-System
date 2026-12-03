@@ -4,13 +4,15 @@
   var maxFileBytes = 5 * 1024 * 1024;
   var outputSizes = {
     logo: { width: 512, height: 512 },
+    profile: { width: 512, height: 512 },
     cover: { width: 851, height: 315 },
   };
 
   function initializeForm(form) {
     var asset = form.dataset.brandingCrop;
     var dimensions = outputSizes[asset];
-    var input = form.querySelector('input[type="file"][name="image"]');
+    var inputName = form.dataset.brandingInput || 'image';
+    var input = form.querySelector('input[type="file"][name="' + inputName + '"]');
     var openButton = form.querySelector('[data-branding-open]');
     var dialog = form.querySelector('[data-branding-dialog]');
     var stage = form.querySelector('[data-branding-stage]');
@@ -310,7 +312,8 @@
           return;
         }
         try {
-          var croppedFile = new File([blob], 'organization-' + asset + outputExtension, {
+          var filenamePrefix = form.dataset.brandingFilenamePrefix || 'organization-' + asset;
+          var croppedFile = new File([blob], filenamePrefix + outputExtension, {
             type: blob.type,
             lastModified: Date.now(),
           });

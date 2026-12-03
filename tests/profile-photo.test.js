@@ -233,17 +233,22 @@ test('custom profile photo updates only the owner and returns the previous store
   );
 });
 
-test('profile photo preview keeps the selected upload attached to the profile form', async () => {
+test('profile photo selection uses the shared cropper without replacing the current badge preview', async () => {
   const client = await fs.readFile(
     path.join(__dirname, '..', 'client', 'profile-lanyard.js'),
     'utf8'
   );
-  const selectedPhotoIndex = client.indexOf('candidate.src = objectUrl;');
-  assert.notEqual(selectedPhotoIndex, -1);
-  assert.doesNotMatch(client.slice(selectedPhotoIndex), /photoPicker\.value\s*=\s*["']["']/);
+  const cropper = await fs.readFile(
+    path.join(__dirname, '..', 'public', 'js', 'organization-branding.js'),
+    'utf8'
+  );
+  assert.doesNotMatch(client, /data-profile-badge-photo-input|createObjectURL\(file\)/);
+  assert.match(client, /photoButton\?\.addEventListener\("click", \(event\) => \{\s*event\.stopPropagation\(\);/);
+  assert.match(cropper, /profile:\s*\{\s*width:\s*512,\s*height:\s*512\s*\}/);
+  assert.match(cropper, /form\.dataset\.brandingInput\s*\|\|\s*'image'/);
 });
 
-test('account profile uses the effective photo on the ID badge and offers a local photo preview', async (t) => {
+test('account profile uses the effective badge photo and renders a separate crop-and-save form', async (t) => {
   const photoUrl = 'https://lh3.googleusercontent.com/a/photo';
   t.mock.method(pool, 'execute', async () => [[{
     first_name: 'Morgan',
@@ -269,10 +274,17 @@ test('account profile uses the effective photo on the ID badge and offers a loca
   assert.match(html, /data-profile-photo-url="https:\/\/lh3\.googleusercontent\.com\/a\/photo"/);
   assert.doesNotMatch(html, /managed by your Google Account|https:\/\/myaccount\.google\.com/);
   assert.match(html, /type="file"[^>]*accept="image\/png,image\/jpeg,image\/webp/);
-  assert.match(html, /name="profilePhoto"[^>]*form="student-profile-form"/);
+  assert.match(html, /data-branding-crop="profile"[^>]*data-branding-input="profilePhoto"/);
+  assert.match(html, /name="profilePhotoOnly" value="true"/);
+  assert.match(html, /name="profilePhoto"/);
+  assert.doesNotMatch(html, /name="profilePhoto"[^>]*form="student-profile-form"/);
+  assert.match(html, /data-branding-dialog/);
+  assert.match(html, /data-branding-preview/);
+  assert.match(html, />Save Photo<\/button>/);
+  assert.match(html, /id="student-profile-form" action="\/account\/profile" method="POST">/);
   assert.match(html, /enctype="multipart\/form-data"/);
   assert.match(html, /aria-label="Change Campus ID photo"/);
-  assert.deepEqual(pageLocals.extraScripts, ['/js/profile-lanyard.js']);
+  assert.deepEqual(pageLocals.extraScripts, ['/js/profile-lanyard.js', '/js/organization-branding.js']);
   assert.ok(pageLocals.extraStyles.includes('/css/student-profile.css'));
 });
 
@@ -359,4 +371,57 @@ test('a submitted custom photo is stored and served back to its owner', async (t
     .get(`/account/profile-photo/${savedFilename}`);
   assert.equal(served.status, 200);
   assert.equal(served.headers['content-type'], 'image/png');
+});
+
+test('photo-only profile upload stores the cropped file without updating profile fields', async (t) => {
+  let savedFilename = null;
+  const uploadedCrop = pngHeader(512, 512);
+  let profileFieldUpdates = 0;
+  const connection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, params) {
+      if (sql.includes('SELECT profile_photo_path FROM users')) {
+        return [[{ profile_photo_path: null }]];
+      }
+      if (sql.includes('UPDATE users SET profile_photo_path')) {
+        savedFilename = params[0];
+      }
+      return [{ affectedRows: 1 }];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('UPDATE users SET first_name')) profileFieldUpdates += 1;
+    return [{ affectedRows: 1 }];
+  });
+
+  const app = express();
+  app.use(session({
+    secret: 'profile-photo-only-test-session-secret',
+    resave: false,
+    saveUninitialized: true,
+  }));
+  app.use((req, _res, next) => {
+    req.currentUser = { id: 7, profilePhotoPath: savedFilename };
+    req.is = () => false;
+    next();
+  });
+  app.use('/account', accountRoutes);
+  t.after(async () => {
+    if (savedFilename) await removeProfilePhoto(savedFilename);
+  });
+
+  const response = await request(app)
+    .post('/account/profile')
+    .field('profilePhotoOnly', 'true')
+    .attach('profilePhoto', uploadedCrop, { filename: 'profile-photo.png', contentType: 'image/png' });
+
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.location, '/account/profile');
+  assert.equal(profileFieldUpdates, 0);
+  assert.ok(resolveProfilePhotoPath(savedFilename));
+  assert.deepEqual(await fs.readFile(resolveProfilePhotoPath(savedFilename)), uploadedCrop);
 });

@@ -27,7 +27,7 @@ async function showProfile(req, res, next) {
       pageTitle: 'My Profile',
       activeNav: 'profile',
       extraStyles: ['/css/organization.css', '/css/student-profile.css', '/js/profile-lanyard.css'],
-      extraScripts: ['/js/profile-lanyard.js'],
+      extraScripts: ['/js/profile-lanyard.js', '/js/organization-branding.js'],
       user: {
         ...req.currentUser,
         firstName: user.first_name,
@@ -51,15 +51,26 @@ async function showProfile(req, res, next) {
 
 async function processProfileUpdate(req, res, next) {
   const userId = req.currentUser.id;
+  const isPhotoOnlyUpdate = req.body?.profilePhotoOnly === 'true';
   let storedPhotoFilename = null;
 
   try {
-    await updateStudentProfile(userId, req.body, {
-      ipAddress: req.ip,
-      allowDepartmentCompletion: Boolean(
-        req.session.googleAuthenticated && !req.currentUser.collegeDepartmentId
-      ),
-    });
+    if (isPhotoOnlyUpdate && !req.profilePhotoUpload) {
+      req.session.flash = {
+        type: 'error',
+        message: 'Choose a photo before saving.',
+      };
+      return res.redirect('/account/profile');
+    }
+
+    if (!isPhotoOnlyUpdate) {
+      await updateStudentProfile(userId, req.body, {
+        ipAddress: req.ip,
+        allowDepartmentCompletion: Boolean(
+          req.session.googleAuthenticated && !req.currentUser.collegeDepartmentId
+        ),
+      });
+    }
 
     if (req.profilePhotoUpload) {
       storedPhotoFilename = await storeProfilePhoto(
@@ -84,9 +95,11 @@ async function processProfileUpdate(req, res, next) {
 
     req.session.flash = {
       type: 'success',
-      message: req.profilePhotoUpload
-        ? 'Profile information and photo updated successfully.'
-        : 'Profile information updated successfully.',
+      message: isPhotoOnlyUpdate
+        ? 'Profile photo updated successfully.'
+        : req.profilePhotoUpload
+          ? 'Profile information and photo updated successfully.'
+          : 'Profile information updated successfully.',
     };
 
     const redirectPath = req.profilePhotoUpload
@@ -110,7 +123,7 @@ async function processProfileUpdate(req, res, next) {
         pageTitle: 'My Profile',
         activeNav: 'profile',
         extraStyles: ['/css/organization.css', '/css/student-profile.css', '/js/profile-lanyard.css'],
-        extraScripts: ['/js/profile-lanyard.js'],
+        extraScripts: ['/js/profile-lanyard.js', '/js/organization-branding.js'],
         user: {
           ...req.currentUser,
           collegeDepartmentName: user?.college_department_name,

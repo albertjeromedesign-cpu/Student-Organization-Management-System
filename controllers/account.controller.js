@@ -13,7 +13,7 @@ async function showProfile(req, res, next) {
       pageTitle: 'My Profile',
       activeNav: 'profile',
       extraStyles: ['/css/organization.css', '/css/student-profile.css', '/js/profile-lanyard.css'],
-      extraScripts: ['/js/profile-lanyard.js'],
+      extraScripts: ['/js/profile-lanyard.js', '/js/organization-branding.js'],
       user: {
         ...req.currentUser,
         firstName: user.first_name,

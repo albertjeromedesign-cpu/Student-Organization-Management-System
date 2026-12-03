@@ -328,6 +328,18 @@ test('branding crop keeps standard dimensions while profile cover uses compact r
   assert.match(styles, /\.organization-branding__logo\s*\{[^}]*object-fit:\s*cover;/);
 });
 
+test('profile photo cropper exports a square image with a circular guide and preview', async () => {
+  const root = path.join(__dirname, '..');
+  const [script, styles] = await Promise.all([
+    fs.readFile(path.join(root, 'public', 'js', 'organization-branding.js'), 'utf8'),
+    fs.readFile(path.join(root, 'public', 'css', 'organization.css'), 'utf8'),
+  ]);
+  assert.match(script, /profile:\s*\{\s*width:\s*512,\s*height:\s*512\s*\}/);
+  assert.match(styles, /\.branding-crop-dialog__stage--profile\s*\{[^}]*aspect-ratio:\s*1;/);
+  assert.match(styles, /\.branding-crop-dialog__guide--profile\s*\{[^}]*border-radius:\s*50%;/);
+  assert.match(styles, /\.branding-crop-dialog__preview--profile\s*\{[^}]*aspect-ratio:\s*1;[^}]*border-radius:\s*50%;/);
+});
+
 test('public organization profile shows branding controls to active members with explicit permission', async (t) => {
   const express = require('express');
   const request = require('supertest');

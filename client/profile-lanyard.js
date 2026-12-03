@@ -9,8 +9,6 @@ if (host) {
   if (!mountNode) throw new Error("Campus ID lanyard mount is missing.");
   const form = document.querySelector("#student-profile-form");
   const photoButton = host.querySelector("[data-profile-badge-photo-button]");
-  const photoPicker = document.querySelector("[data-profile-badge-photo-input]");
-  const photoStatus = document.querySelector("[data-profile-badge-photo-status]");
   const badgeCanvas = document.createElement("canvas");
   const badgeContext = badgeCanvas.getContext("2d");
   const fontFamily = getComputedStyle(document.body).fontFamily || "Arial, sans-serif";
@@ -25,7 +23,6 @@ if (host) {
   const colors = getComputedStyle(host);
   const brandColor = colors.getPropertyValue("--color-brand").trim() || "#274f9e";
   let photoImage = null;
-  let photoObjectUrl = null;
   let badgeRevision = 0;
   let lanyardRoot;
 
@@ -204,40 +201,10 @@ if (host) {
   photoButton?.addEventListener("pointerdown", (event) => event.stopPropagation());
   photoButton?.addEventListener("click", (event) => {
     event.stopPropagation();
-    photoPicker?.click();
-  });
-
-  photoPicker?.addEventListener("change", () => {
-    const file = photoPicker.files?.[0];
-    if (!file) return;
-
-    const acceptedTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
-    const acceptedExtension = /\.(png|jpe?g|webp)$/i.test(file.name);
-    if ((file.type && !acceptedTypes.has(file.type)) || (!file.type && !acceptedExtension)) {
-      if (photoStatus) photoStatus.textContent = "Choose a PNG, JPG, or WebP image.";
-      photoPicker.value = "";
-      return;
-    }
-
-    const objectUrl = URL.createObjectURL(file);
-    const candidate = new Image();
-    candidate.onload = () => {
-      if (photoObjectUrl) URL.revokeObjectURL(photoObjectUrl);
-      photoObjectUrl = objectUrl;
-      photoImage = candidate;
-      if (photoStatus) photoStatus.textContent = "Campus ID photo updated for this preview.";
-      renderBadge();
-    };
-    candidate.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      if (photoStatus) photoStatus.textContent = "The selected image could not be loaded.";
-    };
-    candidate.src = objectUrl;
   });
 
   window.addEventListener("pagehide", () => {
     lanyardRoot?.unmount();
-    if (photoObjectUrl) URL.revokeObjectURL(photoObjectUrl);
   }, { once: true });
 
   lanyardRoot = createRoot(mountNode);

@@ -15,7 +15,16 @@
 
   <section class="student-profile-card" aria-label="Campus ID card and personal details">
     <div class="student-profile-card__main">
-      <div class="student-profile-card__identity">
+      <form class="student-profile-card__identity student-profile-photo-form"
+            action="/account/profile"
+            method="POST"
+            enctype="multipart/form-data"
+            aria-label="Profile photo upload"
+            data-branding-crop="profile"
+            data-branding-input="profilePhoto"
+            data-branding-filename-prefix="profile-photo">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="profilePhotoOnly" value="true">
         <div class="student-profile-card__stage" aria-label="Interactive CSPC ORBIT campus ID card">
           <div class="student-profile-card__lanyard"
                data-profile-lanyard-host
@@ -27,6 +36,7 @@
                     type="button"
                     aria-label="Change Campus ID photo"
                     data-profile-badge-photo-button
+                    data-branding-open
                     data-photo-x="0.75"
                     data-photo-y="0.55"
                     hidden>
@@ -36,17 +46,28 @@
               </svg>
             </button>
           </div>
-          <input class="student-profile-card__photo-input"
-                 type="file"
-                 accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
-                 aria-label="Choose Campus ID photo"
-                 name="profilePhoto"
-                 form="student-profile-form"
-                 data-profile-badge-photo-input>
-          <p class="sr-only" aria-live="polite" data-profile-badge-photo-status></p>
         </div>
         <p class="student-profile-card__hint">Drag to swing · Click card to flip</p>
-      </div>
+        <input class="student-profile-card__photo-input"
+               type="file"
+               accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+               aria-label="Choose Campus ID photo"
+               name="profilePhoto">
+        <p class="form-alert form-alert--danger branding-crop-dialog__error"
+           role="alert"
+           data-branding-form-error
+           data-dismissible-alert
+           hidden>
+          <%- include('../partials/alert-icon', { severity: 'error' }) %>
+          <span class="form-alert__message" data-alert-message></span>
+        </p>
+        <%- include('../organization/partials/branding-crop-dialog', {
+          asset: 'profile',
+          title: 'Crop profile picture',
+          description: 'Drag the image to reposition it and use the zoom control. The circular preview matches the profile picture that will be saved.',
+          saveLabel: 'Save Photo',
+        }) %>
+      </form>
 
       <div class="student-profile-card__details">
         <header class="student-profile-card__section-heading">
@@ -54,7 +75,7 @@
           <p>Your name and student ID reflect immediately on your Campus ID Card.</p>
         </header>
 
-        <form id="student-profile-form" action="/account/profile" method="POST" enctype="multipart/form-data">
+        <form id="student-profile-form" action="/account/profile" method="POST">
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">
           <div class="student-profile-form__grid">
             <div class="workspace-field">

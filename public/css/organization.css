@@ -1917,6 +1917,12 @@
   margin-inline: auto;
 }
 
+.branding-crop-dialog__stage--profile {
+  width: min(100%, 420px);
+  aspect-ratio: 1;
+  margin-inline: auto;
+}
+
 .branding-crop-dialog__stage--cover {
   aspect-ratio: 851 / 315;
 }
@@ -1939,6 +1945,13 @@
 }
 
 .branding-crop-dialog__guide--logo {
+  inset: 3px;
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  border-radius: 50%;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.38);
+}
+
+.branding-crop-dialog__guide--profile {
   inset: 3px;
   border: 2px solid rgba(255, 255, 255, 0.95);
   border-radius: 50%;
@@ -1979,6 +1992,13 @@
 }
 
 .branding-crop-dialog__preview--logo {
+  width: min(100%, 240px);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  border-radius: 50%;
+}
+
+.branding-crop-dialog__preview--profile {
   width: min(100%, 240px);
   aspect-ratio: 1;
   margin-inline: auto;

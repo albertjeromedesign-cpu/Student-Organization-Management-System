@@ -33,7 +33,7 @@
     <div class="branding-crop-dialog__actions">
       <button class="button button--secondary" type="button" data-branding-change>Choose another image</button>
       <button class="button button--secondary" type="button" data-branding-cancel>Cancel</button>
-      <button class="button button--primary" type="button" data-branding-save>Save &amp; upload</button>
+      <button class="button button--primary" type="button" data-branding-save><%= typeof saveLabel !== 'undefined' ? saveLabel : 'Save & upload' %></button>
     </div>
   </div>
 </dialog>

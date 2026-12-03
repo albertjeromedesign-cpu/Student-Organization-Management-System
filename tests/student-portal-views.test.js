@@ -1128,7 +1128,7 @@ test('student profile renders the unified details card and interactive Campus ID
   });
 
   assert.match(html, /data-profile-photo-url="https:\/\/lh3\.googleusercontent\.com\/profile-image"/);
-  assert.doesNotMatch(html, /Profile photo|managed by your Google Account|myaccount\.google\.com/);
+  assert.doesNotMatch(html, /managed by your Google Account|myaccount\.google\.com/);
   assert.match(html, /class="student-profile-card"/);
   assert.match(html, /class="student-profile-card__main"/);
   assert.match(html, /student-profile-card__details[\s\S]*class="workspace-actions student-profile-card__actions"/);
@@ -1136,7 +1136,8 @@ test('student profile renders the unified details card and interactive Campus ID
   assert.match(html, /Your name and student ID reflect immediately on your Campus ID Card\./);
   assert.match(html, /data-profile-lanyard-root/);
   assert.match(html, /data-profile-badge-photo-button/);
-  assert.match(html, /data-profile-badge-photo-input/);
+  assert.match(html, /data-branding-crop="profile"/);
+  assert.match(html, /data-branding-dialog/);
   assert.match(html, /accept="image\/png,image\/jpeg,image\/webp/);
   assert.match(html, /Drag to swing · Click card to flip/);
   for (const id of ['firstName', 'middleName', 'lastName', 'studentId', 'email', 'collegeDepartment']) {
