@@ -1,5 +1,12 @@
 <div class="page-admin-member-permissions">
   <%
+    const membersReturnHref = locals.membersReturnHref
+      || `/admin/organizations/${organization.id}/members`;
+    const permissionFormAction = locals.permissionFormAction
+      || `/admin/organizations/${organization.id}/members/${member.membership_id}/permissions`;
+    const readOnly = locals.readOnly === true;
+    const isSelfTarget = locals.isSelfTarget === true;
+    const isPresident = locals.isPresident === true;
     const permissionCategoryDefinitions = [
       { id: 'membership', label: 'Membership', keys: ['organization.membership_manage'] },
       { id: 'branding', label: 'Organization Branding', keys: ['organization.branding_manage'] },
@@ -58,18 +65,23 @@
       <h1 class="page-title">Manage Permissions</h1>
       <p><strong><%= member.full_name %></strong> · <%= member.email %></p>
       <p>Current position: <%= member.position_title || 'Organization member' %></p>
+      <% if (readOnly) { %>
+        <p class="workspace-note" role="note"><%= isPresident ? 'Only a System Administrator may change the organization President’s permissions.' : 'You can view your permissions but cannot change your own.' %></p>
+      <% } %>
     </div>
     <div class="form-actions">
-      <a class="button button--secondary" href="/admin/organizations/<%= organization.id %>/members">Back to members</a>
+      <a class="button button--secondary" href="<%= membersReturnHref %>">Back to members</a>
     </div>
   </header>
 
   <section class="panel stack">
     <form
       method="POST"
-      action="/admin/organizations/<%= organization.id %>/members/<%= member.membership_id %>/permissions"
+      action="<%= permissionFormAction %>"
       class="stack"
-      data-member-permission-form>
+      data-member-permission-form
+      data-self-permission-form="<%= isSelfTarget && !readOnly ? 'true' : 'false' %>"
+      data-self-permission-return-url="<%= membersReturnHref %>">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <div class="flash flash--error" role="alert" data-permission-save-error hidden>
         <span class="flash__message" data-permission-save-error-message></span>
@@ -92,7 +104,7 @@
                   return part.charAt(0).toUpperCase() + part.slice(1);
                 }).join(' '); %>
                 <label class="admin-member-permission-option">
-                  <input type="checkbox" name="permissions" value="<%= permissionKey %>" <%= enabled ? 'checked' : '' %>>
+                  <input type="checkbox" name="permissions" value="<%= permissionKey %>" <%= enabled ? 'checked' : '' %> <%= readOnly ? 'disabled' : '' %>>
                   <span>
                     <strong><%= label %></strong>
                     <small><%= details.description %></small>
@@ -103,27 +115,48 @@
           </section>
         <% }); %>
       </div>
-      <button type="submit" class="button button--primary" data-member-permission-submit>Save Changes</button>
+      <% if (!readOnly) { %>
+        <button type="submit" class="button button--primary" data-member-permission-submit>Save Changes</button>
+      <% } %>
     </form>
   </section>
 
-  <dialog
-    class="confirmation-dialog"
-    data-unsaved-permission-dialog
-    aria-labelledby="unsaved-permission-title"
-    aria-describedby="unsaved-permission-message">
-    <section class="confirmation-dialog__panel">
-      <p class="eyebrow">Unsaved changes</p>
-      <h2 id="unsaved-permission-title">Unsaved Changes</h2>
-      <p id="unsaved-permission-message">You have unsaved permission changes. What would you like to do before leaving this page?</p>
-      <div class="flash flash--error" role="alert" data-unsaved-permission-error hidden>
-        <span class="flash__message" data-unsaved-permission-error-message></span>
-      </div>
-      <div class="confirmation-dialog__actions">
-        <button class="button button--primary" type="button" data-unsaved-permission-save>Save Changes and Leave</button>
-        <button class="button button--danger" type="button" data-unsaved-permission-discard>Discard Changes</button>
-        <button class="button button--secondary" type="button" data-unsaved-permission-continue autofocus>Continue Editing</button>
-      </div>
-    </section>
-  </dialog>
+  <% if (!readOnly) { %>
+    <dialog
+      class="confirmation-dialog"
+      data-unsaved-permission-dialog
+      aria-labelledby="unsaved-permission-title"
+      aria-describedby="unsaved-permission-message">
+      <section class="confirmation-dialog__panel">
+        <p class="eyebrow">Unsaved changes</p>
+        <h2 id="unsaved-permission-title">Unsaved Changes</h2>
+        <p id="unsaved-permission-message">You have unsaved permission changes. What would you like to do before leaving this page?</p>
+        <div class="flash flash--error" role="alert" data-unsaved-permission-error hidden>
+          <span class="flash__message" data-unsaved-permission-error-message></span>
+        </div>
+        <div class="confirmation-dialog__actions">
+          <button class="button button--primary" type="button" data-unsaved-permission-save>Save Changes and Leave</button>
+          <button class="button button--danger" type="button" data-unsaved-permission-discard>Discard Changes</button>
+          <button class="button button--secondary" type="button" data-unsaved-permission-continue autofocus>Continue Editing</button>
+        </div>
+      </section>
+    </dialog>
+  <% } %>
+  <% if (isSelfTarget && !readOnly) { %>
+    <dialog
+      class="confirmation-dialog"
+      data-self-permission-warning
+      aria-labelledby="self-permission-warning-title"
+      aria-describedby="self-permission-warning-message">
+      <section class="confirmation-dialog__panel">
+        <p class="eyebrow">Permission change warning</p>
+        <h2 id="self-permission-warning-title">Remove Permission Management Access?</h2>
+        <p id="self-permission-warning-message">If you confirm, saving will immediately remove your ability to manage organization membership and permissions in this organization.</p>
+        <div class="confirmation-dialog__actions">
+          <button class="button button--secondary" type="button" data-self-permission-cancel>Cancel</button>
+          <button class="button button--primary" type="button" data-self-permission-confirm>Confirm and Save</button>
+        </div>
+      </section>
+    </dialog>
+  <% } %>
 </div>

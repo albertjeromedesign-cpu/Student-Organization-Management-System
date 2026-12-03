@@ -5,6 +5,7 @@ const requireUserPermission = require('../middleware/require-user-permission');
 const controller = require('../controllers/organization-workspace.controller');
 const eventController = require('../controllers/organization-events.controller');
 const brandingController = require('../controllers/organization-branding.controller');
+const memberPermissionsController = require('../controllers/admin-member-permissions.controller');
 
 const router = express.Router();
 const workspaceAccess = requireOrganizationMembership({
@@ -35,7 +36,16 @@ router.get('/:organizationId/minutes/:minutesId/document', requireUserPermission
 router.get('/:organizationId/minutes/:minutesId', requireUserPermission('organization.minutes_view'), controller.showMeetingMinutesDetail);
 router.get('/:organizationId/members', controller.showMembers);
 router.post('/:organizationId/members/:membershipId/status', requireUserPermission('organization.membership_manage'), controller.processMemberStatus);
-router.post('/:organizationId/members/:membershipId/role', requireUserPermission('organization.membership_manage'), controller.processMemberRole);
+router.get(
+  '/:organizationId/members/:membershipId/permissions',
+  requireUserPermission('organization.membership_manage'),
+  memberPermissionsController.showWorkspaceMemberPermissions
+);
+router.post(
+  '/:organizationId/members/:membershipId/permissions',
+  requireUserPermission('organization.membership_manage'),
+  memberPermissionsController.saveWorkspaceMemberPermissionChanges
+);
 
 router.get('/:organizationId/applications', requireUserPermission('organization.membership_manage'), controller.showApplications);
 router.post('/:organizationId/applications/:applicationId/review', requireUserPermission('organization.membership_manage'), controller.processApplicationReview);

@@ -6,6 +6,10 @@
   if (!form || !dialog || form.dataset.leaveGuardReady === 'true') return;
   form.dataset.leaveGuardReady = 'true';
 
+  const selfPermissionWarning = document.querySelector('[data-self-permission-warning]');
+  const selfPermissionCancelButton = selfPermissionWarning?.querySelector('[data-self-permission-cancel]');
+  const selfPermissionConfirmButton = selfPermissionWarning?.querySelector('[data-self-permission-confirm]');
+  const isSelfPermissionForm = form.dataset.selfPermissionForm === 'true';
   const saveButton = form.querySelector('[data-member-permission-submit]');
   const saveError = form.querySelector('[data-permission-save-error]');
   const saveErrorMessage = saveError?.querySelector('[data-permission-save-error-message]');
@@ -17,6 +21,10 @@
   const dialogError = dialog.querySelector('[data-unsaved-permission-error]');
   const dialogErrorMessage = dialogError?.querySelector('[data-unsaved-permission-error-message]');
   const permissionControls = Array.from(form.elements).filter((control) => control.name === 'permissions');
+  const ownMembershipManageControl = permissionControls.find(
+    (control) => control.value === 'organization.membership_manage'
+  );
+  const initiallyHadOwnMembershipManage = ownMembershipManageControl?.checked === true;
   const originalDisabledStates = permissionControls.map((control) => control.disabled);
   const historyStateKey = '__orbitMemberPermissionLeaveGuard';
   const pageUrl = window.location.href;
@@ -29,6 +37,7 @@
   let saveInProgress = false;
   let allowNavigation = false;
   let historyGuardReady = false;
+  let selfWarningWasLeavePromptOpen = false;
 
   if (
     !saveButton
@@ -41,6 +50,11 @@
     || !continueButton
     || !dialogError
     || !dialogErrorMessage
+    || (isSelfPermissionForm && (
+      !selfPermissionWarning
+      || !selfPermissionCancelButton
+      || !selfPermissionConfirmButton
+    ))
   ) {
     console.error('[member-permissions] The unsaved-changes controls are incomplete.');
     return;
@@ -88,6 +102,8 @@
     saveAndLeaveButton.disabled = busy;
     discardButton.disabled = busy;
     continueButton.disabled = busy;
+    if (selfPermissionCancelButton) selfPermissionCancelButton.disabled = busy;
+    if (selfPermissionConfirmButton) selfPermissionConfirmButton.disabled = busy;
     dialog.setAttribute('aria-busy', String(busy));
     permissionControls.forEach((control, index) => {
       control.disabled = busy || originalDisabledStates[index];
@@ -116,6 +132,36 @@
       pendingNavigation = null;
       showFormError('Could not open the confirmation dialog. Your permission changes are still on this page.');
     }
+  }
+
+  function isRemovingOwnMembershipManagePermission() {
+    return isSelfPermissionForm
+      && initiallyHadOwnMembershipManage
+      && ownMembershipManageControl
+      && !ownMembershipManageControl.checked;
+  }
+
+  function openSelfPermissionWarning() {
+    if (selfPermissionWarning.open) return;
+    selfWarningWasLeavePromptOpen = dialog.open;
+    if (selfWarningWasLeavePromptOpen) dialog.close();
+    try {
+      selfPermissionWarning.showModal();
+      selfPermissionConfirmButton.focus();
+    } catch (error) {
+      console.error('[member-permissions] Could not open the self-permission warning.', error);
+      const reopenLeavePrompt = selfWarningWasLeavePromptOpen && pendingNavigation;
+      selfWarningWasLeavePromptOpen = false;
+      if (reopenLeavePrompt) openDialog();
+      showFormError('Could not open the confirmation dialog. Your permission changes are still on this page.');
+    }
+  }
+
+  function cancelSelfPermissionWarning() {
+    if (selfPermissionWarning.open) selfPermissionWarning.close();
+    const reopenLeavePrompt = selfWarningWasLeavePromptOpen && pendingNavigation;
+    selfWarningWasLeavePromptOpen = false;
+    if (reopenLeavePrompt) openDialog();
   }
 
   function performNavigation(destination) {
@@ -153,8 +199,13 @@
     return parsedResponse.querySelector(selector)?.textContent.trim() || '';
   }
 
-  async function savePermissions() {
+  async function savePermissions(selfRevocationConfirmed = false) {
     if (saveInProgress) return;
+    const revokesOwnManagePermission = isRemovingOwnMembershipManagePermission();
+    if (revokesOwnManagePermission && !selfRevocationConfirmed) {
+      openSelfPermissionWarning();
+      return;
+    }
     const destination = pendingNavigation;
     const submittedPermissionState = getPermissionState();
     const body = new FormData(form);
@@ -173,12 +224,18 @@
       const responseUrl = new URL(response.url, window.location.href);
       const formUrl = new URL(form.action, window.location.href);
       const successMessage = getResponseMessage(parsedResponse, '.flash--success .flash__message');
+      const selfReturnUrl = form.dataset.selfPermissionReturnUrl;
+      const selfReturnPath = selfReturnUrl
+        ? new URL(selfReturnUrl, formUrl).pathname
+        : null;
+      const redirectedAfterSelfRevocation = revokesOwnManagePermission
+        && responseUrl.pathname === selfReturnPath;
 
       if (
         !response.ok
         || !response.redirected
         || responseUrl.origin !== window.location.origin
-        || responseUrl.pathname !== formUrl.pathname
+        || (responseUrl.pathname !== formUrl.pathname && !redirectedAfterSelfRevocation)
         || successMessage !== 'Member permissions saved.'
       ) {
         const serverMessage = getResponseMessage(parsedResponse, '.flash--error .flash__message');
@@ -189,6 +246,13 @@
       saveSuccessMessage.textContent = successMessage;
       saveSuccess.hidden = Boolean(destination);
       setSaveBusy(false);
+
+      if (redirectedAfterSelfRevocation) {
+        pendingNavigation = null;
+        closeDialog();
+        performNavigation({ type: 'url', href: responseUrl.href });
+        return;
+      }
 
       if (destination) {
         pendingNavigation = null;
@@ -366,4 +430,20 @@
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) continueEditing();
   });
+  if (selfPermissionWarning) {
+    selfPermissionCancelButton.addEventListener('click', cancelSelfPermissionWarning);
+    selfPermissionConfirmButton.addEventListener('click', () => {
+      if (!selfPermissionWarning.open || saveInProgress) return;
+      selfPermissionWarning.close();
+      selfWarningWasLeavePromptOpen = false;
+      void savePermissions(true);
+    });
+    selfPermissionWarning.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      cancelSelfPermissionWarning();
+    });
+    selfPermissionWarning.addEventListener('click', (event) => {
+      if (event.target === selfPermissionWarning) cancelSelfPermissionWarning();
+    });
+  }
 })();

@@ -157,6 +157,23 @@ test('Escape cancels without submitting and restores focus', async () => {
   assert.equal(harness.focusWasReturned(), true);
 });
 
+test('Cancel button leaves the form unchanged and does not submit', async () => {
+  const harness = createConfirmationHarness();
+  harness.documentListeners.submit({
+    target: { closest: () => harness.form },
+    submitter: harness.submitter,
+    preventDefault() {},
+  });
+
+  harness.cancelButton.click();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(harness.requestSubmitCalls(), 0);
+  assert.equal(harness.actualSubmissions(), 0);
+  assert.equal(harness.dialog.open, false);
+  assert.equal(harness.focusWasReturned(), true);
+});
+
 test('shared modal markup exposes accessible dialog semantics and actions', () => {
   const partial = fs.readFileSync(path.join(__dirname, '..', 'views', 'partials', 'confirmation-dialog.ejs'), 'utf8');
   const deleteDraftForm = fs.readFileSync(path.join(__dirname, '..', 'views', 'organization', 'partials', 'event-delete-form.ejs'), 'utf8');

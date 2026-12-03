@@ -160,6 +160,33 @@ test('active assignment does not depend on a president or officer title', async 
   assert.equal(result.req.currentMembership.position_title, 'Vice President for Internal Affairs');
 });
 
+test('inactive membership blocks workspace access even when a current-year position assignment remains', async (t) => {
+  installDatabaseMock(t, {
+    membershipRows: [{
+      organization_id: 7,
+      user_id: 44,
+      membership_role: 'officer',
+      membership_status: 'inactive',
+      position_title: 'Secretary',
+    }],
+    assignments: [{
+      id: 20,
+      organization_id: 7,
+      academic_year_id: 2026,
+      user_id: 44,
+      position_id: 8,
+      position_title: 'Secretary',
+      membership_role: 'officer',
+      position_is_active: 1,
+    }],
+  });
+
+  const result = await checkWorkspaceAccess();
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.statusCode, 403);
+  assert.match(result.responseBody.message, /not an active member/i);
+});
+
 test('president-like position names do not add authorization context', async (t) => {
   installDatabaseMock(t, {
     membershipRole: 'president',

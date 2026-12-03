@@ -75,7 +75,7 @@ test('member directory preserves exact stored titles and uses name tie-breakers'
   assert.match(memberQuery, /om\.user_id, om\.id/);
 });
 
-test('member directory combines validated role and status filters with its search query', async (t) => {
+test('member directory ignores obsolete role filters but still combines status and search filters', async (t) => {
   const queries = [];
   const matchingMembers = Array.from({ length: 12 }, (_, index) => ({
     membership_id: index + 1,
@@ -94,16 +94,17 @@ test('member directory combines validated role and status filters with its searc
 
   const result = await getMembers(7, {
     keyword: 'Sam',
-    membershipRole: 'officer',
+    membershipRole: 'member',
     membershipStatus: 'active',
   });
-  const expectedParams = [7, '%Sam%', '%Sam%', '%Sam%', 'officer', 'active'];
+  const expectedParams = [7, '%Sam%', '%Sam%', '%Sam%', 'active'];
   assert.equal(result.members.length, 12);
   assert.equal(result.totalCount, 12);
-  assert.deepEqual(result.filters, { membershipRole: 'officer', membershipStatus: 'active' });
+  assert.deepEqual(result.filters, { membershipStatus: 'active' });
   assert.equal(queries.length, 1);
   assert.deepEqual(queries[0].params, expectedParams);
-  assert.match(queries[0].sql, /om\.membership_role = \? AND om\.membership_status = \?/);
+  assert.match(queries[0].sql, /om\.membership_status = \?/);
+  assert.doesNotMatch(queries[0].sql, /om\.membership_role = \?/);
   assert.doesNotMatch(queries[0].sql, /LIMIT\s+\?|OFFSET\s+\?/);
 });
 

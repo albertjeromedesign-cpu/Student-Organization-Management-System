@@ -198,23 +198,16 @@ async function getDashboard(organizationId, permissions = [], isSystemAdmin = fa
 
 async function getMembers(organizationId, {
   keyword = '',
-  membershipRole = '',
   membershipStatus = '',
 } = {}) {
   const term = typeof keyword === 'string' ? keyword.trim().slice(0, 100) : '';
   const conditions = ['om.organization_id = ?'];
   const params = [organizationId];
-  const allowedRoles = ['member', 'officer', 'president', 'vice_president', 'secretary', 'treasurer', 'adviser'];
   const allowedStatuses = ['active', 'pending', 'inactive'];
-  const roleFilter = allowedRoles.includes(membershipRole) ? membershipRole : '';
   const statusFilter = allowedStatuses.includes(membershipStatus) ? membershipStatus : '';
   if (term) {
     conditions.push('(u.first_name LIKE ? OR u.last_name LIKE ? OR u.middle_name LIKE ?)');
     params.push(`%${term}%`, `%${term}%`, `%${term}%`);
-  }
-  if (roleFilter) {
-    conditions.push('om.membership_role = ?');
-    params.push(roleFilter);
   }
   if (statusFilter) {
     conditions.push('om.membership_status = ?');
@@ -238,7 +231,7 @@ async function getMembers(organizationId, {
     members: rows,
     totalCount: rows.length,
     keyword: term,
-    filters: { membershipRole: roleFilter, membershipStatus: statusFilter },
+    filters: { membershipStatus: statusFilter },
   };
 }
 
@@ -270,7 +263,7 @@ async function getPublicOrganizationMembers(organizationId) {
 }
 
 async function changeMembershipStatus({ organizationId, membershipId, actorId, status, ipAddress }) {
-  if (status !== 'inactive') throw new WorkspaceError('Only deactivation is available from this workspace.');
+  if (status !== 'inactive') throw new WorkspaceError('Only removal is available from this workspace.');
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
@@ -284,6 +277,12 @@ async function changeMembershipStatus({ organizationId, membershipId, actorId, s
     if (!rows.length) throw new WorkspaceError('Member not found.', 404);
     const member = rows[0];
     if (member.membership_status !== 'active') throw new WorkspaceError('This membership is no longer active.', 409);
+    if (Number(member.user_id) === Number(actorId)) {
+      throw new WorkspaceError('You cannot remove your own organization membership.', 403);
+    }
+    if (member.membership_role === 'president') {
+      throw new WorkspaceError('The organization President cannot be removed from the workspace.', 403);
+    }
     await connection.execute(
       "UPDATE organization_members SET membership_status = 'inactive', academic_year_deactivated_id = NULL WHERE id = ?",
       [membershipId]
@@ -297,50 +296,6 @@ async function changeMembershipStatus({ organizationId, membershipId, actorId, s
       userId: member.user_id, type: 'organization_membership', title: 'Organization membership updated',
       message: 'Your membership status in this organization has changed. Contact an organization leader if you have questions.',
       targetType: 'organization', targetId: organizationId, destinationPath: '/student/profile', connection,
-    });
-    await connection.commit();
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
-  }
-}
-
-async function assignMembershipRole({ organizationId, membershipId, actorId, role, ipAddress }) {
-  if (!['member', 'officer'].includes(role)) {
-    throw new WorkspaceError('Only the member and officer positions can be assigned here.');
-  }
-  const connection = await pool.getConnection();
-  try {
-    await connection.beginTransaction();
-    await requireActiveOrganizationMember(connection, organizationId, actorId);
-    await requireActorPermission(connection, organizationId, actorId, 'organization.membership_manage');
-    const [rows] = await connection.execute(
-      `SELECT id, user_id, membership_role, membership_status
-       FROM organization_members WHERE id = ? AND organization_id = ? FOR UPDATE`,
-      [membershipId, organizationId]
-    );
-    if (!rows.length) throw new WorkspaceError('Member not found.', 404);
-    const target = rows[0];
-    if (target.membership_status !== 'active') throw new WorkspaceError('Only active members can be assigned a position.', 409);
-    if (Number(target.user_id) === Number(actorId)) throw new WorkspaceError('You cannot change your own organization position.');
-    if (target.membership_role === role) throw new WorkspaceError('This member already has that position.', 409);
-
-    await connection.execute(
-      'UPDATE organization_members SET membership_role = ? WHERE id = ? AND organization_id = ?',
-      [role, membershipId, organizationId]
-    );
-    await logAuditEvent({
-      actorUserId: actorId, action: 'organization.member.role_assigned', targetType: 'organization_membership',
-      targetId: membershipId, details: { organizationId, userId: target.user_id, previousRole: target.membership_role, newRole: role },
-      ipAddress, connection,
-    });
-    await createNotification({
-      userId: target.user_id, type: 'organization_role', title: 'Organization position updated',
-      message: `Your organization position has been updated to ${role}.`,
-      targetType: 'organization', targetId: organizationId,
-      destinationPath: `/organizations/${organizationId}/workspace`, connection,
     });
     await connection.commit();
   } catch (error) {
@@ -704,7 +659,6 @@ module.exports = {
   getMembers,
   getPublicOrganizationMembers,
   changeMembershipStatus,
-  assignMembershipRole,
   getApplications,
   updateMembershipApplicationsStatus,
   reviewApplication,

@@ -2928,35 +2928,17 @@
 }
 
 .organization-members__actions-cell {
-  min-width: 265px;
+  min-width: 150px;
 }
 
 .organization-members__actions,
-.organization-members__role-form,
-.organization-members__deactivate-form {
+.organization-members__remove-form {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
   margin: 0;
-}
-
-.organization-members__role-form select {
-  min-width: 104px;
-  min-height: 38px;
-}
-
-.organization-members__role-form .visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  clip-path: inset(50%);
-  border: 0;
 }
 
 .organization-members__actions .button {
@@ -3060,15 +3042,7 @@
     align-items: stretch;
   }
 
-  .organization-members__role-form {
-    flex: 1 1 100%;
-  }
-
-  .organization-members__role-form select {
-    flex: 1 1 7rem;
-  }
-
-  .organization-members__deactivate-form {
+  .organization-members__remove-form {
     flex: 0 0 auto;
   }
 }

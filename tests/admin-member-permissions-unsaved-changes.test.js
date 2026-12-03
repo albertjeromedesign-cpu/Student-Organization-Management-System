@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const scriptPath = path.join(__dirname, '..', 'public', 'js', 'admin-member-permissions.js');
 const script = fs.readFileSync(scriptPath, 'utf8');
 
-function createHarness({ fetchResponse } = {}) {
+function createHarness({ fetchResponse, selfPermissionForm = false } = {}) {
   const documentListeners = {};
   const formListeners = {};
   const windowListeners = {};
@@ -51,7 +51,10 @@ function createHarness({ fetchResponse } = {}) {
   const saveButton = makeButton();
   const form = {
     action: 'http://orbit.test/admin/organizations/7/members/71/permissions',
-    dataset: {},
+    dataset: {
+      selfPermissionForm: selfPermissionForm ? 'true' : 'false',
+      selfPermissionReturnUrl: '/organizations/7/members',
+    },
     elements: [
       { name: '_csrf', type: 'hidden', value: 'csrf-token' },
       ...permissionControls,
@@ -108,6 +111,27 @@ function createHarness({ fetchResponse } = {}) {
       this.open = false;
     },
   };
+  const selfPermissionCancelButton = makeButton();
+  const selfPermissionConfirmButton = makeButton();
+  const selfPermissionWarning = {
+    open: false,
+    addEventListener(type, listener) {
+      this.listeners = this.listeners || {};
+      this.listeners[type] = listener;
+    },
+    querySelector(selector) {
+      return {
+        '[data-self-permission-cancel]': selfPermissionCancelButton,
+        '[data-self-permission-confirm]': selfPermissionConfirmButton,
+      }[selector] || null;
+    },
+    showModal() {
+      this.open = true;
+    },
+    close() {
+      this.open = false;
+    },
+  };
 
   function makeButton() {
     const listeners = {};
@@ -131,6 +155,7 @@ function createHarness({ fetchResponse } = {}) {
       return {
         '[data-member-permission-form]': form,
         '[data-unsaved-permission-dialog]': dialog,
+        '[data-self-permission-warning]': selfPermissionWarning,
       }[selector] || null;
     },
     addEventListener(type, listener) {
@@ -276,6 +301,9 @@ function createHarness({ fetchResponse } = {}) {
     permissionControls,
     saveAndLeaveButton,
     saveButton,
+    selfPermissionCancelButton,
+    selfPermissionConfirmButton,
+    selfPermissionWarning,
     submitControls,
     windowListeners,
     simulateBeforeUnload() {
@@ -292,12 +320,12 @@ function createHarness({ fetchResponse } = {}) {
   };
 }
 
-function makeResponse(result) {
+function makeResponse(result, url = 'http://orbit.test/admin/organizations/7/members/71/permissions') {
   return {
     ok: true,
     redirected: true,
     status: 200,
-    url: 'http://orbit.test/admin/organizations/7/members/71/permissions',
+    url,
     async text() {
       return `<div data-test-flash="${result}"></div>`;
     },
@@ -450,6 +478,54 @@ test('normal Save Changes skips the leave modal, saves, and updates the clean sn
   assert.equal(harness.simulateBeforeUnload().defaultPrevented, false);
   harness.permissionControls[1].checked = true;
   assert.equal(harness.simulateBeforeUnload().defaultPrevented, true);
+});
+
+test('revoking own membership-management access requires confirmation; Cancel prevents saving', () => {
+  const harness = createHarness({ selfPermissionForm: true });
+  harness.permissionControls[0].checked = false;
+
+  submitForm(harness);
+
+  assert.equal(harness.selfPermissionWarning.open, true);
+  assert.equal(harness.fetchCalls(), 0);
+  harness.selfPermissionCancelButton.click();
+  assert.equal(harness.selfPermissionWarning.open, false);
+  assert.equal(harness.permissionControls[0].checked, false);
+  assert.equal(harness.fetchCalls(), 0);
+});
+
+test('confirming own access removal saves and navigates to the member directory', async () => {
+  const harness = createHarness({
+    selfPermissionForm: true,
+    fetchResponse: () => makeResponse('success', 'http://orbit.test/organizations/7/members'),
+  });
+  harness.permissionControls[0].checked = false;
+  submitForm(harness);
+  assert.equal(harness.selfPermissionWarning.open, true);
+
+  harness.selfPermissionConfirmButton.click();
+  await settleAsync();
+
+  assert.equal(harness.fetchCalls(), 1);
+  assert.deepEqual(harness.lastRequest()[1].body.getAll('permissions'), ['organization.event_view']);
+  assert.deepEqual(harness.assignedUrls, ['http://orbit.test/organizations/7/members']);
+  assert.equal(harness.selfPermissionWarning.open, false);
+});
+
+test('canceling the self-revocation warning returns to the pending leave prompt', () => {
+  const harness = createHarness({ selfPermissionForm: true });
+  harness.permissionControls[0].checked = false;
+  clickLink(harness, 'http://orbit.test/organizations/7/members');
+  harness.saveAndLeaveButton.click();
+
+  assert.equal(harness.dialog.open, false);
+  assert.equal(harness.selfPermissionWarning.open, true);
+  harness.selfPermissionCancelButton.click();
+
+  assert.equal(harness.fetchCalls(), 0);
+  assert.equal(harness.selfPermissionWarning.open, false);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.permissionControls[0].checked, false);
 });
 
 test('beforeunload only warns when the current permission selection differs', () => {

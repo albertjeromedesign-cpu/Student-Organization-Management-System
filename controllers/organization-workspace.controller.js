@@ -11,7 +11,6 @@ const {
   getDashboard,
   getMembers,
   changeMembershipStatus,
-  assignMembershipRole,
   getApplications,
   updateMembershipApplicationsStatus,
   reviewApplication,
@@ -466,12 +465,13 @@ async function showMembers(req, res, next) {
   try {
     const result = await getMembers(req.currentOrganization.id, {
       keyword: req.query.keyword,
-      membershipRole: req.query.membershipRole,
       membershipStatus: req.query.membershipStatus,
     });
     res.renderPage('organization/members', {
       ...baseLocals(req),
       ...result,
+      canManageMemberPermissions: (req.currentOrganizationPermissions || [])
+        .includes('organization.membership_manage'),
       pageTitle: `Members | ${req.currentOrganization.name}`,
     });
   } catch (error) {
@@ -488,23 +488,7 @@ async function processMemberStatus(req, res, next) {
       status: req.body.status,
       ipAddress: req.ip,
     });
-    setFlash(req, 'success', 'Member status updated.');
-    res.redirect(`/organizations/${req.currentOrganization.id}/members`);
-  } catch (error) {
-    handleError(req, res, next, error);
-  }
-}
-
-async function processMemberRole(req, res, next) {
-  try {
-    await assignMembershipRole({
-      organizationId: req.currentOrganization.id,
-      membershipId: idOr404(req.params.membershipId, 'Member'),
-      actorId: req.currentUser.id,
-      role: req.body.role,
-      ipAddress: req.ip,
-    });
-    setFlash(req, 'success', 'Organization position updated.');
+    setFlash(req, 'success', 'Officer removed from the organization.');
     res.redirect(`/organizations/${req.currentOrganization.id}/members`);
   } catch (error) {
     handleError(req, res, next, error);
@@ -753,7 +737,6 @@ module.exports = {
   downloadMeetingMinutesDocument,
   showMembers,
   processMemberStatus,
-  processMemberRole,
   showApplications,
   processApplicationReview,
   processMembershipApplicationsStatus,

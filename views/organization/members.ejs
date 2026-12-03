@@ -1,4 +1,5 @@
-<% const memberFilters = locals.filters || { membershipRole: '', membershipStatus: '' }; %>
+<% const memberStatusFilter = (locals.filters && locals.filters.membershipStatus) || ''; %>
+<% const canManageMemberPermissions = locals.canManageMemberPermissions === true; %>
 <div class="workspace-page workspace-page--with-nav">
   <header class="workspace-page__heading">
     <div>
@@ -16,8 +17,7 @@
         searchPlaceholder: 'Search by name',
         searchValue: keyword,
         searchFilters: [
-          { id: 'member-role-filter', name: 'membershipRole', label: 'Membership role', value: memberFilters.membershipRole, options: [{ value: '', label: 'All roles' }, { value: 'president', label: 'President' }, { value: 'vice_president', label: 'Vice President' }, { value: 'officer', label: 'Officer' }, { value: 'secretary', label: 'Secretary' }, { value: 'treasurer', label: 'Treasurer' }, { value: 'adviser', label: 'Adviser' }, { value: 'member', label: 'Member' }] },
-          { id: 'member-status-filter', name: 'membershipStatus', label: 'Membership status', value: memberFilters.membershipStatus, options: [{ value: '', label: 'All statuses' }, { value: 'active', label: 'Active' }, { value: 'pending', label: 'Pending' }, { value: 'inactive', label: 'Inactive' }] },
+          { id: 'member-status-filter', name: 'membershipStatus', label: 'Membership status', value: memberStatusFilter, options: [{ value: '', label: 'All statuses' }, { value: 'active', label: 'Active' }, { value: 'pending', label: 'Pending' }, { value: 'inactive', label: 'Inactive' }] },
         ],
       }) %>
     </form>
@@ -35,32 +35,52 @@
               <th scope="col">Position</th>
               <th scope="col">Status</th>
               <th scope="col">Joined</th>
-              <% if (canManageMembers) { %><th scope="col">Actions</th><% } %>
+              <% if (canManageMembers || canManageMemberPermissions) { %><th scope="col">Actions</th><% } %>
             </tr>
           </thead>
           <tbody>
             <% members.forEach(function(member) { %>
               <% const memberName = [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(' '); %>
+              <% const memberPosition = member.position_title || (
+                member.membership_role === 'member' || member.membership_role === 'officer'
+                  ? 'Officer'
+                  : member.membership_role || 'Officer'
+              ); %>
               <tr>
                 <td class="organization-members__member-cell" data-label="Member"><strong><%= memberName %></strong></td>
-                <td data-label="Position"><%= member.position_title || member.membership_role %></td>
+                <td data-label="Position"><%= memberPosition %></td>
                 <td data-label="Status"><span class="status-badge status-badge--<%= member.membership_status === 'active' ? 'active' : member.membership_status === 'pending' ? 'pending' : 'inactive' %>"><%= member.membership_status %></span></td>
                 <td data-label="Joined"><%= member.joined_at ? member.joined_at.toLocaleDateString() : 'Not recorded' %></td>
-                <% if (canManageMembers) { %>
+                <% if (canManageMembers || canManageMemberPermissions) { %>
                   <td class="organization-members__actions-cell" data-label="Actions">
-                    <% if (member.membership_status === 'active' && member.membership_role !== 'president' && Number(member.user_id) !== Number(currentUser.id)) { %>
+                    <% const canManageThisMemberPermissions = canManageMemberPermissions
+                      && member.membership_status === 'active'; %>
+                    <% const canRemoveThisMember = canManageMembers
+                      && member.membership_status === 'active'
+                      && member.membership_role !== 'president'
+                      && Number(member.user_id) !== Number(currentUser.id); %>
+                    <% if (canManageThisMemberPermissions || canRemoveThisMember) { %>
                       <div class="organization-members__actions">
-                        <form class="organization-members__role-form" action="/organizations/<%= organization.id %>/members/<%= member.membership_id %>/role" method="POST">
-                          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                          <label class="visually-hidden" for="role-<%= member.membership_id %>">Position for <%= memberName %></label>
-                          <select id="role-<%= member.membership_id %>" name="role"><option value="member"<% if (member.membership_role === 'member') { %> selected<% } %>>Member</option><option value="officer"<% if (member.membership_role === 'officer') { %> selected<% } %>>Officer</option></select>
-                          <button class="button button--secondary" type="submit">Update position</button>
-                        </form>
-                        <form class="organization-members__deactivate-form" action="/organizations/<%= organization.id %>/members/<%= member.membership_id %>/status" method="POST">
-                          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                          <input type="hidden" name="status" value="inactive">
-                          <button class="button button--secondary" type="submit">Deactivate</button>
-                        </form>
+                        <% if (canManageThisMemberPermissions) { %>
+                          <a
+                            class="button button--secondary button--small"
+                            href="/organizations/<%= organization.id %>/members/<%= member.membership_id %>/permissions">Manage Permission</a>
+                        <% } %>
+                        <% if (canRemoveThisMember) { %>
+                          <form
+                            class="organization-members__remove-form"
+                            action="/organizations/<%= organization.id %>/members/<%= member.membership_id %>/status"
+                            method="POST"
+                            data-confirm-context="Remove officer"
+                            data-confirm-title="Remove from Organization?"
+                            data-confirm-message="Are you sure you want to remove this officer from the organization? They will lose access to the organization workspace. Their historical records and position assignments will be preserved."
+                            data-confirm-label="Remove"
+                            data-confirm-variant="danger">
+                            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                            <input type="hidden" name="status" value="inactive">
+                            <button class="button button--danger" type="submit">Remove</button>
+                          </form>
+                        <% } %>
                       </div>
                     <% } %>
                   </td>
@@ -72,8 +92,8 @@
       </div>
     <% } else { %>
       <div class="workspace-empty organization-members__empty">
-        <p><%= keyword || memberFilters.membershipRole || memberFilters.membershipStatus ? 'No members matched your search or filters.' : 'No organization members are available.' %></p>
-        <% if (keyword || memberFilters.membershipRole || memberFilters.membershipStatus) { %><a class="text-link" href="/organizations/<%= organization.id %>/members">Clear search and filters</a><% } %>
+        <p><%= keyword || memberStatusFilter ? 'No members matched your search or filters.' : 'No organization members are available.' %></p>
+        <% if (keyword || memberStatusFilter) { %><a class="text-link" href="/organizations/<%= organization.id %>/members">Clear search and filters</a><% } %>
       </div>
     <% } %>
     </div>

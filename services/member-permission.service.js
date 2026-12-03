@@ -4,9 +4,14 @@ const {
   findPermissionDependencyViolations,
 } = require('../config/permission-keys');
 const { logAuditEvent } = require('./audit.service');
-const { getEffectiveOrganizationPermissions } = require('./organization-authorization-policy');
+const {
+  getEffectiveOrganizationPermissions,
+  hasOrganizationPermission,
+  isActiveSystemAdministrator,
+} = require('./organization-authorization-policy');
 const {
   getCurrentOrganizationYear,
+  getCurrentOrganizationYearAssignment,
 } = require('./organization-academic-year.service');
 
 class MemberPermissionError extends Error {
@@ -25,6 +30,54 @@ function positiveId(value, label) {
     throw new MemberPermissionError(`Invalid ${label}.`, 400);
   }
   return id;
+}
+
+function isOrganizationPresident(member) {
+  if (String(member.membership_role || '').trim().toLowerCase() === 'president') return true;
+  const positionTitle = String(member.position_title || '').trim().toLowerCase();
+  return /(?:^|\s)president$/.test(positionTitle)
+    && !/(?:^|\s)vice[-\s]+president$/.test(positionTitle);
+}
+
+async function assertWorkspacePermissionActor(executor, organizationId, actorId, { lock = false } = {}) {
+  const lockClause = lock ? ' FOR UPDATE' : '';
+  const [membershipRows] = await executor.execute(
+    `SELECT om.id
+     FROM organization_members om
+     INNER JOIN users u ON u.id = om.user_id
+     INNER JOIN organizations o
+       ON o.id = om.organization_id AND o.organization_status = 'active'
+     WHERE om.organization_id = ? AND om.user_id = ?
+       AND om.membership_status = 'active' AND u.account_status = 'active'
+     LIMIT 1${lockClause}`,
+    [organizationId, actorId]
+  );
+  if (!membershipRows.length) {
+    throw new MemberPermissionError('An active organization membership is required.', 403);
+  }
+
+  const academicYear = await getCurrentOrganizationYear(organizationId, executor, lock);
+  if (!academicYear) {
+    throw new MemberPermissionError('A valid current academic year is required.', 403);
+  }
+  const assignment = await getCurrentOrganizationYearAssignment(
+    organizationId,
+    actorId,
+    executor
+  );
+  if (!assignment) {
+    throw new MemberPermissionError('A valid current academic-year assignment is required.', 403);
+  }
+
+  const authorized = await hasOrganizationPermission(executor, {
+    userId: actorId,
+    organizationId,
+    permissionKey: 'organization.membership_manage',
+    lock,
+  });
+  if (!authorized) {
+    throw new MemberPermissionError('Manage organization membership permission is required.', 403);
+  }
 }
 
 async function listOrganizationMembers(organizationId) {
@@ -70,6 +123,7 @@ async function getMemberPermissionPage(organizationId, membershipId) {
 
   const [memberRows] = await pool.execute(
     `SELECT om.id AS membership_id, om.organization_id, om.membership_status,
+            om.membership_role,
             COALESCE(year_position.title, om.position_title) AS position_title,
             u.id AS user_id, u.email, u.student_id,
             CONCAT(u.first_name, ' ', u.last_name) AS full_name
@@ -113,12 +167,31 @@ async function getMemberPermissionPage(organizationId, membershipId) {
   };
 }
 
+async function getWorkspaceMemberPermissionPage(organizationId, membershipId, actorId) {
+  const orgId = positiveId(organizationId, 'organization');
+  const actor = positiveId(actorId, 'user');
+  await assertWorkspacePermissionActor(pool, orgId, actor);
+
+  const result = await getMemberPermissionPage(orgId, membershipId);
+  const isSelfTarget = Number(result.member.user_id) === actor;
+  const isPresident = isOrganizationPresident(result.member);
+  const isSystemAdministrator = await isActiveSystemAdministrator(pool, result.member.user_id);
+  if (!isSelfTarget && isPresident) {
+    throw new MemberPermissionError('Only a System Administrator may manage the organization President’s permissions.', 403);
+  }
+  if (!isSelfTarget && isSystemAdministrator) {
+    throw new MemberPermissionError('System Administrator permissions cannot be managed here.', 403);
+  }
+  return { ...result, isSelfTarget, isPresident, isSystemAdministrator };
+}
+
 async function saveMemberPermissions({
   organizationId,
   membershipId,
   actorId,
   enabledPermissionKeys,
   ipAddress = null,
+  workspaceManaged = false,
 }) {
   const orgId = positiveId(organizationId, 'organization');
   const memberId = positiveId(membershipId, 'membership');
@@ -141,10 +214,25 @@ async function saveMemberPermissions({
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
+    if (workspaceManaged) {
+      await assertWorkspacePermissionActor(connection, orgId, actor, { lock: true });
+    }
     const [memberRows] = await connection.execute(
-      `SELECT om.id, om.organization_id, om.user_id
+      `SELECT om.id, om.organization_id, om.user_id, om.membership_role,
+              COALESCE(year_position.title, om.position_title) AS position_title
        FROM organization_members om
        INNER JOIN users u ON u.id = om.user_id
+       LEFT JOIN organization_year_catalog year_catalog
+         ON year_catalog.organization_id = om.organization_id
+        AND year_catalog.is_active = 1
+       LEFT JOIN organization_year_members year_member
+         ON year_member.organization_id = om.organization_id
+        AND year_member.user_id = om.user_id
+        AND year_member.academic_year_id = year_catalog.academic_year_id
+       LEFT JOIN organization_year_positions year_position
+         ON year_position.id = year_member.position_id
+        AND year_position.organization_id = year_member.organization_id
+        AND year_position.academic_year_id = year_member.academic_year_id
        WHERE om.id = ? AND om.organization_id = ?
          AND om.membership_status = 'active' AND u.account_status = 'active'
        LIMIT 1 FOR UPDATE`,
@@ -152,6 +240,15 @@ async function saveMemberPermissions({
     );
     if (!memberRows.length) {
       throw new MemberPermissionError('Member not found in this organization.', 404);
+    }
+    if (
+      workspaceManaged
+      && await isActiveSystemAdministrator(connection, memberRows[0].user_id)
+    ) {
+      throw new MemberPermissionError('System Administrator permissions cannot be managed here.', 403);
+    }
+    if (workspaceManaged && isOrganizationPresident(memberRows[0])) {
+      throw new MemberPermissionError('Only a System Administrator may manage the organization President’s permissions.', 403);
     }
 
     await connection.execute(
@@ -182,6 +279,9 @@ async function saveMemberPermissions({
       connection,
     });
     await connection.commit();
+    return workspaceManaged
+      ? { isSelfTarget: Number(memberRows[0].user_id) === actor }
+      : undefined;
   } catch (error) {
     await connection.rollback();
     throw error;
@@ -190,9 +290,15 @@ async function saveMemberPermissions({
   }
 }
 
+function saveWorkspaceMemberPermissions(options) {
+  return saveMemberPermissions({ ...options, workspaceManaged: true });
+}
+
 module.exports = {
   MemberPermissionError,
   listOrganizationMembers,
   getMemberPermissionPage,
+  getWorkspaceMemberPermissionPage,
   saveMemberPermissions,
+  saveWorkspaceMemberPermissions,
 };
