@@ -33,6 +33,11 @@ const turnstileService = require("../services/turnstile.service");
 const config = loadConfig();
 const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js";
+const AUTH_FORM_SCRIPT_URL = "/js/auth-form.js?v=20261203-1";
+const LOGIN_EXTRA_STYLES = [
+  "/css/crt-warp.css",
+  "/css/auth-login-controls.css?v=20261203-1",
+];
 
 function getTurnstilePageLocals() {
   const siteKey = (process.env.TURNSTILE_SITE_KEY || "").trim();
@@ -42,7 +47,7 @@ function getTurnstilePageLocals() {
     turnstileConfigured: configured,
     turnstileSiteKey: configured ? siteKey : "",
     extraScripts: [
-      "/js/auth-form.js",
+      AUTH_FORM_SCRIPT_URL,
       ...(configured ? [TURNSTILE_SCRIPT_URL] : []),
     ],
   };
@@ -226,7 +231,7 @@ async function showLogin(req, res, next) {
     values: { email: "" },
     returnTo,
     ...getTurnstilePageLocals(),
-    extraStyles: ["/css/crt-warp.css"],
+    extraStyles: LOGIN_EXTRA_STYLES,
   });
 }
 
@@ -247,7 +252,7 @@ async function processLogin(req, res, next) {
       values: { email: normalizedEmail },
       returnTo,
       ...getTurnstilePageLocals(),
-      extraStyles: ["/css/crt-warp.css"],
+      extraStyles: LOGIN_EXTRA_STYLES,
     });
   }
 
@@ -269,7 +274,7 @@ async function processLogin(req, res, next) {
       values: { email: normalizedEmail },
       returnTo,
       ...getTurnstilePageLocals(),
-      extraStyles: ["/css/crt-warp.css"],
+      extraStyles: LOGIN_EXTRA_STYLES,
     });
   }
 
@@ -306,7 +311,7 @@ async function processLogin(req, res, next) {
         values: { email: normalizedEmail },
         returnTo,
         ...getTurnstilePageLocals(),
-        extraStyles: ["/css/crt-warp.css"],
+        extraStyles: LOGIN_EXTRA_STYLES,
       });
     }
 
@@ -338,7 +343,7 @@ async function processLogin(req, res, next) {
         values: { email: normalizedEmail },
         returnTo,
         ...getTurnstilePageLocals(),
-        extraStyles: ["/css/crt-warp.css"],
+        extraStyles: LOGIN_EXTRA_STYLES,
       });
     }
 

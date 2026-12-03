@@ -88,6 +88,24 @@
   color: var(--color-danger-text);
 }
 
+[data-unsaved-permission-dialog] {
+  width: min(30rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+}
+
+[data-unsaved-permission-dialog] .confirmation-dialog__actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+[data-unsaved-permission-dialog] .confirmation-dialog__actions .button {
+  width: 100%;
+  min-height: 48px;
+}
+
 .bento-card {
   min-width: 0;
   padding: var(--card-padding);

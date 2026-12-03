@@ -1,0 +1,83 @@
+.page-auth--split:not(.page-auth--register) .auth-password-field {
+  position: relative;
+  min-width: 0;
+}
+
+.page-auth--split:not(.page-auth--register)
+  .auth-password-field
+  .form-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding-right: 52px;
+}
+
+.page-auth--split:not(.page-auth--register) .auth-password-toggle {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: 2px;
+  display: grid;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  place-items: center;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-text-muted);
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.page-auth--split:not(.page-auth--register)
+  .auth-password-toggle__icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+}
+
+.page-auth--split:not(.page-auth--register) .auth-login__forgot-password {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 24px;
+  margin: 2px 0 0 auto;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-brand);
+  font-family: inherit;
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: right;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.page-auth--split:not(.page-auth--register)
+  .auth-login__forgot-password:hover {
+  color: var(--color-brand-hover);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.page-auth--split:not(.page-auth--register)
+  .auth-login__forgot-password:focus-visible {
+  border-radius: var(--radius-control);
+  outline: 2px solid var(--color-brand-focus);
+  outline-offset: 3px;
+}

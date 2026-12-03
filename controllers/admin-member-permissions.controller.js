@@ -136,6 +136,7 @@ async function showMemberPermissions(req, res, next) {
       permissionKeys: result.permissionKeys,
       permissionDetails: PERMISSION_DETAILS,
       extraStyles: ['/css/organization.css'],
+      extraScripts: ['/js/admin-member-permissions.js'],
     });
   } catch (error) {
     if (error instanceof MemberPermissionError) {

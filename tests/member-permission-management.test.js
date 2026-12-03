@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const test = require('node:test');
 const express = require('express');
 const request = require('supertest');
@@ -6,11 +7,84 @@ const { pool } = require('../config/database');
 const {
   getEffectiveOrganizationPermissions,
 } = require('../services/organization-authorization-policy');
-const { ORGANIZATION_PERMISSION_KEYS } = require('../config/permission-keys');
+const {
+  ORGANIZATION_PERMISSION_KEYS,
+  PERMISSION_DETAILS,
+} = require('../config/permission-keys');
 const {
   saveMemberPermissions,
   MemberPermissionError,
 } = require('../services/member-permission.service');
+
+test('member permissions page renders every permission once in a labeled category', async () => {
+  const ejs = require('ejs');
+  const html = await ejs.renderFile(
+    path.join(__dirname, '..', 'views', 'admin', 'member-permissions.ejs'),
+    {
+      organization: { id: 7, name: 'CSPC Organization' },
+      member: {
+        membership_id: 71,
+        full_name: 'Taylor Student',
+        email: 'taylor@example.test',
+        position_title: 'Secretary',
+      },
+      csrfToken: 'test-token',
+      permissionKeys: ORGANIZATION_PERMISSION_KEYS,
+      permissionDetails: PERMISSION_DETAILS,
+      effectivePermissions: ['organization.membership_manage', 'organization.event_view'],
+    },
+  );
+  const groups = [...html.matchAll(
+    /<section\s+class="admin-member-permission-category"\s+data-permission-category="([^"]+)"\s+aria-labelledby="[^"]+">([\s\S]*?)<\/section>/g,
+  )];
+  const expectedGroups = {
+    membership: ['organization.membership_manage'],
+    branding: ['organization.branding_manage'],
+    minutes: ['organization.minutes_view', 'organization.minutes_manage'],
+    documents: [
+      'organization.document_view',
+      'organization.document_leadership_view',
+      'organization.document_upload',
+      'organization.document_manage',
+    ],
+    events: [
+      'organization.event_view',
+      'organization.event_create',
+      'organization.event_edit',
+      'organization.event_delete',
+      'organization.event_submit',
+      'organization.event_cancel',
+    ],
+  };
+  const displayedKeys = [];
+  for (const [, category, contents] of groups) {
+    const keys = [...contents.matchAll(/name="permissions" value="([^"]+)"/g)]
+      .map((match) => match[1]);
+    assert.deepEqual(keys, expectedGroups[category]);
+    displayedKeys.push(...keys);
+    assert.match(contents, /<h2 class="admin-member-permission-category__title"/);
+  }
+  assert.deepEqual([...displayedKeys].sort(), [...ORGANIZATION_PERMISSION_KEYS].sort());
+  assert.equal(new Set(displayedKeys).size, ORGANIZATION_PERMISSION_KEYS.length);
+
+  const rows = [...html.matchAll(
+    /<label class="admin-member-permission-option">([\s\S]*?)<\/label>/g,
+  )].map((match) => match[1]);
+  assert.equal(rows.length, ORGANIZATION_PERMISSION_KEYS.length);
+  for (const row of rows) {
+    const permissionKey = row.match(/name="permissions" value="([^"]+)"/)[1];
+    assert.ok(row.includes(`<strong>${PERMISSION_DETAILS[permissionKey].label}</strong>`));
+    assert.ok(row.includes(`<small>${PERMISSION_DETAILS[permissionKey].description}</small>`));
+    assert.doesNotMatch(row, /<code>/);
+  }
+  const visibleMarkup = html.replace(/<input\b[^>]*>/g, '');
+  for (const permissionKey of ORGANIZATION_PERMISSION_KEYS) {
+    assert.ok(!visibleMarkup.includes(permissionKey), `${permissionKey} should only be submitted, not displayed`);
+  }
+  assert.match(html, /method="POST"\s+action="\/admin\/organizations\/7\/members\/71\/permissions"/);
+  assert.match(html, /name="permissions" value="organization\.membership_manage" checked/);
+  assert.match(html, /name="permissions" value="organization\.event_view" checked/);
+});
 
 test('member permission effective resolution is isolated by organization membership', async (t) => {
   t.mock.method(pool, 'execute', async (sql, params = []) => {

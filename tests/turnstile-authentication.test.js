@@ -4,9 +4,11 @@ const test = require("node:test");
 const vm = require("node:vm");
 const ejs = require("ejs");
 const authController = require("../controllers/auth.controller");
+const auditService = require("../services/audit.service");
 const turnstileService = require("../services/turnstile.service");
 const userService = require("../services/user.service");
 const { pool } = require("../config/database");
+const passwordUtils = require("../utils/password");
 
 const authViews = path.join(__dirname, "..", "views", "pages", "auth");
 
@@ -93,6 +95,56 @@ test("Siteverify sends the token once and accepts only a successful expected-hos
   assert.equal(requestCount, 1);
 });
 
+test("login forwards the submitted Turnstile token before account lookup", async (t) => {
+  const calls = [];
+  let responseStatus;
+  let rendered;
+  t.mock.method(turnstileService, "verifyTurnstileToken", async (token) => {
+    calls.push(["siteverify", token]);
+    return true;
+  });
+  t.mock.method(userService, "findUserByEmail", async () => {
+    calls.push(["account-lookup"]);
+    return null;
+  });
+  t.mock.method(passwordUtils, "verifyPassword", async () => false);
+  t.mock.method(auditService, "logAuditEvent", async () => {});
+
+  const controllerPath = require.resolve("../controllers/auth.controller");
+  const cachedController = require.cache[controllerPath];
+  delete require.cache[controllerPath];
+  const controller = require("../controllers/auth.controller");
+
+  try {
+    await controller.processLogin({
+      body: {
+        email: "student@example.test",
+        password: "valid-password",
+        "cf-turnstile-response": "siteverified-token",
+      },
+      ip: "127.0.0.1",
+    }, {
+      status(value) {
+        responseStatus = value;
+        return this;
+      },
+      renderPage(view, locals) {
+        rendered = { view, locals };
+      },
+    }, (error) => { throw error; });
+  } finally {
+    delete require.cache[controllerPath];
+    if (cachedController) require.cache[controllerPath] = cachedController;
+  }
+
+  assert.deepEqual(calls, [
+    ["siteverify", "siteverified-token"],
+    ["account-lookup"],
+  ]);
+  assert.equal(responseStatus, 401);
+  assert.equal(rendered.view, "pages/auth/login");
+});
+
 test("Siteverify fails closed on API, network, timeout, and hostname failures", async (t) => {
   restoreEnvironment(t, [
     "TURNSTILE_SECRET_KEY",
@@ -159,8 +211,12 @@ test("auth pages expose only the site key and render a gated widget", async (t) 
   assert.equal(loginLocals.turnstileConfigured, true);
   assert.equal(loginLocals.turnstileSiteKey, "public-test-site-key");
   assert.equal(Object.hasOwn(loginLocals, "turnstileSecretKey"), false);
+  assert.ok(loginLocals.extraScripts.includes("/js/auth-form.js?v=20261203-1"));
   assert.ok(loginLocals.extraScripts.includes(
     "https://challenges.cloudflare.com/turnstile/v0/api.js",
+  ));
+  assert.ok(loginLocals.extraStyles.includes(
+    "/css/auth-login-controls.css?v=20261203-1",
   ));
 
   process.env.TURNSTILE_SECRET_KEY = "";
@@ -286,18 +342,10 @@ test("auth form client gate requires a verified token and handles expiration", (
   window.authTurnstileSuccess("verified-token");
   assert.equal(form.dataset.turnstileVerified, "true");
   assert.equal(button.disabled, false);
+  assert.equal(response.value, "verified-token");
   assert.equal(status.textContent, "");
   assert.equal(status.hidden, true);
 
-  prevented = false;
-  listeners.get("submit")({
-    preventDefault() {
-      prevented = true;
-    },
-  });
-  assert.equal(prevented, true);
-
-  response.value = "verified-token";
   prevented = false;
   listeners.get("submit")({
     preventDefault() {
@@ -310,6 +358,7 @@ test("auth form client gate requires a verified token and handles expiration", (
   window.authTurnstileExpired();
   assert.equal(form.dataset.turnstileVerified, "false");
   assert.equal(button.disabled, true);
+  assert.equal(response.value, "");
   assert.match(status.textContent, /expired/i);
   assert.equal(status.hidden, false);
 
@@ -320,6 +369,19 @@ test("auth form client gate requires a verified token and handles expiration", (
     },
   });
   assert.equal(prevented, true);
+
+  window.authTurnstileSuccess("");
+  assert.equal(form.dataset.turnstileVerified, "false");
+  assert.equal(button.disabled, true);
+  assert.match(status.textContent, /complete the security check/i);
+
+  response.value = "stale-token";
+  window.authTurnstileSuccess("verified-token");
+  window.authTurnstileError();
+  assert.equal(form.dataset.turnstileVerified, "false");
+  assert.equal(button.disabled, true);
+  assert.equal(response.value, "");
+  assert.match(status.textContent, /failed to load/i);
 });
 
 test("missing Turnstile tokens block login and both password and Google registration before account actions", async (t) => {

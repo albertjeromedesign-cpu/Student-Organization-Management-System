@@ -2157,6 +2157,71 @@ main > [class^="page-admin-"] {
   line-height: 1.45;
 }
 
+.page-admin-member-permissions .admin-member-permission-categories {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.page-admin-member-permissions .admin-member-permission-category {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-inner);
+  background: var(--color-surface-secondary);
+}
+
+.page-admin-member-permissions .admin-member-permission-category__title {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--text-small);
+  font-weight: 650;
+}
+
+.page-admin-member-permissions .admin-member-permission-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.page-admin-member-permissions .admin-member-permission-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.page-admin-member-permissions .admin-member-permission-option input {
+  margin: 4px 0 0;
+  accent-color: var(--color-brand);
+}
+
+.page-admin-member-permissions .admin-member-permission-option > span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.page-admin-member-permissions .admin-member-permission-option strong,
+.page-admin-member-permissions .admin-member-permission-option small {
+  overflow-wrap: anywhere;
+}
+
+.page-admin-member-permissions .admin-member-permission-option small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  line-height: 1.45;
+}
+
 .page-admin-user-detail .bento-card--danger {
   gap: 12px;
 }

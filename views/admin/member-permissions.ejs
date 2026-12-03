@@ -1,4 +1,57 @@
 <div class="page-admin-member-permissions">
+  <%
+    const permissionCategoryDefinitions = [
+      { id: 'membership', label: 'Membership', keys: ['organization.membership_manage'] },
+      { id: 'branding', label: 'Organization Branding', keys: ['organization.branding_manage'] },
+      { id: 'minutes', label: 'Meeting Minutes', keys: ['organization.minutes_view', 'organization.minutes_manage'] },
+      {
+        id: 'documents',
+        label: 'Documents',
+        keys: [
+          'organization.document_view',
+          'organization.document_leadership_view',
+          'organization.document_upload',
+          'organization.document_manage',
+        ],
+      },
+      {
+        id: 'events',
+        label: 'Events',
+        keys: [
+          'organization.event_view',
+          'organization.event_create',
+          'organization.event_edit',
+          'organization.event_delete',
+          'organization.event_submit',
+          'organization.event_cancel',
+        ],
+      },
+    ];
+    const categorizedPermissionKeys = new Set(
+      permissionCategoryDefinitions.flatMap(function(category) { return category.keys; })
+    );
+    const permissionCategories = permissionCategoryDefinitions
+      .map(function(category) {
+        return {
+          id: category.id,
+          label: category.label,
+          keys: permissionKeys.filter(function(permissionKey) {
+            return category.keys.includes(permissionKey);
+          }),
+        };
+      })
+      .filter(function(category) { return category.keys.length > 0; });
+    const uncategorizedPermissionKeys = permissionKeys.filter(function(permissionKey) {
+      return !categorizedPermissionKeys.has(permissionKey);
+    });
+    if (uncategorizedPermissionKeys.length) {
+      permissionCategories.push({
+        id: 'other',
+        label: 'Other Permissions',
+        keys: uncategorizedPermissionKeys,
+      });
+    }
+  %>
   <header class="page-header admin-page-header">
     <div>
       <p class="eyebrow"><%= organization.name %></p>
@@ -12,24 +65,65 @@
   </header>
 
   <section class="panel stack">
-    <form method="POST" action="/admin/organizations/<%= organization.id %>/members/<%= member.membership_id %>/permissions" class="stack">
+    <form
+      method="POST"
+      action="/admin/organizations/<%= organization.id %>/members/<%= member.membership_id %>/permissions"
+      class="stack"
+      data-member-permission-form>
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <fieldset class="admin-permission-list">
-        <legend class="section-heading">Organization permissions</legend>
-        <% permissionKeys.forEach(function(permissionKey) { %>
-          <% const details = permissionDetails[permissionKey]; %>
-          <% const enabled = effectivePermissions.includes(permissionKey); %>
-          <label class="admin-permission-option">
-            <input type="checkbox" name="permissions" value="<%= permissionKey %>" <%= enabled ? 'checked' : '' %>>
-            <span>
-              <strong><%= details.label %></strong>
-              <code><%= permissionKey %></code>
-              <small><%= details.description %></small>
-            </span>
-          </label>
+      <div class="flash flash--error" role="alert" data-permission-save-error hidden>
+        <span class="flash__message" data-permission-save-error-message></span>
+      </div>
+      <div class="flash flash--success" role="status" data-permission-save-success hidden>
+        <span class="flash__message" data-permission-save-success-message></span>
+      </div>
+      <div class="admin-member-permission-categories">
+        <% permissionCategories.forEach(function(category) { %>
+          <section
+            class="admin-member-permission-category"
+            data-permission-category="<%= category.id %>"
+            aria-labelledby="permission-category-<%= category.id %>">
+            <h2 class="admin-member-permission-category__title" id="permission-category-<%= category.id %>"><%= category.label %></h2>
+            <div class="admin-member-permission-list">
+              <% category.keys.forEach(function(permissionKey) { %>
+                <% const details = permissionDetails[permissionKey]; %>
+                <% const enabled = effectivePermissions.includes(permissionKey); %>
+                <% const label = details.label || permissionKey.split('.').pop().split('_').map(function(part) {
+                  return part.charAt(0).toUpperCase() + part.slice(1);
+                }).join(' '); %>
+                <label class="admin-member-permission-option">
+                  <input type="checkbox" name="permissions" value="<%= permissionKey %>" <%= enabled ? 'checked' : '' %>>
+                  <span>
+                    <strong><%= label %></strong>
+                    <small><%= details.description %></small>
+                  </span>
+                </label>
+              <% }); %>
+            </div>
+          </section>
         <% }); %>
-      </fieldset>
-      <button type="submit" class="button button--primary">Save Changes</button>
+      </div>
+      <button type="submit" class="button button--primary" data-member-permission-submit>Save Changes</button>
     </form>
   </section>
+
+  <dialog
+    class="confirmation-dialog"
+    data-unsaved-permission-dialog
+    aria-labelledby="unsaved-permission-title"
+    aria-describedby="unsaved-permission-message">
+    <section class="confirmation-dialog__panel">
+      <p class="eyebrow">Unsaved changes</p>
+      <h2 id="unsaved-permission-title">Unsaved Changes</h2>
+      <p id="unsaved-permission-message">You have unsaved permission changes. What would you like to do before leaving this page?</p>
+      <div class="flash flash--error" role="alert" data-unsaved-permission-error hidden>
+        <span class="flash__message" data-unsaved-permission-error-message></span>
+      </div>
+      <div class="confirmation-dialog__actions">
+        <button class="button button--primary" type="button" data-unsaved-permission-save>Save Changes and Leave</button>
+        <button class="button button--danger" type="button" data-unsaved-permission-discard>Discard Changes</button>
+        <button class="button button--secondary" type="button" data-unsaved-permission-continue autofocus>Continue Editing</button>
+      </div>
+    </section>
+  </dialog>
 </div>
