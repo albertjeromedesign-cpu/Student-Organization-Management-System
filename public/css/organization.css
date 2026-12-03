@@ -2913,6 +2913,12 @@
   white-space: nowrap;
 }
 
+.organization-members__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
 .organization-members__table td {
   overflow-wrap: anywhere;
 }
@@ -2956,9 +2962,9 @@
   margin-top: 8px;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 760px) {
   .organization-members__table-wrap {
-    overflow: visible;
+    overflow-x: hidden;
     border: 0;
     background: transparent;
   }
@@ -4601,7 +4607,7 @@
   border-radius: 8px;
 }
 
-.workspace-page--with-nav .workspace-table-wrap,
+.workspace-page--with-nav .workspace-table-wrap:not(.organization-members__table-wrap),
 .workspace-page--with-nav .registration-table-wrap,
 .workspace-page--with-nav .governance-table-wrap {
   width: 100%;

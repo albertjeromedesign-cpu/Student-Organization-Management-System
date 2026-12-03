@@ -208,7 +208,7 @@
     }
     const destination = pendingNavigation;
     const submittedPermissionState = getPermissionState();
-    const body = new FormData(form);
+    const body = new URLSearchParams(new FormData(form));
     clearSaveFeedback();
     setSaveBusy(true);
 

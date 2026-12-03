@@ -12,7 +12,9 @@ const {
   isActiveSystemAdministrator,
 } = require('./organization-authorization-policy');
 const {
+  getCurrentOrganizationYear,
   getCurrentOrganizationYearAssignment,
+  listOrganizationDirectoryYears,
 } = require('./organization-academic-year.service');
 const {
   DOCUMENT_TYPES,
@@ -198,40 +200,136 @@ async function getDashboard(organizationId, permissions = [], isSystemAdmin = fa
 
 async function getMembers(organizationId, {
   keyword = '',
-  membershipStatus = '',
+  academicYearId,
+  position = '',
+  page = 1,
 } = {}) {
+  const [academicYears, currentAcademicYear] = await Promise.all([
+    listOrganizationDirectoryYears(organizationId),
+    getCurrentOrganizationYear(organizationId),
+  ]);
+  let academicYear = null;
+  if (academicYearId !== undefined) {
+    const validAcademicYearId = typeof academicYearId === 'string'
+      && /^[1-9]\d*$/.test(academicYearId);
+    academicYear = validAcademicYearId
+      ? academicYears.find((year) => String(year.id) === academicYearId) || null
+      : null;
+    if (!academicYear) throw new WorkspaceError('Academic Year not found.', 404);
+  } else if (currentAcademicYear) {
+    academicYear = academicYears.find(
+      (year) => String(year.id) === String(currentAcademicYear.id)
+    ) || null;
+  }
+
+  const isCurrentAcademicYear = Boolean(
+    academicYear
+    && currentAcademicYear
+    && Number(academicYear.id) === Number(currentAcademicYear.id)
+  );
+  const [positionRows] = academicYear
+    ? await pool.execute(
+      `SELECT year_position.title, MIN(year_position.sort_order) AS sort_order
+       FROM organization_year_members position_member
+       INNER JOIN organization_year_positions year_position
+         ON year_position.id = position_member.position_id
+        AND year_position.organization_id = position_member.organization_id
+        AND year_position.academic_year_id = position_member.academic_year_id
+       WHERE position_member.organization_id = ?
+         AND position_member.academic_year_id = ?
+         AND (? = 0 OR year_position.is_active = 1)
+         AND year_position.title IS NOT NULL
+         AND TRIM(year_position.title) <> ''
+       GROUP BY year_position.title
+       ORDER BY MIN(year_position.sort_order), LOWER(year_position.title)`,
+      [organizationId, academicYear.id, isCurrentAcademicYear ? 1 : 0]
+    )
+    : [[]];
+  const requestedPosition = typeof position === 'string' ? position.trim().slice(0, 100) : '';
+  const selectedPosition = positionRows.find((row) => (
+    String(row.title).trim().toLowerCase() === requestedPosition.toLowerCase()
+  ));
+  const positionFilter = selectedPosition ? String(selectedPosition.title).trim() : '';
   const term = typeof keyword === 'string' ? keyword.trim().slice(0, 100) : '';
-  const conditions = ['om.organization_id = ?'];
-  const params = [organizationId];
-  const allowedStatuses = ['active', 'pending', 'inactive'];
-  const statusFilter = allowedStatuses.includes(membershipStatus) ? membershipStatus : '';
+  const conditions = [
+    'year_member.organization_id = ?',
+    'year_member.academic_year_id = ?',
+    '(? = 0 OR year_position.is_active = 1)',
+  ];
+  const params = [
+    organizationId,
+    academicYear ? academicYear.id : null,
+    isCurrentAcademicYear ? 1 : 0,
+  ];
+  if (isCurrentAcademicYear) conditions.push("om.membership_status = 'active'");
   if (term) {
     conditions.push('(u.first_name LIKE ? OR u.last_name LIKE ? OR u.middle_name LIKE ?)');
     params.push(`%${term}%`, `%${term}%`, `%${term}%`);
   }
-  if (statusFilter) {
-    conditions.push('om.membership_status = ?');
-    params.push(statusFilter);
+  if (positionFilter) {
+    conditions.push('LOWER(TRIM(year_position.title)) = LOWER(TRIM(?))');
+    params.push(positionFilter);
   }
   const where = conditions.join(' AND ');
-  const [rows] = await pool.execute(
-    `SELECT om.id AS membership_id, om.user_id, om.membership_role, om.position_title, om.membership_status, om.joined_at,
-            ${memberDirectoryPositionPrioritySql()} AS position_priority,
-            u.first_name, u.middle_name, u.last_name
-     FROM organization_members om
-     INNER JOIN users u ON u.id = om.user_id
-     INNER JOIN organizations o ON o.id = om.organization_id
-     WHERE ${where}
-     ORDER BY position_priority,
-              CASE WHEN position_priority = 100 THEN LOWER(TRIM(COALESCE(om.position_title, ''))) ELSE '' END,
-              LOWER(u.last_name), LOWER(u.first_name), om.user_id, om.id`,
-    params
-  );
+  const from = `FROM organization_year_members year_member
+       INNER JOIN organization_year_positions year_position
+         ON year_position.id = year_member.position_id
+        AND year_position.organization_id = year_member.organization_id
+        AND year_position.academic_year_id = year_member.academic_year_id
+       INNER JOIN organization_members om
+         ON om.organization_id = year_member.organization_id
+        AND om.user_id = year_member.user_id
+       INNER JOIN users u ON u.id = year_member.user_id`;
+  const [[countRow]] = academicYear
+    ? await pool.execute(
+      `SELECT COUNT(DISTINCT year_member.id) AS total
+       ${from}
+       WHERE ${where}`,
+      params
+    )
+    : [[{ total: 0 }]];
+  const totalCount = Math.max(0, Number(countRow?.total) || 0);
+  const pageSize = 15;
+  const totalPages = Math.ceil(totalCount / pageSize);
+  const requestedPageNumber = Number(page);
+  const requestedPage = Number.isSafeInteger(requestedPageNumber) && requestedPageNumber > 0
+    ? requestedPageNumber
+    : 1;
+  const currentPage = totalPages ? Math.min(requestedPage, totalPages) : 1;
+  const offset = (currentPage - 1) * pageSize;
+  const [rows] = academicYear && totalCount
+    ? await pool.execute(
+      `SELECT om.id AS membership_id, om.user_id, om.membership_role,
+              year_position.title AS position_title, om.membership_status, om.joined_at,
+              year_position.sort_order AS position_priority,
+              u.first_name, u.middle_name, u.last_name
+       ${from}
+       WHERE ${where}
+       ORDER BY year_position.sort_order, LOWER(u.last_name), LOWER(u.first_name),
+                year_member.user_id, year_member.id
+       LIMIT ? OFFSET ?`,
+      [...params, pageSize, offset]
+    )
+    : [[]];
+  const rangeStart = rows.length ? offset + 1 : 0;
+  const rangeEnd = rows.length ? Math.min(offset + rows.length, totalCount) : 0;
   return {
     members: rows,
-    totalCount: rows.length,
+    totalCount,
+    page: currentPage,
+    pageSize,
+    totalPages,
+    rangeStart,
+    rangeEnd,
     keyword: term,
-    filters: { membershipStatus: statusFilter },
+    filters: { position: positionFilter },
+    positionOptions: positionRows.map((row) => String(row.title).trim()),
+    academicYears,
+    academicYear,
+    currentAcademicYear,
+    activeAcademicYearCount: academicYears.filter((year) => Number(year.is_active) === 1).length,
+    isCurrentAcademicYear,
+    isHistoricalAcademicYear: Boolean(academicYear && !isCurrentAcademicYear),
   };
 }
 
@@ -262,11 +360,26 @@ async function getPublicOrganizationMembers(organizationId) {
   return rows;
 }
 
-async function changeMembershipStatus({ organizationId, membershipId, actorId, status, ipAddress }) {
+async function changeMembershipStatus({
+  organizationId,
+  membershipId,
+  actorId,
+  status,
+  academicYearId,
+  ipAddress,
+}) {
   if (status !== 'inactive') throw new WorkspaceError('Only removal is available from this workspace.');
+  const requestedAcademicYearId = Number(academicYearId);
+  if (!Number.isSafeInteger(requestedAcademicYearId) || requestedAcademicYearId <= 0) {
+    throw new WorkspaceError('Select the active Academic Year to remove a member.', 403);
+  }
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
+    const activeAcademicYear = await getCurrentOrganizationYear(organizationId, connection, true);
+    if (!activeAcademicYear || Number(activeAcademicYear.id) !== requestedAcademicYearId) {
+      throw new WorkspaceError('Members can only be removed while viewing the active Academic Year.', 403);
+    }
     await requireActiveOrganizationMember(connection, organizationId, actorId);
     await requireActorPermission(connection, organizationId, actorId, 'organization.membership_manage');
     const [rows] = await connection.execute(
@@ -282,6 +395,24 @@ async function changeMembershipStatus({ organizationId, membershipId, actorId, s
     }
     if (member.membership_role === 'president') {
       throw new WorkspaceError('The organization President cannot be removed from the workspace.', 403);
+    }
+    const [targetAssignments] = await connection.execute(
+      `SELECT target_assignment.id
+       FROM organization_year_members target_assignment
+       INNER JOIN organization_year_positions target_position
+         ON target_position.id = target_assignment.position_id
+        AND target_position.organization_id = target_assignment.organization_id
+        AND target_position.academic_year_id = target_assignment.academic_year_id
+        AND target_position.is_active = 1
+       WHERE target_assignment.organization_id = ?
+         AND target_assignment.academic_year_id = ?
+         AND target_assignment.user_id = ?
+         AND target_assignment.position_id IS NOT NULL
+       LIMIT 1 FOR UPDATE`,
+      [organizationId, requestedAcademicYearId, member.user_id]
+    );
+    if (!targetAssignments.length) {
+      throw new WorkspaceError('Only officers assigned to the active Academic Year can be removed from this directory.', 403);
     }
     await connection.execute(
       "UPDATE organization_members SET membership_status = 'inactive', academic_year_deactivated_id = NULL WHERE id = ?",

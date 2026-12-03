@@ -29,6 +29,9 @@ function workspacePermissionQuery(sql, params, options, statements) {
   if (sql.includes('FROM organization_year_catalog oy')) {
     return [options.activeYear ? [{ id: 2026, name: '2026-2027', is_active: 1 }] : []];
   }
+  if (sql.includes('FROM organization_year_members target_assignment')) {
+    return [options.targetAssigned ? [{ id: 71 }] : []];
+  }
   if (sql.includes('FROM organization_year_members m')) {
     return [options.actorAssigned
       ? [{ id: 5, position_id: 3, position_title: 'Secretary', position_is_active: 1 }]
@@ -101,6 +104,7 @@ function workspacePermissionOptions(overrides = {}) {
     targetUserId: 22,
     targetMembershipRole: 'officer',
     targetPositionTitle: 'Treasurer',
+    targetAssigned: true,
     targetPermissions: [
       { permission_key: 'organization.event_view', effect: 'allow', expires_at: null },
     ],
@@ -109,23 +113,46 @@ function workspacePermissionOptions(overrides = {}) {
   };
 }
 
-function createWorkspacePermissionConnection(options = workspacePermissionOptions()) {
+function createWorkspacePermissionConnection(
+  options = workspacePermissionOptions(),
+  faults = {},
+) {
   const statements = [];
+  let transactionStatements = [];
+  let committedStatements = [];
   let committed = false;
   let rolledBack = false;
   const connection = {
-    async beginTransaction() {},
+    async beginTransaction() {
+      transactionStatements = [];
+    },
     async execute(sql, params = []) {
       if (sql.startsWith('DELETE FROM organization_member_permission_overrides')) {
-        statements.push({ sql, params });
+        const statement = { sql, params };
+        statements.push(statement);
+        transactionStatements.push(statement);
         return [{ affectedRows: 1 }];
       }
       if (sql.includes('INSERT INTO organization_member_permission_overrides')) {
-        statements.push({ sql, params });
+        const statement = { sql, params };
+        statements.push(statement);
+        if (faults.failPermissionInsertKey === params[1]) {
+          const error = new Error('Simulated permission override insert failure.');
+          error.code = 'ER_TEST_PERMISSION_INSERT';
+          throw error;
+        }
+        transactionStatements.push(statement);
         return [{ affectedRows: 1 }];
       }
       if (sql.includes('INSERT INTO audit_logs')) {
-        statements.push({ sql, params });
+        const statement = { sql, params };
+        statements.push(statement);
+        if (faults.failAuditInsert) {
+          const error = new Error('Simulated audit insert failure.');
+          error.code = 'ER_TEST_AUDIT_INSERT';
+          throw error;
+        }
+        transactionStatements.push(statement);
         return [{ affectedRows: 1 }];
       }
       if (sql.includes('SELECT om.id, om.organization_id, om.user_id')) {
@@ -142,8 +169,34 @@ function createWorkspacePermissionConnection(options = workspacePermissionOption
       }
       return workspacePermissionQuery(sql, params, options, statements);
     },
-    async commit() { committed = true; },
-    async rollback() { rolledBack = true; },
+    async commit() {
+      committed = true;
+      committedStatements = [...transactionStatements];
+      const committedOverrides = committedStatements
+        .filter(({ sql }) => sql.includes('INSERT INTO organization_member_permission_overrides'))
+        .map(({ params }) => ({
+          membership_id: Number(params[0]),
+          permission_key: params[1],
+          effect: params[2],
+          expires_at: params[3],
+        }));
+      options.targetPermissions = committedOverrides
+        .filter((override) => override.membership_id === 71);
+      if (options.targetUserId === options.actorId) {
+        const membershipManageOverride = committedOverrides.find((override) =>
+          override.membership_id === options.actorMembershipId
+          && override.permission_key === 'organization.membership_manage'
+        );
+        if (membershipManageOverride) {
+          options.actorHasPermission = membershipManageOverride.effect === 'allow';
+          options.permissionSource = 'override';
+        }
+      }
+    },
+    async rollback() {
+      rolledBack = true;
+      transactionStatements = [];
+    },
     release() {},
   };
   return {
@@ -151,6 +204,14 @@ function createWorkspacePermissionConnection(options = workspacePermissionOption
     statements,
     wasCommitted: () => committed,
     wasRolledBack: () => rolledBack,
+    committedOverrides: () => committedStatements
+      .filter(({ sql }) => sql.includes('INSERT INTO organization_member_permission_overrides'))
+      .map(({ params }) => ({
+        membership_id: Number(params[0]),
+        permission_key: params[1],
+        effect: params[2],
+        expires_at: params[3],
+      })),
   };
 }
 
@@ -362,7 +423,7 @@ test('workspace permission managers can load and save another active member usin
   t.mock.method(pool, 'execute', async (sql, params = []) =>
     workspacePermissionQuery(sql, params, options, reads));
 
-  const page = await getWorkspaceMemberPermissionPage(7, 71, 5);
+  const page = await getWorkspaceMemberPermissionPage(7, 71, 5, 2026);
   assert.equal(page.member.membership_id, 71);
   assert.equal(page.member.user_id, 22);
   assert.equal(page.isSelfTarget, false);
@@ -374,6 +435,7 @@ test('workspace permission managers can load and save another active member usin
     organizationId: 7,
     membershipId: 71,
     actorId: 5,
+    academicYearId: 2026,
     enabledPermissionKeys: ['organization.event_view'],
   });
 
@@ -406,25 +468,102 @@ test('ordinary workspace members can save their own permissions and lose access 
     organizationId: 7,
     membershipId: 71,
     actorId: 5,
-    enabledPermissionKeys: ['organization.event_view'],
+    academicYearId: 2026,
+    enabledPermissionKeys: ['organization.event_view', 'organization.event_edit'],
   });
 
   assert.deepEqual(result, { isSelfTarget: true });
   assert.equal(fixture.wasCommitted(), true);
-  assert.ok(fixture.statements.some(({ sql, params }) => (
-    sql.includes('INSERT INTO organization_member_permission_overrides')
-    && params[0] === 71
-    && params[1] === 'organization.membership_manage'
-    && params[2] === 'deny'
-  )));
-
-  options.actorHasPermission = false;
+  assert.deepEqual(
+    fixture.committedOverrides()
+      .filter(({ permission_key }) => [
+        'organization.membership_manage',
+        'organization.event_view',
+        'organization.event_edit',
+        'organization.event_delete',
+      ].includes(permission_key))
+      .map(({ permission_key, effect }) => [permission_key, effect]),
+    [
+      ['organization.membership_manage', 'deny'],
+      ['organization.event_view', 'allow'],
+      ['organization.event_edit', 'allow'],
+      ['organization.event_delete', 'deny'],
+    ],
+  );
+  assert.equal(options.actorHasPermission, false);
   t.mock.method(pool, 'execute', async (sql, params = []) =>
     workspacePermissionQuery(sql, params, options, []));
   await assert.rejects(
-    getWorkspaceMemberPermissionPage(7, 71, 5),
+    getWorkspaceMemberPermissionPage(7, 71, 5, 2026),
     (error) => error instanceof MemberPermissionError && error.status === 403,
   );
+});
+
+test('permission override insert failure rolls back without committing partial changes', async (t) => {
+  const options = workspacePermissionOptions({
+    targetUserId: 5,
+    actorMembershipId: 71,
+  });
+  const fixture = createWorkspacePermissionConnection(options, {
+    failPermissionInsertKey: 'organization.event_view',
+  });
+  const diagnostics = [];
+  t.mock.method(pool, 'getConnection', async () => fixture.connection);
+  t.mock.method(console, 'error', (...args) => diagnostics.push(args));
+
+  await assert.rejects(
+    saveWorkspaceMemberPermissions({
+      organizationId: 7,
+      membershipId: 71,
+      actorId: 5,
+      academicYearId: 2026,
+      enabledPermissionKeys: ['organization.event_view'],
+    }),
+    (error) => error.code === 'ER_TEST_PERMISSION_INSERT',
+  );
+
+  assert.equal(fixture.wasRolledBack(), true);
+  assert.equal(fixture.wasCommitted(), false);
+  assert.deepEqual(fixture.committedOverrides(), []);
+  assert.equal(fixture.statements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')), false);
+  assert.ok(diagnostics.some(([message, details]) => (
+    message === '[member-permissions] Permission save transaction failed.'
+    && details.stage === 'insert_overrides'
+    && details.errorCode === 'ER_TEST_PERMISSION_INSERT'
+  )));
+});
+
+test('audit insert failure rolls back permission overrides before commit', async (t) => {
+  const options = workspacePermissionOptions({
+    targetUserId: 5,
+    actorMembershipId: 71,
+  });
+  const fixture = createWorkspacePermissionConnection(options, {
+    failAuditInsert: true,
+  });
+  const diagnostics = [];
+  t.mock.method(pool, 'getConnection', async () => fixture.connection);
+  t.mock.method(console, 'error', (...args) => diagnostics.push(args));
+
+  await assert.rejects(
+    saveWorkspaceMemberPermissions({
+      organizationId: 7,
+      membershipId: 71,
+      actorId: 5,
+      academicYearId: 2026,
+      enabledPermissionKeys: ['organization.event_view'],
+    }),
+    (error) => error.code === 'ER_TEST_AUDIT_INSERT',
+  );
+
+  assert.equal(fixture.wasRolledBack(), true);
+  assert.equal(fixture.wasCommitted(), false);
+  assert.deepEqual(fixture.committedOverrides(), []);
+  assert.ok(diagnostics.some(([message, details]) => (
+    message === '[member-permissions] Permission save transaction failed.'
+    && details.stage === 'write_audit'
+    && details.errorCode === 'ER_TEST_AUDIT_INSERT'
+  )));
 });
 
 test('workspace permission access requires an active member, current-year assignment, and membership permission', async (t) => {
@@ -438,12 +577,64 @@ test('workspace permission access requires an active member, current-year assign
     t.mock.method(pool, 'execute', async (sql, params = []) =>
       workspacePermissionQuery(sql, params, options, statements));
     await assert.rejects(
-      getWorkspaceMemberPermissionPage(7, 71, options.actorId),
+      getWorkspaceMemberPermissionPage(7, 71, options.actorId, 2026),
       (error) => error instanceof MemberPermissionError && error.status === 403,
     );
     assert.equal(statements.some(({ sql }) => sql.includes('SELECT om.id AS membership_id')), false);
     t.mock.restoreAll();
   }
+});
+
+test('workspace permission GET and POST reject a historical Academic Year context', async (t) => {
+  const options = workspacePermissionOptions();
+  t.mock.method(pool, 'execute', async (sql, params = []) =>
+    workspacePermissionQuery(sql, params, options, []));
+  await assert.rejects(
+    getWorkspaceMemberPermissionPage(7, 71, 5, 2025),
+    (error) => error instanceof MemberPermissionError && error.status === 403,
+  );
+  t.mock.restoreAll();
+
+  const fixture = createWorkspacePermissionConnection(options);
+  t.mock.method(pool, 'getConnection', async () => fixture.connection);
+  await assert.rejects(
+    saveWorkspaceMemberPermissions({
+      organizationId: 7,
+      membershipId: 71,
+      actorId: 5,
+      academicYearId: 2025,
+      enabledPermissionKeys: ['organization.event_view'],
+    }),
+    (error) => error instanceof MemberPermissionError && error.status === 403,
+  );
+  assert.equal(fixture.statements.some(({ sql }) =>
+    sql.startsWith('DELETE FROM organization_member_permission_overrides')), false);
+});
+
+test('workspace permission GET and POST require a target assignment in the active Academic Year', async (t) => {
+  const options = workspacePermissionOptions({ targetAssigned: false });
+  t.mock.method(pool, 'execute', async (sql, params = []) =>
+    workspacePermissionQuery(sql, params, options, []));
+  await assert.rejects(
+    getWorkspaceMemberPermissionPage(7, 71, 5, 2026),
+    (error) => error instanceof MemberPermissionError && error.status === 403,
+  );
+  t.mock.restoreAll();
+
+  const fixture = createWorkspacePermissionConnection(options);
+  t.mock.method(pool, 'getConnection', async () => fixture.connection);
+  await assert.rejects(
+    saveWorkspaceMemberPermissions({
+      organizationId: 7,
+      membershipId: 71,
+      actorId: 5,
+      academicYearId: 2026,
+      enabledPermissionKeys: ['organization.event_view'],
+    }),
+    (error) => error instanceof MemberPermissionError && error.status === 403,
+  );
+  assert.equal(fixture.statements.some(({ sql }) =>
+    sql.startsWith('DELETE FROM organization_member_permission_overrides')), false);
 });
 
 test('workspace permission access rejects cross-organization and System Administrator targets', async (t) => {
@@ -469,7 +660,7 @@ test('workspace permission access rejects cross-organization and System Administ
     t.mock.method(pool, 'execute', async (sql, params = []) =>
       workspacePermissionQuery(sql, params, options, statements));
     await assert.rejects(
-      getWorkspaceMemberPermissionPage(7, 71, options.actorId),
+      getWorkspaceMemberPermissionPage(7, 71, options.actorId, 2026),
       (error) => error instanceof MemberPermissionError && error.status === status,
     );
     t.mock.restoreAll();
@@ -480,7 +671,7 @@ test('workspace permission access rejects cross-organization and System Administ
   });
   t.mock.method(pool, 'execute', async (sql, params = []) =>
     workspacePermissionQuery(sql, params, vicePresidentOptions, []));
-  const vicePresidentPage = await getWorkspaceMemberPermissionPage(7, 71, 5);
+  const vicePresidentPage = await getWorkspaceMemberPermissionPage(7, 71, 5, 2026);
   assert.equal(vicePresidentPage.isPresident, false);
 });
 
@@ -496,6 +687,10 @@ test('workspace permission managers can edit their own permission page', async (
       currentOrganization: { id: 7 },
       currentUser: { id: 5 },
       params: { membershipId: '71' },
+      query: {
+        academicYearId: '2026',
+        returnTo: '/organizations/7/members?academicYearId=2026&keyword=Current',
+      },
     },
     {
       renderPage(view, locals) {
@@ -509,6 +704,12 @@ test('workspace permission managers can edit their own permission page', async (
   assert.equal(pageLocals.member.user_id, 5);
   assert.equal(pageLocals.isSelfTarget, true);
   assert.equal(pageLocals.readOnly, false);
+  assert.equal(
+    pageLocals.membersReturnHref,
+    '/organizations/7/members?academicYearId=2026&keyword=Current',
+  );
+  assert.match(pageLocals.permissionFormAction, /academicYearId=2026/);
+  assert.match(pageLocals.permissionFormAction, /returnTo=%2Forganizations%2F7%2Fmembers%3FacademicYearId%3D2026%26keyword%3DCurrent(?:&|$)/);
   assert.ok(pageLocals.extraScripts.includes('/js/admin-member-permissions.js'));
 
   const ejs = require('ejs');
@@ -545,6 +746,7 @@ test('a President can only view their workspace permission page read-only', asyn
       currentOrganization: { id: 7 },
       currentUser: { id: 5 },
       params: { membershipId: '71' },
+      query: { academicYearId: '2026' },
     },
     {
       renderPage(view, locals) { pageLocals = locals; },
@@ -577,6 +779,7 @@ test('workspace permission saves reject President, System Administrator, and sys
       organizationId: 7,
       membershipId: 71,
       actorId: 5,
+      academicYearId: 2026,
       enabledPermissionKeys: ['organization.event_view'],
     }),
     (error) => error instanceof MemberPermissionError && error.status === 403,
@@ -593,6 +796,7 @@ test('workspace permission saves reject President, System Administrator, and sys
       organizationId: 7,
       membershipId: 71,
       actorId: 5,
+      academicYearId: 2026,
       enabledPermissionKeys: ['organization.event_view'],
     }),
     (error) => error instanceof MemberPermissionError && error.status === 403,
@@ -614,6 +818,7 @@ test('workspace permission saves reject President, System Administrator, and sys
         organizationId: 7,
         membershipId: 71,
         actorId: 5,
+        academicYearId: 2026,
         enabledPermissionKeys: ['organization.event_view'],
       }),
       (error) => error instanceof MemberPermissionError && error.status === 403,
@@ -631,6 +836,7 @@ test('workspace permission saves reject President, System Administrator, and sys
       organizationId: 7,
       membershipId: 71,
       actorId: 5,
+      academicYearId: 2026,
       enabledPermissionKeys: ['organization.event_view'],
     }),
     (error) => error instanceof MemberPermissionError && error.status === 403,
@@ -647,6 +853,7 @@ test('workspace permission saves reject President, System Administrator, and sys
       organizationId: 7,
       membershipId: 71,
       actorId: 5,
+      academicYearId: 2026,
       enabledPermissionKeys: ['organization.event_view'],
     }),
     (error) => error instanceof MemberPermissionError && error.status === 404,
@@ -660,6 +867,7 @@ test('workspace permission saves reject President, System Administrator, and sys
       organizationId: 7,
       membershipId: 71,
       actorId: 5,
+      academicYearId: 2026,
       enabledPermissionKeys: ['system.permission_manage'],
     }),
     (error) => error instanceof MemberPermissionError && error.status === 400,

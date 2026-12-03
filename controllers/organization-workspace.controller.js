@@ -31,6 +31,7 @@ const {
 } = require('../services/organization-workspace-modules.service');
 const { resolveActiveNav } = require('../utils/navigation');
 const { DOCUMENT_TYPES, sendDocumentFile } = require('../utils/document-files');
+const { listOrganizationDirectoryYears } = require('../services/organization-academic-year.service');
 const {
   buildCalendarCells,
   normalizeCalendarMonth,
@@ -39,7 +40,10 @@ const {
 const {
   getOrganizationWorkspaceContext,
 } = require('../services/organization-workspace-context.service');
-const { listOrganizationDirectoryYears } = require('../services/organization-academic-year.service');
+const {
+  buildOrganizationMemberDirectoryUrl,
+  getOrganizationMemberDirectoryReturnUrl,
+} = require('../utils/organization-member-directory');
 const {
   assignOrganizationResourceAcademicYear,
   OrganizationResourceYearError,
@@ -463,33 +467,68 @@ async function showWorkspace(req, res, next) {
 
 async function showMembers(req, res, next) {
   try {
+    const organizationId = req.currentOrganization.id;
     const result = await getMembers(req.currentOrganization.id, {
       keyword: req.query.keyword,
-      membershipStatus: req.query.membershipStatus,
+      academicYearId: req.query.academicYearId,
+      position: req.query.position,
+      page: req.query.page,
+      page: req.query.page,
     });
-    res.renderPage('organization/members', {
-      ...baseLocals(req),
+    const queryState = {
+      keyword: result.keyword,
+      position: result.filters.position,
+    };
+    const academicYearTabHrefs = result.academicYears.reduce((hrefs, year) => {
+      hrefs[String(year.id)] = buildOrganizationMemberDirectoryUrl(organizationId, {
+        ...queryState,
+        academicYearId: year.id,
+      });
+      return hrefs;
+    }, {});
+    const directoryReturnHref = buildOrganizationMemberDirectoryUrl(organizationId, {
+      ...queryState,
+      academicYearId: result.academicYear?.id,
+      page: result.page,
+      page: result.page,
+    });
+    const base = baseLocals(req);
+    const canManageCurrentDirectory = base.canManageMembers && result.isCurrentAcademicYear;
+    return res.renderPage('organization/members', {
+      ...base,
       ...result,
-      canManageMemberPermissions: (req.currentOrganizationPermissions || [])
-        .includes('organization.membership_manage'),
+      canManageMembers: canManageCurrentDirectory,
+      canManageMemberPermissions: canManageCurrentDirectory,
+      academicYearTabHrefs,
+      directoryReturnHref,
+      directoryClearHref: buildOrganizationMemberDirectoryUrl(organizationId, {
+        academicYearId: result.academicYear?.id,
+      }),
       pageTitle: `Members | ${req.currentOrganization.name}`,
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 }
 
 async function processMemberStatus(req, res, next) {
   try {
+    const organizationId = req.currentOrganization.id;
+    const membersReturnHref = getOrganizationMemberDirectoryReturnUrl(
+      organizationId,
+      req.body.returnTo,
+      { academicYearId: req.query.academicYearId }
+    );
     await changeMembershipStatus({
-      organizationId: req.currentOrganization.id,
+      organizationId,
       membershipId: idOr404(req.params.membershipId, 'Member'),
       actorId: req.currentUser.id,
       status: req.body.status,
+      academicYearId: req.query.academicYearId,
       ipAddress: req.ip,
     });
     setFlash(req, 'success', 'Officer removed from the organization.');
-    res.redirect(`/organizations/${req.currentOrganization.id}/members`);
+    res.redirect(membersReturnHref);
   } catch (error) {
     handleError(req, res, next, error);
   }

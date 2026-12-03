@@ -39,7 +39,12 @@ function isOrganizationPresident(member) {
     && !/(?:^|\s)vice[-\s]+president$/.test(positionTitle);
 }
 
-async function assertWorkspacePermissionActor(executor, organizationId, actorId, { lock = false } = {}) {
+async function assertWorkspacePermissionActor(
+  executor,
+  organizationId,
+  actorId,
+  { lock = false, academicYearId } = {}
+) {
   const lockClause = lock ? ' FOR UPDATE' : '';
   const [membershipRows] = await executor.execute(
     `SELECT om.id
@@ -60,6 +65,14 @@ async function assertWorkspacePermissionActor(executor, organizationId, actorId,
   if (!academicYear) {
     throw new MemberPermissionError('A valid current academic year is required.', 403);
   }
+  const requestedAcademicYearId = Number(academicYearId);
+  if (
+    !Number.isSafeInteger(requestedAcademicYearId)
+    || requestedAcademicYearId <= 0
+    || requestedAcademicYearId !== Number(academicYear.id)
+  ) {
+    throw new MemberPermissionError('Permission changes are available only in the active Academic Year.', 403);
+  }
   const assignment = await getCurrentOrganizationYearAssignment(
     organizationId,
     actorId,
@@ -77,6 +90,33 @@ async function assertWorkspacePermissionActor(executor, organizationId, actorId,
   });
   if (!authorized) {
     throw new MemberPermissionError('Manage organization membership permission is required.', 403);
+  }
+}
+
+async function assertMemberAssignedToAcademicYear(
+  executor,
+  organizationId,
+  academicYearId,
+  userId,
+  { lock = false } = {}
+) {
+  const [assignmentRows] = await executor.execute(
+    `SELECT target_assignment.id
+     FROM organization_year_members target_assignment
+     INNER JOIN organization_year_positions target_position
+       ON target_position.id = target_assignment.position_id
+      AND target_position.organization_id = target_assignment.organization_id
+      AND target_position.academic_year_id = target_assignment.academic_year_id
+      AND target_position.is_active = 1
+     WHERE target_assignment.organization_id = ?
+       AND target_assignment.academic_year_id = ?
+       AND target_assignment.user_id = ?
+       AND target_assignment.position_id IS NOT NULL
+     LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
+    [organizationId, academicYearId, userId]
+  );
+  if (!assignmentRows.length) {
+    throw new MemberPermissionError('The selected member is not assigned to the active Academic Year.', 403);
   }
 }
 
@@ -167,12 +207,18 @@ async function getMemberPermissionPage(organizationId, membershipId) {
   };
 }
 
-async function getWorkspaceMemberPermissionPage(organizationId, membershipId, actorId) {
+async function getWorkspaceMemberPermissionPage(organizationId, membershipId, actorId, academicYearId) {
   const orgId = positiveId(organizationId, 'organization');
   const actor = positiveId(actorId, 'user');
-  await assertWorkspacePermissionActor(pool, orgId, actor);
+  await assertWorkspacePermissionActor(pool, orgId, actor, { academicYearId });
 
   const result = await getMemberPermissionPage(orgId, membershipId);
+  await assertMemberAssignedToAcademicYear(
+    pool,
+    orgId,
+    Number(academicYearId),
+    result.member.user_id
+  );
   const isSelfTarget = Number(result.member.user_id) === actor;
   const isPresident = isOrganizationPresident(result.member);
   const isSystemAdministrator = await isActiveSystemAdministrator(pool, result.member.user_id);
@@ -190,6 +236,7 @@ async function saveMemberPermissions({
   membershipId,
   actorId,
   enabledPermissionKeys,
+  academicYearId,
   ipAddress = null,
   workspaceManaged = false,
 }) {
@@ -212,11 +259,17 @@ async function saveMemberPermissions({
   }
 
   const connection = await pool.getConnection();
+  let transactionStage = 'begin_transaction';
   try {
     await connection.beginTransaction();
     if (workspaceManaged) {
-      await assertWorkspacePermissionActor(connection, orgId, actor, { lock: true });
+      transactionStage = 'authorize_actor';
+      await assertWorkspacePermissionActor(connection, orgId, actor, {
+        lock: true,
+        academicYearId,
+      });
     }
+    transactionStage = 'load_target';
     const [memberRows] = await connection.execute(
       `SELECT om.id, om.organization_id, om.user_id, om.membership_role,
               COALESCE(year_position.title, om.position_title) AS position_title
@@ -241,21 +294,35 @@ async function saveMemberPermissions({
     if (!memberRows.length) {
       throw new MemberPermissionError('Member not found in this organization.', 404);
     }
+    if (workspaceManaged) {
+      transactionStage = 'validate_target_assignment';
+      await assertMemberAssignedToAcademicYear(
+        connection,
+        orgId,
+        Number(academicYearId),
+        memberRows[0].user_id,
+        { lock: true }
+      );
+    }
+    transactionStage = 'protect_system_administrator';
     if (
       workspaceManaged
       && await isActiveSystemAdministrator(connection, memberRows[0].user_id)
     ) {
       throw new MemberPermissionError('System Administrator permissions cannot be managed here.', 403);
     }
+    transactionStage = 'protect_president';
     if (workspaceManaged && isOrganizationPresident(memberRows[0])) {
       throw new MemberPermissionError('Only a System Administrator may manage the organization President’s permissions.', 403);
     }
 
+    transactionStage = 'delete_overrides';
     await connection.execute(
       'DELETE FROM organization_member_permission_overrides WHERE membership_id = ?',
       [memberId]
     );
     for (const permissionKey of ORGANIZATION_PERMISSION_KEYS) {
+      transactionStage = 'insert_overrides';
       await connection.execute(
         `INSERT INTO organization_member_permission_overrides
          (membership_id, permission_key, effect, expires_at, granted_by, updated_by)
@@ -264,6 +331,7 @@ async function saveMemberPermissions({
       );
     }
 
+    transactionStage = 'write_audit';
     await logAuditEvent({
       actorUserId: actor,
       action: 'admin.member_organization_permissions_updated',
@@ -278,12 +346,31 @@ async function saveMemberPermissions({
       ipAddress,
       connection,
     });
+    transactionStage = 'commit';
     await connection.commit();
     return workspaceManaged
       ? { isSelfTarget: Number(memberRows[0].user_id) === actor }
       : undefined;
   } catch (error) {
-    await connection.rollback();
+    try {
+      await connection.rollback();
+    } catch (rollbackError) {
+      console.error('[member-permissions] Permission save rollback failed.', {
+        stage: transactionStage,
+        errorName: error.name,
+        errorCode: error.code || null,
+        rollbackErrorName: rollbackError.name,
+        rollbackErrorCode: rollbackError.code || null,
+      });
+      throw rollbackError;
+    }
+    if (!(error instanceof MemberPermissionError)) {
+      console.error('[member-permissions] Permission save transaction failed.', {
+        stage: transactionStage,
+        errorName: error.name,
+        errorCode: error.code || null,
+      });
+    }
     throw error;
   } finally {
     connection.release();

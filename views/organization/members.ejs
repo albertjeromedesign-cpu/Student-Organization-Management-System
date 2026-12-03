@@ -1,5 +1,26 @@
-<% const memberStatusFilter = (locals.filters && locals.filters.membershipStatus) || ''; %>
-<% const canManageMemberPermissions = locals.canManageMemberPermissions === true; %>
+<% const positionFilter = (locals.filters && locals.filters.position) || ''; %>
+<% const positionOptions = Array.isArray(locals.positionOptions) ? locals.positionOptions : []; %>
+<% const academicYears = Array.isArray(locals.academicYears) ? locals.academicYears : []; %>
+<% const academicYear = locals.academicYear || null; %>
+<% const totalCount = Number.isSafeInteger(locals.totalCount) ? locals.totalCount : 0; %>
+<% const currentPage = Number.isSafeInteger(locals.page) && locals.page > 0 ? locals.page : 1; %>
+<% const totalPages = Number.isSafeInteger(locals.totalPages) && locals.totalPages > 0 ? locals.totalPages : 0; %>
+<% const rangeStart = Number.isSafeInteger(locals.rangeStart) ? locals.rangeStart : 0; %>
+<% const rangeEnd = Number.isSafeInteger(locals.rangeEnd) ? locals.rangeEnd : 0; %>
+<% const isCurrentAcademicYear = locals.isCurrentAcademicYear === true; %>
+<% const canManageMembers = locals.canManageMembers === true && isCurrentAcademicYear; %>
+<% const canManageMemberPermissions = locals.canManageMemberPermissions === true && isCurrentAcademicYear; %>
+<% const directoryReturnHref = locals.directoryReturnHref || `/organizations/${organization.id}/members`; %>
+<% const directoryClearHref = locals.directoryClearHref || directoryReturnHref; %>
+<% const academicYearTabHrefs = locals.academicYearTabHrefs || {}; %>
+<% const directoryPageHref = function(pageNumber) {
+  const params = new URLSearchParams();
+  if (academicYear) params.set('academicYearId', String(academicYear.id));
+  if (keyword) params.set('keyword', keyword);
+  if (positionFilter) params.set('position', positionFilter);
+  params.set('page', String(pageNumber));
+  return `/organizations/${organization.id}/members?${params.toString()}`;
+}; %>
 <div class="workspace-page workspace-page--with-nav">
   <header class="workspace-page__heading">
     <div>
@@ -10,6 +31,7 @@
   </header>
   <section class="bento-card workspace-panel organization-members" aria-label="Member results">
     <form class="organization-members__search" action="/organizations/<%= organization.id %>/members" method="GET" data-live-search-form data-live-search-target="#organization-member-results">
+      <% if (academicYear) { %><input type="hidden" name="academicYearId" value="<%= academicYear.id %>"><% } %>
       <%- include('../partials/live-search-controls', {
         searchId: 'member-search',
         searchName: 'keyword',
@@ -17,23 +39,49 @@
         searchPlaceholder: 'Search by name',
         searchValue: keyword,
         searchFilters: [
-          { id: 'member-status-filter', name: 'membershipStatus', label: 'Membership status', value: memberStatusFilter, options: [{ value: '', label: 'All statuses' }, { value: 'active', label: 'Active' }, { value: 'pending', label: 'Pending' }, { value: 'inactive', label: 'Inactive' }] },
+          { id: 'member-position-filter', name: 'position', label: 'Position', value: positionFilter, options: [{ value: '', label: 'All positions' }, ...positionOptions.map(function(position) { return { value: position, label: position }; })] },
         ],
       }) %>
     </form>
     <div id="organization-member-results" data-live-search-results>
+    <% if (academicYears.length) { %>
+      <nav class="organization-year-admin__year-tabs organization-members__year-tabs" aria-label="Academic Years">
+        <div role="tablist" aria-label="Select academic year">
+          <% academicYears.forEach(function(year) { %>
+            <a role="tab"
+              class="organization-year-admin__year-tab<%= academicYear && String(academicYear.id) === String(year.id) ? ' is-active' : '' %>"
+              href="<%= academicYearTabHrefs[String(year.id)] || `/organizations/${organization.id}/members?academicYearId=${year.id}` %>"
+              aria-selected="<%= academicYear && String(academicYear.id) === String(year.id) ? 'true' : 'false' %>">
+              <%= year.name %>
+              <% if (Number(year.is_active) === 1) { %>
+                <span class="organization-year-admin__active-year-badge" aria-label="Active Academic Year">ACTIVE</span>
+              <% } %>
+            </a>
+          <% }); %>
+        </div>
+      </nav>
+    <% } %>
+    <% if (Number(locals.activeAcademicYearCount) > 1) { %>
+      <p class="organization-year-admin__active-year-warning" role="alert">
+        Multiple Academic Years are marked active. A System Administrator must select one active year before directory actions can be used.
+      </p>
+    <% } %>
+    <% if (academicYear && !isCurrentAcademicYear) { %>
+      <p class="workspace-note organization-members__read-only-note" role="note">
+        This Academic Year is read-only. Membership and permission actions are available only in the active Academic Year.
+      </p>
+    <% } %>
     <div class="organization-members__section-heading">
-      <p class="caption">Showing all matching members</p>
-      <span class="pill organization-members__count"><%= totalCount %> matching <%= totalCount === 1 ? 'member' : 'members' %></span>
+      <p class="caption"><%= academicYear ? `Showing officers assigned in ${academicYear.name}` : 'Select an Academic Year to view assigned officers' %></p>
+      <span class="pill organization-members__count"><%= totalCount %> matching <%= totalCount === 1 ? 'officer' : 'officers' %></span>
     </div>
     <% if (members.length) { %>
       <div class="workspace-table-wrap organization-members__table-wrap">
-        <table class="workspace-table organization-members__table">
+        <table class="workspace-table organization-members__table" data-adaptive-pagination="off">
           <thead>
             <tr>
               <th scope="col">Member</th>
               <th scope="col">Position</th>
-              <th scope="col">Status</th>
               <th scope="col">Joined</th>
               <% if (canManageMembers || canManageMemberPermissions) { %><th scope="col">Actions</th><% } %>
             </tr>
@@ -49,12 +97,14 @@
               <tr>
                 <td class="organization-members__member-cell" data-label="Member"><strong><%= memberName %></strong></td>
                 <td data-label="Position"><%= memberPosition %></td>
-                <td data-label="Status"><span class="status-badge status-badge--<%= member.membership_status === 'active' ? 'active' : member.membership_status === 'pending' ? 'pending' : 'inactive' %>"><%= member.membership_status %></span></td>
                 <td data-label="Joined"><%= member.joined_at ? member.joined_at.toLocaleDateString() : 'Not recorded' %></td>
                 <% if (canManageMembers || canManageMemberPermissions) { %>
                   <td class="organization-members__actions-cell" data-label="Actions">
                     <% const canManageThisMemberPermissions = canManageMemberPermissions
-                      && member.membership_status === 'active'; %>
+                      && member.membership_status === 'active'
+                      && String(member.membership_role || '').trim().toLowerCase() !== 'president'
+                      && !(/(?:^|\s)president$/.test(String(member.position_title || '').trim().toLowerCase())
+                        && !/(?:^|\s)vice[-\s]+president$/.test(String(member.position_title || '').trim().toLowerCase())); %>
                     <% const canRemoveThisMember = canManageMembers
                       && member.membership_status === 'active'
                       && member.membership_role !== 'president'
@@ -64,12 +114,12 @@
                         <% if (canManageThisMemberPermissions) { %>
                           <a
                             class="button button--secondary button--small"
-                            href="/organizations/<%= organization.id %>/members/<%= member.membership_id %>/permissions">Manage Permission</a>
+                            href="/organizations/<%= organization.id %>/members/<%= member.membership_id %>/permissions?academicYearId=<%= academicYear.id %>&amp;returnTo=<%= encodeURIComponent(directoryReturnHref) %>">Manage Permission</a>
                         <% } %>
                         <% if (canRemoveThisMember) { %>
                           <form
                             class="organization-members__remove-form"
-                            action="/organizations/<%= organization.id %>/members/<%= member.membership_id %>/status"
+                            action="/organizations/<%= organization.id %>/members/<%= member.membership_id %>/status?academicYearId=<%= academicYear.id %>"
                             method="POST"
                             data-confirm-context="Remove officer"
                             data-confirm-title="Remove from Organization?"
@@ -77,6 +127,7 @@
                             data-confirm-label="Remove"
                             data-confirm-variant="danger">
                             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                            <input type="hidden" name="returnTo" value="<%= directoryReturnHref %>">
                             <input type="hidden" name="status" value="inactive">
                             <button class="button button--danger" type="submit">Remove</button>
                           </form>
@@ -90,10 +141,38 @@
           </tbody>
         </table>
       </div>
+      <% if (academicYear) { %>
+        <div class="organization-directory__pagination organization-members__pagination">
+          <p class="caption">Showing <%= Number(rangeStart).toLocaleString() %>&ndash;<%= Number(rangeEnd).toLocaleString() %> of <%= Number(totalCount).toLocaleString() %> officer<%= totalCount === 1 ? '' : 's' %></p>
+          <% if (totalPages > 0) { %>
+            <nav class="workspace-actions organization-directory__pagination-controls" aria-label="Member directory pages">
+              <% if (currentPage > 1) { %>
+                <a class="button button--secondary organization-directory__page-control" data-live-search-page href="<%= directoryPageHref(currentPage - 1) %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a>
+              <% } else { %>
+                <button class="button button--secondary organization-directory__page-control" type="button" disabled><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</button>
+              <% } %>
+              <% for (let pageNumber = 1; pageNumber <= totalPages; pageNumber += 1) { %>
+                <% if (pageNumber === currentPage) { %>
+                  <span class="button button--primary organization-directory__page-number" aria-current="page"><%= pageNumber %></span>
+                <% } else { %>
+                  <a class="button button--secondary organization-directory__page-number" data-live-search-page aria-label="Page <%= pageNumber %>" href="<%= directoryPageHref(pageNumber) %>"><%= pageNumber %></a>
+                <% } %>
+              <% } %>
+              <% if (currentPage < totalPages) { %>
+                <a class="button button--secondary organization-directory__page-control" data-live-search-page href="<%= directoryPageHref(currentPage + 1) %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a>
+              <% } else { %>
+                <button class="button button--secondary organization-directory__page-control" type="button" disabled>Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></button>
+              <% } %>
+            </nav>
+          <% } %>
+        </div>
+      <% } %>
     <% } else { %>
       <div class="workspace-empty organization-members__empty">
-        <p><%= keyword || memberStatusFilter ? 'No members matched your search or filters.' : 'No organization members are available.' %></p>
-        <% if (keyword || memberStatusFilter) { %><a class="text-link" href="/organizations/<%= organization.id %>/members">Clear search and filters</a><% } %>
+        <p><%= academicYear
+          ? (keyword || positionFilter ? 'No officers matched your search or filters.' : 'No officers are assigned to this Academic Year.')
+          : (academicYears.length ? 'Select an Academic Year tab to view its assigned officers.' : 'No Academic Years have been created for this organization.') %></p>
+        <% if (keyword || positionFilter) { %><a class="text-link" href="<%= directoryClearHref %>">Clear search and filters</a><% } %>
       </div>
     <% } %>
     </div>

@@ -68,9 +68,16 @@ test('adaptive page size honors a table-specific minimum of five', () => {
   assert.ok(spaciousViewportSize >= 5);
 });
 
-function initializeClientPagination({ minPageSize, rowCount, viewportHeight, tableLabel }) {
+function initializeClientPagination({
+  minPageSize,
+  rowCount,
+  viewportHeight,
+  tableLabel,
+  adaptivePaginationOff = false,
+}) {
   let domContentLoaded;
   let pager;
+  const queriedSelectors = [];
   const rows = Array.from({ length: rowCount }, () => ({
     hidden: false,
     style: { display: '' },
@@ -87,9 +94,12 @@ function initializeClientPagination({ minPageSize, rowCount, viewportHeight, tab
   };
   const table = {
     dataset: { adaptiveMinPageSize: String(minPageSize) },
+    getAttribute(name) {
+      if (name === 'data-adaptive-pagination' && adaptivePaginationOff) return 'off';
+      return name === 'aria-label' ? tableLabel : null;
+    },
     tBodies: [{ rows }],
     tHead: { getBoundingClientRect: () => ({ height: 48 }) },
-    getAttribute: () => tableLabel,
     closest(selector) {
       return selector === '.table-scroll, .workspace-table-wrap, .governance-table-wrap, .registration-table-wrap'
         ? container
@@ -117,7 +127,9 @@ function initializeClientPagination({ minPageSize, rowCount, viewportHeight, tab
       };
     },
     querySelectorAll(selector) {
-      return selector === 'table:not([data-adaptive-pagination="off"])' ? [table] : [];
+      queriedSelectors.push(selector);
+      if (selector !== 'table:not([data-adaptive-pagination="off"])') return [];
+      return table.getAttribute('data-adaptive-pagination') === 'off' ? [] : [table];
     },
   };
   class MutationObserverMock {
@@ -136,8 +148,21 @@ function initializeClientPagination({ minPageSize, rowCount, viewportHeight, tab
   );
   domContentLoaded();
 
-  return { rows, pager };
+  return { rows, pager, queriedSelectors };
 }
+
+test('adaptive pagination skips explicitly opted-out tables and leaves all rows visible', () => {
+  const { rows, pager, queriedSelectors } = initializeClientPagination({
+    rowCount: 15,
+    viewportHeight: 360,
+    tableLabel: 'Member Directory',
+    adaptivePaginationOff: true,
+  });
+
+  assert.deepEqual(queriedSelectors, ['table:not([data-adaptive-pagination="off"])']);
+  assert.equal(pager, undefined);
+  assert.deepEqual(rows.map(({ style }) => style.display), Array(15).fill(''));
+});
 
 test('admin organization table displays five rows on a viewport that would otherwise fit fewer', () => {
   const { rows, pager } = initializeClientPagination({

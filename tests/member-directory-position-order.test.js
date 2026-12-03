@@ -6,6 +6,14 @@ const { getMembers, getPublicOrganizationMembers } = require('../services/organi
 test('member directory sorts positions using each organization’s configured templates', async (t) => {
   let memberQuery;
   t.mock.method(pool, 'execute', async (sql, params) => {
+    if (sql.includes('FROM organization_year_catalog oy') && sql.includes('AND oy.is_active = 1')) {
+      return [[{ id: 2026, name: '2025-2026', start_year: 2025, end_year: 2026, is_active: 1 }]];
+    }
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2025-2026', start_year: 2025, end_year: 2026, is_active: 1 }]];
+    }
+    if (sql.includes('FROM organization_year_members position_member')) return [[]];
+    if (sql.includes('COUNT(DISTINCT year_member.id) AS total')) return [[{ total: 2 }]];
     memberQuery = { sql, params };
     return [[
       {
@@ -32,28 +40,31 @@ test('member directory sorts positions using each organization’s configured te
   assert.equal(result.keyword, 'Lee');
   assert.deepEqual(result.members.map(({ position_title }) => position_title), ['Governor', 'Member']);
   assert.equal(result.totalCount, 2);
-  assert.deepEqual(memberQuery.params, [7, '%Lee%', '%Lee%', '%Lee%']);
-  assert.match(memberQuery.sql, /INNER JOIN organizations o ON o\.id = om\.organization_id/);
-  assert.match(memberQuery.sql, /FROM organization_year_positions current_position/);
-  assert.match(memberQuery.sql, /current_year\.is_active = 1/);
-  assert.match(memberQuery.sql, /current_position\.organization_id = o\.id/);
-  assert.match(memberQuery.sql, /FROM organization_position_templates opt/);
-  assert.match(memberQuery.sql, /opt\.organization_id = o\.id/);
-  assert.match(memberQuery.sql, /opt\.is_active = 1/);
-  assert.match(memberQuery.sql, /LOWER\(TRIM\(opt\.title\)\) = LOWER\(TRIM\(COALESCE\(om\.position_title, ''\)\)\)/);
-  assert.doesNotMatch(memberQuery.sql, /organization_code|SSC President|Governor/);
+  assert.deepEqual(memberQuery.params, [7, 2026, 1, '%Lee%', '%Lee%', '%Lee%', 15, 0]);
+  assert.match(memberQuery.sql, /FROM organization_year_members year_member/);
+  assert.match(memberQuery.sql, /year_member\.academic_year_id = \?/);
+  assert.match(memberQuery.sql, /year_position\.academic_year_id = year_member\.academic_year_id/);
+  assert.match(memberQuery.sql, /year_position\.sort_order AS position_priority/);
+  assert.doesNotMatch(memberQuery.sql, /organization_position_templates|organization_code|SSC President|Governor/);
   assert.match(
     memberQuery.sql,
-    /ORDER BY position_priority,\s*CASE WHEN position_priority = 100 THEN LOWER\(TRIM\(COALESCE\(om\.position_title, ''\)\)\) ELSE '' END,\s*LOWER\(u\.last_name\), LOWER\(u\.first_name\), om\.user_id, om\.id\s*$/
+    /ORDER BY year_position\.sort_order, LOWER\(u\.last_name\), LOWER\(u\.first_name\),\s*year_member\.user_id, year_member\.id\s+LIMIT \? OFFSET \?$/
   );
-  assert.match(memberQuery.sql, /WHERE om\.organization_id = \?/);
-  assert.doesNotMatch(memberQuery.sql, /LIMIT\s+\?|OFFSET\s+\?/);
+  assert.match(memberQuery.sql, /WHERE year_member\.organization_id = \?/);
+  assert.match(memberQuery.sql, /LIMIT \? OFFSET \?$/);
 });
 
 test('member directory preserves exact stored titles and uses name tie-breakers', async (t) => {
   let memberQuery;
   t.mock.method(pool, 'execute', async (sql) => {
-    if (sql.includes('COUNT(*) AS total')) return [[{ total: 1 }]];
+    if (sql.includes('FROM organization_year_catalog oy') && sql.includes('AND oy.is_active = 1')) {
+      return [[{ id: 2026, name: '2025-2026', start_year: 2025, end_year: 2026, is_active: 1 }]];
+    }
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2025-2026', start_year: 2025, end_year: 2026, is_active: 1 }]];
+    }
+    if (sql.includes('FROM organization_year_members position_member')) return [[]];
+    if (sql.includes('COUNT(DISTINCT year_member.id) AS total')) return [[{ total: 1 }]];
     memberQuery = sql;
     return [[{
       membership_id: 5,
@@ -69,13 +80,13 @@ test('member directory preserves exact stored titles and uses name tie-breakers'
 
   const { members } = await getMembers(4);
   assert.equal(members[0].position_title, 'Vice President for Internal Affairs');
-  assert.match(memberQuery, /FROM organization_year_positions current_position/);
-  assert.match(memberQuery, /FROM organization_position_templates opt/);
+  assert.match(memberQuery, /FROM organization_year_members year_member/);
+  assert.match(memberQuery, /year_position\.title AS position_title/);
   assert.match(memberQuery, /LOWER\(u\.last_name\), LOWER\(u\.first_name\)/);
-  assert.match(memberQuery, /om\.user_id, om\.id/);
+  assert.match(memberQuery, /year_member\.user_id, year_member\.id/);
 });
 
-test('member directory ignores obsolete role filters but still combines status and search filters', async (t) => {
+test('member directory ignores obsolete role and status filters while requiring active membership', async (t) => {
   const queries = [];
   const matchingMembers = Array.from({ length: 12 }, (_, index) => ({
     membership_id: index + 1,
@@ -89,23 +100,35 @@ test('member directory ignores obsolete role filters but still combines status a
   }));
   t.mock.method(pool, 'execute', async (sql, params) => {
     queries.push({ sql, params });
+    if (sql.includes('FROM organization_year_catalog oy') && sql.includes('AND oy.is_active = 1')) {
+      return [[{ id: 2026, name: '2025-2026', start_year: 2025, end_year: 2026, is_active: 1 }]];
+    }
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2026, name: '2025-2026', start_year: 2025, end_year: 2026, is_active: 1 }]];
+    }
+    if (sql.includes('FROM organization_year_members position_member')) {
+      return [[{ title: 'Treasurer', sort_order: 5 }]];
+    }
+    if (sql.includes('COUNT(DISTINCT year_member.id) AS total')) return [[{ total: 12 }]];
+    if (sql.includes('SELECT om.id AS membership_id')) return [matchingMembers];
     return [matchingMembers];
   });
 
   const result = await getMembers(7, {
     keyword: 'Sam',
     membershipRole: 'member',
-    membershipStatus: 'active',
+    membershipStatus: 'inactive',
   });
-  const expectedParams = [7, '%Sam%', '%Sam%', '%Sam%', 'active'];
+  const expectedParams = [7, 2026, 1, '%Sam%', '%Sam%', '%Sam%', 15, 0];
   assert.equal(result.members.length, 12);
   assert.equal(result.totalCount, 12);
-  assert.deepEqual(result.filters, { membershipStatus: 'active' });
-  assert.equal(queries.length, 1);
-  assert.deepEqual(queries[0].params, expectedParams);
-  assert.match(queries[0].sql, /om\.membership_status = \?/);
-  assert.doesNotMatch(queries[0].sql, /om\.membership_role = \?/);
-  assert.doesNotMatch(queries[0].sql, /LIMIT\s+\?|OFFSET\s+\?/);
+  assert.deepEqual(result.filters, { position: '' });
+  const memberQuery = queries.find(({ sql }) => sql.includes('SELECT om.id AS membership_id'));
+  assert.ok(memberQuery);
+  assert.deepEqual(memberQuery.params, expectedParams);
+  assert.match(memberQuery.sql, /om\.membership_status = 'active'/);
+  assert.doesNotMatch(memberQuery.sql, /om\.membership_role = \?/);
+  assert.match(memberQuery.sql, /LIMIT \? OFFSET \?$/);
 });
 
 test('public members directory filters inactive records and sorts positions before members', async (t) => {

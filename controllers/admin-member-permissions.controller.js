@@ -7,6 +7,9 @@ const {
 } = require('../services/member-permission.service');
 const directoryService = require('../services/organization-academic-year.service');
 const { PERMISSION_DETAILS } = require('../config/permission-keys');
+const {
+  getOrganizationMemberDirectoryReturnUrl,
+} = require('../utils/organization-member-directory');
 
 function setFlash(req, type, message) {
   req.session.flash = { type, message };
@@ -152,11 +155,21 @@ async function showMemberPermissions(req, res, next) {
 async function showWorkspaceMemberPermissions(req, res, next) {
   const organizationId = req.currentOrganization.id;
   const membershipId = req.params.membershipId;
+  const membersReturnHref = getOrganizationMemberDirectoryReturnUrl(
+    organizationId,
+    req.query.returnTo,
+    { academicYearId: req.query.academicYearId }
+  );
+  const permissionQuery = new URLSearchParams({
+    academicYearId: String(req.query.academicYearId || ''),
+    returnTo: membersReturnHref,
+  });
   try {
     const result = await getWorkspaceMemberPermissionPage(
       organizationId,
       membershipId,
-      req.currentUser.id
+      req.currentUser.id,
+      req.query.academicYearId
     );
     return res.renderPage('admin/member-permissions', {
       pageTitle: `${result.member.full_name} Permissions | ${result.organization.name}`,
@@ -169,8 +182,8 @@ async function showWorkspaceMemberPermissions(req, res, next) {
       isSelfTarget: result.isSelfTarget,
       isPresident: result.isPresident,
       readOnly: result.isSelfTarget && (result.isPresident || result.isSystemAdministrator),
-      membersReturnHref: `/organizations/${organizationId}/members`,
-      permissionFormAction: `/organizations/${organizationId}/members/${membershipId}/permissions`,
+      membersReturnHref,
+      permissionFormAction: `/organizations/${organizationId}/members/${membershipId}/permissions?${permissionQuery.toString()}`,
       extraStyles: ['/css/organization.css'],
       extraScripts: result.isSelfTarget && (result.isPresident || result.isSystemAdministrator)
         ? []
@@ -210,7 +223,16 @@ async function saveMemberPermissionChanges(req, res, next) {
 async function saveWorkspaceMemberPermissionChanges(req, res, next) {
   const organizationId = req.currentOrganization.id;
   const membershipId = req.params.membershipId;
-  const returnPath = `/organizations/${organizationId}/members/${membershipId}/permissions`;
+  const membersReturnHref = getOrganizationMemberDirectoryReturnUrl(
+    organizationId,
+    req.query.returnTo,
+    { academicYearId: req.query.academicYearId }
+  );
+  const permissionQuery = new URLSearchParams({
+    academicYearId: String(req.query.academicYearId || ''),
+    returnTo: membersReturnHref,
+  });
+  const returnPath = `/organizations/${organizationId}/members/${membershipId}/permissions?${permissionQuery.toString()}`;
   try {
     const enabled = Array.isArray(req.body.permissions)
       ? req.body.permissions
@@ -222,11 +244,12 @@ async function saveWorkspaceMemberPermissionChanges(req, res, next) {
       membershipId,
       actorId: req.currentUser.id,
       enabledPermissionKeys: enabled,
+      academicYearId: req.query.academicYearId,
       ipAddress: req.ip,
     });
     setFlash(req, 'success', 'Member permissions saved.');
     if (result.isSelfTarget && !enabled.includes('organization.membership_manage')) {
-      return res.redirect(`/organizations/${organizationId}/members`);
+      return res.redirect(membersReturnHref);
     }
   } catch (error) {
     if (error instanceof MemberPermissionError && error.status === 400) {

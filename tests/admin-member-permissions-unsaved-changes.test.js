@@ -180,6 +180,14 @@ function createHarness({ fetchResponse, selfPermissionForm = false } = {}) {
     getAll(name) {
       return this.values.filter(([field]) => field === name).map(([, value]) => value);
     }
+
+    entries() {
+      return this.values[Symbol.iterator]();
+    }
+
+    [Symbol.iterator]() {
+      return this.entries();
+    }
   }
 
   const location = {
@@ -278,6 +286,7 @@ function createHarness({ fetchResponse, selfPermissionForm = false } = {}) {
     DOMParser: TestDOMParser,
     FormData: TestFormData,
     URL,
+    URLSearchParams,
     console: { error() {} },
     document,
     fetch,
@@ -508,6 +517,8 @@ test('confirming own access removal saves and navigates to the member directory'
 
   assert.equal(harness.fetchCalls(), 1);
   assert.deepEqual(harness.lastRequest()[1].body.getAll('permissions'), ['organization.event_view']);
+  assert.ok(harness.lastRequest()[1].body instanceof URLSearchParams);
+  assert.equal(harness.lastRequest()[1].body.get('_csrf'), 'csrf-token');
   assert.deepEqual(harness.assignedUrls, ['http://orbit.test/organizations/7/members']);
   assert.equal(harness.selfPermissionWarning.open, false);
 });
