@@ -107,7 +107,6 @@ function baseLocals(req) {
     canViewEvents,
     canManageRegistrations: permissions.has('organization.event_view'),
     canViewDocuments,
-    canManageDocuments: canViewDocuments && permissions.has('organization.document_manage'),
     canViewMinutes,
     canManageMinutes: canViewMinutes && permissions.has('organization.minutes_manage'),
     canCreateEvent,

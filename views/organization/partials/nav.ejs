@@ -26,7 +26,7 @@
 
         <div class="workspace-nav__section">
           <p class="workspace-nav__section-title">Organization</p>
-          <% if (locals.canViewDocuments) { %><a class="workspace-nav__item" href="/organizations/<%= organization.id %>/documents"<% if (activeNav === 'workspace-documents') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'file' }) %><span>Resources</span></a><% } %>
+          <% if (locals.canViewDocuments) { %><a class="workspace-nav__item" href="/organizations/<%= organization.id %>/documents"<% if (activeNav === 'workspace-documents') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'file' }) %><span>Documents</span></a><% } %>
           <% if (locals.canViewMinutes) { %>
             <a class="workspace-nav__item" href="/organizations/<%= organization.id %>/minutes"<% if (activeNav === 'workspace-minutes') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'clipboard' }) %><span>Minutes</span></a>
           <% } %>

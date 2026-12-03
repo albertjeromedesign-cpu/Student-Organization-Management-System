@@ -1011,7 +1011,7 @@ test('workspace navigation and minutes render from the existing organization con
   assert.match(nav, /<p class="workspace-nav__section-title">Overview<\/p>/);
   assert.doesNotMatch(nav, /PAGE NAVIGATOR|Council|officer/);
   assert.match(nav, /href="\/organizations\/7\/minutes" aria-current="page"/);
-  assert.match(nav, /Dashboard[\s\S]*?Calendar[\s\S]*?Resources[\s\S]*?Minutes[\s\S]*?Org\. Directory/);
+  assert.match(nav, /Dashboard[\s\S]*?Calendar[\s\S]*?Documents[\s\S]*?Minutes[\s\S]*?Org\. Directory/);
   assert.doesNotMatch(nav, /Settings|\/settings/);
   const calendar = await ejs.renderFile(path.join(root, 'views', 'organization', 'calendar.ejs'), {
     ...common,
@@ -1218,7 +1218,7 @@ test('workspace navigation hides permission-gated modules even for organization 
   });
   assert.match(hiddenHtml, /Dashboard/);
   assert.match(hiddenHtml, /Org\. Directory/);
-  assert.doesNotMatch(hiddenHtml, /All Events|Calendar|Resources|Minutes|Drafts/);
+  assert.doesNotMatch(hiddenHtml, /All Events|Calendar|Documents|Minutes|Drafts/);
 
   const visibleHtml = await ejs.renderFile(nav, {
     organization,
@@ -1235,7 +1235,7 @@ test('workspace navigation hides permission-gated modules even for organization 
   });
   assert.match(visibleHtml, /All Events/);
   assert.match(visibleHtml, /Calendar/);
-  assert.match(visibleHtml, /Resources/);
+  assert.match(visibleHtml, /Documents/);
   assert.match(visibleHtml, /Minutes/);
 });
 

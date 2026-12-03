@@ -37,7 +37,7 @@ const PERMISSION_DETAILS = Object.freeze({
   'organization.document_view': { label: 'View organization documents', description: 'List and download organization documents allowed by their visibility settings.' },
   'organization.document_leadership_view': { label: 'View leadership-only documents', description: 'View documents marked for organization leadership. Also requires View organization documents.' },
   'organization.document_upload': { label: 'Upload organization documents', description: 'Upload files to any existing organization document category. Also requires View organization documents.' },
-  'organization.document_manage': { label: 'Archive organization documents', description: 'Archive eligible organization documents. Also requires View organization documents.' },
+  'organization.document_manage': { label: 'Legacy document management', description: 'Retained for compatibility; deleting uploaded files requires Upload organization documents.' },
   'organization.event_create': { label: 'Create events', description: 'Create organization event drafts. Also requires View organization events.' },
   'organization.event_edit': { label: 'Edit events', description: 'Edit eligible organization event drafts. Also requires View organization events.' },
   'organization.event_delete': { label: 'Delete event drafts', description: 'Delete eligible event drafts. Also requires View organization events.' },

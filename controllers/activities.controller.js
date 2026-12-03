@@ -2,6 +2,50 @@ const {
   getPublishedActivities,
   getActivityById,
 } = require('../services/activity.service');
+const { sanitizeReturnUrl } = require('../utils/validation');
+
+function getSameOriginReferrer(req) {
+  const referrer = req.get('referer');
+  const requestHost = req.get('host');
+  if (!referrer || !requestHost) return '';
+
+  try {
+    const referrerUrl = new URL(referrer);
+    const requestOrigin = new URL(`${req.protocol}://${requestHost}`).origin;
+    if (
+      !['http:', 'https:'].includes(referrerUrl.protocol)
+      || referrerUrl.origin !== requestOrigin
+    ) {
+      return '';
+    }
+
+    return `${referrerUrl.pathname}${referrerUrl.search}${referrerUrl.hash}`;
+  } catch {
+    return '';
+  }
+}
+
+function resolveActivityReturnTo(req) {
+  const fallback = '/student/activities';
+  const currentEventPath = `/student/activities/${encodeURIComponent(String(req.params.id))}`;
+  const localOrigin = 'http://cspc-orbit.local';
+  const candidates = [req.query.returnTo, getSameOriginReferrer(req)];
+
+  for (const candidate of candidates) {
+    const safeCandidate = sanitizeReturnUrl(candidate, '');
+    if (!safeCandidate) continue;
+
+    try {
+      const returnUrl = new URL(safeCandidate, localOrigin);
+      if (returnUrl.origin !== localOrigin || returnUrl.pathname === currentEventPath) continue;
+      return `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`;
+    } catch {
+      continue;
+    }
+  }
+
+  return fallback;
+}
 
 async function listActivities(req, res, next) {
   try {
@@ -60,6 +104,7 @@ async function showActivityDetail(req, res, next) {
       activeNav: 'activities',
       extraStyles: ['/css/event-detail.css'],
       event,
+      returnTo: resolveActivityReturnTo(req),
     });
   } catch (error) {
     next(error);
@@ -69,4 +114,5 @@ async function showActivityDetail(req, res, next) {
 module.exports = {
   listActivities,
   showActivityDetail,
+  resolveActivityReturnTo,
 };

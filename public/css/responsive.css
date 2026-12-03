@@ -273,6 +273,16 @@
     max-width: 100%;
   }
 
+  .site-nav__organization-switcher {
+    width: 100%;
+    max-width: none;
+  }
+
+  .site-nav__workspace-switcher-trigger {
+    width: 100%;
+    max-width: 100%;
+  }
+
   .site-nav__workspace-menu {
     position: static;
     width: 100%;
@@ -620,5 +630,72 @@
 
   .page-admin-user-detail .admin-user-detail__status-form .form-label {
     grid-column: auto;
+  }
+}
+
+@media (max-width: 900px) {
+  .page-student-dashboard .dashboard-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .page-student-dashboard .dashboard-overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .page-student-dashboard .dashboard-opportunity-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .page-student-dashboard .dashboard-welcome {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .dashboard-welcome__actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .page-student-dashboard .dashboard-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .page-student-dashboard .dashboard-welcome__actions > .button {
+    flex: 1 1 100%;
+  }
+
+  .page-student-dashboard .dashboard-opportunity-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-student-dashboard .dashboard-registered-card,
+  .page-student-dashboard .dashboard-updates-card {
+    padding: 16px;
+  }
+
+  .dashboard-event-item {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .dashboard-event-item__schedule {
+    justify-items: start;
+    text-align: left;
+  }
+}
+
+@media (max-width: 380px) {
+  .page-student-dashboard .dashboard-kpis,
+  .page-student-dashboard .dashboard-opportunity-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-section-heading {
+    align-items: flex-start;
   }
 }

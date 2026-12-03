@@ -84,6 +84,6 @@ router.post(
 );
 router.get('/:organizationId/documents/:documentId', controller.requireDocumentView, controller.openDocument);
 router.get('/:organizationId/documents/:documentId/download', controller.requireDocumentView, controller.downloadDocument);
-router.post('/:organizationId/documents/:documentId/archive', controller.requireDocumentView, requireUserPermission('organization.document_manage'), controller.processDocumentArchive);
+router.post('/:organizationId/documents/:documentId/delete', controller.requireDocumentView, requireUserPermission('organization.document_upload'), controller.processDocumentDelete);
 
 module.exports = router;

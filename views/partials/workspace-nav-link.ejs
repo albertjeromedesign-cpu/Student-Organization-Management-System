@@ -1,19 +1,98 @@
-<li class="site-nav__account-item">
-  <a class="site-nav__link site-nav__organization-link"
-     href="/organizations/<%= activeWorkspace.organization_id %>/workspace"
-     aria-label="Open <%= activeWorkspace.organization_name %> workspace dashboard"
-     title="<%= activeWorkspace.organization_name %>">
-    <span class="site-nav__organization-avatar" aria-hidden="true">
-      <% if (activeWorkspace.logo_path) { %>
-        <img class="site-nav__organization-logo"
-             data-organization-avatar
-             src="<%= activeWorkspace.logo_path %>"
-             alt="">
-      <% } %>
-      <span class="site-nav__organization-avatar-fallback"<% if (activeWorkspace.logo_path) { %> hidden<% } %>>
-        <%= activeWorkspaceInitials || 'OR' %>
+<%
+  const activeWorkspaceName = activeWorkspace.organization_name || 'Organization';
+  const activeWorkspaceId = Number(activeWorkspace.organization_id);
+  const workspaces = Array.isArray(navigationWorkspaces) ? navigationWorkspaces : [];
+  const showSwitcher = workspaces.length > 1;
+  const switcherMenuId = `site-nav-workspace-switcher-${activeWorkspaceId}`;
+%>
+<li
+  class="site-nav__account-item site-nav__organization-switcher<% if (!showSwitcher) { %> site-nav__organization-switcher--single<% } %>"
+  data-workspace-switcher>
+  <% if (showSwitcher) { %>
+    <button
+      class="site-nav__link site-nav__organization-link site-nav__workspace-switcher-trigger<% if (isWorkspaceNavigationActive) { %> is-active<% } %>"
+      type="button"
+      aria-label="Workspaces, current organization: <%= activeWorkspaceName %>. Switch organization"
+      aria-haspopup="true"
+      aria-expanded="false"
+      aria-controls="<%= switcherMenuId %>"
+      title="<%= activeWorkspaceName %>"
+      data-workspace-switcher-toggle>
+      <span class="site-nav__organization-profile" aria-hidden="true">
+        <span class="site-nav__organization-avatar">
+          <% if (activeWorkspace.logo_path) { %>
+            <img class="site-nav__organization-logo"
+                 data-organization-avatar
+                 data-workspace-logo
+                 src="<%= activeWorkspace.logo_path %>"
+                 alt="">
+          <% } %>
+          <span class="site-nav__organization-avatar-fallback">
+            <%= activeWorkspaceInitials || 'OR' %>
+          </span>
+        </span>
       </span>
-    </span>
-    Workspaces
-  </a>
+      <span class="site-nav__workspace-label">Workspaces</span>
+      <span class="site-nav__workspace-switcher-chevron" aria-hidden="true">
+        <%- include('nav-icon', { name: 'chevron-down' }) %>
+      </span>
+    </button>
+  <% } else { %>
+    <a
+      class="site-nav__link site-nav__organization-link site-nav__workspace-switcher-trigger site-nav__workspace-switcher-trigger--single<% if (isWorkspaceNavigationActive) { %> is-active<% } %>"
+      href="/organizations/<%= activeWorkspaceId %>/workspace"
+      <% if (activeNav === 'workspace-workspace') { %>aria-current="page"<% } %>
+      aria-label="Open <%= activeWorkspaceName %> workspace dashboard"
+      title="<%= activeWorkspaceName %>">
+      <span class="site-nav__organization-profile" aria-hidden="true">
+        <span class="site-nav__organization-avatar">
+          <% if (activeWorkspace.logo_path) { %>
+            <img class="site-nav__organization-logo"
+                 data-organization-avatar
+                 data-workspace-logo
+                 src="<%= activeWorkspace.logo_path %>"
+                 alt="">
+          <% } %>
+          <span class="site-nav__organization-avatar-fallback">
+            <%= activeWorkspaceInitials || 'OR' %>
+          </span>
+        </span>
+      </span>
+      <span class="site-nav__workspace-label">Workspaces</span>
+    </a>
+  <% } %>
+  <% if (showSwitcher) { %>
+    <div
+      class="site-nav__switcher-menu"
+      id="<%= switcherMenuId %>"
+      role="group"
+      aria-label="Organization workspaces"
+      data-workspace-switcher-menu
+      hidden>
+      <% workspaces.forEach(function(workspace) {
+        const workspaceId = Number(workspace.organization_id);
+        const workspaceName = workspace.organization_name || workspace.name || 'Organization';
+        const workspaceInitials = String(workspaceName).trim().split(/\s+/).filter(Boolean).slice(0, 3).map(function(word) { return word.charAt(0); }).join('').toUpperCase() || 'OR';
+        if (!Number.isSafeInteger(workspaceId) || workspaceId <= 0) return;
+      %>
+        <a
+          class="site-nav__switcher-option"
+          href="/organizations/<%= workspaceId %>/workspace"
+          <% if (workspaceId === activeWorkspaceId) { %>aria-current="true"<% } %>>
+          <span class="site-nav__organization-avatar" aria-hidden="true">
+            <% if (workspace.logo_path) { %>
+              <img class="site-nav__organization-logo"
+                   data-workspace-logo
+                   src="<%= workspace.logo_path %>"
+                   alt="">
+            <% } %>
+            <span class="site-nav__organization-avatar-fallback">
+              <%= workspaceInitials %>
+            </span>
+          </span>
+          <span class="site-nav__switcher-name"><%= workspaceName %></span>
+        </a>
+      <% }); %>
+    </div>
+  <% } %>
 </li>

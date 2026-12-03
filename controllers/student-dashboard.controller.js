@@ -3,7 +3,6 @@ const {
   getUpcomingRegisteredActivities,
   getFeaturedUpcomingActivities,
 } = require('../services/activity.service');
-const { getPendingApplicationsCount } = require('../services/membership-application.service');
 const { getCompletedParticipationCount } = require('../services/participation.service');
 const { getUserNotifications, getUnreadNotificationCount } = require('../services/notification.service');
 const { getUserMemberships } = require('../services/user.service');
@@ -14,9 +13,8 @@ async function showDashboard(req, res, next) {
 
   try {
     // 1. Fetch live metrics directly from MySQL
-    const upcomingEventsCount = await getUpcomingRegisteredActivityCount(userId);
+    const upcomingRegistrationsCount = await getUpcomingRegisteredActivityCount(userId);
 
-    const pendingAppsCount = await getPendingApplicationsCount(userId);
     const unreadNotifsCount = await getUnreadNotificationCount(userId);
     const verifiedParticipationCount = await getCompletedParticipationCount(userId);
 
@@ -31,21 +29,24 @@ async function showDashboard(req, res, next) {
 
     // 5. Fetch student's organization memberships
     const memberships = await getUserMemberships(userId);
+    const activeOrganizationCount = memberships.filter((membership) =>
+      membership.membership_status === 'active'
+      && membership.organization_status === 'active'
+    ).length;
 
     res.renderPage('student/dashboard', {
       pageTitle: 'Student Dashboard',
       activeNav: 'dashboard',
       user: req.currentUser,
       metrics: {
-        upcomingEvents: upcomingEventsCount,
-        pendingApplications: pendingAppsCount,
+        myOrganizations: activeOrganizationCount,
+        eventRegistrations: upcomingRegistrationsCount,
         unreadNotifications: unreadNotifsCount,
         verifiedParticipation: verifiedParticipationCount,
       },
       upcomingRegistered,
       featuredActivities,
       recentNotifications: recentNotifsData.notifications,
-      memberships,
     });
   } catch (error) {
     next(error);

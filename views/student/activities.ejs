@@ -67,9 +67,9 @@
               </div>
               <p class="published-event-card__description"><%= event.description || 'Details and registration information are available on the activity page.' %></p>
               <dl class="published-event-card__meta">
-                <div><dt><%- include('../partials/nav-icon', { name: 'map-pin' }) %><span class="sr-only">Location</span></dt><dd><%= event.location || 'Venue to be announced' %></dd></div>
-                <div><dt><%- include('../partials/nav-icon', { name: 'calendar' }) %><span class="sr-only">Date</span></dt><dd><time datetime="<%= new Date(event.start_at).toISOString() %>"><%= new Date(event.start_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) %></time></dd></div>
-                <div><dt><%- include('../partials/nav-icon', { name: 'clock' }) %><span class="sr-only">Time</span></dt><dd><time datetime="<%= new Date(event.start_at).toISOString() %>"><%= new Date(event.start_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) %></time></dd></div>
+                <div><dt><%- include('../partials/nav-icon', { name: 'map-pin' }) %><span class="published-event-card__meta-label">Location</span></dt><dd><%= event.location || 'Venue to be announced' %></dd></div>
+                <div><dt><%- include('../partials/nav-icon', { name: 'calendar' }) %><span class="published-event-card__meta-label">Date</span></dt><dd><time datetime="<%= new Date(event.start_at).toISOString() %>"><%= new Date(event.start_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) %></time></dd></div>
+                <div><dt><%- include('../partials/nav-icon', { name: 'clock' }) %><span class="published-event-card__meta-label">Time</span></dt><dd><time datetime="<%= new Date(event.start_at).toISOString() %>"><%= new Date(event.start_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) %></time></dd></div>
               </dl>
               <a class="button button--primary published-event-card__action" href="/student/activities/<%= event.id %>">View details</a>
             </div>

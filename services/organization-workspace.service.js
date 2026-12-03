@@ -735,24 +735,29 @@ async function getPublicOrganizationDocument(organizationId, documentId) {
   };
 }
 
-async function archiveDocument({ organizationId, documentId, actorId, ipAddress }) {
+async function deleteDocument({ organizationId, documentId, actorId, ipAddress }) {
   const connection = await pool.getConnection();
+  let originalFilePath = null;
+  let stagedFilePath = null;
+  let fileStaged = false;
   try {
     await connection.beginTransaction();
     await requireActiveOrganizationMember(connection, organizationId, actorId, {
       allowSystemAdmin: true,
     });
     await requireActorPermission(connection, organizationId, actorId, 'organization.document_view');
-    await requireActorPermission(connection, organizationId, actorId, 'organization.document_manage');
+    await requireActorPermission(connection, organizationId, actorId, 'organization.document_upload');
     const [rows] = await connection.execute(
-      `SELECT id, academic_year_id FROM organization_documents
+      `SELECT id, academic_year_id, original_filename, stored_filename, category, file_size
+       FROM organization_documents
        WHERE id = ? AND organization_id = ? AND archived_at IS NULL FOR UPDATE`,
       [documentId, organizationId]
     );
     if (!rows.length) throw new WorkspaceError('Document not found.', 404);
+    const document = rows[0];
     await assertOrganizationResourceMutationAllowed(connection, {
       organizationId,
-      academicYearId: rows[0].academic_year_id,
+      academicYearId: document.academic_year_id,
       actorId,
     });
     const [eventReferences] = await connection.execute(
@@ -761,27 +766,92 @@ async function archiveDocument({ organizationId, documentId, actorId, ipAddress 
       [documentId, organizationId]
     );
     if (eventReferences.length) {
-      throw new WorkspaceError('This document is linked to an event publication record and cannot be archived.', 409);
+      throw new WorkspaceError('This document is linked to an event publication record and cannot be deleted.', 409);
     }
-    await connection.execute(
-      'UPDATE organization_documents SET archived_at = CURRENT_TIMESTAMP WHERE id = ? AND organization_id = ?',
+
+    originalFilePath = await resolveStoredDocumentPath(document.stored_filename, document.original_filename);
+    stagedFilePath = path.join(path.dirname(originalFilePath), `.deleting-${randomUUID()}`);
+    try {
+      await fs.rename(originalFilePath, stagedFilePath);
+      fileStaged = true;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+
+    const [deleteResult] = await connection.execute(
+      'DELETE FROM organization_documents WHERE id = ? AND organization_id = ? AND archived_at IS NULL',
       [documentId, organizationId]
     );
+    if (deleteResult.affectedRows !== 1) throw new WorkspaceError('Document not found.', 404);
     await logAuditEvent({
-      actorUserId: actorId, action: 'organization.document.archived', targetType: 'organization_document',
-      targetId: documentId, details: { organizationId }, ipAddress, connection,
+      actorUserId: actorId,
+      action: 'organization.document.deleted',
+      targetType: 'organization_document',
+      targetId: documentId,
+      details: {
+        organizationId,
+        academicYearId: document.academic_year_id,
+        filename: document.original_filename,
+        category: document.category,
+        fileSize: document.file_size,
+      },
+      ipAddress,
+      connection,
     });
     await connection.commit();
   } catch (error) {
-    await connection.rollback();
+    let rollbackError = null;
+    try {
+      await connection.rollback();
+    } catch (caughtRollbackError) {
+      rollbackError = caughtRollbackError;
+      console.error('[documents] Failed to roll back document deletion.', {
+        documentId,
+        errorCode: caughtRollbackError.code,
+      });
+    }
+
+    if (fileStaged) {
+      try {
+        await fs.rename(stagedFilePath, originalFilePath);
+        fileStaged = false;
+      } catch (restoreError) {
+        console.error('[documents] Failed to restore document file after deletion rollback.', {
+          documentId,
+          errorCode: restoreError.code,
+        });
+        throw new WorkspaceError(
+          'Document deletion failed and the stored file could not be restored. Contact an administrator.',
+          500
+        );
+      }
+    }
+
+    if (rollbackError) throw rollbackError;
+    if (error.code === 'ER_ROW_IS_REFERENCED_2' || error.errno === 1451) {
+      throw new WorkspaceError('This document is still referenced by another organization record and cannot be deleted.', 409);
+    }
     throw error;
   } finally {
     connection.release();
   }
-}
 
-async function removeStoredDocument(filePath) {
-  await fs.unlink(filePath);
+  if (fileStaged) {
+    try {
+      await fs.unlink(stagedFilePath);
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        console.error('[documents] Failed to remove staged deleted document file.', {
+          documentId,
+          errorCode: error.code,
+        });
+        throw new WorkspaceError(
+          'The document was deleted, but its stored file could not be removed. Contact an administrator.',
+          500
+        );
+      }
+    }
+  }
 }
 
 module.exports = {
@@ -798,8 +868,7 @@ module.exports = {
   getPublicOrganizationDocument,
   storeDocument,
   getDocumentForDownload,
-  archiveDocument,
-  removeStoredDocument,
+  deleteDocument,
   DOCUMENT_CATEGORIES,
   getDocumentUploadCategories,
 };

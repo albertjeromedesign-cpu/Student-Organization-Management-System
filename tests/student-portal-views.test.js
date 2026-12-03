@@ -70,6 +70,16 @@ test('student portal views render their populated and empty states', async () =>
     registration_required: 1,
     user_is_interested: false,
     organization_logo_path: null,
+    primaryOrganization: { id: 4, name: 'Test Organization', logo_path: null },
+    collaborators: [
+      { id: 5, name: 'Partner Organization', logo_path: '/uploads/organizations/partner-logo.png' },
+      { id: 6, name: 'CSPC Student Council', logo_path: null },
+      {
+        id: 7,
+        name: 'The Organization for Academic Research, Community Development, and Student Engagement',
+        logo_path: '/uploads/organizations/research-logo.png',
+      },
+    ],
     participatingOrganizations: [
       { id: 4, name: 'Test Organization', logo_path: null },
       { id: 5, name: 'Partner Organization', logo_path: '/uploads/organizations/partner-logo.png' },
@@ -80,7 +90,6 @@ test('student portal views render their populated and empty states', async () =>
         logo_path: '/uploads/organizations/research-logo.png',
       },
     ],
-    collaborators: [],
     availability: {
       badge: 'Registration Open', badgeType: 'success', canRegister: true, isFull: false,
       capacity: 20, seatsRemaining: 12,
@@ -155,10 +164,10 @@ test('student portal views render their populated and empty states', async () =>
       assert.match(html, /<label class="system-search-sort" for="activity-sort-filter">/);
     }
     if (view === 'event-detail') {
-      const organizationList = html.match(/<ul class="workspace-list event-organization-list">([\s\S]*?)<\/ul>/)?.[1];
+      const organizationList = html.match(/<ul class="public-event-detail__organizer-list">([\s\S]*?)<\/ul>/)?.[1];
       assert.ok(organizationList);
-      assert.equal((organizationList.match(/class="event-organization-list__content"/g) || []).length, 4);
-      assert.equal((organizationList.match(/class="event-organization-list__avatar"/g) || []).length, 4);
+      assert.equal((organizationList.match(/class="public-event-detail__organizer-content"/g) || []).length, 4);
+      assert.equal((organizationList.match(/class="public-event-detail__organizer-avatar"/g) || []).length, 4);
       assert.match(organizationList, /Partner Organization/);
       assert.match(
         organizationList,
@@ -207,10 +216,46 @@ test('student portal views render their populated and empty states', async () =>
     if (view === 'event-detail') {
       assert.match(html, /class="public-event-detail__layout"/);
       assert.doesNotMatch(html, /event-(?:feedback|evaluation)|evaluation-responses/i);
+      assert.match(html, /href="\/student\/activities"/);
       assert.match(html, /href="\/student\/organizations\/4"/);
+      const dashboardOriginHtml = await ejs.renderFile(file, {
+        ...locals,
+        returnTo: '/student/dashboard',
+      });
+      assert.match(dashboardOriginHtml, /class="public-event-detail__back text-link" href="\/student\/dashboard"/);
       assert.match(html, /Partner Organization/);
       assert.match(html, /src="\/uploads\/organizations\/partner-logo\.png"/);
       assert.match(html, /Event Completed/);
+      const backLinkIndex = html.indexOf('href="/student/activities"');
+      const organizationLabelIndex = html.indexOf('class="eyebrow">Test Organization');
+      const eventTitleIndex = html.indexOf('<h1>Campus workshop</h1>');
+      const posterIndex = html.indexOf('class="public-event-detail__poster"');
+      const metadataIndex = html.indexOf('class="public-event-detail__metadata"');
+      assert.ok(backLinkIndex < organizationLabelIndex);
+      assert.ok(organizationLabelIndex < eventTitleIndex);
+      assert.ok(eventTitleIndex < posterIndex);
+      assert.ok(posterIndex < metadataIndex);
+
+      const metadata = html.match(/<dl class="public-event-detail__metadata"[\s\S]*?<\/dl>/)?.[0];
+      assert.ok(metadata);
+      const metadataItems = metadata.match(/class="public-event-detail__meta-item"/g) || [];
+      assert.equal(metadataItems.length, 4);
+      const metadataLabels = Array.from(metadata.matchAll(/<dt>([\s\S]*?)<\/dt>/g), (match) => match[1]);
+      assert.equal(metadataLabels.length, 4);
+      assert.ok(metadataLabels.every((label) => /<svg class="nav-icon"/.test(label)));
+      assert.match(metadata, /Location[\s\S]*?Date[\s\S]*?Time[\s\S]*?Category/);
+      assert.equal((html.match(/>Academic</g) || []).length, 1);
+      assert.equal((html.match(/>Event Completed</g) || []).length, 1);
+      assert.doesNotMatch(html, /Event availability/);
+      assert.match(html, /<h2>Activity Details<\/h2>[\s\S]*?Learn by doing\./);
+
+      const organizerList = html.match(/<ul class="public-event-detail__organizer-list">([\s\S]*?)<\/ul>/)?.[1];
+      assert.ok(organizerList);
+      const organizerItems = organizerList.match(/<li class="public-event-detail__organizer-item[^"]*">[\s\S]*?<\/li>/g) || [];
+      assert.equal(organizerItems.length, 4);
+      assert.match(organizerItems[0], /Test Organization[\s\S]*?Primary Organizer/);
+      assert.equal((organizerList.match(/>Collaborator<\/span>/g) || []).length, 3);
+      assert.match(html, /<h2 id="event-registration-heading">Registration<\/h2>[\s\S]*?>Event Completed/);
 
       const populatedEventHtml = await ejs.renderFile(file, {
         ...locals,
@@ -218,12 +263,26 @@ test('student portal views render their populated and empty states', async () =>
           ...event,
           poster_path: '/uploads/events/campus-workshop.png',
           organization_logo_path: '/uploads/organizations/test-logo.png',
+          primaryOrganization: {
+            ...event.primaryOrganization,
+            logo_path: '/uploads/organizations/test-logo.png',
+          },
           description: 'First paragraph.\n\nSecond paragraph.',
         },
       });
       assert.match(populatedEventHtml, /src="\/uploads\/events\/campus-workshop\.png"/);
       assert.match(populatedEventHtml, /src="\/uploads\/organizations\/test-logo\.png"/);
       assert.match(populatedEventHtml, /First paragraph\.\n\nSecond paragraph\./);
+
+      const singleOrganizerHtml = await ejs.renderFile(file, {
+        ...locals,
+        event: { ...event, collaborators: [] },
+      });
+      const singleOrganizerList = singleOrganizerHtml.match(/<ul class="public-event-detail__organizer-list">([\s\S]*?)<\/ul>/)?.[1];
+      assert.ok(singleOrganizerList);
+      assert.equal((singleOrganizerList.match(/class="public-event-detail__organizer-item/g) || []).length, 1);
+      assert.match(singleOrganizerList, /Primary Organizer/);
+      assert.doesNotMatch(singleOrganizerList, />Collaborator<\/span>/);
 
       assert.match(html, /Sign in to register/);
       assert.doesNotMatch(html, /action="\/student\/activities\/10\/register"/);
@@ -295,6 +354,12 @@ test('student portal views render their populated and empty states', async () =>
       assert.match(anonymousNoRegistrationHtml, /No Registration Required/);
       assert.match(anonymousNoRegistrationHtml, /Sign in to mark as Interested/);
       assert.doesNotMatch(anonymousNoRegistrationHtml, /action="\/student\/activities\/10\/register"/);
+
+      const detailStyles = fs.readFileSync(path.join(root, 'public', 'css', 'event-detail.css'), 'utf8');
+      assert.match(detailStyles, /\.public-event-detail__layout\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.6fr\)\s+minmax\(280px,\s*1fr\)/);
+      assert.match(detailStyles, /\.public-event-detail__sidebar\s*\{[^}]*position:\s*sticky;[^}]*top:\s*calc\(var\(--header-height\) \+ 20px\)/);
+      assert.match(detailStyles, /@media \(max-width: 900px\)\s*\{[\s\S]*?\.public-event-detail__sidebar\s*\{[^}]*position:\s*static;/);
+      assert.match(detailStyles, /@media \(max-width: 700px\)\s*\{[\s\S]*?\.public-event-detail__layout\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
     }
     if (view === 'participation') {
       assert.match(html, /<h1>My Events<\/h1>/);
@@ -384,6 +449,61 @@ test('student activity cards compactly summarize collaborators and bound cover b
   assert.match(styles, /\.published-event-card__description\s*\{[^}]*line-clamp:\s*5;[^}]*-webkit-line-clamp:\s*5;/);
   assert.match(styles, /\.published-event-card__meta\s*\{[^}]*margin:\s*auto 0 0;/);
   assert.match(responsiveStyles, /\.published-event-card__badges\s*\{[^}]*inset:\s*8px;/);
+});
+
+test('student activity card metadata uses aligned accessible icon rows', async () => {
+  const file = path.join(root, 'views', 'student', 'activities.ejs');
+  const locations = [
+    'Gym',
+    'Student Activity Center, Building 4, North Campus, College of Applied Sciences',
+  ];
+  const startDates = [
+    new Date('2026-03-01T08:05:00.000Z'),
+    new Date('2026-12-27T23:45:00.000Z'),
+  ];
+  const html = await ejs.renderFile(file, {
+    events: locations.map((location, index) => ({
+      id: index + 1,
+      title: `Campus event ${index + 1}`,
+      description: 'Activity details.',
+      location,
+      start_at: startDates[index],
+      poster_path: null,
+      category: 'Academic',
+      availability: { badge: 'Registration Open', badgeType: 'success' },
+    })),
+    totalCount: 2,
+    page: 1,
+    totalPages: 1,
+    rangeStart: 1,
+    rangeEnd: 2,
+    categories: [],
+    organizations: [],
+    filters: { keyword: '', orgId: '', category: '', availability: '', sort: 'soonest' },
+  });
+  const cards = Array.from(html.matchAll(/<article class="published-event-card">([\s\S]*?)<\/article>/g), (match) => match[1]);
+  assert.equal(cards.length, 2);
+
+  cards.forEach((card, index) => {
+    const metadata = card.match(/<dl class="published-event-card__meta">([\s\S]*?)<\/dl>/)?.[1];
+    assert.ok(metadata);
+    const rows = Array.from(metadata.matchAll(/<div>([\s\S]*?)<\/div>/g), (match) => match[1]);
+    assert.equal(rows.length, 3);
+    assert.deepEqual(
+      rows.map((row) => row.match(/class="published-event-card__meta-label">([^<]+)</)?.[1]),
+      ['Location', 'Date', 'Time'],
+    );
+    assert.ok(rows.every((row) => /<dt><svg class="nav-icon"/.test(row)));
+    assert.match(rows[0], new RegExp(`<dd>${locations[index]}</dd>`));
+    assert.match(rows[1], new RegExp(`datetime="${startDates[index].toISOString()}"`));
+    assert.match(rows[2], new RegExp(`datetime="${startDates[index].toISOString()}"`));
+  });
+
+  const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
+  assert.match(styles, /\.published-event-card__meta > div\s*\{[^}]*grid-template-columns:\s*16px minmax\(0, 1fr\);[^}]*column-gap:\s*10px;/);
+  assert.match(styles, /\.published-event-card__meta dd\s*\{[^}]*min-width:\s*0;[^}]*color:\s*var\(--color-text\);[^}]*font-weight:\s*550;[^}]*overflow-wrap:\s*anywhere;/);
+  assert.match(styles, /\.published-event-card__meta \.nav-icon\s*\{[^}]*color:\s*var\(--color-text-muted\);/);
+  assert.match(styles, /\.published-event-card__meta-label\s*\{[^}]*position:\s*absolute;[^}]*clip-path:\s*inset\(50%\);/);
 });
 
 test('student activity cards keep content order and preserve descriptions for five-line clamping', async () => {
@@ -735,11 +855,11 @@ test('student organization views show the disabled membership state when applica
   assert.doesNotMatch(cardHtml, /Join Organization|Membership Closed|\/organizations\/4\/apply/);
 });
 
-test('student dashboard renders live metrics, cards, and navigation destinations', async () => {
+test('student dashboard renders the requested dynamic sections and destinations', async () => {
   const file = path.join(root, 'views', 'student', 'dashboard.ejs');
   const html = await ejs.renderFile(file, {
     user: { firstName: 'Test' },
-    metrics: { upcomingEvents: 2, verifiedParticipation: 3, pendingApplications: 1, unreadNotifications: 4 },
+    metrics: { myOrganizations: 2, eventRegistrations: 3, verifiedParticipation: 4, unreadNotifications: 5 },
     upcomingRegistered: [],
     featuredActivities: [],
     recentNotifications: [],
@@ -747,31 +867,50 @@ test('student dashboard renders live metrics, cards, and navigation destinations
 
   assert.match(html, /page-student-dashboard/);
   assert.match(html, /Welcome back, Test/);
-  assert.match(html, /Upcoming Activities/);
+  assert.match(html, /My Organizations[\s\S]*?>2</);
+  assert.match(html, /Event Registrations[\s\S]*?>3</);
+  assert.match(html, /Verified Attendance[\s\S]*?>4</);
+  assert.match(html, /Unread Notifications[\s\S]*?>5</);
+  assert.match(html, /My Events/);
+  assert.match(html, /Recent Updates/);
+  assert.match(html, /Published Campus Opportunities/);
   assert.match(html, /No upcoming event registrations/);
   assert.match(html, /No events available yet/);
+  assert.doesNotMatch(html, /Upcoming Activities|Upcoming Events/);
   assert.match(html, /href="\/student\/activities"/);
   assert.match(html, /href="\/student\/organizations"/);
   assert.match(html, /href="\/student\/participation"/);
+  assert.match(html, /href="\/student\/notifications"/);
+  assert.ok(html.indexOf('My Events') < html.indexOf('Recent Updates'));
+  assert.ok(html.indexOf('Recent Updates') < html.indexOf('Published Campus Opportunities'));
 
   const populated = await ejs.renderFile(file, {
     user: { firstName: 'Test' },
-    metrics: { upcomingEvents: 1, verifiedParticipation: 0, pendingApplications: 0, unreadNotifications: 0 },
+    metrics: { myOrganizations: 1, eventRegistrations: 1, verifiedParticipation: 0, unreadNotifications: 0 },
     upcomingRegistered: [{
       id: 10, title: 'Campus workshop', poster_path: null, category: 'Academic',
       registration_status: 'registered', organization_name: 'Test Organization',
       location: 'Academic Hall', start_at: new Date('2026-11-10T09:00:00.000Z'),
     }],
     featuredActivities: [{
-      id: 10, title: 'Campus workshop', poster_path: null, category: 'Academic',
+      id: 11, title: 'Campus opportunity', poster_path: '/uploads/event-poster.png', category: 'Academic',
       description: 'A practical workshop description.', organization_name: 'Test Organization',
       location: 'Academic Hall', start_at: new Date('2026-11-10T09:00:00.000Z'),
       availability: { badgeType: 'success', badge: 'Registration Open' },
       user_registration_status: null,
     }],
-    recentNotifications: [],
+    recentNotifications: [{
+      title: 'Registration updated',
+      message: 'Your event registration was updated.',
+      created_at: new Date('2026-10-10T09:00:00.000Z'),
+      read_at: null,
+    }],
   });
-  assert.equal((populated.match(/event-poster-placeholder\.svg/g) || []).length, 2);
+  assert.match(populated, /href="\/student\/activities\/10\?returnTo=%2Fstudent%2Fdashboard">Campus workshop/);
+  assert.match(populated, /href="\/student\/activities\/11\?returnTo=%2Fstudent%2Fdashboard"[\s\S]*?src="\/uploads\/event-poster\.png"/);
+  assert.match(populated, /Registration updated/);
+  assert.match(populated, /dashboard-update--unread/);
+  assert.equal((populated.match(/event-poster-placeholder\.svg/g) || []).length, 0);
   assert.equal((populated.match(/<svg class="nav-icon"/g) || []).length, 4);
   assert.doesNotMatch(populated, /\p{Extended_Pictographic}/u);
 });

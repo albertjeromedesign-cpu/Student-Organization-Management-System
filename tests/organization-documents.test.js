@@ -16,7 +16,6 @@ const {
   getPublicOrganizationDocument,
   listPublicOrganizationDocuments,
   storeDocument,
-  archiveDocument,
 } = require("../services/organization-workspace.service");
 const {
   requireDocumentView,
@@ -91,54 +90,6 @@ test("document upload permission exposes every existing category", () => {
   );
 });
 
-test("document archiving no longer checks retired proposal compliance while preserving event links", async (t) => {
-  const statements = [];
-  const connection = {
-    beginTransaction: async () => {},
-    commit: async () => {},
-    rollback: async () => {},
-    release: () => {},
-    execute: async (sql, params = []) => {
-      statements.push(sql);
-      if (sql.includes("FROM organization_members om")) {
-        return [[{ membership_role: "president", membership_status: "active" }]];
-      }
-      if (sql.includes("r.name = 'system_admin'")) return [[]];
-      if (sql.includes("FROM organization_year_catalog oy")) {
-        return [[{ id: 2026, name: "2026-2027", start_year: 2026, end_year: 2027, is_active: 1 }]];
-      }
-      if (sql.includes("FROM organization_year_members m")) {
-        return [[{
-          id: 1,
-          position_id: 3,
-          position_title: "President",
-          membership_role: "president",
-          position_is_active: 1,
-        }]];
-      }
-      if (sql.includes("FROM organization_permission_grants")) {
-        return [[{ permission_key: params[1], effect: "allow", expires_at: null }]];
-      }
-      if (sql.includes("FROM organization_documents")) return [[{ id: 31, academic_year_id: 2026 }]];
-      if (sql.includes("FROM event_approved_proposal_documents")) return [[]];
-      if (sql.startsWith("UPDATE organization_documents")) return [{ affectedRows: 1 }];
-      return [[]];
-    },
-  };
-  t.mock.method(pool, "getConnection", async () => connection);
-
-  await archiveDocument({
-    organizationId: 7,
-    documentId: 31,
-    actorId: 40,
-    ipAddress: "127.0.0.1",
-  });
-
-  assert.ok(statements.some((sql) => sql.includes("UPDATE organization_documents")));
-  assert.ok(statements.some((sql) => sql.includes("FROM event_approved_proposal_documents")));
-  assert.ok(statements.every((sql) => !sql.includes("proposal_compliance_items")));
-});
-
 test("any active member with both explicit grants can upload to every existing category", async (t) => {
   const config = loadConfig();
   const uploadDirectory = path.join(config.documents.storagePath, ".uploads");
@@ -161,7 +112,7 @@ test("any active member with both explicit grants can upload to every existing c
     uploadConnection(currentPosition, currentCalls, permissionsGranted),
   );
   const permittedUploads = [
-    { category: "treasurer_files", position: null },
+    { category: "treasurer_files", position: "Member" },
     { category: "legislative_files", position: "Auditor" },
     { category: "secretary_files", position: "President" },
   ];
@@ -282,35 +233,6 @@ test("active System Admin can upload organization documents without membership o
   assert.equal(calls.some(({ sql }) => sql.includes("organization_year_catalog")), true);
   assert.equal(calls.some(({ sql }) => sql.includes("organization_year_members")), false);
   storedPath = path.join(config.documents.storagePath, insert.params[4]);
-});
-
-test("System Admin document archiving preserves the existing event-link integrity guard", async (t) => {
-  const calls = [];
-  const connections = [[], [{ event_id: 21 }]].map((references) => ({
-    beginTransaction: async () => {},
-    commit: async () => {},
-    rollback: async () => {},
-    release: () => {},
-    execute: async (sql, params = []) => {
-      calls.push({ sql, params, references });
-      if (sql.includes("r.name = 'system_admin'")) return [[{ 1: 1 }]];
-      if (sql.includes('FROM organizations') && sql.includes("organization_status = 'active'")) return [[{ id: 7 }]];
-      if (sql.includes('FROM organization_documents')) return [[{ id: 31 }]];
-      if (sql.includes('FROM event_approved_proposal_documents')) return [references];
-      if (sql.startsWith('UPDATE organization_documents')) return [{ affectedRows: 1 }];
-      if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
-      return [[]];
-    },
-  }));
-  t.mock.method(pool, 'getConnection', async () => connections.shift());
-
-  await archiveDocument({ organizationId: 7, documentId: 31, actorId: 50 });
-  await assert.rejects(
-    archiveDocument({ organizationId: 7, documentId: 31, actorId: 50 }),
-    (error) => error.status === 409
-  );
-  assert.equal(calls.filter(({ sql }) => sql.startsWith('UPDATE organization_documents')).length, 1);
-  assert.equal(calls.some(({ sql }) => sql.includes('FROM organization_members om')), false);
 });
 
 test("multipart uploads allow every category for any active member with both grants", async (t) => {
@@ -790,7 +712,7 @@ test("organization document workspace renders real category folders, recent file
       updated_at: "2026-10-18T09:00:00Z",
     },
   ];
-  const html = await ejs.renderFile(file, {
+  const renderLocals = {
     organization: {
       id: 7,
       name: "Supreme Student Council",
@@ -807,10 +729,10 @@ test("organization document workspace renders real category folders, recent file
     canViewEvents: true,
     canViewDocuments: true,
     canUploadDocuments: false,
-    canManageDocuments: false,
     activeNav: "workspace-documents",
     maxFileBytes: 10485760,
-  });
+  };
+  const html = await ejs.renderFile(file, renderLocals);
 
   assert.match(html, /data-document-search-input/);
   assert.match(html, /<h1>Documents<\/h1>/);
@@ -865,10 +787,20 @@ test("organization document workspace renders real category folders, recent file
   assert.match(html, /<th scope="col">Uploaded By<\/th>/);
   assert.match(html, /href="\/organizations\/7\/documents\/1"/);
   assert.match(html, /\/organizations\/7\/documents\/2\/download">Download/);
+  assert.doesNotMatch(html, /\/documents\/\d+\/delete|>Archive<\/button>|>Delete<\/button>/);
   assert.match(html, /data-document-search-empty hidden/);
   assert.ok(html.indexOf("id=\"organization-document-search\"") < html.indexOf("organization-document-folders"));
   assert.ok(html.indexOf("organization-document-folders") < html.indexOf("organization-document-recent"));
   assert.ok(html.indexOf("organization-document-recent") < html.indexOf("organization-document-files-title"));
+
+  const authorizedHtml = await ejs.renderFile(file, {
+    ...renderLocals,
+    canUploadDocuments: true,
+  });
+  assert.match(authorizedHtml, /action="\/organizations\/7\/documents\/1\/delete"[^>]*data-confirm-title="Delete this file\?"/);
+  assert.match(authorizedHtml, /data-confirm-message="Permanently delete “budget\.xlsx”\? This cannot be undone\."/);
+  assert.match(authorizedHtml, />Delete<\/button>/);
+  assert.doesNotMatch(authorizedHtml, />Archive<\/button>/);
 
   const stylesheet = await fs.readFile(
     path.join(root, "public", "css", "organization.css"),
@@ -1121,7 +1053,6 @@ test("document upload controls require both grants and expose all categories ind
     currentUser: { id: 40, roles: [], permissions: [] },
     activeNav: "workspace-documents",
     canManageBranding: false,
-    canManageDocuments: false,
     canUploadDocuments: true,
     documentUploadCategories: getDocumentUploadCategories(),
     documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),

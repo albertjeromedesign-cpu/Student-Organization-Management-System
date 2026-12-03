@@ -101,6 +101,59 @@ test('Drafts navigation shows the current organization count and hides a zero co
   assert.doesNotMatch(zeroHtml, /workspace-nav__badge/);
 });
 
+test('global workspace switcher follows the current URL context and stays out of the module sidebar', async () => {
+  const organization = { id: 7, name: 'Current Council' };
+  const workspaceMemberships = [
+    {
+      organization_id: 7,
+      organization_name: 'Current Council',
+      logo_path: '/uploads/organizations/current-council.png',
+    },
+    { organization_id: 12, organization_name: 'Second Council' },
+  ];
+  const header = await ejs.renderFile(
+    path.join(root, 'views', 'partials', 'header.ejs'),
+    {
+      currentUser: {
+        id: 55,
+        accountStatus: 'active',
+        roles: ['student'],
+        permissions: [],
+        memberships: [],
+      },
+      workspaceMemberships,
+      currentPath: '/organizations/7/calendar',
+      activeNav: 'workspace-calendar',
+    }
+  );
+  const sidebar = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'partials', 'nav.ejs'),
+    {
+      organization,
+      activeNav: 'workspace-calendar',
+      workspaceMemberships,
+    }
+  );
+
+  assert.equal(organization.id, 7);
+  const switcherButtonAttributeIndex = header.indexOf('data-workspace-switcher-toggle');
+  const switcherButtonStart = header.lastIndexOf('<button', switcherButtonAttributeIndex);
+  const switcherButtonEnd = header.indexOf('</button>', switcherButtonAttributeIndex) + '</button>'.length;
+  const switcherButtonMarkup = header.slice(switcherButtonStart, switcherButtonEnd);
+  const profileIndex = switcherButtonMarkup.indexOf('class="site-nav__organization-profile"');
+  const workspaceLabelIndex = switcherButtonMarkup.indexOf('class="site-nav__workspace-label">Workspaces');
+  const profileMarkup = switcherButtonMarkup.slice(profileIndex, workspaceLabelIndex);
+  assert.match(profileMarkup, /src="\/uploads\/organizations\/current-council\.png"/);
+  assert.doesNotMatch(profileMarkup, /Current Council/);
+  assert.doesNotMatch(header, /class="site-nav__organization-name"/);
+  assert.match(header, /href="\/organizations\/7\/workspace"/);
+  assert.match(header, /href="\/organizations\/12\/workspace"/);
+  assert.match(header, /href="\/organizations\/7\/workspace"[\s\S]*?aria-current="true"/);
+  assert.match(header, /data-workspace-switcher-toggle/);
+  assert.doesNotMatch(sidebar, /data-workspace-switcher|site-nav__organization-switcher|site-nav__switcher|site-nav__organization-profile/);
+  assert.match(sidebar, /href="\/organizations\/7\/workspace"/);
+});
+
 test('calendar context stays focused on date selection and selected-day events', async () => {
   const html = await ejs.renderFile(
     path.join(root, 'views', 'organization', 'partials', 'context-panel.ejs'),

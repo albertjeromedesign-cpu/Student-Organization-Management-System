@@ -4,12 +4,13 @@
 <% const navigationPermissions = navigationUser ? navigationUser.permissions || [] : []; %>
 <% const isSystemAdmin = navigationRoles.includes('system_admin'); %>
 <% const isHomepage = currentPath === '/'; %>
+<% const isOrganizationWorkspaceRoute = /^\/organizations\/\d+\/(?:workspace|members|applications|calendar|events|documents|minutes)(?:\/|$)/.test(currentPath); %>
+<% const isWorkspaceNavigationActive = !isSystemAdmin
+  && isOrganizationWorkspaceRoute
+  && typeof activeNav === 'string'
+  && activeNav.indexOf('workspace-') === 0; %>
 <% const navigationWorkspaces = navigationUser && navigationUser.accountStatus === 'active'
-  ? (locals.workspaceMemberships || []).filter(function(item) {
-    return item.membership_status === 'active' &&
-      item.organization_status === 'active' &&
-      ['member', 'officer', 'president', 'adviser', 'vice_president', 'secretary', 'treasurer'].includes(item.membership_role);
-  })
+  ? (Array.isArray(locals.workspaceMemberships) ? locals.workspaceMemberships : [])
   : []; %>
 <% const activeWorkspaceMatch = currentPath.match(/^\/organizations\/(\d+)(?:\/|$)/); %>
 <% const pathWorkspaceId = activeWorkspaceMatch ? Number(activeWorkspaceMatch[1]) : null; %>
@@ -80,7 +81,7 @@
               <% } %>
               <%- include('notification-link', { activeNav: activeNav }) %>
               <% if (!isSystemAdmin && activeWorkspace) { %>
-                <%- include('workspace-nav-link', { activeWorkspace, activeWorkspaceInitials }) %>
+                <%- include('workspace-nav-link', { activeWorkspace, activeWorkspaceInitials, navigationWorkspaces, activeNav, isWorkspaceNavigationActive }) %>
               <% } %>
               <%- include('profile-nav-link', {
                 navigationUser: navigationUser,
@@ -140,7 +141,7 @@
             <% } else { %>
               <%- include('notification-link', { activeNav: activeNav }) %>
               <% if (activeWorkspace) { %>
-                <%- include('workspace-nav-link', { activeWorkspace, activeWorkspaceInitials }) %>
+                <%- include('workspace-nav-link', { activeWorkspace, activeWorkspaceInitials, navigationWorkspaces, activeNav, isWorkspaceNavigationActive }) %>
               <% } %>
               <%- include('profile-nav-link', { navigationUser: navigationUser, accountInitials: accountInitials, profileHref: '/student/profile', activeNav: activeNav }) %>
             <% } %>
@@ -157,3 +158,4 @@
     </div>
   </div>
 </header>
+<% if (!isSystemAdmin && navigationWorkspaces.length > 1) { %><script defer src="/js/organization-workspace-switcher.js"></script><% } %>

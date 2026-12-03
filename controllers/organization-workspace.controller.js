@@ -17,7 +17,7 @@ const {
   listDocuments,
   storeDocument,
   getDocumentForDownload,
-  archiveDocument,
+  deleteDocument,
   DOCUMENT_CATEGORIES,
   getDocumentUploadCategories,
 } = require('../services/organization-workspace.service');
@@ -119,7 +119,6 @@ function baseLocals(req) {
     canViewEvents,
     canCreateEvent,
     canViewDocuments,
-    canManageDocuments: canViewDocuments && permissions.has('organization.document_manage'),
     documentUploadCategories,
     canUploadDocuments,
     documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),
@@ -749,15 +748,15 @@ async function deliverOrganizationDocument(req, res, next, asDownload) {
   }
 }
 
-async function processDocumentArchive(req, res, next) {
+async function processDocumentDelete(req, res, next) {
   try {
-    await archiveDocument({
+    await deleteDocument({
       organizationId: req.currentOrganization.id,
       documentId: idOr404(req.params.documentId, 'Document'),
       actorId: req.currentUser.id,
       ipAddress: req.ip,
     });
-    setFlash(req, 'success', 'Document archived.');
+    setFlash(req, 'success', 'Document deleted.');
     res.redirect(`/organizations/${req.currentOrganization.id}/documents`);
   } catch (error) {
     handleError(req, res, next, error);
@@ -784,6 +783,6 @@ module.exports = {
   uploadDocument,
   openDocument,
   downloadDocument,
-  processDocumentArchive,
+  processDocumentDelete,
   processResourceAcademicYearAssignment,
 };

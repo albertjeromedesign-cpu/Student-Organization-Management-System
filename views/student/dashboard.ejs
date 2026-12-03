@@ -1,205 +1,160 @@
 <div class="page-student-dashboard">
-  
-  <%# Section 1: Welcome & Summary Bento Grid %>
-  <section class="bento-grid dashboard-hero-grid" aria-labelledby="welcome-title">
-    
-    <%# Hero Welcome Card %>
-    <article class="bento-card bento-card--large dashboard-welcome-card" data-magic-bento-card>
-      <div class="dashboard-welcome-card__head">
-        <p class="eyebrow">Student portal · Organization engagement</p>
-        <h1 id="welcome-title" class="dashboard-welcome-card__title">
-          Welcome back, <%= user.firstName %>!
-        </h1>
-        <p class="dashboard-welcome-card__lead">
-          Connect with recognized campus organizations, discover published activities, and manage your official CSPC participation history.
-        </p>
-      </div>
+  <header class="dashboard-welcome" aria-labelledby="welcome-title">
+    <div class="dashboard-welcome__copy">
+      <p class="eyebrow">Student dashboard</p>
+      <h1 id="welcome-title">Welcome back, <%= user.firstName || 'there' %>.</h1>
+      <p>Your campus community, events, and updates in one place.</p>
+    </div>
+    <nav class="dashboard-welcome__actions" aria-label="Dashboard actions">
+      <a class="button button--primary" href="/student/activities">Browse Activities</a>
+      <a class="button button--secondary" href="/student/organizations">Explore Organizations</a>
+    </nav>
+  </header>
 
-      <div class="hero__actions">
-        <a class="button button--primary" href="/student/activities">Browse Activities</a>
-        <a class="button button--secondary" href="/student/organizations">Explore Organizations</a>
+  <section class="dashboard-kpis" aria-label="Student activity summary">
+    <article class="dashboard-panel dashboard-metric-card">
+      <div class="dashboard-metric-card__label">
+        <%- include('../partials/nav-icon', { name: 'organization' }) %>
+        <h2>My Organizations</h2>
       </div>
+      <p class="dashboard-metric-card__value"><%= Number(metrics.myOrganizations || 0).toLocaleString() %></p>
+      <a class="text-link caption" href="/student/organizations">Browse organizations</a>
     </article>
-
-    <%# Metrics Summary Cards %>
-    <div class="dashboard-metrics-stack">
-      <div class="bento-grid bento-grid--metrics">
-        <article class="bento-card metric-card" data-magic-bento-card>
-          <span class="caption">Upcoming Activities</span>
-          <p class="metric-card__value"><%= metrics.upcomingEvents %></p>
-          <a class="text-link caption" href="/student/activities?availability=upcoming">View schedule &rarr;</a>
-        </article>
-
-        <article class="bento-card metric-card" data-magic-bento-card>
-          <span class="caption">Verified Attendance</span>
-          <p class="metric-card__value"><%= metrics.verifiedParticipation %></p>
-          <a class="text-link caption" href="/student/participation">Participation record &rarr;</a>
-        </article>
-
-        <article class="bento-card metric-card" data-magic-bento-card>
-          <span class="caption">Pending Applications</span>
-          <p class="metric-card__value"><%= metrics.pendingApplications %></p>
-          <a class="text-link caption" href="/student/membership-applications">Track status &rarr;</a>
-        </article>
-
-        <article class="bento-card metric-card" data-magic-bento-card>
-          <span class="caption">Unread Notifications</span>
-          <p class="metric-card__value"><%= metrics.unreadNotifications %></p>
-          <a class="text-link caption" href="/student/notifications">Notification center &rarr;</a>
-        </article>
+    <article class="dashboard-panel dashboard-metric-card">
+      <div class="dashboard-metric-card__label">
+        <%- include('../partials/nav-icon', { name: 'calendar' }) %>
+        <h2>Event Registrations</h2>
       </div>
-    </div>
+      <p class="dashboard-metric-card__value"><%= Number(metrics.eventRegistrations || 0).toLocaleString() %></p>
+      <a class="text-link caption" href="/student/participation">Upcoming registrations</a>
+    </article>
+    <article class="dashboard-panel dashboard-metric-card">
+      <div class="dashboard-metric-card__label">
+        <%- include('../partials/nav-icon', { name: 'check-circle' }) %>
+        <h2>Verified Attendance</h2>
+      </div>
+      <p class="dashboard-metric-card__value"><%= Number(metrics.verifiedParticipation || 0).toLocaleString() %></p>
+      <a class="text-link caption" href="/student/participation">View My Events</a>
+    </article>
+    <article class="dashboard-panel dashboard-metric-card">
+      <div class="dashboard-metric-card__label">
+        <%- include('../partials/nav-icon', { name: 'bell' }) %>
+        <h2>Unread Notifications</h2>
+      </div>
+      <p class="dashboard-metric-card__value"><%= Number(metrics.unreadNotifications || 0).toLocaleString() %></p>
+      <a class="text-link caption" href="/student/notifications">Open notifications</a>
+    </article>
   </section>
 
-  <%# Section 2: Upcoming Registered Activities & Recent Notifications %>
-  <section class="dashboard-section">
-    <div class="bento-grid dashboard-overview-grid">
-      
-      <%# Upcoming Registered Events (Span 8) %>
-      <div class="bento-card bento-card--large dashboard-registered-card">
-        <header class="section-heading-row">
-          <div>
-            <p class="eyebrow">My Registered Schedule</p>
-            <h2 class="card-title">Upcoming Activities</h2>
-          </div>
-          <a class="text-link caption" href="/student/activities">Browse all</a>
-        </header>
-
-        <% if (upcomingRegistered && upcomingRegistered.length > 0) { %>
-          <div class="activity-cards-list">
-            <% upcomingRegistered.forEach(function(item) { %>
-              <article class="activity-item-card" data-magic-bento-card>
-                <img class="event-poster" src="<%= item.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= item.poster_path ? `Poster for ${item.title}` : 'Event poster placeholder' %>">
-                <div class="activity-item-card__header">
-                  <span class="pill pill--dark"><%= item.category || 'General' %></span>
-                  <span class="pill pill--success">Confirmed</span>
-                </div>
-                <h3 class="activity-item-card__title">
-                  <a href="/student/activities/<%= item.id %>"><%= item.title %></a>
-                </h3>
-                <p class="caption">
-                  Organized by <strong><%= item.organization_name %></strong> &middot; <%= item.location %>
-                </p>
-                <div class="activity-item-card__footer">
-                  <span class="caption activity-meta-item">
-                    <%- include('../partials/nav-icon', { name: 'calendar' }) %>
-                    <%= new Date(item.start_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) %>
-                  </span>
-                  <a class="button button--secondary button--small" href="/student/activities/<%= item.id %>">View Details</a>
-                </div>
-              </article>
-            <% }); %>
-          </div>
-        <% } else { %>
-          <div class="empty-state">
-            <p class="empty-state__title">No upcoming event registrations</p>
-            <p class="caption">
-              You haven't registered for any upcoming activities yet. Explore our published activity feed to join seminars, workshops, and campus events.
-            </p>
-            <div class="dashboard-empty-actions">
-              <a class="button button--primary button--small" href="/student/activities">Discover Activities</a>
-            </div>
-          </div>
-        <% } %>
-      </div>
-
-      <%# Recent Notifications (Span 4) %>
-      <aside class="bento-card bento-card--muted dashboard-notifs-aside">
-        <header class="section-heading-row">
-          <div>
-            <span class="pill">Alerts</span>
-            <h2 class="card-title dashboard-notifs-title">Recent Updates</h2>
-          </div>
-          <a class="text-link caption" href="/student/notifications">View all (<%= metrics.unreadNotifications %>)</a>
-        </header>
-
-        <% if (recentNotifications && recentNotifications.length > 0) { %>
-          <div class="notif-feed">
-            <% recentNotifications.forEach(function(notif) { %>
-              <div class="notif-mini-card<% if (!notif.read_at) { %> notif-mini-card--unread<% } %>">
-                <div class="notif-mini-card__top">
-                  <strong class="notif-mini-card__title"><%= notif.title %></strong>
-                  <% if (!notif.read_at) { %><% } %>
-                </div>
-                <p class="caption"><%= notif.message %></p>
-                <span class="caption notif-time">
-                  <%= new Date(notif.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) %>
-                </span>
-              </div>
-            <% }); %>
-          </div>
-        <% } else { %>
-          <div class="empty-state">
-            <p class="empty-state__title">All caught up!</p>
-            <p class="caption">No notifications to display right now.</p>
-          </div>
-        <% } %>
-
-        <div class="divider"></div>
-
-        <div class="quick-link-box">
-          <span class="caption">Have pending membership applications?</span>
-          <a class="text-link caption" href="/student/membership-applications">Track organization review status &rarr;</a>
-        </div>
-      </aside>
-
-    </div>
-  </section>
-
-  <%# Section 3: Featured Upcoming Published Activities %>
-  <section class="dashboard-section" aria-labelledby="featured-activities-title">
-    <div class="bento-card bento-card--large">
-      <header class="section-heading-row">
+  <section class="dashboard-overview-grid" aria-label="My Events and Recent Updates">
+    <section class="dashboard-panel dashboard-registered-card" aria-labelledby="dashboard-events-title">
+      <header class="dashboard-section-heading">
         <div>
-          <p class="eyebrow">Discover Activities</p>
-          <h2 id="featured-activities-title" class="section-heading__title">Published Campus Opportunities</h2>
+          <p class="eyebrow">Your schedule</p>
+          <h2 id="dashboard-events-title">My Events</h2>
         </div>
-        <a class="button button--secondary button--small" href="/student/activities">View Full Feed &rarr;</a>
+        <a class="text-link caption" href="/student/participation">View All</a>
       </header>
 
-      <% if (featuredActivities && featuredActivities.length > 0) { %>
-        <div class="featured-grid">
-          <% featuredActivities.forEach(function(activity) { %>
-            <article class="bento-card bento-card--muted featured-card" data-magic-bento-card>
-              <img class="event-poster" src="<%= activity.poster_path || '/images/event-poster-placeholder.svg' %>" alt="<%= activity.poster_path ? `Poster for ${activity.title}` : 'Event poster placeholder' %>">
-              <div class="featured-card__head">
-                <span class="pill"><%= activity.category %></span>
-                <span class="pill pill--<%= activity.availability.badgeType %>">
-                  <%= activity.availability.badge %>
-                </span>
+      <% if (upcomingRegistered && upcomingRegistered.length > 0) { %>
+        <ul class="dashboard-event-list">
+          <% upcomingRegistered.forEach(function(item) {
+            const eventDate = new Date(item.start_at);
+            const registrationStatus = item.registration_status === 'registered'
+              ? 'Registered'
+              : item.registration_status;
+          %>
+            <li class="dashboard-event-item">
+              <div class="dashboard-event-item__content">
+                <h3><a href="/student/activities/<%= item.id %>?returnTo=<%= encodeURIComponent('/student/dashboard') %>"><%= item.title %></a></h3>
+                <p class="caption">
+                  <%= item.organization_name %><% if (item.location) { %> · <%= item.location %><% } %>
+                </p>
               </div>
-
-              <h3 class="card-title featured-card__title">
-                <a href="/student/activities/<%= activity.id %>"><%= activity.title %></a>
-              </h3>
-
-              <p class="caption featured-card__summary">
-                <%= activity.description ? `${activity.description.slice(0, 220)}${activity.description.length > 220 ? '…' : ''}` : 'Visit the activity page for full details.' %>
-              </p>
-
-              <div class="divider featured-card__divider"></div>
-
-              <div class="featured-card__meta">
-                <p class="caption activity-meta-item"><%- include('../partials/nav-icon', { name: 'building' }) %><strong><%= activity.organization_name %></strong></p>
-                <p class="caption activity-meta-item"><%- include('../partials/nav-icon', { name: 'map-pin' }) %><%= activity.location %></p>
-                <p class="caption activity-meta-item"><%- include('../partials/nav-icon', { name: 'calendar' }) %><%= new Date(activity.start_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) %></p>
+              <div class="dashboard-event-item__schedule">
+                <time datetime="<%= eventDate.toISOString() %>">
+                  <%= eventDate.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) %>
+                  · <%= eventDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) %>
+                </time>
+                <span class="dashboard-registration-status"><%= registrationStatus %></span>
               </div>
-
-              <div class="featured-card__actions">
-                <a class="button button--primary button--full button--small" href="/student/activities/<%= activity.id %>">
-                  <%= activity.user_registration_status ? 'View Registration' : 'View & Register' %>
-                </a>
-              </div>
-            </article>
-          <% }); %>
-        </div>
+            </li>
+          <% }) %>
+        </ul>
       <% } else { %>
-        <div class="empty-state">
-          <p class="empty-state__title">No events available yet</p>
-          <p class="caption">Published events will appear here when organizations make them available.</p>
+        <div class="dashboard-empty-state">
+          <p class="dashboard-empty-state__title">No upcoming event registrations</p>
+          <p class="caption">Registered events will appear here with their upcoming schedules.</p>
+          <a class="button button--primary button--small" href="/student/activities">Browse Activities</a>
         </div>
       <% } %>
-    </div>
+    </section>
+
+    <aside class="dashboard-panel dashboard-updates-card" aria-labelledby="dashboard-updates-title">
+      <header class="dashboard-section-heading">
+        <div>
+          <p class="eyebrow">Notifications</p>
+          <h2 id="dashboard-updates-title">Recent Updates</h2>
+        </div>
+        <a class="text-link caption" href="/student/notifications">View All</a>
+      </header>
+
+      <% if (recentNotifications && recentNotifications.length > 0) { %>
+        <ul class="dashboard-update-list">
+          <% recentNotifications.forEach(function(notification) { %>
+            <li class="dashboard-update<% if (!notification.read_at) { %> dashboard-update--unread<% } %>">
+              <div>
+                <h3><%= notification.title %></h3>
+                <p class="caption"><%= notification.message %></p>
+              </div>
+              <time class="caption" datetime="<%= new Date(notification.created_at).toISOString() %>">
+                <%= new Date(notification.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) %>
+              </time>
+            </li>
+          <% }) %>
+        </ul>
+      <% } else { %>
+        <div class="dashboard-empty-state">
+          <p class="dashboard-empty-state__title">All caught up</p>
+          <p class="caption">New system updates will appear here.</p>
+        </div>
+      <% } %>
+    </aside>
   </section>
 
+  <section class="dashboard-opportunities" aria-labelledby="featured-activities-title">
+    <header class="dashboard-section-heading">
+      <div>
+        <p class="eyebrow">Discover activities</p>
+        <h2 id="featured-activities-title">Published Campus Opportunities</h2>
+      </div>
+      <a class="button button--secondary button--small" href="/student/activities">View All Activities</a>
+    </header>
+
+    <% if (featuredActivities && featuredActivities.length > 0) { %>
+      <div class="dashboard-opportunity-grid">
+        <% featuredActivities.forEach(function(activity) { %>
+          <a class="dashboard-panel dashboard-opportunity-card" href="/student/activities/<%= activity.id %>?returnTo=<%= encodeURIComponent('/student/dashboard') %>">
+            <img
+              class="dashboard-opportunity-card__poster"
+              src="<%= activity.poster_path || '/images/event-poster-placeholder.svg' %>"
+              alt="<%= activity.poster_path ? `Poster for ${activity.title}` : 'Event poster placeholder' %>"
+            >
+            <div class="dashboard-opportunity-card__details">
+              <p class="caption dashboard-opportunity-card__organization"><%= activity.organization_name %></p>
+              <time class="caption" datetime="<%= new Date(activity.start_at).toISOString() %>">
+                <%= new Date(activity.start_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) %>
+              </time>
+              <h3><%= activity.title %></h3>
+            </div>
+          </a>
+        <% }) %>
+      </div>
+    <% } else { %>
+      <div class="dashboard-panel dashboard-empty-state">
+        <p class="dashboard-empty-state__title">No events available yet</p>
+        <p class="caption">Published events will appear here when organizations make them available.</p>
+      </div>
+    <% } %>
+  </section>
 </div>

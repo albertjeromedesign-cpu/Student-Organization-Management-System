@@ -174,9 +174,30 @@ test('Cancel button leaves the form unchanged and does not submit', async () => 
   assert.equal(harness.focusWasReturned(), true);
 });
 
+test('canceling an uploaded-file delete sends no request', async () => {
+  const harness = createConfirmationHarness();
+  harness.submitter.dataset.confirmContext = 'Delete uploaded file';
+  harness.submitter.dataset.confirmTitle = 'Delete this file?';
+  harness.submitter.dataset.confirmMessage = 'Permanently delete “annual-budget.pdf”? This cannot be undone.';
+  harness.submitter.dataset.confirmLabel = 'Delete';
+  harness.documentListeners.submit({
+    target: { closest: () => harness.form },
+    submitter: harness.submitter,
+    preventDefault() {},
+  });
+
+  harness.cancelButton.click();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(harness.requestSubmitCalls(), 0);
+  assert.equal(harness.actualSubmissions(), 0);
+  assert.equal(harness.dialog.open, false);
+});
+
 test('shared modal markup exposes accessible dialog semantics and actions', () => {
   const partial = fs.readFileSync(path.join(__dirname, '..', 'views', 'partials', 'confirmation-dialog.ejs'), 'utf8');
   const deleteDraftForm = fs.readFileSync(path.join(__dirname, '..', 'views', 'organization', 'partials', 'event-delete-form.ejs'), 'utf8');
+  const documentsPage = fs.readFileSync(path.join(__dirname, '..', 'views', 'organization', 'documents.ejs'), 'utf8');
   assert.match(partial, /<dialog[^>]+aria-labelledby="confirmation-dialog-title"/);
   assert.match(partial, /aria-describedby="confirmation-dialog-message"/);
   assert.match(partial, /data-confirmation-cancel/);
@@ -185,6 +206,9 @@ test('shared modal markup exposes accessible dialog semantics and actions', () =
   assert.match(deleteDraftForm, /Delete this draft event\?/);
   assert.match(deleteDraftForm, /Delete this event\?/);
   assert.match(deleteDraftForm, /data-confirm-variant="danger"/);
+  assert.match(documentsPage, /documents\/<%= document\.id %>\/delete/);
+  assert.match(documentsPage, /Permanently delete “<%= document\.original_filename %>”\? This cannot be undone\./);
+  assert.doesNotMatch(documentsPage, /documents\/<%= document\.id %>\/archive/);
 });
 
 test('Edit Event modal is viewport-centered and scrolls long form content internally', () => {

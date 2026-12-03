@@ -70,20 +70,20 @@ test('multipart upload CSRF exceptions are limited to active upload routes', () 
   });
   assert.equal(documentCsrfError.code, 'EBADCSRFTOKEN');
 
-  const archiveRequest = {
+  const deleteRequest = {
     method: 'POST',
-    path: '/organizations/1/documents/8/archive',
+    path: '/organizations/1/documents/8/delete',
     currentUser: { id: 1 },
     session: {},
     body: {},
     cookies: {},
     headers: {},
   };
-  let archiveError;
-  csrfProtection(archiveRequest, {}, (error) => {
-    archiveError = error;
+  let deleteError;
+  csrfProtection(deleteRequest, {}, (error) => {
+    deleteError = error;
   });
-  assert.equal(archiveError.code, 'EBADCSRFTOKEN');
+  assert.equal(deleteError.code, 'EBADCSRFTOKEN');
 
   let multipartError;
   multipartCsrfProtection(uploadRequest, {}, (error) => {

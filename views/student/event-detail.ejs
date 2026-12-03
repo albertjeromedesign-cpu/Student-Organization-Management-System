@@ -19,25 +19,28 @@
   const registrationProgress = capacity > 0
     ? Math.min(100, Math.round((registeredCount / capacity) * 100))
     : 0;
+  const primaryOrganization = event.primaryOrganization || {
+    id: event.organization_id,
+    name: event.organization_name,
+    logo_path: event.organization_logo_path || null,
+  };
+  const collaborators = Array.isArray(event.collaborators) ? event.collaborators : [];
 %>
 <div class="workspace-page public-event-detail">
   <header class="public-event-detail__header">
+    <a class="public-event-detail__back text-link" href="<%= locals.returnTo || '/student/activities' %>">
+      <%- include('../partials/nav-icon', { name: 'chevron-left' }) %>
+      <span>Back</span>
+    </a>
     <div class="public-event-detail__intro">
       <p class="eyebrow"><%= event.organization_name %></p>
-      <div class="public-event-detail__title-row">
-        <h1><%= event.title %></h1>
-        <span class="public-event-detail__category"><%= event.category || 'General' %></span>
-      </div>
+      <h1><%= event.title %></h1>
     </div>
-    <a class="public-event-detail__back text-link" href="/student/activities">
-      <%- include('../partials/nav-icon', { name: 'chevron-left' }) %>
-      <span>Back to Activities</span>
-    </a>
   </header>
 
   <div class="public-event-detail__layout">
     <div class="public-event-detail__information">
-      <figure class="public-event-detail__poster bento-card">
+      <figure class="public-event-detail__poster">
         <img
           src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>"
           alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>"
@@ -56,16 +59,16 @@
           </dd>
         </div>
         <div class="public-event-detail__meta-item">
-          <dt><span>Time</span></dt>
-          <dd>
-            <time datetime="<%= eventStart.toISOString() %>"><%= eventStart.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) %></time>
+          <dt><%- include('../partials/nav-icon', { name: 'clock' }) %><span>Time</span></dt>
+          <dd class="public-event-detail__meta-value--nowrap">
+            <time datetime="<%= eventStart.toISOString() %>" class="public-event-detail__time-value"><%= eventStart.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) %></time>
             <span aria-hidden="true">–</span>
-            <time datetime="<%= eventEnd.toISOString() %>"><%= eventEnd.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) %></time>
+            <time datetime="<%= eventEnd.toISOString() %>" class="public-event-detail__time-value"><%= eventEnd.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) %></time>
           </dd>
         </div>
         <div class="public-event-detail__meta-item">
-          <dt><span>Category</span></dt>
-          <dd><%= event.category || 'General' %></dd>
+          <dt><%- include('../partials/nav-icon', { name: 'tag' }) %><span>Category</span></dt>
+          <dd><span class="public-event-detail__category-value"><%= event.category || 'General' %></span></dd>
         </div>
       </dl>
 
@@ -73,53 +76,16 @@
         <h2>Activity Details</h2>
         <p><%= event.description || 'No additional description has been provided.' %></p>
       </section>
-
-      <section class="public-event-detail__organizer" aria-labelledby="event-organizer-heading">
-        <div>
-          <p class="caption" id="event-organizer-heading">Organized by</p>
-          <% const participatingOrganizations = Array.isArray(event.participatingOrganizations)
-            ? [
-              {
-                ...event.participatingOrganizations[0],
-                id: event.organization_id,
-                name: event.organization_name,
-                logo_path: event.organization_logo_path || event.participatingOrganizations[0]?.logo_path,
-              },
-              ...event.participatingOrganizations.slice(1),
-            ]
-            : [{ id: event.organization_id, name: event.organization_name, logo_path: event.organization_logo_path }]; %>
-          <ul class="workspace-list event-organization-list">
-            <% participatingOrganizations.forEach(function(participatingOrganization, index) { %>
-              <li>
-                <img
-                  class="event-organization-list__avatar"
-                  src="<%= participatingOrganization.logo_path || '/images/organization-logo-placeholder.svg' %>"
-                  alt=""
-                >
-                <div class="event-organization-list__content">
-                  <a class="text-link event-organization-list__name" href="/student/organizations/<%= participatingOrganization.id %>"><%= participatingOrganization.name %></a>
-                  <span class="caption"><%= index === 0 ? 'Primary Organizer' : 'Collaborator' %></span>
-                </div>
-              </li>
-            <% }) %>
-          </ul>
-        </div>
-      </section>
-
-      <section class="public-event-detail__availability" aria-label="Event availability">
-        <span class="caption">Event availability</span>
-        <span class="status-badge status-badge--<%= eventStatus.badge %>"><%= eventStatus.label %></span>
-      </section>
-
     </div>
 
-    <aside class="public-event-detail__registration bento-card" aria-labelledby="event-registration-heading">
-      <div class="public-event-detail__registration-header">
-        <h2 id="event-registration-heading">Registration</h2>
-        <span class="status-badge status-badge--<%= eventStatus.badge %> public-event-detail__registration-badge"><%= eventStatus.label %></span>
-      </div>
+    <aside class="public-event-detail__sidebar">
+      <section class="public-event-detail__registration bento-card" aria-labelledby="event-registration-heading">
+        <div class="public-event-detail__registration-header">
+          <h2 id="event-registration-heading">Registration</h2>
+          <span class="status-badge status-badge--<%= eventStatus.badge %> public-event-detail__registration-badge"><%= eventStatus.label %></span>
+        </div>
 
-      <div class="public-event-detail__registration-status">
+        <div class="public-event-detail__registration-status">
           <% if (!registrationRequired) { %>
             <p class="public-event-detail__no-registration" role="status">No Registration Required</p>
             <% if (locals.currentUser && event.user_registration_status === 'registered') { %>
@@ -159,7 +125,7 @@
           <% } else { %>
             <p>Registration is not available for this activity.</p>
           <% } %>
-        </div>
+          </div>
 
         <% if (!registrationRequired) { %>
           <% if (!locals.currentUser) { %>
@@ -214,6 +180,37 @@
         </div>
         <% } %>
 
+      </section>
+
+      <section class="public-event-detail__organizers bento-card" aria-labelledby="event-organizers-heading">
+        <h2 id="event-organizers-heading">Organizers &amp; Collaborators</h2>
+        <ul class="public-event-detail__organizer-list">
+          <li class="public-event-detail__organizer-item public-event-detail__organizer-item--primary">
+            <img
+              class="public-event-detail__organizer-avatar"
+              src="<%= primaryOrganization.logo_path || '/images/organization-logo-placeholder.svg' %>"
+              alt=""
+            >
+            <div class="public-event-detail__organizer-content">
+              <a class="text-link public-event-detail__organizer-name" href="/student/organizations/<%= primaryOrganization.id %>"><%= primaryOrganization.name %></a>
+              <span class="caption">Primary Organizer</span>
+            </div>
+          </li>
+          <% collaborators.forEach(function(collaborator) { %>
+            <li class="public-event-detail__organizer-item">
+              <img
+                class="public-event-detail__organizer-avatar"
+                src="<%= collaborator.logo_path || '/images/organization-logo-placeholder.svg' %>"
+                alt=""
+              >
+              <div class="public-event-detail__organizer-content">
+                <a class="text-link public-event-detail__organizer-name" href="/student/organizations/<%= collaborator.id %>"><%= collaborator.name %></a>
+                <span class="caption">Collaborator</span>
+              </div>
+            </li>
+          <% }) %>
+        </ul>
+      </section>
     </aside>
   </div>
 </div>

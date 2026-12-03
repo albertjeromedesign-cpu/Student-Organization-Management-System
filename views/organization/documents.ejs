@@ -125,7 +125,7 @@
                 <td data-label="Actions">
                   <div class="organization-document-table__actions">
                     <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/documents/<%= document.id %>/download">Download</a>
-                    <% if (canManageDocuments) { %><form action="/organizations/<%= organization.id %>/documents/<%= document.id %>/archive" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--secondary button--small" type="submit">Archive</button></form><% } %>
+                    <% if (canUploadDocuments) { %><form action="/organizations/<%= organization.id %>/documents/<%= document.id %>/delete" method="POST" data-confirm-title="Delete this file?" data-confirm-message="Permanently delete “<%= document.original_filename %>”? This cannot be undone." data-confirm-context="Delete uploaded file" data-confirm-label="Delete" data-confirm-variant="danger"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--danger button--small" type="submit">Delete</button></form><% } %>
                     <% if (isSystemAdmin) { %>
                       <form class="workspace-actions" action="/organizations/<%= organization.id %>/resources/document/<%= document.id %>/academic-year" method="POST">
                         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
