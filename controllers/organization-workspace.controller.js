@@ -200,7 +200,7 @@ async function loadWorkspaceContext(req, res, next) {
     );
     const calendarCells = context.canViewEvents
       ? buildCalendarCells(month, []).map((cell) => {
-        if (!cell) return null;
+        if (!cell.isCurrentMonth) return null;
         const eventCount = eventCounts.get(cell.date) || 0;
         return {
           ...cell,

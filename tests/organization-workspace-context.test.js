@@ -189,6 +189,60 @@ test('calendar context preserves the current page query while changing month and
   assert.match(selectedCell.href, /workspaceDate=2026-03-16/);
 });
 
+test('right-side calendar renders only valid dates from the selected month', async (t) => {
+  t.mock.method(pool, 'execute', async () => [[]]);
+  const months = [
+    ['2026-02', 28],
+    ['2024-02', 29],
+    ['2026-04', 30],
+    ['2026-05', 31],
+  ];
+
+  for (const [month, dayCount] of months) {
+    const selectedDate = `${month}-${String(dayCount).padStart(2, '0')}`;
+    const res = { locals: {} };
+    await loadWorkspaceContext({
+      method: 'GET',
+      path: '/workspace',
+      originalUrl: '/organizations/7/workspace',
+      query: { workspaceMonth: month, workspaceDate: selectedDate },
+      currentOrganization: { id: 7, name: 'College Council' },
+      currentMembership: { membership_role: 'member' },
+      currentOrganizationPermissions: ['organization.event_view'],
+      currentUser: { id: 55, permissions: ['organization.event_view'] },
+    }, res, () => {});
+
+    const context = res.locals.organizationWorkspaceContext;
+    const visibleCells = context.calendarCells.filter(Boolean);
+    assert.equal(visibleCells.length, dayCount, month);
+    assert.deepEqual(
+      visibleCells.map((cell) => cell.date),
+      Array.from({ length: dayCount }, (_, index) =>
+        `${month}-${String(index + 1).padStart(2, '0')}`),
+    );
+    assert.equal(visibleCells.find((cell) => cell.isSelected).date, selectedDate);
+    for (const cell of visibleCells) {
+      const date = new URL(cell.href, 'http://orbit.test').searchParams.get('workspaceDate');
+      assert.equal(date, cell.date);
+      assert.equal(date.slice(0, 7), month);
+      assert.equal(new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10), date);
+    }
+
+    const html = await ejs.renderFile(
+      path.join(root, 'views', 'organization', 'partials', 'context-panel.ejs'),
+      { context },
+    );
+    const linkedDates = [...html.matchAll(/aria-label="(\d{4}-\d{2}-\d{2}),/g)]
+      .map((match) => match[1]);
+    assert.deepEqual(linkedDates, visibleCells.map((cell) => cell.date), month);
+    assert.equal(
+      (html.match(/class="workspace-context__day workspace-context__day--empty"/g) || []).length,
+      context.calendarCells.length - dayCount,
+      month,
+    );
+  }
+});
+
 test('workspace context loads on modules and skips event queries for users without event access', async (t) => {
   let queryCount = 0;
   t.mock.method(pool, 'execute', async () => {
