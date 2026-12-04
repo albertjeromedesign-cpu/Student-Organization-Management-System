@@ -51,6 +51,8 @@ async function listActiveOrganizations() {
  */
 async function getOrganizationsDirectory({
   keyword = '',
+  applications = '',
+  sort = 'name_asc',
   page = 1,
   currentUserId = null,
 } = {}) {
@@ -59,6 +61,12 @@ async function getOrganizationsDirectory({
     ? Number(pageValue)
     : 1;
   const requestedPage = Number.isSafeInteger(parsedPage) ? parsedPage : 1;
+  const normalizedApplications = ['open', 'closed'].includes(applications)
+    ? applications
+    : '';
+  const normalizedSort = ['name_asc', 'name_desc', 'newest', 'oldest'].includes(sort)
+    ? sort
+    : 'name_asc';
 
   const conditions = ["o.organization_status = 'active'"];
   const params = [];
@@ -67,6 +75,12 @@ async function getOrganizationsDirectory({
     conditions.push('(o.name LIKE ? OR o.description LIKE ?)');
     const searchTerm = `%${keyword.trim()}%`;
     params.push(searchTerm, searchTerm);
+  }
+
+  if (normalizedApplications === 'open') {
+    conditions.push('o.membership_applications_open = 1');
+  } else if (normalizedApplications === 'closed') {
+    conditions.push('o.membership_applications_open = 0');
   }
 
   const whereClause = conditions.join(' AND ');
@@ -104,11 +118,17 @@ async function getOrganizationsDirectory({
     FROM organizations o
   `;
 
+  const orderBy = {
+    name_asc: 'o.name ASC, o.id ASC',
+    name_desc: 'o.name DESC, o.id DESC',
+    newest: 'o.created_at DESC, o.id DESC',
+    oldest: 'o.created_at ASC, o.id ASC',
+  }[normalizedSort];
   const directoryParams = [...queryParams, ORGANIZATION_DIRECTORY_PAGE_SIZE, offset];
   const [rows] = await pool.execute(
     `${selectSql}
      WHERE ${whereClause}
-     ORDER BY o.name ASC
+     ORDER BY ${orderBy}
      LIMIT ? OFFSET ?`,
     directoryParams
   );
@@ -120,6 +140,8 @@ async function getOrganizationsDirectory({
     totalPages,
     rangeStart,
     rangeEnd,
+    applications: normalizedApplications,
+    sort: normalizedSort,
   };
 }
 

@@ -32,10 +32,12 @@ function idOr404(value, label) {
 async function listOrganizations(req, res, next) {
   try {
     const keyword = typeof req.query.keyword === 'string' ? req.query.keyword : '';
-    const { page } = req.query;
+    const { applications, sort, page } = req.query;
 
     const data = await getOrganizationsDirectory({
       keyword,
+      applications,
+      sort,
       page,
       currentUserId: req.currentUser?.id || null,
     });
@@ -50,7 +52,11 @@ async function listOrganizations(req, res, next) {
       totalPages: data.totalPages,
       rangeStart: data.rangeStart,
       rangeEnd: data.rangeEnd,
-      keyword: keyword || '',
+      filters: {
+        keyword: keyword || '',
+        applications: data.applications,
+        sort: data.sort,
+      },
     });
   } catch (error) {
     next(error);

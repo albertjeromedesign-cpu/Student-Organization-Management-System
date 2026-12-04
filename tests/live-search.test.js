@@ -15,6 +15,9 @@ test('shared live search debounces combined filters and intercepts pagination', 
     name: 'keyword',
     value: 'council',
     matches: (selector) => selector === '[data-live-search-input]',
+    dispatchEvent() {
+      formHandlers.input({ target: input });
+    },
   };
   const filter = {
     name: 'status',
@@ -22,6 +25,10 @@ test('shared live search debounces combined filters and intercepts pagination', 
     dataset: { resetValue: '' },
     matches: (selector) => selector === '[data-live-search-filter]'
       || selector === '[data-live-search-filter], [data-live-search-sort]',
+    closest: (selector) => selector === '[data-system-search-controls]' ? controls : null,
+    dispatchEvent() {
+      formHandlers.change({ target: filter });
+    },
   };
   const sort = {
     name: 'sort',
@@ -30,6 +37,9 @@ test('shared live search debounces combined filters and intercepts pagination', 
     matches: (selector) => selector === '[data-live-search-sort]'
       || selector === '[data-live-search-filter], [data-live-search-sort]',
     closest: (selector) => selector === '[data-system-search-controls]' ? controls : null,
+    dispatchEvent() {
+      formHandlers.change({ target: sort });
+    },
   };
   const badge = { hidden: true, textContent: '' };
   const trigger = { classList: { toggle(_name, enabled) { this.active = enabled; } } };
@@ -40,6 +50,7 @@ test('shared live search debounces combined filters and intercepts pagination', 
       return [];
     },
     querySelector(selector) {
+      if (selector === '[data-live-search-input]') return input;
       if (selector === '[data-live-search-filter-count]') return badge;
       if (selector === '.system-search-filter__trigger') return trigger;
       return null;
@@ -127,6 +138,7 @@ test('shared live search debounces combined filters and intercepts pagination', 
     AbortController,
     CustomEvent: class CustomEvent {},
     DOMParser: DOMParserMock,
+    Event: class Event {},
     FormData: FormDataMock,
     URL,
     document,
@@ -213,6 +225,27 @@ test('shared live search debounces combined filters and intercepts pagination', 
   assert.equal(requests[5].searchParams.get('status'), 'active');
   assert.equal(requests[5].searchParams.get('sort'), 'title_desc');
   assert.equal(historyUpdates.at(-1).type, 'replace');
+
+  input.value = 'council';
+  filter.value = 'active';
+  sort.value = 'title_desc';
+  const resetButton = {
+    closest(selector) {
+      if (selector === '[data-live-search-reset]') return this;
+      if (selector === '[data-system-search-controls]') return controls;
+      return null;
+    },
+  };
+  documentHandlers.click.forEach((handler) => handler({ target: resetButton }));
+  assert.equal(input.value, '');
+  assert.equal(filter.value, '');
+  assert.equal(sort.value, 'soonest');
+  await timers.at(-1).callback();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(requests.length, 7);
+  assert.equal(requests[6].searchParams.get('keyword'), null);
+  assert.equal(requests[6].searchParams.get('status'), null);
+  assert.equal(requests[6].searchParams.get('sort'), 'soonest');
 });
 
 test('filter and sort panels are mutually exclusive without changing selections', () => {

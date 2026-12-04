@@ -1,0 +1,53 @@
+<li class="site-nav__account-item site-nav__settings-item">
+  <details class="site-nav__settings-details"<% if (['profile', 'settings-password-security', 'settings-help-support', 'settings-privacy-policy'].includes(activeNav)) { %> open<% } %>>
+    <summary class="site-nav__link site-nav__profile-link site-nav__settings-trigger" aria-label="Settings" title="Settings">
+      <span class="site-nav__profile-avatar" aria-hidden="true">
+        <% if (navigationUser.profilePhotoUrl) { %>
+          <img data-profile-photo-image src="<%= navigationUser.profilePhotoUrl %>" alt="">
+        <% } else { %>
+          <img data-profile-photo-image alt="" hidden>
+        <% } %>
+        <span data-profile-photo-initials<% if (navigationUser.profilePhotoUrl) { %> hidden<% } %>><%= accountInitials %></span>
+      </span>
+    </summary>
+    <div class="site-nav__workspace-menu site-nav__group-menu site-nav__settings-menu" aria-label="Settings">
+      <section class="site-nav__settings-section" aria-labelledby="settings-account-heading">
+        <h2 class="site-nav__settings-heading" id="settings-account-heading">ACCOUNT</h2>
+        <a class="site-nav__settings-link site-nav__link" href="<%= profileHref %>" data-nav="profile"<% if (activeNav === 'profile') { %> aria-current="page"<% } %>>
+          <%- include('nav-icon', { name: 'user-round' }) %>
+          <span class="site-nav__settings-copy">
+            <span class="site-nav__settings-title">Personal Information</span>
+          </span>
+        </a>
+        <a class="site-nav__settings-link site-nav__link" href="/account/password-security" data-nav="settings-password-security"<% if (activeNav === 'settings-password-security') { %> aria-current="page"<% } %>>
+          <%- include('nav-icon', { name: 'lock-keyhole' }) %>
+          <span class="site-nav__settings-copy">
+            <span class="site-nav__settings-title">Password &amp; Security</span>
+          </span>
+        </a>
+      </section>
+      <section class="site-nav__settings-section" aria-labelledby="settings-support-heading">
+        <h2 class="site-nav__settings-heading" id="settings-support-heading">SUPPORT &amp; INFORMATION</h2>
+        <a class="site-nav__settings-link site-nav__link" href="/account/help-support" data-nav="settings-help-support"<% if (activeNav === 'settings-help-support') { %> aria-current="page"<% } %>>
+          <%- include('nav-icon', { name: 'circle-help' }) %>
+          <span class="site-nav__settings-copy">
+            <span class="site-nav__settings-title">Help &amp; Support</span>
+          </span>
+        </a>
+        <a class="site-nav__settings-link site-nav__link" href="/account/privacy-policy-terms" data-nav="settings-privacy-policy"<% if (activeNav === 'settings-privacy-policy') { %> aria-current="page"<% } %>>
+          <%- include('nav-icon', { name: 'file-text' }) %>
+          <span class="site-nav__settings-copy">
+            <span class="site-nav__settings-title">Privacy Policy &amp; Terms</span>
+          </span>
+        </a>
+      </section>
+      <form action="/logout" method="POST" class="site-nav__settings-logout-form">
+        <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+        <button type="submit" class="site-nav__settings-link site-nav__link site-nav__settings-logout">
+          <%- include('nav-icon', { name: 'log-out' }) %>
+          <span class="site-nav__settings-title">Sign Out</span>
+        </button>
+      </form>
+    </div>
+  </details>
+</li>

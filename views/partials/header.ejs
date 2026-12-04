@@ -83,7 +83,7 @@
               <% if (!isSystemAdmin && activeWorkspace) { %>
                 <%- include('workspace-nav-link', { activeWorkspace, activeWorkspaceInitials, navigationWorkspaces, activeNav, isWorkspaceNavigationActive }) %>
               <% } %>
-              <%- include('profile-nav-link', {
+              <%- include('settings-nav', {
                 navigationUser: navigationUser,
                 accountInitials: accountInitials,
                 profileHref: isSystemAdmin ? '/account/profile' : '/student/profile',
@@ -100,7 +100,7 @@
           <% } %>
           <% if (locals.currentUser) { %>
             <% if (isSystemAdmin) { %>
-              <%- include('profile-nav-link', { navigationUser: navigationUser, accountInitials: accountInitials, profileHref: '/account/profile', activeNav: activeNav }) %>
+              <%- include('settings-nav', { navigationUser: navigationUser, accountInitials: accountInitials, profileHref: '/account/profile', activeNav: activeNav }) %>
               <li><a class="site-nav__link" href="/admin" data-nav="admin-dashboard"<% if (activeNav === 'admin-dashboard') { %> aria-current="page"<% } %>>Admin Dashboard</a></li>
               <% if (canViewUserAdministration || canManageOrganizations) { %>
               <li class="site-nav__group">
@@ -131,19 +131,12 @@
                 </li>
               <% } %>
             <% } %>
-            <% if (isSystemAdmin) { %>
-              <li class="site-nav__account-item">
-                <form action="/logout" method="POST" class="site-nav__logout-form">
-                  <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
-                  <button class="site-nav__link site-nav__logout" type="submit"><%- include('nav-icon', { name: 'logout' }) %>Sign Out</button>
-                </form>
-              </li>
-            <% } else { %>
+            <% if (!isSystemAdmin) { %>
               <%- include('notification-link', { activeNav: activeNav }) %>
               <% if (activeWorkspace) { %>
                 <%- include('workspace-nav-link', { activeWorkspace, activeWorkspaceInitials, navigationWorkspaces, activeNav, isWorkspaceNavigationActive }) %>
               <% } %>
-              <%- include('profile-nav-link', { navigationUser: navigationUser, accountInitials: accountInitials, profileHref: '/student/profile', activeNav: activeNav }) %>
+              <%- include('settings-nav', { navigationUser: navigationUser, accountInitials: accountInitials, profileHref: '/student/profile', activeNav: activeNav }) %>
             <% } %>
             <%- include('theme-selector') %>
           <% } else { %>

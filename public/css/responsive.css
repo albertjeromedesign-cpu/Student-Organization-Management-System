@@ -297,6 +297,30 @@
     box-shadow: none;
   }
 
+  .site-nav__settings-trigger {
+    width: 48px;
+    min-height: 48px;
+    padding: 11px;
+  }
+
+  .site-nav__settings-menu {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    margin-top: 2px;
+    padding: 4px 0 4px 8px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .site-nav__settings-menu .site-nav__settings-link {
+    min-height: 52px;
+  }
+
   .notification-menu__panel {
     position: static;
     width: 100%;

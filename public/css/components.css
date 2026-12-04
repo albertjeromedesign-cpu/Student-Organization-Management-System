@@ -781,6 +781,107 @@ button.site-nav__link:hover,
   min-width: 240px;
 }
 
+.site-nav__settings-details {
+  position: relative;
+}
+
+.site-nav__settings-details:not([open]) > .site-nav__settings-menu {
+  display: none;
+}
+
+.site-nav__settings-trigger {
+  display: inline-flex;
+  width: 36px;
+  min-height: 36px;
+  justify-content: center;
+  padding: 5px;
+  border-radius: 50%;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.site-nav__settings-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.site-nav__settings-trigger::marker {
+  content: "";
+}
+
+.site-nav__settings-trigger:focus-visible,
+.site-nav__settings-link:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 3px solid var(--color-brand-focus);
+  outline-offset: 1px;
+}
+
+.site-nav__settings-menu {
+  width: min(340px, calc(100vw - 32px));
+  min-width: min(300px, calc(100vw - 32px));
+  gap: 0;
+  padding: 8px;
+}
+
+.site-nav__settings-section + .site-nav__settings-section {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+}
+
+.site-nav__settings-heading {
+  margin: 4px 10px 6px;
+  color: var(--color-text-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+}
+
+.site-nav__settings-menu .site-nav__settings-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 0;
+  padding: 10px;
+  border-radius: 8px;
+  color: var(--color-text);
+  text-decoration: none;
+  white-space: normal;
+}
+
+.site-nav__settings-logout-form {
+  margin: 6px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+}
+
+.site-nav__settings-logout {
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.site-nav__settings-link > .nav-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.site-nav__settings-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.site-nav__settings-title {
+  font-size: 0.8125rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
 .workspace-nav a {
   display: inline-flex;
   align-items: center;

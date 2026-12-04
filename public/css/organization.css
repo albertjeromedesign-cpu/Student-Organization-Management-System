@@ -753,7 +753,8 @@
   scrollbar-width: thin;
 }
 
-.organization-year-admin__member-positions .organization-year-admin__positions-table {
+.organization-year-admin__member-positions
+  .organization-year-admin__positions-table {
   min-width: 1120px;
   table-layout: fixed;
 }
@@ -782,14 +783,16 @@
   margin-left: 8px;
 }
 
-.organization-year-admin__member-positions .organization-year-admin__assignment-form {
+.organization-year-admin__member-positions
+  .organization-year-admin__assignment-form {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: 8px;
 }
 
-.organization-year-admin__member-positions .organization-year-admin__member-picker {
+.organization-year-admin__member-positions
+  .organization-year-admin__member-picker {
   flex: 1 1 180px;
 }
 
@@ -832,7 +835,8 @@
   background: rgb(16 24 40 / 48%);
 }
 
-.organization-year-admin__officer-dialog .organization-year-admin__assignment-form {
+.organization-year-admin__officer-dialog
+  .organization-year-admin__assignment-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
@@ -841,16 +845,23 @@
   padding: 22px;
 }
 
-.organization-year-admin__officer-dialog .organization-year-admin__assignment-form > h2,
-.organization-year-admin__officer-dialog .organization-year-admin__assignment-form > p {
+.organization-year-admin__officer-dialog
+  .organization-year-admin__assignment-form
+  > h2,
+.organization-year-admin__officer-dialog
+  .organization-year-admin__assignment-form
+  > p {
   margin: 0;
 }
 
-.organization-year-admin__officer-dialog .organization-year-admin__member-picker {
+.organization-year-admin__officer-dialog
+  .organization-year-admin__member-picker {
   width: 100%;
 }
 
-.organization-year-admin__officer-dialog .organization-year-admin__member-picker > input[type="text"] {
+.organization-year-admin__officer-dialog
+  .organization-year-admin__member-picker
+  > input[type="text"] {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -863,7 +874,8 @@
   gap: 8px;
 }
 
-.organization-year-admin__officer-dialog .organization-year-admin__unassign-form {
+.organization-year-admin__officer-dialog
+  .organization-year-admin__unassign-form {
   margin: 0;
   padding: 0 22px 22px;
 }
@@ -1466,52 +1478,62 @@
 
 .page-admin-organization-years
   .organization-year-admin__academic-years-table
-  .data-table th:nth-child(1),
+  .data-table
+  th:nth-child(1),
 .page-admin-organization-years
   .organization-year-admin__academic-years-table
-  .data-table td:nth-child(1) {
+  .data-table
+  td:nth-child(1) {
   width: 36%;
 }
 
 .page-admin-organization-years
   .organization-year-admin__academic-years-table
-  .data-table th:nth-child(2),
+  .data-table
+  th:nth-child(2),
 .page-admin-organization-years
   .organization-year-admin__academic-years-table
-  .data-table td:nth-child(2) {
+  .data-table
+  td:nth-child(2) {
   width: 8%;
   white-space: nowrap;
 }
 
 .page-admin-organization-years
   .organization-year-admin__academic-years-table
-  .data-table th:nth-child(3),
+  .data-table
+  th:nth-child(3),
 .page-admin-organization-years
   .organization-year-admin__academic-years-table
-  .data-table td:nth-child(3) {
+  .data-table
+  td:nth-child(3) {
   width: 10%;
   white-space: nowrap;
 }
 
 .page-admin-organization-years
   .organization-year-admin__academic-years-table
-  .data-table th:nth-child(4) {
+  .data-table
+  th:nth-child(4) {
   width: 15%;
   white-space: nowrap;
 }
 
 .page-admin-organization-years
   .organization-year-admin__academic-years-table
-  .data-table th:nth-child(5),
+  .data-table
+  th:nth-child(5),
 .page-admin-organization-years
   .organization-year-admin__academic-years-table
-  .data-table td:nth-child(5) {
+  .data-table
+  td:nth-child(5) {
   width: 31%;
 }
 
 .page-admin-organization-years
   .organization-year-admin__academic-years-table
-  .data-table td:nth-child(5) {
+  .data-table
+  td:nth-child(5) {
   white-space: nowrap;
 }
 
@@ -1552,7 +1574,8 @@
 
   .organization-year-admin__new-position > h3,
   .organization-year-admin__new-position .field,
-  .organization-year-admin__new-position .organization-year-admin__form-actions {
+  .organization-year-admin__new-position
+    .organization-year-admin__form-actions {
     grid-column: 1;
   }
 
@@ -1849,7 +1872,9 @@
   margin-top: -44px;
 }
 
-.workspace-page--with-nav .organization-branding__logo-wrapper .organization-branding__logo {
+.workspace-page--with-nav
+  .organization-branding__logo-wrapper
+  .organization-branding__logo {
   width: 100%;
   height: 100%;
   margin: 0;
@@ -1936,7 +1961,9 @@
   outline-offset: 3px;
 }
 
-.workspace-page--with-nav .organization-branding__file:focus-visible ~ [data-branding-open] {
+.workspace-page--with-nav
+  .organization-branding__file:focus-visible
+  ~ [data-branding-open] {
   outline: 3px solid var(--color-brand);
   outline-offset: 3px;
 }
@@ -2586,7 +2613,9 @@
   object-fit: contain;
 }
 
-.workspace-list.event-organization-list > li > .event-organization-list__content {
+.workspace-list.event-organization-list
+  > li
+  > .event-organization-list__content {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -3450,7 +3479,6 @@
     overflow: visible;
   }
 
-
   .organization-branding__identity {
     flex-direction: column;
     gap: 12px;
@@ -3778,7 +3806,8 @@
     right: 0;
   }
 
-  .organization-year-admin__member-positions .organization-year-admin__assignment-form {
+  .organization-year-admin__member-positions
+    .organization-year-admin__assignment-form {
     align-items: stretch;
     flex-direction: column;
   }
@@ -3792,11 +3821,13 @@
     padding: 18px;
   }
 
-  .organization-year-admin__officer-dialog .organization-year-admin__assignment-form {
+  .organization-year-admin__officer-dialog
+    .organization-year-admin__assignment-form {
     padding: 18px;
   }
 
-  .organization-year-admin__officer-dialog .organization-year-admin__unassign-form {
+  .organization-year-admin__officer-dialog
+    .organization-year-admin__unassign-form {
     padding: 0 18px 18px;
   }
 
@@ -4114,7 +4145,6 @@
   background: var(--color-surface-secondary);
 }
 
-
 .workspace-page--with-nav .button {
   border-radius: var(--radius-control);
   font-weight: 550;
@@ -4140,9 +4170,9 @@
 
 .site-nav__profile-avatar {
   display: inline-grid;
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
+  width: 35px;
+  height: 35px;
+  flex: 0 0 35px;
   place-items: center;
   overflow: hidden;
   border: 1px solid var(--color-border);
@@ -4695,7 +4725,9 @@
     margin-bottom: 8px;
   }
 
-  .workspace-context__drawer[open] > .workspace-context__toggle .workspace-context__toggle-icon {
+  .workspace-context__drawer[open]
+    > .workspace-context__toggle
+    .workspace-context__toggle-icon {
     transform: rotate(180deg);
   }
 
@@ -4779,7 +4811,8 @@
   border-radius: 8px;
 }
 
-.workspace-page--with-nav .workspace-table-wrap:not(.organization-members__table-wrap),
+.workspace-page--with-nav
+  .workspace-table-wrap:not(.organization-members__table-wrap),
 .workspace-page--with-nav .registration-table-wrap,
 .workspace-page--with-nav .governance-table-wrap {
   width: 100%;
@@ -4909,7 +4942,10 @@
   letter-spacing: -0.025em;
 }
 
-.workspace-page--with-nav.organization-calendar .workspace-page__heading > div > p:not(.eyebrow) {
+.workspace-page--with-nav.organization-calendar
+  .workspace-page__heading
+  > div
+  > p:not(.eyebrow) {
   display: block;
   margin-top: 5px;
   color: var(--color-text-muted);
@@ -5089,7 +5125,9 @@
   background: var(--color-surface-secondary);
 }
 
-.organization-calendar .governance-calendar__day--outside-month .organization-calendar__day-number {
+.organization-calendar
+  .governance-calendar__day--outside-month
+  .organization-calendar__day-number {
   color: var(--color-text-muted);
 }
 
@@ -5156,13 +5194,19 @@
   color: var(--color-brand);
 }
 
-.organization-calendar .organization-calendar__month-event .organization-calendar__card-top {
+.organization-calendar
+  .organization-calendar__month-event
+  .organization-calendar__card-top {
   flex-wrap: nowrap;
   gap: 2px;
 }
 
-.organization-calendar .organization-calendar__month-event .organization-calendar__type--event,
-.organization-calendar .organization-calendar__month-event .organization-calendar__event-time {
+.organization-calendar
+  .organization-calendar__month-event
+  .organization-calendar__type--event,
+.organization-calendar
+  .organization-calendar__month-event
+  .organization-calendar__event-time {
   flex: 0 0 auto;
   font-size: 0.58rem;
   white-space: nowrap;
@@ -5187,7 +5231,9 @@
   text-decoration: underline;
 }
 
-.organization-calendar .organization-calendar__month-event .organization-calendar__card-title {
+.organization-calendar
+  .organization-calendar__month-event
+  .organization-calendar__card-title {
   display: -webkit-box;
   margin-top: 0;
   color: var(--color-text);
@@ -5196,7 +5242,9 @@
   overflow-wrap: anywhere;
 }
 
-.organization-calendar a.organization-calendar__month-event:hover .organization-calendar__card-title {
+.organization-calendar
+  a.organization-calendar__month-event:hover
+  .organization-calendar__card-title {
   color: var(--color-brand);
   text-decoration: underline;
 }

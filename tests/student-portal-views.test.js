@@ -950,7 +950,7 @@ test('organization directory renders only the current page in the organization g
   assert.equal(organizationCards.length, 6);
   assert.equal((html.match(/>View Organization<\/a>/g) || []).length, 6);
   assert.match(html, /aria-current="page">1<\/span>/);
-  assert.match(html, /href="\/student\/organizations\?keyword=&amp;page=3"/);
+  assert.match(html, /href="\/student\/organizations\?keyword=&amp;applications=&amp;sort=name_asc&amp;page=3"/);
   for (const organizationId of [1, 2, 3, 4, 5, 6]) {
     assert.match(html, new RegExp(`href="/student/organizations/${organizationId}">View Organization<\\/a>`));
   }
@@ -1046,7 +1046,7 @@ test('SSC users no longer receive overview navigation links', async () => {
   const primaryLinkCount = (primaryNavigationSource.match(/<a class="site-nav__link/g) || []).length;
   const primaryIconCount = (primaryNavigationSource.match(/include\('nav-icon'/g) || []).length;
   assert.ok(primaryIconCount >= primaryLinkCount);
-  assert.doesNotMatch(sscHtml, /action="\/logout"|Sign Out/);
+  assert.match(sscHtml, /class="[^"]*site-nav__settings-menu[\s\S]*?action="\/logout" method="POST"[\s\S]*?Sign Out/);
 });
 
 test('organization and shared navigation render consistent Lucide icons', async () => {
@@ -1144,7 +1144,7 @@ test('student profile renders the unified details card and interactive Campus ID
     assert.match(html, new RegExp(`id="${id}"`));
   }
   assert.match(html, /Save profile/);
-  assert.match(html, /Sign Out/);
+  assert.doesNotMatch(html, /action="\/logout"|Sign Out/);
   assert.match(html, /data-fallback-image="\/images\/organization-logo-placeholder\.svg"/);
   assert.match(html, /data-back-image="\/images\/organization-logo-placeholder\.svg"/);
 });

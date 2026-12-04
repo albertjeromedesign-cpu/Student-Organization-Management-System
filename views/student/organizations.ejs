@@ -1,3 +1,4 @@
+<% const filters = locals.filters || { keyword: locals.keyword || '', applications: '', sort: 'name_asc' }; %>
 <div class="workspace-page organization-directory">
   <header class="workspace-page__heading"><div><p class="eyebrow">Campus community</p><h1>Student organizations</h1><p>Explore active recognized organizations and find a community that matches your interests.</p></div></header>
   <form class="workspace-filter system-search-form" method="GET" action="/student/organizations" data-live-search-form data-live-search-target="#organization-directory-results">
@@ -5,9 +6,34 @@
       searchId: 'organization-directory-search',
       searchName: 'keyword',
       searchLabel: 'Search organizations',
-      searchPlaceholder: 'Name, code, or description',
-      searchValue: keyword,
-      hideFilters: true,
+      searchPlaceholder: 'Name or description',
+      searchValue: filters.keyword,
+      searchFilters: [
+        {
+          id: 'organization-applications-filter',
+          name: 'applications',
+          label: 'Membership applications',
+          value: filters.applications,
+          options: [
+            { value: '', label: 'All organizations' },
+            { value: 'open', label: 'Applications open' },
+            { value: 'closed', label: 'Applications closed' },
+          ],
+        },
+      ],
+      sortControl: {
+        id: 'organization-sort-filter',
+        name: 'sort',
+        label: 'Sort by',
+        value: filters.sort || 'name_asc',
+        resetValue: 'name_asc',
+        options: [
+          { value: 'name_asc', label: 'Name (A–Z)' },
+          { value: 'name_desc', label: 'Name (Z–A)' },
+          { value: 'newest', label: 'Newest first' },
+          { value: 'oldest', label: 'Oldest first' },
+        ],
+      },
     }) %>
   </form>
   <section id="organization-directory-results" data-live-search-results aria-live="polite">
@@ -22,7 +48,7 @@
       <% if (totalPages > 1) { %>
         <nav class="workspace-actions organization-directory__pagination-controls" aria-label="Organization pages">
           <% if (page > 1) { %>
-            <a class="button button--secondary organization-directory__page-control" data-live-search-page href="/student/organizations?<%= new URLSearchParams({ keyword, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a>
+            <a class="button button--secondary organization-directory__page-control" data-live-search-page href="/student/organizations?<%= new URLSearchParams({ ...filters, page: String(page - 1) }).toString() %>"><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</a>
           <% } else { %>
             <button class="button button--secondary organization-directory__page-control" type="button" disabled><%- include('../partials/nav-icon', { name: 'chevron-left' }) %>Previous</button>
           <% } %>
@@ -30,17 +56,21 @@
             <% if (pageNumber === page) { %>
               <span class="button button--primary organization-directory__page-number" aria-current="page"><%= pageNumber %></span>
             <% } else { %>
-              <a class="button button--secondary organization-directory__page-number" data-live-search-page aria-label="Page <%= pageNumber %>" href="/student/organizations?<%= new URLSearchParams({ keyword, page: String(pageNumber) }).toString() %>"><%= pageNumber %></a>
+              <a class="button button--secondary organization-directory__page-number" data-live-search-page aria-label="Page <%= pageNumber %>" href="/student/organizations?<%= new URLSearchParams({ ...filters, page: String(pageNumber) }).toString() %>"><%= pageNumber %></a>
             <% } %>
           <% } %>
           <% if (page < totalPages) { %>
-            <a class="button button--secondary organization-directory__page-control" data-live-search-page href="/student/organizations?<%= new URLSearchParams({ keyword, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a>
+            <a class="button button--secondary organization-directory__page-control" data-live-search-page href="/student/organizations?<%= new URLSearchParams({ ...filters, page: String(page + 1) }).toString() %>">Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></a>
           <% } else { %>
             <button class="button button--secondary organization-directory__page-control" type="button" disabled>Next<%- include('../partials/nav-icon', { name: 'chevron-right' }) %></button>
           <% } %>
         </nav>
       <% } %>
       </div>
-    <% } else { %><section class="bento-card workspace-empty"><h2>No organizations found</h2><p>Try another search, or check back later.</p></section><% } %>
+    <% } else if (filters.keyword || filters.applications) { %>
+      <section class="bento-card workspace-empty"><h2>No organizations match your search or filters</h2><p>Adjust your search or use Reset all in the Filter menu.</p></section>
+    <% } else { %>
+      <section class="bento-card workspace-empty"><h2>No organizations found</h2><p>Try another search, or check back later.</p></section>
+    <% } %>
   </section>
 </div>

@@ -432,7 +432,8 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(authenticatedHomeHtml, /class="site-nav__list site-nav__list--landing"[\s\S]*?data-nav="organizations"[\s\S]*?data-nav="activities"[\s\S]*?data-nav="dashboard"[\s\S]*?My activity[\s\S]*?data-nav="notifications"[\s\S]*?href="\/organizations\/9\/workspace"[\s\S]*?data-nav="profile"[\s\S]*?class="site-nav__theme-item"/);
   assert.doesNotMatch(authenticatedHomeHtml, /site-nav__primary|site-nav__actions/);
   assert.match(authenticatedHomeHtml, /href="\/organizations\/9\/workspace"[\s\S]*?Workspaces/);
-  assert.doesNotMatch(authenticatedHomeHtml, /data-nav="signin"|data-nav="register"|Sign Out|href="\/admin"/);
+  assert.doesNotMatch(authenticatedHomeHtml, /data-nav="signin"|data-nav="register"|href="\/admin"/);
+  assert.match(authenticatedHomeHtml, /class="[^"]*site-nav__settings-menu[\s\S]*?action="\/logout" method="POST"[\s\S]*?data-lucide="log-out"[\s\S]*?Sign Out/);
   const multiWorkspaceHomeHtml = await ejs.renderFile(file, {
     currentUser: {
       accountStatus: 'active',
@@ -740,7 +741,7 @@ test('student dashboard uses the same global navigation markup as other student 
 
   for (const html of [dashboardHtml, profileHtml]) {
     assert.match(html, /data-nav="notifications"/);
-    assert.match(html, /site-nav__profile-link" href="\/student\/profile"/);
+    assert.match(html, /site-nav__settings-link site-nav__link" href="\/student\/profile"/);
     assert.match(html, /<li class="site-nav__theme-item">[\s\S]*?<\/li>\s*<\/ul>/);
     assert.equal((html.match(/data-theme-choice=/g) || []).length, 3);
     assert.doesNotMatch(html, /site-header--student-dashboard|site-nav__list--student-dashboard|site-nav__dashboard-search|site-nav__profile-menu|#activity-search/);
@@ -1405,7 +1406,7 @@ test('SSC and College Council share all permission-eligible workspace navigation
   assert.doesNotMatch(collegeCouncilHtml, /Governance Overview|SSC Overview/);
 });
 
-test('profile editing and sign out remain available without account overview navigation', async () => {
+test('profile editing remains available and sign out is confined to the settings dropdown', async () => {
   const headerFile = path.join(root, 'views', 'partials', 'header.ejs');
   const profileFile = path.join(root, 'views', 'student', 'profile.ejs');
   const roles = [
@@ -1422,13 +1423,13 @@ test('profile editing and sign out remain available without account overview nav
       currentPath: '/student/profile',
       csrfToken: 'test-token',
     });
+    assert.match(headerHtml, /class="[^"]*site-nav__settings-menu[\s\S]*?<form action="\/logout" method="POST" class="site-nav__settings-logout-form">[\s\S]*?name="_csrf" value="test-token"[\s\S]*?data-lucide="log-out"[\s\S]*?Sign Out[\s\S]*?<\/form>/, userRoles.join(', '));
+    assert.equal((headerHtml.match(/action="\/logout"/g) || []).length, 1, userRoles.join(', '));
     if (userRoles.includes('system_admin')) {
       assert.doesNotMatch(headerHtml, /href="\/student\/profile"[^>]*data-nav="profile"/, userRoles.join(', '));
-      assert.match(headerHtml, /action="\/logout" method="POST"/, userRoles.join(', '));
       assert.doesNotMatch(headerHtml, /data-nav="notifications"/, userRoles.join(', '));
       continue;
     }
-    assert.doesNotMatch(headerHtml, /action="\/logout"/, userRoles.join(', '));
     assert.match(headerHtml, /href="\/student\/profile"[^>]*data-nav="profile"/, userRoles.join(', '));
     assert.doesNotMatch(headerHtml, /href="\/account"|Account Overview/i, userRoles.join(', '));
   }
@@ -1445,16 +1446,8 @@ test('profile editing and sign out remain available without account overview nav
     errors: {},
   });
 
-  const logoutIndex = profileHtml.indexOf('action="\/logout"');
-  const cardStart = profileHtml.indexOf('class="bento-card workspace-form"');
-  const cardEnd = profileHtml.indexOf('</div>', logoutIndex);
   assert.doesNotMatch(profileHtml, /Account overview|href="\/account"/i);
-  assert.ok(logoutIndex >= 0);
-  assert.ok(cardStart < logoutIndex);
-  assert.ok(cardEnd > logoutIndex);
-  assert.match(profileHtml, /action="\/logout" method="POST" class="inline-form">[\s\S]*?name="_csrf" value="test-token"[\s\S]*?<button type="submit" class="button button--danger button--logout">Sign Out<\/button>/);
-  const componentCss = fs.readFileSync(path.join(root, 'public', 'css', 'components.css'), 'utf8');
-  assert.match(componentCss, /\.button--logout\s*\{[^}]*background:\s*var\(--color-danger-action\);[^}]*color:\s*var\(--color-text-on-dark\);/);
+  assert.doesNotMatch(profileHtml, /action="\/logout"|Sign Out/);
   assert.match(profileHtml, /<button class="button button--primary" type="submit" form="student-profile-form">Save profile<\/button>/);
 });
 

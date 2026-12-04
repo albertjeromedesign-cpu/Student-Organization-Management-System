@@ -5,6 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { pool } = require('../config/database');
 const { getOrganizationsDirectory } = require('../services/organization.service');
+const { listOrganizations } = require('../controllers/organizations.controller');
 const root = path.join(__dirname, '..');
 
 test('organization directory searches and paginates active organizations six at a time', async () => {
@@ -62,6 +63,109 @@ test('organization directory searches and paginates active organizations six at 
   }
 });
 
+test('organization directory combines search and application filters and safely sorts', async () => {
+  const originalExecute = pool.execute;
+  const queries = [];
+  pool.execute = async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('COUNT(*) AS total')) return [[{ total: 1 }], []];
+    return [[{ id: 7, name: 'Arts Council' }], []];
+  };
+
+  try {
+    for (const [applications, expectedCondition] of [
+      ['open', /o\.membership_applications_open = 1/],
+      ['closed', /o\.membership_applications_open = 0/],
+    ]) {
+      queries.length = 0;
+      const result = await getOrganizationsDirectory({
+        keyword: 'council',
+        applications,
+        sort: 'newest',
+      });
+
+      assert.equal(result.applications, applications);
+      assert.equal(result.sort, 'newest');
+      assert.equal(queries.length, 2);
+      for (const query of queries) {
+        assert.match(query.sql, /\(o\.name LIKE \? OR o\.description LIKE \?\)/);
+        assert.match(query.sql, expectedCondition);
+        assert.deepEqual(query.params.slice(0, 2), ['%council%', '%council%']);
+      }
+      assert.match(queries[1].sql, /ORDER BY o\.created_at DESC, o\.id DESC/);
+      assert.deepEqual(queries[1].params, ['%council%', '%council%', 6, 0]);
+    }
+
+    const sortOrders = {
+      name_asc: /ORDER BY o\.name ASC, o\.id ASC/,
+      name_desc: /ORDER BY o\.name DESC, o\.id DESC/,
+      newest: /ORDER BY o\.created_at DESC, o\.id DESC/,
+      oldest: /ORDER BY o\.created_at ASC, o\.id ASC/,
+    };
+    for (const [sort, expectedOrder] of Object.entries(sortOrders)) {
+      queries.length = 0;
+      const result = await getOrganizationsDirectory({ sort });
+      assert.equal(result.sort, sort);
+      assert.match(queries[1].sql, expectedOrder);
+    }
+
+    queries.length = 0;
+    const invalidValues = await getOrganizationsDirectory({
+      applications: 'unknown',
+      sort: 'name_desc; DROP TABLE organizations',
+    });
+    assert.equal(invalidValues.applications, '');
+    assert.equal(invalidValues.sort, 'name_asc');
+    assert.doesNotMatch(queries[0].sql, /membership_applications_open/);
+    assert.match(queries[1].sql, sortOrders.name_asc);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
+test('organization directory controller forwards filter and sort state to the listing', async () => {
+  const originalExecute = pool.execute;
+  const queries = [];
+  let renderedView;
+  let renderedLocals;
+  pool.execute = async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('COUNT(*) AS total')) return [[{ total: 1 }], []];
+    return [[{ id: 7, name: 'Arts Council', description: '' }], []];
+  };
+
+  try {
+    await listOrganizations(
+      {
+        query: { keyword: 'arts', applications: 'open', sort: 'newest', page: '1' },
+        currentUser: { id: 42 },
+      },
+      {
+        renderPage(view, locals) {
+          renderedView = view;
+          renderedLocals = locals;
+        },
+      },
+      (error) => {
+        throw error;
+      }
+    );
+
+    assert.equal(renderedView, 'student/organizations');
+    assert.deepEqual(renderedLocals.filters, {
+      keyword: 'arts',
+      applications: 'open',
+      sort: 'newest',
+    });
+    assert.match(queries[0].sql, /membership_applications_open = 1/);
+    assert.match(queries[1].sql, /ORDER BY o\.created_at DESC, o\.id DESC/);
+    assert.deepEqual(queries[1].params.slice(0, 4), [42, 42, 42, 42]);
+    assert.deepEqual(queries[1].params.slice(-4), ['%arts%', '%arts%', 6, 0]);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
 test('organization directory calculates page counts from filtered results and normalizes page values', async () => {
   const originalExecute = pool.execute;
   let totalCount = 0;
@@ -106,6 +210,7 @@ test('organization directory renders page numbers and disables boundary controls
   const file = path.join(root, 'views', 'student', 'organizations.ejs');
   const firstPage = await ejs.renderFile(file, {
     keyword: 'arts & sciences',
+    filters: { keyword: 'arts & sciences', applications: 'open', sort: 'newest' },
     totalCount: 14,
     page: 1,
     totalPages: 3,
@@ -122,6 +227,7 @@ test('organization directory renders page numbers and disables boundary controls
   });
   const lastPage = await ejs.renderFile(file, {
     keyword: 'arts & sciences',
+    filters: { keyword: 'arts & sciences', applications: 'closed', sort: 'oldest' },
     totalCount: 14,
     page: 3,
     totalPages: 3,
@@ -134,6 +240,7 @@ test('organization directory renders page numbers and disables boundary controls
   });
   const onePage = await ejs.renderFile(file, {
     keyword: '',
+    filters: { keyword: '', applications: '', sort: 'name_asc' },
     totalCount: 1,
     page: 1,
     totalPages: 1,
@@ -143,6 +250,17 @@ test('organization directory renders page numbers and disables boundary controls
   });
   const emptyPage = await ejs.renderFile(file, {
     keyword: '',
+    filters: { keyword: '', applications: '', sort: 'name_asc' },
+    totalCount: 0,
+    page: 1,
+    totalPages: 0,
+    rangeStart: 0,
+    rangeEnd: 0,
+    organizations: [],
+  });
+  const filteredEmptyPage = await ejs.renderFile(file, {
+    keyword: 'missing',
+    filters: { keyword: 'missing', applications: 'closed', sort: 'name_asc' },
     totalCount: 0,
     page: 1,
     totalPages: 0,
@@ -163,13 +281,16 @@ test('organization directory renders page numbers and disables boundary controls
   assert.ok(firstPage.indexOf('<nav class="workspace-actions organization-directory__pagination-controls"') > paginationIndex);
   assert.match(firstPage, /<button[^>]*disabled[^>]*>[\s\S]*?Previous/);
   assert.match(firstPage, /aria-current="page">1<\/span>/);
-  assert.match(firstPage, /href="\/student\/organizations\?keyword=arts\+%26\+sciences&amp;page=2"/);
+  assert.match(firstPage, /placeholder="Name or description"/);
+  assert.match(firstPage, /name="applications" data-live-search-filter[\s\S]*?<option value="open" selected>Applications open/);
+  assert.match(firstPage, /name="sort" data-live-search-sort data-reset-value="name_asc"[\s\S]*?<option value="newest" selected>Newest first/);
+  assert.match(firstPage, /href="\/student\/organizations\?keyword=arts\+%26\+sciences&amp;applications=open&amp;sort=newest&amp;page=2"/);
   assert.match(firstPage, /aria-label="Page 3"/);
   assert.doesNotMatch(firstPage, /href="\/student\/organizations\?keyword=arts\+%26\+sciences&amp;page=1"/);
 
   assert.equal((lastPage.match(/class="bento-card workspace-panel organization-card/g) || []).length, 2);
   assert.match(lastPage, /Showing 13&ndash;14 of 14 organizations/);
-  assert.match(lastPage, /href="\/student\/organizations\?keyword=arts\+%26\+sciences&amp;page=2"/);
+  assert.match(lastPage, /href="\/student\/organizations\?keyword=arts\+%26\+sciences&amp;applications=closed&amp;sort=oldest&amp;page=2"/);
   assert.match(lastPage, /<button[^>]*disabled[^>]*>Next/);
   assert.match(lastPage, /aria-current="page">3<\/span>/);
   assert.match(onePage, /Showing 1&ndash;1 of 1 organization/);
@@ -178,6 +299,8 @@ test('organization directory renders page numbers and disables boundary controls
   assert.doesNotMatch(emptyPage, /Organization pages|disabled/);
   assert.doesNotMatch(emptyPage, /Showing 0&ndash;0 of 0 organizations/);
   assert.match(emptyPage, /No organizations found/);
+  assert.match(filteredEmptyPage, /No organizations match your search or filters/);
+  assert.match(filteredEmptyPage, /data-live-search-reset/);
 
   const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
   assert.match(styles, /\.organization-directory__pagination\s*\{[^}]*width:\s*100%;[^}]*align-items:\s*center;[^}]*justify-content:\s*space-between;[^}]*margin-top:\s*24px;/);
@@ -206,7 +329,10 @@ test('organization directory and admin views render without type controls or fie
 
   assert.match(studentHtml, /name="keyword"/);
   assert.doesNotMatch(studentHtml, /organization-type-filter|organizationType|Organization type/i);
-  assert.doesNotMatch(studentHtml, /class="system-search-filter"/);
+  assert.match(studentHtml, /class="system-search-filter"/);
+  assert.match(studentHtml, /name="applications" data-live-search-filter/);
+  assert.match(studentHtml, /name="sort" data-live-search-sort/);
+  assert.match(studentHtml, /data-live-search-reset/);
   assert.match(adminListHtml, /<th>Status<\/th>/);
   assert.match(adminListHtml, /colspan="3"/);
   assert.doesNotMatch(adminListHtml, /<th>Type<\/th>|organization_type/i);
