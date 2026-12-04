@@ -30,7 +30,7 @@ function assertNavigationLinksHaveIcons(html) {
   assert.ok(navigationLinks.length > 0, 'expected navigation links to be rendered');
   for (const link of navigationLinks) {
     assert.ok(
-      /<svg class="nav-icon"/.test(link) || /site-nav__profile-avatar/.test(link),
+      /<i class="nav-icon"/.test(link) || /site-nav__profile-avatar/.test(link),
       `navigation link is missing its icon or account avatar: ${link}`
     );
   }
@@ -203,7 +203,7 @@ test('student portal views render their populated and empty states', async () =>
       assert.match(followingHtml, /action="\/student\/organizations\/4\/unfollow"/);
       const followingButton = followingHtml.match(/<button class="button button--secondary organization-follow-button"[\s\S]*?<\/button>/)[0];
       assert.match(followingButton, /aria-pressed="true"/);
-      assert.match(followingButton, /<svg class="nav-icon"[\s\S]*?<\/svg>\s*Following/);
+      assert.match(followingButton, /<i class="nav-icon"[\s\S]*?<\/i>\s*Following/);
       assert.match(followingHtml, /action="\/student\/organizations\/4\/apply"/);
     }
     if (view === 'organization-members') {
@@ -242,7 +242,7 @@ test('student portal views render their populated and empty states', async () =>
       assert.equal(metadataItems.length, 4);
       const metadataLabels = Array.from(metadata.matchAll(/<dt>([\s\S]*?)<\/dt>/g), (match) => match[1]);
       assert.equal(metadataLabels.length, 4);
-      assert.ok(metadataLabels.every((label) => /<svg class="nav-icon"/.test(label)));
+      assert.ok(metadataLabels.every((label) => /<i class="nav-icon"[^>]*data-lucide=/.test(label)));
       assert.match(metadata, /Location[\s\S]*?Date[\s\S]*?Time[\s\S]*?Category/);
       assert.equal((html.match(/>Academic</g) || []).length, 1);
       assert.equal((html.match(/>Event Completed</g) || []).length, 1);
@@ -493,7 +493,7 @@ test('student activity card metadata uses aligned accessible icon rows', async (
       rows.map((row) => row.match(/class="published-event-card__meta-label">([^<]+)</)?.[1]),
       ['Location', 'Date', 'Time'],
     );
-    assert.ok(rows.every((row) => /<dt><svg class="nav-icon"/.test(row)));
+    assert.ok(rows.every((row) => /<dt>\s*<i class="nav-icon"[^>]*data-lucide=/.test(row)));
     assert.match(rows[0], new RegExp(`<dd>${locations[index]}</dd>`));
     assert.match(rows[1], new RegExp(`datetime="${startDates[index].toISOString()}"`));
     assert.match(rows[2], new RegExp(`datetime="${startDates[index].toISOString()}"`));
@@ -911,7 +911,7 @@ test('student dashboard renders the requested dynamic sections and destinations'
   assert.match(populated, /Registration updated/);
   assert.match(populated, /dashboard-update--unread/);
   assert.equal((populated.match(/event-poster-placeholder\.svg/g) || []).length, 0);
-  assert.equal((populated.match(/<svg class="nav-icon"/g) || []).length, 4);
+  assert.equal((populated.match(/<i class="nav-icon"/g) || []).length, 4);
   assert.doesNotMatch(populated, /\p{Extended_Pictographic}/u);
 });
 
@@ -1049,7 +1049,7 @@ test('SSC users no longer receive overview navigation links', async () => {
   assert.doesNotMatch(sscHtml, /action="\/logout"|Sign Out/);
 });
 
-test('organization and shared navigation render consistent SVG icons', async () => {
+test('organization and shared navigation render consistent Lucide icons', async () => {
   const organizationNavigation = await ejs.renderFile(
     path.join(root, 'views', 'organization', 'partials', 'nav.ejs'),
     {

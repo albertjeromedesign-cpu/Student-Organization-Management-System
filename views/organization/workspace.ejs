@@ -1,5 +1,5 @@
 <div class="workspace-page workspace-page--with-nav">
-  <%- include('partials/branding-header', { organization, canManageBranding, brandingAction: canManageBranding ? `/organizations/${organization.id}/branding` : '', brandingReturnTo: `/organizations/${organization.id}/workspace` }) %>
+  <%- include('partials/branding-header', { organization, canManageBranding, brandingAction: canManageBranding ? `/organizations/${organization.id}/branding` : '', brandingReturnTo: `/organizations/${organization.id}/workspace`, compactBrandingControls: true }) %>
   <header class="bento-card workspace-hero" data-magic-bento-card>
     <div>
       <p class="eyebrow">Recognized organization workspace</p>

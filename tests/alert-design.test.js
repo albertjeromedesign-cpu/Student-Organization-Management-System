@@ -135,13 +135,13 @@ function createDismissHarness(initialElements = []) {
 
 test('flash severity maps to its icon and non-conflicting live-region semantics', async () => {
   const cases = [
-    ['success', 'status', /<path d="m8 12 2\.5 2\.5L16 9"/],
-    ['error', 'alert', /<path d="M12 8v5m0 3h\.01"/],
-    ['warning', 'status', /<path d="M10\.3 4\.3/],
-    ['info', 'status', /<path d="M12 11v5m0-8h\.01"/],
+    ['success', 'status', 'circle-check'],
+    ['error', 'alert', 'circle-x'],
+    ['warning', 'status', 'triangle-alert'],
+    ['info', 'status', 'info'],
   ];
 
-  for (const [severity, role, iconShape] of cases) {
+  for (const [severity, role, iconName] of cases) {
     const html = await ejs.renderFile(flashPartial, {
       flash: { type: severity, message: 'Alert text.' },
     });
@@ -149,7 +149,7 @@ test('flash severity maps to its icon and non-conflicting live-region semantics'
     assert.match(html, new RegExp(`role="${role}"`));
     assert.match(html, new RegExp(`class="nav-icon alert-icon alert-icon--${severity}"`));
     assert.match(html, new RegExp(`data-alert-icon="${severity}"`));
-    assert.match(html, iconShape);
+    assert.match(html, new RegExp(`data-lucide="${iconName}"`));
     assert.match(html, /aria-hidden="true"/);
     assert.doesNotMatch(html, /aria-live=/);
     assert.match(html, /data-dismissible-alert/);

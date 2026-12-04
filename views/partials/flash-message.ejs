@@ -4,6 +4,6 @@
   <div class="flash flash--<%= severity %>" role="<%= severity === 'error' ? 'alert' : 'status' %>" data-dismissible-alert>
     <%- include('alert-icon', { severity }) %>
     <span class="flash__message"><%= locals.flash.message %></span>
-    <button class="alert-dismiss" type="button" data-alert-dismiss aria-label="Dismiss <%= severity %> message"><span aria-hidden="true">&times;</span></button>
+    <button class="alert-dismiss" type="button" data-alert-dismiss aria-label="Dismiss <%= severity %> message"><%- include('nav-icon', { name: 'x' }) %></button>
   </div>
 <% } %>

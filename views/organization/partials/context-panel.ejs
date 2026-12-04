@@ -3,7 +3,7 @@
 <% const membership = contextData.membership || {}; %>
 <aside class="workspace-context" aria-label="Organization workspace context">
   <details class="workspace-context__drawer" open>
-    <summary class="workspace-context__toggle">Workspace context</summary>
+    <summary class="workspace-context__toggle">Workspace context<%- include('../../partials/nav-icon', { name: 'chevron-down', iconClass: 'workspace-context__toggle-icon' }) %></summary>
     <div class="workspace-context__panel">
       <% if (contextData.canViewEvents) { %>
         <section class="workspace-context__calendar-panel" aria-labelledby="workspace-context-calendar-title">
@@ -12,9 +12,9 @@
             <a href="<%= contextData.calendarHref %>">View full calendar</a>
           </header>
           <div class="workspace-context__month">
-            <a href="<%= contextData.previousMonthHref %>" aria-label="Previous month">&larr;</a>
+            <a href="<%= contextData.previousMonthHref %>" aria-label="Previous month"><%- include('../../partials/nav-icon', { name: 'chevron-left' }) %></a>
             <h3><%= contextData.monthLabel %></h3>
-            <a href="<%= contextData.nextMonthHref %>" aria-label="Next month">&rarr;</a>
+            <a href="<%= contextData.nextMonthHref %>" aria-label="Next month"><%- include('../../partials/nav-icon', { name: 'chevron-right' }) %></a>
           </div>
           <div class="workspace-context__calendar" role="group" aria-label="<%= contextData.monthLabel %>">
             <% ['S', 'M', 'T', 'W', 'T', 'F', 'S'].forEach(function(day) { %>

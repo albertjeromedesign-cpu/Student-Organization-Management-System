@@ -225,7 +225,7 @@ test('Manage Members view uses layered edit dialogs and a non-wrapping actions c
   ]);
 
   assert.match(html, /<h1 class="page-title">Manage Members<\/h1>[\s\S]*?CSPC Council/);
-  assert.match(html, /href="\/admin\/organizations\/7">← Back to Organization Overview<\/a>/);
+  assert.match(html, /href="\/admin\/organizations\/7">[\s\S]*?data-lucide="arrow-left"[\s\S]*?Back to Organization Overview<\/a>/);
   assert.match(html, /role="tab"[\s\S]*?2026-2027[\s\S]*?\+ Create AY/);
   assert.match(html, /aria-label="Active Academic Year">ACTIVE/);
   assert.match(html, /Selected Academic Year: <strong>2026-2027<\/strong>/);
@@ -242,9 +242,9 @@ test('Manage Members view uses layered edit dialogs and a non-wrapping actions c
   assert.match(html, /<dialog id="officer-assignment-46"[^>]*>[\s\S]*?Unassign Officer/);
   assert.match(html, /Demo Chief Ethical Standards Officer/);
   assert.doesNotMatch(html, /<dialog id="officer-assignment-45"[^>]* open/);
-  assert.match(html, /data-open-add-position-dialog="add-position-dialog"[^>]*aria-haspopup="dialog"[\s\S]*?\+ Add Position/);
+  assert.match(html, /data-open-add-position-dialog="add-position-dialog"[^>]*aria-haspopup="dialog"[\s\S]*?data-lucide="plus"[\s\S]*?Add Position/);
   assert.match(html, /<dialog id="add-position-dialog"[^>]*aria-labelledby="add-position-dialog-title">[\s\S]*?data-add-position-form[\s\S]*?id="add-position-dialog-title"[^>]*>Add New Position[\s\S]*?Position Name[\s\S]*?data-cancel-add-position[^>]*>Cancel[\s\S]*?data-save-add-position[^>]*>Save Position/);
-  assert.match(html, /aria-label="Close Add New Position dialog"[^>]*data-close-add-position-dialog>×/);
+  assert.match(html, /aria-label="Close Add New Position dialog"[^>]*data-close-add-position-dialog>[\s\S]*?data-lucide="x"[\s\S]*?<\/button>/);
   assert.equal((html.match(/<table\b/g) || []).length, 1);
   assert.doesNotMatch(html, /Member name|Account information|Current position/);
   assert.doesNotMatch(html, /href="\/admin\/organizations\/7\/members\/501\/permissions"/);

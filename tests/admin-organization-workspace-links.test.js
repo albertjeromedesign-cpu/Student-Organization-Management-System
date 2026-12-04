@@ -83,7 +83,7 @@ test('organization list opens edit modal and preserves management, delete, and a
   assert.match(html, /value="all_students">All Students/);
   assert.match(html, /value="department_only">Specific College Department Only/);
   assert.match(html, /College of Computer Studies \(Inactive\)/);
-  assert.match(html, /data-organization-edit-dismiss>&times;<\/button>/);
+  assert.match(html, /data-organization-edit-dismiss>[\s\S]*?data-lucide="x"[\s\S]*?<\/button>/);
   assert.match(html, />Cancel<\/button>/);
   assert.match(html, />Save Organization<\/button>/);
 });

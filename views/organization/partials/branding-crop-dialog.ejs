@@ -6,7 +6,7 @@
         <h2 id="branding-crop-title-<%= asset %>"><%= title %></h2>
         <p id="branding-crop-description-<%= asset %>"><%= description %></p>
       </div>
-      <button class="branding-crop-dialog__close" type="button" aria-label="Cancel image crop" data-branding-cancel>&times;</button>
+      <button class="branding-crop-dialog__close" type="button" aria-label="Cancel image crop" data-branding-cancel><%- include('../../partials/nav-icon', { name: 'x' }) %></button>
     </div>
     <div class="branding-crop-dialog__layout">
       <div class="branding-crop-dialog__editor">

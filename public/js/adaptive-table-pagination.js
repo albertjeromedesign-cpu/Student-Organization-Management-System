@@ -2,6 +2,7 @@
   const FALLBACK_ROW_HEIGHT = 52;
   const RESERVED_HEIGHT = 76;
   const MAX_PAGE_SIZE = 200;
+  const PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100];
 
   function calculatePageSize({
     viewportHeight,
@@ -44,8 +45,21 @@
     return Math.min(MAX_PAGE_SIZE, Math.max(safeMinimum, rows));
   }
 
+  function getPaginationItems(currentPage, totalPages) {
+    const pageCount = Math.max(1, Number(totalPages) || 1);
+    const page = Math.max(1, Math.min(pageCount, Number(currentPage) || 1));
+    if (pageCount <= 7) {
+      return Array.from({ length: pageCount }, (_, index) => index + 1);
+    }
+    if (page <= 4) return [1, 2, 3, 4, 5, '…', pageCount];
+    if (page >= pageCount - 3) {
+      return [1, '…', ...Array.from({ length: 5 }, (_, index) => pageCount - 4 + index)];
+    }
+    return [1, '…', page - 1, page, page + 1, '…', pageCount];
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { calculatePageSize };
+    module.exports = { calculatePageSize, getPaginationItems };
   }
   if (!global.document) return;
 
@@ -53,6 +67,7 @@
   const rowHeights = new WeakMap();
   const rowDisplays = new WeakMap();
   const tableStates = new Map();
+  const serverPaginationStates = new WeakMap();
   const resizeObserver = typeof global.ResizeObserver === 'function'
     ? new global.ResizeObserver((entries) => {
       entries.forEach(({ target }) => {
@@ -136,25 +151,49 @@
   function createPager(table) {
     const pager = global.document.createElement('nav');
     pager.className = 'adaptive-table-pagination';
-    pager.setAttribute('aria-label', table.getAttribute('aria-label') || 'Table pagination');
-
-    const previous = global.document.createElement('button');
-    previous.type = 'button';
-    previous.className = 'button button--secondary button--small';
-    previous.textContent = 'Previous';
+    pager.setAttribute('aria-label', `${table.getAttribute('aria-label') || 'Table'} pagination`);
 
     const status = global.document.createElement('span');
     status.className = 'adaptive-table-pagination__status';
     status.setAttribute('aria-live', 'polite');
     status.setAttribute('aria-atomic', 'true');
 
+    const pageSizeLabel = global.document.createElement('label');
+    pageSizeLabel.className = 'adaptive-table-pagination__page-size';
+    pageSizeLabel.textContent = 'Rows per page';
+    const pageSizeSelect = global.document.createElement('select');
+    pageSizeSelect.setAttribute('aria-label', 'Rows per page');
+    pageSizeLabel.append(pageSizeSelect);
+
+    const previous = global.document.createElement('button');
+    previous.type = 'button';
+    previous.className = 'table-pagination__arrow';
+    previous.setAttribute('aria-label', 'Previous page');
+    const previousIcon = global.document.createElement('i');
+    previousIcon.className = 'nav-icon';
+    previousIcon.setAttribute('data-lucide', 'chevron-left');
+    previousIcon.setAttribute('aria-hidden', 'true');
+    previousIcon.setAttribute('focusable', 'false');
+    previous.append(previousIcon);
+
+    const pageNumbers = global.document.createElement('span');
+    pageNumbers.className = 'table-pagination__pages';
     const next = global.document.createElement('button');
     next.type = 'button';
-    next.className = 'button button--secondary button--small';
-    next.textContent = 'Next';
+    next.className = 'table-pagination__arrow';
+    next.setAttribute('aria-label', 'Next page');
+    const nextIcon = global.document.createElement('i');
+    nextIcon.className = 'nav-icon';
+    nextIcon.setAttribute('data-lucide', 'chevron-right');
+    nextIcon.setAttribute('aria-hidden', 'true');
+    nextIcon.setAttribute('focusable', 'false');
+    next.append(nextIcon);
 
-    pager.append(previous, status, next);
-    return { pager, previous, status, next };
+    const controls = global.document.createElement('div');
+    controls.className = 'table-pagination__controls';
+    controls.append(previous, pageNumbers, next);
+    pager.append(status, pageSizeLabel, controls);
+    return { pager, previous, status, next, pageNumbers, pageSizeSelect };
   }
 
   function initializeClientTable(table) {
@@ -162,17 +201,39 @@
       || table.parentElement;
     if (!container) return;
 
-    const { pager, previous, status, next } = createPager(table);
+    const {
+      pager,
+      previous,
+      status,
+      next,
+      pageNumbers,
+      pageSizeSelect,
+    } = createPager(table);
     container.insertAdjacentElement('afterend', pager);
     let currentPage = 1;
     let currentPageSize = null;
+    let selectedPageSize = null;
 
     function render(resetPage = false) {
       const rows = tableRows(table);
       if (resetPage) currentPage = 1;
-      const pageSize = getPageSize(table, container, rows);
+      const automaticPageSize = getPageSize(table, container, rows);
+      const pageSize = selectedPageSize || automaticPageSize;
       if (currentPageSize !== null && currentPageSize !== pageSize) currentPage = 1;
       currentPageSize = pageSize;
+      const minimumPageSize = Number(table.dataset?.adaptiveMinPageSize) || 1;
+      const pageSizeOptions = Array.from(new Set([
+        pageSize,
+        ...PAGE_SIZE_OPTIONS.filter((size) => size >= minimumPageSize),
+      ])).sort((left, right) => left - right);
+      pageSizeSelect.replaceChildren();
+      pageSizeOptions.forEach((size) => {
+        const option = global.document.createElement('option');
+        option.value = String(size);
+        option.textContent = String(size);
+        pageSizeSelect.append(option);
+      });
+      pageSizeSelect.value = String(pageSize);
       const matches = visibleRows(rows);
       const totalPages = Math.max(1, Math.ceil(matches.length / pageSize));
       currentPage = Math.min(currentPage, totalPages);
@@ -188,10 +249,33 @@
 
       status.textContent = matches.length
         ? `Showing ${firstIndex + 1}-${lastIndex} of ${matches.length}`
-        : 'Showing 0 of 0';
-      pager.hidden = totalPages <= 1;
+        : 'Showing 0-0 of 0';
+      pager.hidden = false;
       previous.disabled = currentPage <= 1;
       next.disabled = currentPage >= totalPages;
+      pageNumbers.replaceChildren();
+      getPaginationItems(currentPage, totalPages).forEach((item) => {
+        if (item === '…') {
+          const ellipsis = global.document.createElement('span');
+          ellipsis.className = 'table-pagination__ellipsis';
+          ellipsis.setAttribute('aria-hidden', 'true');
+          ellipsis.textContent = item;
+          pageNumbers.append(ellipsis);
+          return;
+        }
+
+        const pageButton = global.document.createElement('button');
+        pageButton.type = 'button';
+        pageButton.className = 'table-pagination__page';
+        pageButton.textContent = String(item);
+        pageButton.setAttribute('aria-label', `Page ${item}`);
+        if (item === currentPage) pageButton.setAttribute('aria-current', 'page');
+        pageButton.addEventListener('click', () => {
+          currentPage = item;
+          render();
+        });
+        pageNumbers.append(pageButton);
+      });
     }
 
     previous.addEventListener('click', () => {
@@ -201,6 +285,12 @@
     next.addEventListener('click', () => {
       currentPage += 1;
       render();
+    });
+    pageSizeSelect.addEventListener('change', () => {
+      const requestedSize = Number(pageSizeSelect.value);
+      if (!Number.isSafeInteger(requestedSize) || requestedSize < 1) return;
+      selectedPageSize = requestedSize;
+      render(true);
     });
 
     const observer = new MutationObserver(() => render(true));
@@ -232,11 +322,26 @@
       form.append(sizeInput);
     }
     sizeInput.value = String(wrapper.dataset.pageSize || sizeInput.value || '');
+    const stateOwner = resultsRegion || form;
+    let regionStates = serverPaginationStates.get(stateOwner);
+    if (!regionStates) {
+      regionStates = new Map();
+      serverPaginationStates.set(stateOwner, regionStates);
+    }
+    const tableKey = table.dataset?.adaptivePaginationKey
+      || table.id
+      || table.className
+      || 'table';
+    let tableState = regionStates.get(tableKey);
+    if (!tableState) {
+      tableState = { layoutSignature: null };
+      regionStates.set(tableKey, tableState);
+    }
 
     function updateSize() {
       const layoutSignature = getServerLayoutSignature(table, wrapper);
-      if (form.dataset.adaptivePaginationLayout === layoutSignature) return;
-      form.dataset.adaptivePaginationLayout = layoutSignature;
+      if (tableState.layoutSignature === layoutSignature) return;
+      tableState.layoutSignature = layoutSignature;
 
       const rows = tableRows(table);
       const nextSize = String(getPageSize(table, wrapper, rows));

@@ -323,9 +323,44 @@ test('branding crop keeps standard dimensions while profile cover uses compact r
   assert.match(styles, /\.branding-crop-dialog__preview--logo\s*\{[^}]*aspect-ratio:\s*1;/);
   assert.match(styles, /\.branding-crop-dialog__stage--cover\s*\{[^}]*aspect-ratio:\s*851\s*\/\s*315;/);
   assert.match(styles, /\.branding-crop-dialog__preview--cover\s*\{[^}]*aspect-ratio:\s*851\s*\/\s*315;/);
-  assert.match(styles, /\.organization-profile-page \.organization-branding__cover\s*\{[^}]*width:\s*100%;[^}]*height:\s*clamp\(150px,\s*24vw,\s*280px\);/);
+  assert.match(styles, /\.organization-profile-page \.organization-branding__cover\s*\{[^}]*width:\s*100%;[^}]*height:\s*clamp\(150px,\s*24vw,\s*330px\);/);
   assert.match(styles, /\.organization-branding__cover img\s*\{[^}]*object-fit:\s*cover;[^}]*object-position:\s*center;/);
   assert.match(styles, /\.organization-branding__logo\s*\{[^}]*object-fit:\s*cover;/);
+});
+
+test('workspace branding controls float inside cover and on lower-right profile edge', async () => {
+  const root = path.join(__dirname, '..');
+  const file = path.join(root, 'views', 'organization', 'partials', 'branding-header.ejs');
+  const styles = await fs.readFile(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
+  const workspaceHtml = await ejs.renderFile(file, {
+    organization: { id: 8, name: 'Test Organization' },
+    canManageBranding: true,
+    brandingAction: '/organizations/8/branding',
+    brandingReturnTo: '/organizations/8/workspace',
+    compactBrandingControls: true,
+    csrfToken: 'test-token',
+  });
+
+  assert.match(workspaceHtml, /organization-branding__cover-form[\s\S]*Change Cover/);
+  assert.match(workspaceHtml, /organization-branding__cover-button[\s\S]*aria-label="Change organization cover photo"/);
+  assert.match(workspaceHtml, /organization-branding__logo-wrapper[\s\S]*organization-branding__logo-button[\s\S]*aria-label="Change organization profile picture"/);
+  assert.doesNotMatch(workspaceHtml, /organization-branding__controls/);
+  assert.match(styles, /\.workspace-page--with-nav \.organization-branding__cover-form\s*\{[^}]*position:\s*absolute;/);
+  assert.match(styles, /\.workspace-page--with-nav \.organization-branding__cover-form\s*\{[^}]*right:\s*16px;[^}]*bottom:\s*16px;/);
+  assert.match(styles, /\.workspace-page--with-nav \.organization-branding__logo-wrapper\s*\{[^}]*position:\s*relative;/);
+  assert.match(styles, /\.workspace-page--with-nav \.organization-branding__logo-form\s*\{[^}]*position:\s*absolute;[^}]*right:\s*-2px;[^}]*bottom:\s*-2px;/);
+  assert.match(styles, /\.organization-branding__cover\s*\{[^}]*position:\s*relative;[^}]*z-index:\s*0;/);
+  assert.match(styles, /\.workspace-page--with-nav \.organization-branding__identity\s*\{[^}]*position:\s*relative;[^}]*z-index:\s*1;/);
+
+  const unauthorizedHtml = await ejs.renderFile(file, {
+    organization: { id: 8, name: 'Test Organization' },
+    canManageBranding: false,
+    brandingAction: '',
+    brandingReturnTo: '/organizations/8/workspace',
+    compactBrandingControls: true,
+  });
+  assert.match(unauthorizedHtml, /organization-branding__logo-wrapper[\s\S]*organization-branding__logo/);
+  assert.doesNotMatch(unauthorizedHtml, /organization-branding__cover-form|organization-branding__logo-form|organization-branding__cover-button|organization-branding__logo-button|data-branding-crop=|data-branding-open|data-branding-dialog|type="file"|organization-branding__controls|organization-branding\.js/);
 });
 
 test('profile photo cropper exports a square image with a circular guide and preview', async () => {

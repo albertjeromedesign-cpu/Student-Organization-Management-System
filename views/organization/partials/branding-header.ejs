@@ -1,11 +1,45 @@
 <section id="organization-branding-controls" class="organization-branding" aria-label="<%= organization.name %> branding">
   <div class="organization-branding__cover">
     <img src="<%= organization.cover_path || '/images/organization-cover-placeholder.svg' %>" alt="">
+    <% if (typeof compactBrandingControls !== 'undefined' && compactBrandingControls && canManageBranding && brandingAction) { %>
+      <form class="organization-branding__form organization-branding__cover-form" action="<%= brandingAction %>/cover" method="POST" enctype="multipart/form-data" data-branding-crop="cover">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="returnTo" value="<%= typeof brandingReturnTo !== 'undefined' ? brandingReturnTo : '' %>">
+        <label class="organization-branding__file-label" for="organization-cover-upload">Cover photo (JPG, PNG, WebP; max 5 MB)</label>
+        <input class="organization-branding__file" id="organization-cover-upload" type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
+        <button class="organization-branding__cover-button" type="button" data-branding-open aria-label="Change organization cover photo"><%- include('../../partials/nav-icon', { name: 'camera' }) %><span>Change Cover</span></button>
+        <p class="form-alert form-alert--danger branding-crop-dialog__error" role="alert" data-branding-form-error data-dismissible-alert hidden>
+          <%- include('../../partials/alert-icon', { severity: 'error' }) %>
+          <span class="form-alert__message" data-alert-message></span>
+        </p>
+        <%- include('branding-crop-dialog', { asset: 'cover', title: 'Crop organization cover photo', description: 'Drag the image to choose its position and use the zoom control. The wide frame shows the cover that will be saved.' }) %>
+      </form>
+    <% } %>
   </div>
   <div class="organization-branding__identity">
     <% if (typeof showProfileHeading !== 'undefined' && showProfileHeading) { %>
       <div class="organization-profile-summary">
-        <img class="organization-branding__logo" src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.logo_path ? `${organization.name} logo` : 'Default organization logo' %>">
+        <% if (typeof compactBrandingControls !== 'undefined' && compactBrandingControls) { %>
+          <div class="organization-branding__logo-wrapper">
+            <img class="organization-branding__logo" src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.logo_path ? `${organization.name} logo` : 'Default organization logo' %>">
+            <% if (canManageBranding && brandingAction) { %>
+              <form class="organization-branding__logo-form" action="<%= brandingAction %>/logo" method="POST" enctype="multipart/form-data" data-branding-crop="logo">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <input type="hidden" name="returnTo" value="<%= typeof brandingReturnTo !== 'undefined' ? brandingReturnTo : '' %>">
+                <label class="organization-branding__file-label" for="organization-logo-upload">Logo (JPG, PNG, WebP; max 5 MB)</label>
+                <input class="organization-branding__file" id="organization-logo-upload" type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
+                <button class="organization-branding__logo-button" type="button" data-branding-open aria-label="Change organization profile picture" title="Change organization profile picture"><%- include('../../partials/nav-icon', { name: 'camera' }) %></button>
+                <p class="form-alert form-alert--danger branding-crop-dialog__error" role="alert" data-branding-form-error data-dismissible-alert hidden>
+                  <%- include('../../partials/alert-icon', { severity: 'error' }) %>
+                  <span class="form-alert__message" data-alert-message></span>
+                </p>
+                <%- include('branding-crop-dialog', { asset: 'logo', title: 'Crop organization logo', description: 'Drag the image to reposition it and use the zoom control. The circular outline shows the visible profile picture.' }) %>
+              </form>
+            <% } %>
+          </div>
+        <% } else { %>
+          <img class="organization-branding__logo" src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.logo_path ? `${organization.name} logo` : 'Default organization logo' %>">
+        <% } %>
         <div class="organization-profile-heading__copy">
           <h1><%= organization.name %></h1>
           <p><%= organization.description || 'This recognized organization has not added a description yet.' %></p>
@@ -28,9 +62,29 @@
         <% } %>
       </div>
     <% } else { %>
-      <img class="organization-branding__logo" src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.logo_path ? `${organization.name} logo` : 'Default organization logo' %>">
+      <% if (typeof compactBrandingControls !== 'undefined' && compactBrandingControls) { %>
+        <div class="organization-branding__logo-wrapper">
+          <img class="organization-branding__logo" src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.logo_path ? `${organization.name} logo` : 'Default organization logo' %>">
+          <% if (canManageBranding && brandingAction) { %>
+            <form class="organization-branding__logo-form" action="<%= brandingAction %>/logo" method="POST" enctype="multipart/form-data" data-branding-crop="logo">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <input type="hidden" name="returnTo" value="<%= typeof brandingReturnTo !== 'undefined' ? brandingReturnTo : '' %>">
+              <label class="organization-branding__file-label" for="organization-logo-upload">Logo (JPG, PNG, WebP; max 5 MB)</label>
+              <input class="organization-branding__file" id="organization-logo-upload" type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
+              <button class="organization-branding__logo-button" type="button" data-branding-open aria-label="Change organization profile picture" title="Change organization profile picture"><%- include('../../partials/nav-icon', { name: 'camera' }) %></button>
+              <p class="form-alert form-alert--danger branding-crop-dialog__error" role="alert" data-branding-form-error data-dismissible-alert hidden>
+                <%- include('../../partials/alert-icon', { severity: 'error' }) %>
+                <span class="form-alert__message" data-alert-message></span>
+              </p>
+              <%- include('branding-crop-dialog', { asset: 'logo', title: 'Crop organization logo', description: 'Drag the image to reposition it and use the zoom control. The circular outline shows the visible profile picture.' }) %>
+            </form>
+          <% } %>
+        </div>
+      <% } else { %>
+        <img class="organization-branding__logo" src="<%= organization.logo_path || '/images/organization-logo-placeholder.svg' %>" alt="<%= organization.logo_path ? `${organization.name} logo` : 'Default organization logo' %>">
+      <% } %>
     <% } %>
-    <% if (canManageBranding && brandingAction) { %>
+    <% if (canManageBranding && brandingAction && !(typeof compactBrandingControls !== 'undefined' && compactBrandingControls)) { %>
       <div class="organization-branding__controls">
         <form class="organization-branding__form" action="<%= brandingAction %>/logo" method="POST" enctype="multipart/form-data" data-branding-crop="logo">
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">

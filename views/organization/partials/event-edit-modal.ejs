@@ -13,7 +13,7 @@
         <h2 id="event-edit-title" data-event-edit-title>Edit event</h2>
         <p>Save incomplete changes as a draft, or publish only after completing all required details.</p>
       </div>
-      <button class="event-create-dialog__close" type="button" data-close-event-edit-modal aria-label="Close">×</button>
+      <button class="event-create-dialog__close" type="button" data-close-event-edit-modal aria-label="Close"><%- include('../../partials/nav-icon', { name: 'x' }) %></button>
     </header>
     <div class="event-create-dialog__body">
       <p class="event-document-current" data-event-document-current <%= editEvent && editEvent.approved_proposal_document_name ? '' : 'hidden' %>>

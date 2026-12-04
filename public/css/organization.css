@@ -1072,7 +1072,7 @@
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
-  stroke-width: 1.5;
+  stroke-width: 1.8;
 }
 
 .organization-year-admin__reorder-status {
@@ -1757,11 +1757,76 @@
   object-position: center;
 }
 
+.organization-branding__cover {
+  position: relative;
+  z-index: 0;
+}
+
+.organization-branding__file-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.organization-branding__cover-form,
+.organization-branding__logo-form {
+  margin: 0;
+}
+
+.workspace-page--with-nav .organization-branding__cover-form {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2;
+}
+
+.workspace-page--with-nav .organization-branding__cover-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  border-radius: 999px;
+  background: rgba(24, 24, 27, 0.78);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+
+.workspace-page--with-nav .organization-branding__cover-button .nav-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.workspace-page--with-nav .organization-branding__cover-button:hover {
+  background: rgba(24, 24, 27, 0.92);
+}
+
+.workspace-page--with-nav .organization-branding__cover-button:focus-visible,
+.workspace-page--with-nav .organization-branding__logo-button:focus-visible {
+  outline: 3px solid var(--color-brand);
+  outline-offset: 3px;
+}
+
 .organization-branding__identity {
   display: flex;
   align-items: flex-start;
   gap: 24px;
   padding: 0 24px 20px;
+}
+
+.workspace-page--with-nav .organization-branding__identity {
+  position: relative;
+  z-index: 1;
 }
 
 .organization-branding__logo {
@@ -1774,6 +1839,50 @@
   background: var(--color-surface);
   object-fit: cover;
   box-shadow: 0 5px 18px rgba(30, 20, 22, 0.15);
+}
+
+.workspace-page--with-nav .organization-branding__logo-wrapper {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  flex: 0 0 auto;
+  margin-top: -44px;
+}
+
+.workspace-page--with-nav .organization-branding__logo-wrapper .organization-branding__logo {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.workspace-page--with-nav .organization-branding__logo-form {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  z-index: 2;
+}
+
+.workspace-page--with-nav .organization-branding__logo-button {
+  display: inline-grid;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  place-items: center;
+  border: 3px solid var(--color-surface);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 4px 12px rgba(30, 20, 22, 0.22);
+  cursor: pointer;
+}
+
+.workspace-page--with-nav .organization-branding__logo-button .nav-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.workspace-page--with-nav .organization-branding__logo-button:hover {
+  background: var(--color-surface-secondary);
 }
 
 .organization-branding__controls {
@@ -1823,6 +1932,11 @@
 }
 
 .organization-branding__file:focus-visible + [data-branding-open] {
+  outline: 3px solid var(--color-brand);
+  outline-offset: 3px;
+}
+
+.workspace-page--with-nav .organization-branding__file:focus-visible ~ [data-branding-open] {
   outline: 3px solid var(--color-brand);
   outline-offset: 3px;
 }
@@ -3349,6 +3463,17 @@
     margin-top: -38px;
   }
 
+  .workspace-page--with-nav .organization-branding__logo-wrapper {
+    width: 96px;
+    height: 96px;
+    margin-top: -38px;
+  }
+
+  .workspace-page--with-nav .organization-branding__logo-button {
+    width: 34px;
+    height: 34px;
+  }
+
   .organization-branding__controls {
     grid-template-columns: minmax(0, 1fr);
     padding-top: 0;
@@ -4559,18 +4684,19 @@
     display: none;
   }
 
-  .workspace-context__toggle::after {
-    content: "+";
+  .workspace-context__toggle-icon {
+    width: 16px;
+    height: 16px;
     color: var(--color-text-muted);
-    font-size: 1.15rem;
+    transition: transform var(--transition);
   }
 
   .workspace-context__drawer[open] > .workspace-context__toggle {
     margin-bottom: 8px;
   }
 
-  .workspace-context__drawer[open] > .workspace-context__toggle::after {
-    content: "−";
+  .workspace-context__drawer[open] > .workspace-context__toggle .workspace-context__toggle-icon {
+    transform: rotate(180deg);
   }
 
   .workspace-context__panel {
@@ -4738,11 +4864,8 @@
   display: none;
 }
 
-.organization-document-upload > summary::before {
+.organization-document-upload > summary > .nav-icon {
   margin-right: 7px;
-  content: "+";
-  font-size: 1rem;
-  font-weight: 500;
 }
 
 .organization-document-upload[open] {
@@ -5695,11 +5818,11 @@
 .organization-document-folder__icon svg {
   width: 28px;
   height: 28px;
-  fill: color-mix(in srgb, var(--color-brand) 18%, transparent);
+  fill: none;
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 1.4;
+  stroke-width: 1.8;
 }
 
 .organization-document-folder__name {
@@ -5764,7 +5887,7 @@
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 1.6;
+  stroke-width: 1.8;
 }
 
 .organization-document-recent__details {
@@ -6430,5 +6553,125 @@
   .organization-event-card__actions > form,
   .organization-event-card__actions > div {
     max-width: none;
+  }
+}
+
+.workspace-table-wrap,
+.table-scroll,
+.registration-table-wrap,
+.governance-table-wrap {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-secondary);
+  box-shadow: var(--shadow-card);
+}
+
+.workspace-table,
+.data-table,
+.registration-table,
+.governance-table {
+  border-collapse: collapse;
+  color: var(--color-text);
+}
+
+.workspace-table th,
+.workspace-table td,
+.data-table th,
+.data-table td,
+.registration-table th,
+.registration-table td,
+.governance-table th,
+.governance-table td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+.workspace-table th,
+.data-table th,
+.registration-table th,
+.governance-table th {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.workspace-table tbody tr:hover,
+.data-table tbody tr:hover,
+.registration-table tbody tr:hover,
+.governance-table tbody tr:hover {
+  background: var(--color-table-row-hover);
+}
+
+.workspace-table tbody tr:last-child td,
+.data-table tbody tr:last-child td,
+.registration-table tbody tr:last-child td,
+.governance-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.organization-document-table td[data-label="Actions"],
+.organization-members__actions-cell {
+  text-align: right;
+}
+
+.organization-document-table th:last-child,
+.organization-members__table th:last-child,
+.organization-calendar .governance-table th:last-child,
+.organization-calendar .governance-table td:last-child {
+  text-align: right;
+}
+
+.organization-document-table__actions,
+.organization-members__actions,
+.organization-year-admin__year-actions,
+.workspace-table td:last-child .workspace-actions,
+.organization-calendar .governance-table td:last-child .workspace-actions {
+  justify-content: flex-end;
+}
+
+.table-pagination {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.table-pagination__status {
+  grid-column: 1;
+}
+
+.table-pagination__controls {
+  grid-column: 2;
+}
+
+.adaptive-table-pagination {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr);
+}
+
+.adaptive-table-pagination__status {
+  grid-column: 1;
+}
+
+.adaptive-table-pagination__page-size {
+  grid-column: 2;
+}
+
+.adaptive-table-pagination .table-pagination__controls {
+  grid-column: 3;
+}
+
+@media (max-width: 640px) {
+  .table-pagination,
+  .adaptive-table-pagination {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .table-pagination__status,
+  .table-pagination__controls,
+  .adaptive-table-pagination__status,
+  .adaptive-table-pagination__page-size,
+  .adaptive-table-pagination .table-pagination__controls {
+    grid-column: 1;
   }
 }

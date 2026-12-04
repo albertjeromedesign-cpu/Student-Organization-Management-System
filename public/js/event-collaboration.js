@@ -24,7 +24,12 @@
         remove.type = 'button';
         remove.setAttribute('data-remove-event-collaborator', checkbox.value);
         remove.setAttribute('aria-label', 'Remove ' + name.textContent);
-        remove.textContent = '×';
+        var icon = document.createElement('i');
+        icon.className = 'nav-icon';
+        icon.setAttribute('data-lucide', 'x');
+        icon.setAttribute('aria-hidden', 'true');
+        icon.setAttribute('focusable', 'false');
+        remove.appendChild(icon);
         chip.appendChild(name);
         chip.appendChild(remove);
         selected.appendChild(chip);

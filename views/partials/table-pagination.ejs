@@ -1,0 +1,61 @@
+<%
+  const paginationTotalPages = Math.max(1, Number(totalPages) || 1);
+  const paginationCurrentPage = Math.max(1, Math.min(
+    paginationTotalPages,
+    Number(currentPage) || 1
+  ));
+  let paginationItems;
+
+  if (paginationTotalPages <= 7) {
+    paginationItems = Array.from({ length: paginationTotalPages }, function(_, index) {
+      return index + 1;
+    });
+  } else if (paginationCurrentPage <= 4) {
+    paginationItems = [1, 2, 3, 4, 5, '…', paginationTotalPages];
+  } else if (paginationCurrentPage >= paginationTotalPages - 3) {
+    paginationItems = [1, '…'];
+    for (let pageNumber = paginationTotalPages - 4; pageNumber <= paginationTotalPages; pageNumber += 1) {
+      paginationItems.push(pageNumber);
+    }
+  } else {
+    paginationItems = [
+      1,
+      '…',
+      paginationCurrentPage - 1,
+      paginationCurrentPage,
+      paginationCurrentPage + 1,
+      '…',
+      paginationTotalPages,
+    ];
+  }
+%>
+<nav class="table-pagination" aria-label="<%= ariaLabel %>">
+  <p class="table-pagination__status" role="status" aria-live="polite" aria-atomic="true">
+    Showing <%= Number(rangeStart) || 0 %>-<%= Number(rangeEnd) || 0 %> of <%= Number(totalCount) || 0 %>
+  </p>
+  <div class="table-pagination__controls">
+    <% if (paginationCurrentPage > 1) { %>
+      <a class="table-pagination__arrow" data-live-search-page aria-label="Previous page" href="<%= pageHref(paginationCurrentPage - 1) %>"><%- include('nav-icon', { name: 'chevron-left' }) %></a>
+    <% } else { %>
+      <button class="table-pagination__arrow" type="button" aria-label="Previous page" disabled><%- include('nav-icon', { name: 'chevron-left' }) %></button>
+    <% } %>
+    <span class="table-pagination__pages">
+      <% paginationItems.forEach(function(item) { %>
+        <% if (item === '…') { %>
+          <span class="table-pagination__ellipsis" aria-hidden="true">…</span>
+        <% } else { %>
+          <a class="table-pagination__page<%= item === paginationCurrentPage ? ' is-current' : '' %>"
+            data-live-search-page
+            href="<%= pageHref(item) %>"
+            aria-label="Page <%= item %>"
+            <% if (item === paginationCurrentPage) { %>aria-current="page"<% } %>><%= item %></a>
+        <% } %>
+      <% }); %>
+    </span>
+    <% if (paginationCurrentPage < paginationTotalPages) { %>
+      <a class="table-pagination__arrow" data-live-search-page aria-label="Next page" href="<%= pageHref(paginationCurrentPage + 1) %>"><%- include('nav-icon', { name: 'chevron-right' }) %></a>
+    <% } else { %>
+      <button class="table-pagination__arrow" type="button" aria-label="Next page" disabled><%- include('nav-icon', { name: 'chevron-right' }) %></button>
+    <% } %>
+  </div>
+</nav>

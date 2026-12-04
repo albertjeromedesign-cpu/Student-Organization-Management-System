@@ -503,7 +503,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(adminHomeHtml, /<header class="site-header site-header--landing">/);
   assert.doesNotMatch(adminHomeHtml, /data-nav="organizations"|data-nav="activities"|data-nav="dashboard"/);
   assert.match(adminHomeHtml, /href="\/admin"[^>]*data-nav="admin-dashboard"/);
-  assert.match(adminHomeHtml, /href="\/admin" data-nav="admin-dashboard">[\s\S]*?<rect x="3" y="3" width="8" height="8" rx="1" \/>/);
+  assert.match(adminHomeHtml, /href="\/admin" data-nav="admin-dashboard">Admin Dashboard<\/a>/);
   assert.match(adminHomeHtml, /Admin Dashboard/);
   assert.match(adminHomeHtml, /<ul class="site-nav__list site-nav__list--landing">[\s\S]*?href="\/admin"[^>]*data-nav="admin-dashboard"/);
   assert.match(layoutCss, /\.site-header--landing \.site-nav__list--landing\s*\{[^}]*pointer-events:\s*auto;/);

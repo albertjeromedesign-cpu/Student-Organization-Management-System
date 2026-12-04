@@ -2,7 +2,7 @@
   <% const markedActiveYearCount = typeof activeAcademicYearCount === 'undefined'
     ? academicYears.filter(function(year) { return Number(year.is_active) === 1; }).length
     : Number(activeAcademicYearCount); %>
-  <a class="organization-year-admin__back-link" href="/admin/organizations/<%= organization.id %>">← Back to Organization Overview</a>
+  <a class="organization-year-admin__back-link" href="/admin/organizations/<%= organization.id %>"><%- include('../partials/nav-icon', { name: 'arrow-left' }) %> Back to Organization Overview</a>
   <header class="page-header admin-page-header">
     <div>
       <p class="eyebrow">System Administrator</p>
@@ -190,14 +190,14 @@
   <% if (academicYear) { %>
     <button class="button button--primary organization-year-admin__add-position-trigger" type="button"
       data-open-add-position-dialog="add-position-dialog" aria-haspopup="dialog">
-      + Add Position
+      <%- include('../partials/nav-icon', { name: 'plus' }) %> Add Position
     </button>
     <dialog id="add-position-dialog" class="organization-year-admin__add-position-dialog" aria-labelledby="add-position-dialog-title">
       <form class="organization-year-admin__add-position-form" method="POST" action="<%= directoryPath %>/positions" data-add-position-form>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="returnTo" value="members">
         <button class="organization-year-admin__add-position-close" type="button"
-          aria-label="Close Add New Position dialog" data-close-add-position-dialog>×</button>
+          aria-label="Close Add New Position dialog" data-close-add-position-dialog><%- include('../partials/nav-icon', { name: 'x' }) %></button>
         <h2 id="add-position-dialog-title" class="card-title">Add New Position</h2>
         <label class="field">
           <span>Position Name</span>

@@ -108,7 +108,7 @@
           <span class="event-collaboration-chip" data-event-collaboration-chip>
             <% if (collaborator.logo_path) { %><img src="<%= collaborator.logo_path %>" alt="" class="event-collaboration-org__logo"><% } %>
             <span><%= collaborator.name %></span>
-            <button type="button" data-remove-event-collaborator="<%= collaborator.id %>" aria-label="Remove <%= collaborator.name %>">×</button>
+            <button type="button" data-remove-event-collaborator="<%= collaborator.id %>" aria-label="Remove <%= collaborator.name %>"><%- include('../../partials/nav-icon', { name: 'x' }) %></button>
           </span>
         <% }) %>
       </div>

@@ -64,9 +64,9 @@ test('sign in and registration render one eye-off icon per hidden password input
     assert.match(markup, /type="button"/);
     assert.match(markup, /aria-label="Show password"/);
     assert.match(markup, /aria-pressed="false"/);
-    assert.equal((markup.match(/<svg\b/g) || []).length, 1);
+    assert.equal((markup.match(/<i\b/g) || []).length, 1);
     assert.match(markup, /data-password-icon(?:\s|>)/);
-    assert.match(markup, /data-password-icon-path d="M3 3l18 18/);
+    assert.match(markup, /data-lucide="eye-off"/);
   }
   assert.equal((registerHtml.match(/data-password-toggle\b/g) || []).length, 2);
 });
@@ -79,6 +79,7 @@ test('password visibility changes the same icon independently without changing v
     ['confirmPassword', { type: 'password', value: 'confirm-secret' }],
   ]);
   const toggles = [];
+  const replacements = [];
 
   function makeToggle(inputId) {
     const attributes = new Map([
@@ -87,12 +88,7 @@ test('password visibility changes the same icon independently without changing v
       ['aria-pressed', 'false'],
     ]);
     const listeners = new Map();
-    const iconPath = {
-      attributes: new Map([['d', 'M3 3l18 18 initial eye-off path']]),
-      setAttribute(name, value) {
-        this.attributes.set(name, value);
-      },
-    };
+    const icon = { name: 'eye-off' };
     const toggle = {
       addEventListener(type, handler) {
         listeners.set(type, handler);
@@ -104,7 +100,7 @@ test('password visibility changes the same icon independently without changing v
         attributes.set(name, value);
       },
       querySelector(selector) {
-        if (selector === '[data-password-icon-path]') return iconPath;
+        if (selector === '[data-password-icon]') return icon;
         return null;
       },
       fire(type, event) {
@@ -112,7 +108,7 @@ test('password visibility changes the same icon independently without changing v
         if (handler) handler(event || {});
       },
       attributes,
-      iconPath,
+      icon,
     };
     toggles.push(toggle);
     return toggle;
@@ -131,13 +127,23 @@ test('password visibility changes the same icon independently without changing v
     },
   };
 
-  vm.runInNewContext(script, { document, window: {} });
+  vm.runInNewContext(script, {
+    document,
+    window: {
+      OrbitLucideIcons: {
+        replace(icon, name) {
+          icon.name = name;
+          replacements.push(name);
+        },
+      },
+    },
+  });
 
   const loginInput = inputs.get('login-password');
   const registrationInput = inputs.get('password');
   const confirmationInput = inputs.get('confirmPassword');
-  const loginIconPath = loginToggle.iconPath;
-  assert.match(loginIconPath.attributes.get('d'), /^M3 3l18 18/);
+  const loginIcon = loginToggle.icon;
+  assert.equal(loginIcon.name, 'eye-off');
   let mouseFocusPrevented = false;
   loginToggle.fire('pointerdown', {
     pointerType: 'mouse',
@@ -160,10 +166,7 @@ test('password visibility changes the same icon independently without changing v
   assert.equal(loginInput.value, 'login-secret');
   assert.equal(loginToggle.attributes.get('aria-label'), 'Hide password');
   assert.equal(loginToggle.attributes.get('aria-pressed'), 'true');
-  const visibleEyePath = loginIconPath.attributes.get('d');
-  assert.notEqual(visibleEyePath, 'M3 3l18 18');
-  assert.match(loginIconPath.attributes.get('d'), /^M2 12/);
-  assert.strictEqual(loginToggle.iconPath, loginIconPath);
+  assert.equal(loginIcon.name, 'eye');
   assert.equal(registrationInput.type, 'password');
   assert.equal(confirmationInput.type, 'password');
 
@@ -171,8 +174,7 @@ test('password visibility changes the same icon independently without changing v
   assert.equal(loginInput.type, 'password');
   assert.equal(loginInput.value, 'login-secret');
   assert.equal(loginToggle.attributes.get('aria-label'), 'Show password');
-  assert.notEqual(loginIconPath.attributes.get('d'), visibleEyePath);
-  assert.match(loginIconPath.attributes.get('d'), /^M3 3l18 18/);
+  assert.equal(loginIcon.name, 'eye-off');
 
   registrationToggle.fire('click');
   assert.equal(registrationInput.type, 'text');
@@ -181,4 +183,5 @@ test('password visibility changes the same icon independently without changing v
   assert.equal(confirmationInput.type, 'text');
   assert.equal(registrationInput.value, 'register-secret');
   assert.equal(confirmationInput.value, 'confirm-secret');
+  assert.deepEqual(replacements, ['eye', 'eye-off', 'eye', 'eye']);
 });

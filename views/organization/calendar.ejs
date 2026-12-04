@@ -25,7 +25,7 @@
     <div><h1>Organization Calendar</h1><p>Schedule and events</p></div>
     <div class="organization-calendar__actions">
       <a class="button button--secondary" href="/organizations/<%= organization.id %>/events">Manage events</a>
-      <% if (canCreateEvent) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/events/new"><span aria-hidden="true">+</span>&nbsp;Create Event</a><% } %>
+      <% if (canCreateEvent) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/events/new"><%- include('../partials/nav-icon', { name: 'plus' }) %> Create Event</a><% } %>
     </div>
   </header>
   <% if (locals.canEditEvent) { %><%- include('partials/event-edit-modal') %><% } %>
@@ -38,9 +38,9 @@
         <% }); %>
       </nav>
       <div class="organization-calendar__pagination" aria-label="Calendar month navigation">
-        <a class="organization-calendar__nav-button" href="/organizations/<%= organization.id %>/calendar?month=<%= previousMonth %>&view=<%= view %>&week=<%= view === 'week' ? calendarPreviousWeek : calendarWeekStart %>"><span aria-hidden="true">←</span> Previous</a>
+        <a class="organization-calendar__nav-button" href="/organizations/<%= organization.id %>/calendar?month=<%= previousMonth %>&view=<%= view %>&week=<%= view === 'week' ? calendarPreviousWeek : calendarWeekStart %>"><%- include('../partials/nav-icon', { name: 'arrow-left' }) %> Previous</a>
         <strong><%= calendarMonthLabel %></strong>
-        <a class="organization-calendar__nav-button" href="/organizations/<%= organization.id %>/calendar?month=<%= nextMonth %>&view=<%= view %>&week=<%= view === 'week' ? calendarNextWeek : calendarWeekStart %>">Next <span aria-hidden="true">→</span></a>
+        <a class="organization-calendar__nav-button" href="/organizations/<%= organization.id %>/calendar?month=<%= nextMonth %>&view=<%= view %>&week=<%= view === 'week' ? calendarNextWeek : calendarWeekStart %>">Next <%- include('../partials/nav-icon', { name: 'arrow-right' }) %></a>
         <a class="organization-calendar__today" href="/organizations/<%= organization.id %>/calendar?month=<%= calendarTodayMonth %>&view=<%= view %>&week=<%= calendarTodayDate || calendarWeekStart %>">Today</a>
       </div>
     </div>

@@ -135,7 +135,7 @@
       <div class="organization-document-folders">
         <button class="organization-document-folder is-selected" type="button" data-document-category-filter="all" aria-pressed="true">
           <span class="organization-document-folder__icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" focusable="false"><path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" /></svg>
+            <%- include('../partials/nav-icon', { name: 'folder-open' }) %>
           </span>
           <span class="organization-document-folder__name">All Files</span>
           <span class="organization-document-folder__meta"><%= documents.length %> <%= documents.length === 1 ? 'file' : 'files' %> · <%= formatPublicDocumentSize(documents.reduce(function(total, document) { return total + Number(document.file_size || 0); }, 0)) %></span>
@@ -144,7 +144,7 @@
           <% const categoryDocuments = documents.filter(function(document) { return document.category === category.value; }); %>
           <button class="organization-document-folder" type="button" data-document-category-filter="<%= category.value %>" aria-pressed="false">
             <span class="organization-document-folder__icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" focusable="false"><path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" /></svg>
+              <%- include('../partials/nav-icon', { name: 'folder-open' }) %>
             </span>
             <span class="organization-document-folder__name"><%= category.label %></span>
             <span class="organization-document-folder__meta"><%= categoryDocuments.length %> <%= categoryDocuments.length === 1 ? 'file' : 'files' %> · <%= formatPublicDocumentSize(categoryDocuments.reduce(function(total, document) { return total + Number(document.file_size || 0); }, 0)) %></span>
@@ -176,7 +176,7 @@
                 <td data-label="Name">
                   <a class="organization-document-table__name" href="/student/organizations/<%= organization.id %>/documents/<%= document.id %>">
                     <span class="organization-document-table__icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24" focusable="false"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 14h8m-8 4h8" /></svg>
+                      <%- include('../partials/nav-icon', { name: 'file-text' }) %>
                     </span>
                     <span><strong><%= document.original_filename %></strong><% if (document.description) { %><small><%= document.description %></small><% } %></span>
                   </a>

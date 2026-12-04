@@ -54,7 +54,7 @@
 
     <% if (registrations.length) { %>
       <div class="registration-table-wrap" data-adaptive-pagination="server" data-page-size="<%= pageSize || 25 %>">
-        <table class="registration-table">
+        <table class="registration-table" data-adaptive-pagination-key="registrations">
           <thead>
             <tr>
               <th scope="col">Student ID</th>
@@ -78,15 +78,20 @@
           </tbody>
         </table>
       </div>
-      <% if (totalPages > 1) { %>
-        <nav class="registration-pagination" aria-label="Registration pages">
-          <span>Page <%= page %> of <%= totalPages %></span>
-          <div class="workspace-actions">
-            <% if (page > 1) { %><a class="button button--secondary button--small" data-live-search-page href="?page=<%= page - 1 %>&amp;search=<%= encodeURIComponent(search) %>&amp;status=<%= encodeURIComponent(status) %>">Previous</a><% } %>
-            <% if (page < totalPages) { %><a class="button button--secondary button--small" data-live-search-page href="?page=<%= page + 1 %>&amp;search=<%= encodeURIComponent(search) %>&amp;status=<%= encodeURIComponent(status) %>">Next</a><% } %>
-          </div>
-        </nav>
-      <% } %>
+      <%- include('../partials/table-pagination', {
+        ariaLabel: 'Registration pages',
+        currentPage: page,
+        totalPages,
+        rangeStart: totalRows ? ((page - 1) * pageSize) + 1 : 0,
+        rangeEnd: Math.min(page * pageSize, totalRows),
+        totalCount: totalRows,
+        pageHref: function(targetPage) {
+          return '?page=' + targetPage
+            + '&search=' + encodeURIComponent(search || '')
+            + '&status=' + encodeURIComponent(status || '')
+            + '&pageSize=' + encodeURIComponent(pageSize);
+        },
+      }) %>
     <% } else if (summary.totalCount === 0) { %>
       <div class="workspace-empty registration-empty">
         <h3>No students have registered yet</h3>
