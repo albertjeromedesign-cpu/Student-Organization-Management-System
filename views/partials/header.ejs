@@ -44,15 +44,15 @@
         <%- include('nav-icon', { name: 'x', iconClass: 'nav-toggle__icon nav-toggle__icon--close' }) %>
       </button>
 
-      <nav id="site-nav" class="site-nav<% if (isHomepage && !locals.currentUser) { %> site-nav--landing-guest<% } %>" aria-label="Primary">
+      <nav id="site-nav" class="site-nav<% if (isHomepage && !locals.currentUser) { %> site-nav--landing-guest<% } %>"<% if (!navigationUser) { %> data-guest-navigation<% } %> aria-label="Primary">
         <h2 class="site-nav__mobile-section-title" data-mobile-main-heading hidden>Main Navigation</h2>
         <% if (isHomepage && !isSystemAdmin) { %>
           <% if (!locals.currentUser) { %>
             <div class="site-nav__primary site-nav__primary--guest">
               <ul class="site-nav__list site-nav__list--landing site-nav__list--guest-primary">
-                <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations">Organizations</a></li>
-                <li><a class="site-nav__link" href="/student/activities" data-nav="activities">Events &amp; Activities</a></li>
-                <li><a class="site-nav__link" href="/#about" data-nav="about"><%- include('nav-icon', { name: 'info' }) %>About</a></li>
+                <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations"><%- include('nav-icon', { name: 'building-2', iconClass: 'site-nav__guest-icon' }) %>Organizations</a></li>
+                <li><a class="site-nav__link" href="/student/activities" data-nav="activities"><%- include('nav-icon', { name: 'calendar-days', iconClass: 'site-nav__guest-icon' }) %>Events &amp; Activities</a></li>
+                <li class="site-nav__guest-about"><a class="site-nav__link" href="/#about" data-nav="about"><%- include('nav-icon', { name: 'info' }) %>About</a></li>
               </ul>
             </div>
             <div class="site-nav__actions site-nav__actions--guest">
@@ -96,8 +96,8 @@
         <% } else { %>
         <ul class="site-nav__list<% if (isHomepage) { %> site-nav__list--landing<% } %>">
           <% if (!isSystemAdmin) { %>
-            <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations"<% if (activeNav === 'organizations') { %> aria-current="page"<% } %>>Organizations</a></li>
-            <li><a class="site-nav__link" href="/student/activities" data-nav="activities"<% if (activeNav === 'activities') { %> aria-current="page"<% } %>>Events &amp; Activities</a></li>
+            <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations"<% if (activeNav === 'organizations') { %> aria-current="page"<% } %>><% if (!navigationUser) { %><%- include('nav-icon', { name: 'building-2', iconClass: 'site-nav__guest-icon' }) %><% } %>Organizations</a></li>
+            <li><a class="site-nav__link" href="/student/activities" data-nav="activities"<% if (activeNav === 'activities') { %> aria-current="page"<% } %>><% if (!navigationUser) { %><%- include('nav-icon', { name: 'calendar-days', iconClass: 'site-nav__guest-icon' }) %><% } %>Events &amp; Activities</a></li>
           <% } %>
           <% if (locals.currentUser) { %>
             <% if (isSystemAdmin) { %>
@@ -146,7 +146,7 @@
             <% } %>
             <%- include('theme-selector') %>
           <% } else { %>
-            <li><a class="site-nav__link" href="/#about" data-nav="about"><%- include('nav-icon', { name: 'info' }) %>About</a></li>
+            <li class="site-nav__guest-about"><a class="site-nav__link" href="/#about" data-nav="about"><%- include('nav-icon', { name: 'info' }) %>About</a></li>
             <li class="site-nav__account-start"><a class="site-nav__link" href="/login" data-nav="signin"<% if (activeNav === 'signin') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'login' }) %>Sign in</a></li>
             <li class="site-nav__account-item"><a class="site-nav__link site-nav__link--cta" href="/register" data-nav="register"<% if (activeNav === 'register') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'user-plus' }) %>Get started</a></li>
             <%- include('theme-selector') %>

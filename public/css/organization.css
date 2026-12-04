@@ -822,6 +822,7 @@
   width: min(560px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   max-height: min(90vh, 760px);
+  max-height: min(90dvh, 760px);
   padding: 0;
   overflow: auto;
   border: 1px solid var(--color-border);
@@ -885,6 +886,7 @@
   width: min(440px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   max-height: min(90vh, 760px);
+  max-height: min(90dvh, 760px);
   padding: 0;
   overflow: auto;
   border: 1px solid var(--color-border);
@@ -932,6 +934,7 @@
   width: min(560px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   max-height: min(90vh, 760px);
+  max-height: min(90dvh, 760px);
   margin: auto;
   padding: 0;
   overflow: auto;
@@ -1972,6 +1975,7 @@
   width: min(960px, calc(100vw - 32px));
   max-width: 960px;
   max-height: min(92vh, 900px);
+  max-height: min(92dvh, 900px);
   padding: 0;
   overflow: auto;
   border: 1px solid var(--color-border);
@@ -2185,6 +2189,7 @@
   width: min(860px, calc(100vw - 32px));
   max-width: 860px;
   max-height: min(92vh, 900px);
+  max-height: min(92dvh, 900px);
   padding: 0;
   overflow: auto;
   border: 1px solid var(--color-border);
@@ -4314,6 +4319,7 @@
   width: min(760px, calc(100vw - 28px));
   max-width: 760px;
   max-height: min(92vh, 850px);
+  max-height: min(92dvh, 850px);
   padding: 0;
   overflow: auto;
   border: 1px solid var(--color-border);

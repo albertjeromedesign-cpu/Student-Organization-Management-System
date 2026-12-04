@@ -1,7 +1,7 @@
 {
   "name": "cspc-orbit",
   "version": "0.1.0",
-  "description": "CSPC ORBIT is a Student Organization Management System for Camarines Sur Polytechnic Colleges.",
+  "description": "CSPC ORBIT is a platform for CSPC Student Organizations at Camarines Sur Polytechnic Colleges.",
   "main": "server.js",
   "scripts": {
     "build:client": "node scripts/build-client.js",

@@ -154,7 +154,7 @@ test('shared system type branding stays compact and on one line responsively', a
   const responsiveCss = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
   const brandPath = path.join(root, 'views', 'partials', 'logo-branded.ejs');
 
-  assert.match(brand, /brand__subtitle[^>]*><%= locals\.brandSubtitle \|\| 'Student Organization Management System' %>/);
+  assert.match(brand, /brand__subtitle[^>]*><%= locals\.brandSubtitle \|\| 'CSPC Student Organizations' %>/);
   assert.doesNotMatch(brand, /ssc-logo/i);
   assert.doesNotMatch(brand, /logo-mark|orbitLogo/);
   for (const template of [header, footer, login, register]) {
@@ -173,7 +173,8 @@ test('shared system type branding stays compact and on one line responsively', a
   assert.match(componentCss, /\.brand__orbit-logo\s*\{[^}]*width:\s*40px;[^}]*height:\s*40px;[^}]*object-fit:\s*contain;/);
   assert.match(componentCss, /\.brand__subtitle\s*\{[^}]*font-size:\s*9px;[^}]*line-height:\s*1\.1;[^}]*white-space:\s*nowrap;/);
   assert.match(responsiveCss, /\.brand__text\s*\{\s*max-width:\s*none;/);
-  assert.doesNotMatch(responsiveCss, /\.brand__subtitle\s*\{\s*display:\s*none;/);
+  assert.doesNotMatch(responsiveCss, /\.site-header__bar \.brand__subtitle\s*\{\s*display:\s*none;/);
+  assert.doesNotMatch(responsiveCss, /^\s*\.brand__subtitle\s*\{\s*display:\s*none;/m);
   assert.ok(head.indexOf('/js/theme-init.js') < head.indexOf('/css/components.css'));
 });
 
@@ -222,10 +223,12 @@ test('primary navigation exposes role-appropriate destinations and route state',
     csrfToken: 'test-token',
   });
   const dashboardHtml = await ejs.renderFile(path.join(root, 'views', 'admin', 'dashboard.ejs'), {
-    stats: { userCount: 10, orgCount: 7, activeOrg: 7, pendingEventPublicationCount: 0 },
+    stats: { userCount: 10, orgCount: 7, eventCount: 12 },
+    departments: [],
+    recentAuditLogs: [],
     canViewUserAdministration: false,
     canManageOrganizations: true,
-    canReviewEventPublications: true,
+    canViewAuditLogs: true,
   });
 
   const studentHtml = await ejs.renderFile(file, {
@@ -394,12 +397,27 @@ test('primary navigation exposes role-appropriate destinations and route state',
     currentPath: '/',
     csrfToken: 'test-token',
   });
+  const guestOrganizationsHtml = await ejs.renderFile(file, {
+    currentUser: null,
+    activeNav: 'organizations',
+    currentPath: '/student/organizations',
+    csrfToken: 'test-token',
+  });
 
   assert.match(guestHtml, /<header class="site-header site-header--landing">/);
+  assert.match(guestHtml, /<span class="brand__subtitle">CSPC Student Organizations<\/span>/);
   assert.doesNotMatch(guestHtml, /site-nav__organization-link|<span class="site-nav__workspace-label">Workspaces/);
   assert.match(guestHtml, /<nav id="site-nav" class="site-nav site-nav--landing-guest"/);
+  assert.match(guestHtml, /data-guest-navigation/);
   assert.match(guestHtml, /class="site-nav__primary site-nav__primary--guest"[\s\S]*?class="site-nav__list site-nav__list--landing site-nav__list--guest-primary"[\s\S]*?data-nav="organizations"[\s\S]*?data-nav="activities"[\s\S]*?data-nav="about"/);
   assert.match(guestHtml, /class="site-nav__actions site-nav__actions--guest"[\s\S]*?class="site-nav__list site-nav__list--landing site-nav__list--guest-actions"[\s\S]*?data-nav="signin"[\s\S]*?data-nav="register"[\s\S]*?class="site-nav__theme-item"/);
+  assert.match(guestHtml, /data-nav="organizations">[\s\S]*?data-lucide="building-2"[\s\S]*?Organizations<\/a>/);
+  assert.match(guestHtml, /data-nav="activities">[\s\S]*?data-lucide="calendar-days"[\s\S]*?Events &amp; Activities<\/a>/);
+  assert.match(guestOrganizationsHtml, /data-guest-navigation/);
+  assert.match(guestOrganizationsHtml, /data-nav="organizations" aria-current="page">[\s\S]*?data-lucide="building-2"[\s\S]*?Organizations<\/a>/);
+  assert.match(guestOrganizationsHtml, /data-nav="activities">[\s\S]*?data-lucide="calendar-days"[\s\S]*?Events &amp; Activities<\/a>/);
+  assert.match(guestHtml, /class="site-nav__guest-about"/);
+  assert.match(guestOrganizationsHtml, /class="site-nav__guest-about"/);
   const authenticatedHomeHtml = await ejs.renderFile(file, {
     currentUser: {
       accountStatus: 'active',
@@ -427,6 +445,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
     csrfToken: 'test-token',
   });
   assert.match(authenticatedHomeHtml, /<header class="site-header site-header--landing">/);
+  assert.match(authenticatedHomeHtml, /<span class="brand__subtitle">CSPC Student Organizations<\/span>/);
   assert.equal((authenticatedHomeHtml.match(/class="site-nav__list site-nav__list--landing"/g) || []).length, 1);
   assert.doesNotMatch(authenticatedHomeHtml, /site-nav--landing-guest|site-nav__list--guest-primary|site-nav__list--guest-actions/);
   assert.match(authenticatedHomeHtml, /class="site-nav__list site-nav__list--landing"[\s\S]*?data-nav="organizations"[\s\S]*?data-nav="activities"[\s\S]*?data-nav="dashboard"[\s\S]*?My activity[\s\S]*?data-nav="notifications"[\s\S]*?href="\/organizations\/9\/workspace"[\s\S]*?class="site-nav__theme-item"/);
@@ -529,6 +548,8 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(adminHomeHtml, /action="\/logout" method="POST"/);
   assert.doesNotMatch(adminHtml, /Proposal Workflows|Proposal Reviewer Assignments/);
   assert.match(adminHtml, /class="brand" href="\/"[^>]*aria-label="CSPC ORBIT home"/);
+  assert.match(adminHtml, /<span class="brand__subtitle">CSPC Student Organizations<\/span>/);
+  assert.match(adminHomeHtml, /<span class="brand__subtitle">CSPC Student Organizations<\/span>/);
   assert.doesNotMatch(adminHtml, /data-nav="organizations"|data-nav="activities"|data-nav="transparency"|data-nav="notifications"/);
   assert.match(adminHtml, /href="\/account\/profile"[^>]*data-nav="profile"/);
   assert.match(adminHtml, /action="\/logout" method="POST"/);
@@ -574,12 +595,19 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(responsiveCss, /\.site-nav__organization-switcher\s*\{[^}]*flex-direction:\s*column;[^}]*align-items:\s*stretch;/);
   assert.match(responsiveCss, /\.site-nav__switcher-menu\s*\{[^}]*position:\s*static;[^}]*display:\s*flex;[^}]*width:\s*100%;[^}]*margin:\s*4px 0;[^}]*padding:\s*4px 0 4px 16px;/);
   assert.match(responsiveCss, /\.site-nav__switcher-option\s*\{[^}]*min-height:\s*48px;[^}]*border-radius:\s*var\(--radius-control\);[^}]*font-size:\s*0\.8125rem;[^}]*font-weight:\s*500;/);
+  assert.match(responsiveCss, /html\[data-theme="light"\] \.site-header__profile \.site-nav__settings-menu\s*\{[^}]*background-color:\s*var\(--color-surface\);/);
   assert.match(studentHtml, /data-site-profile-slot hidden>[\s\S]*?site-header__profile-list/);
   assert.match(responsiveCss, /\.site-header--landing\.is-menu-open:not\(\.is-scrolled\),\s*\.site-header--landing\.is-menu-open\.is-scrolled\s*\{[^}]*max-height:\s*calc\([\s\S]*?100dvh/);
   assert.doesNotMatch(responsiveCss, /\.site-header--landing\.is-menu-open:not\(\.is-scrolled\),\s*\.site-header--landing\.is-menu-open\.is-scrolled\s*\{[^}]*\s(?:inset|height):/);
   assert.match(responsiveCss, /\.site-header--landing\.is-menu-open \.site-nav\.is-open\s*\{[^}]*max-height:\s*min\(\s*60vh,[\s\S]*?100dvh[\s\S]*?overflow-y:\s*auto;/);
   assert.match(responsiveCss, /body\.has-mobile-navigation-open\s*\{\s*overflow:\s*hidden;/);
   assert.match(responsiveCss, /\.site-header__bar > \.nav-toggle:focus-visible\s*\{[^}]*outline:\s*3px solid var\(--color-brand-focus\);/);
+  assert.match(responsiveCss, /\.site-header__bar > \.nav-toggle\s*\{\s*border:\s*0;\s*background:\s*transparent;/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__link,[\s\S]*?\.site-header__bar > \.site-nav\.is-open \.site-nav__switcher-option\s*\{\s*border:\s*0;\s*background:\s*transparent;\s*box-shadow:\s*none;/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__link\[aria-current="page"\]/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__mobile-sidebar-section \.workspace-nav__item\[aria-current="page"\]/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__theme-item \.theme-selector__options\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__theme-item \.theme-selector__option\[aria-pressed="true"\]\s*\{[^}]*background:\s*var\(--color-brand-soft\);[^}]*color:\s*var\(--color-brand\);/);
   assert.match(responsiveCss, /\.site-nav__mobile-sidebar-section\s*\{[^}]*width:\s*100%;[^}]*border-top:\s*1px solid var\(--color-border\);/);
   assert.match(responsiveCss, /\.site-nav__mobile-sidebar-section \.workspace-nav__card\s*\{[^}]*height:\s*auto;[^}]*max-height:\s*none;[^}]*background:\s*transparent;/);
   assert.match(responsiveCss, /@media \(min-width: 761px\) and \(max-width: 1024px\)\s*\{[\s\S]*?\.container--organization-workspace \.workspace-shell:not\(\.workspace-shell--calendar\)\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*var\(--workspace-context-width\);/);
@@ -588,6 +616,11 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(responsiveCss, /\.site-header--landing \.site-nav__list--landing > li > \.site-nav__link\s*\{[^}]*width:\s*100%;[^}]*justify-content:\s*flex-start;/);
   assert.match(responsiveCss, /\.site-header--landing \.site-nav__workspace-switcher-trigger\s*\{[^}]*justify-content:\s*flex-start;[^}]*text-align:\s*left;/);
   assert.match(responsiveCss, /\.site-header--landing \.site-nav__theme-item \.theme-selector__options\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
+  assert.doesNotMatch(responsiveCss, /\.site-header__bar \.brand__subtitle\s*\{\s*display:\s*none;/);
+  assert.match(responsiveCss, /\.site-nav\[data-guest-navigation\] \.site-nav__list > li > \.site-nav__link\s*\{[^}]*width:\s*100%;[^}]*min-height:\s*44px;[^}]*justify-content:\s*flex-start;/);
+  assert.match(responsiveCss, /\.site-nav\[data-guest-navigation\] \.site-nav__guest-about\s*\{\s*display:\s*none;/);
+  assert.match(responsiveCss, /\.site-nav\[data-guest-navigation\] \.site-nav__link--cta\s*\{[^}]*background:\s*var\(--color-action-primary\) !important;[^}]*color:\s*var\(--color-text-on-primary\) !important;/);
+  assert.match(responsiveCss, /\.site-nav\[data-guest-navigation\] \.site-nav__theme-item \.theme-selector__options\s*\{[^}]*display:\s*grid;[^}]*width:\s*100%;[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
   assert.match(responsiveCss, /max-height:\s*min\([\s\S]{0,160}?env\(safe-area-inset-top\)[\s\S]{0,100}?env\(safe-area-inset-bottom\)[\s\S]{0,100}?overflow-y:\s*auto;/);
   assert.match(componentCss, /\.site-nav__organization-switcher\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/);
   assert.match(componentCss, /\.site-nav__workspace-switcher-trigger\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*gap:\s*8px;[^}]*padding:\s*6px 12px;/);
@@ -1573,6 +1606,8 @@ test('navigation destinations resolve to protected portal routes', async (t) => 
     '/admin',
     '/admin/organizations',
     '/admin/users',
+    '/admin/audit-logs',
+    '/admin/audit-logs/export.csv',
     '/student/dashboard',
     '/student/participation',
     '/student/membership-applications',
@@ -1582,6 +1617,8 @@ test('navigation destinations resolve to protected portal routes', async (t) => 
     '/notifications/recent',
     '/student/profile',
     '/organizations/9/workspace',
+    '/organizations/9/audit-logs',
+    '/organizations/9/audit-logs/export.csv',
     '/organizations/9/minutes',
     '/organizations/9/calendar',
     '/organizations/9/members',

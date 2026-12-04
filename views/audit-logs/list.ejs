@@ -1,0 +1,187 @@
+<div class="page-audit-logs">
+  <header class="page-header admin-page-header">
+    <div>
+      <% if (organizationScoped && organization) { %>
+        <p class="eyebrow"><%= organization.name %></p>
+      <% } else { %>
+        <p class="eyebrow">System Administrator</p>
+      <% } %>
+      <h1 class="page-title">Audit Logs</h1>
+      <p>Review recorded system and organization activity.</p>
+    </div>
+  </header>
+
+  <section class="panel audit-logs__filters" aria-labelledby="audit-log-filters-heading">
+    <div class="section-heading-row">
+      <div>
+        <p class="eyebrow">Find records</p>
+        <h2 class="card-title" id="audit-log-filters-heading">Filters</h2>
+      </div>
+      <a class="button button--secondary" href="<%= exportHref %>">Export CSV</a>
+    </div>
+
+    <form method="get" action="<%= filterAction %>" class="audit-log-filter-form" data-audit-log-filter-form>
+      <% if (scopeSelectable) { %>
+        <label class="field">
+          <span>Scope</span>
+          <select name="scope" data-audit-scope>
+            <option value="system" <%= filters.scope === 'system' ? 'selected' : '' %>>System-wide</option>
+            <option value="organization" <%= filters.scope === 'organization' ? 'selected' : '' %>>Organization</option>
+          </select>
+        </label>
+      <% } else { %>
+        <input type="hidden" name="scope" value="organization">
+        <input type="hidden" name="organizationId" value="<%= organization.id %>">
+        <label class="field">
+          <span>Scope</span>
+          <input type="text" value="<%= organization.name %>" readonly>
+        </label>
+      <% } %>
+
+      <% if (scopeSelectable) { %>
+        <label class="field" data-audit-organization-filter <%= filters.scope === 'organization' ? '' : 'hidden' %>>
+          <span>Organization</span>
+          <select name="organizationId" data-audit-organization-select <%= filters.scope === 'organization' ? 'required' : 'disabled' %>>
+            <option value="">Select an organization</option>
+            <% organizations.forEach(function(item) { %>
+              <option value="<%= item.id %>" <%= Number(filters.organizationId) === Number(item.id) ? 'selected' : '' %>><%= item.name %></option>
+            <% }); %>
+          </select>
+        </label>
+      <% } %>
+
+      <label class="field">
+        <span>Activity type</span>
+        <select name="action">
+          <option value="">All activity types</option>
+          <% auditActions.forEach(function(action) { %>
+            <option value="<%= action %>" <%= filters.action === action ? 'selected' : '' %>><%= action %></option>
+          <% }); %>
+        </select>
+      </label>
+      <label class="field">
+        <span>From</span>
+        <input type="date" name="from" value="<%= filters.from %>">
+      </label>
+      <label class="field">
+        <span>To</span>
+        <input type="date" name="to" value="<%= filters.to %>">
+      </label>
+      <label class="field audit-log-filter-form__search">
+        <span>Search</span>
+        <input type="search" name="search" value="<%= filters.search %>" maxlength="200" placeholder="Actor, action, organization, or record">
+      </label>
+      <% if (filters.pageSize !== 25) { %>
+        <input type="hidden" name="pageSize" value="<%= filters.pageSize %>">
+      <% } %>
+      <button type="submit" class="button button--primary">Apply filters</button>
+    </form>
+  </section>
+
+  <section class="panel audit-logs__results" aria-labelledby="audit-log-results-heading">
+    <div class="section-heading-row">
+      <div>
+        <p class="eyebrow">Activity</p>
+        <h2 class="card-title" id="audit-log-results-heading">Audit records</h2>
+      </div>
+      <p class="audit-logs__count"><%= pagination.totalRecords %> records</p>
+    </div>
+
+    <% if (auditLogs.length) { %>
+      <div class="table-scroll audit-logs__table-scroll">
+        <table class="data-table audit-logs__table">
+          <thead>
+            <tr>
+              <th scope="col">Actor</th>
+              <th scope="col">Timestamp</th>
+              <th scope="col">Action</th>
+              <th scope="col">Organization</th>
+              <th scope="col">Affected record</th>
+              <th scope="col">Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% auditLogs.forEach(function(log) { %>
+              <tr>
+                <td>
+                  <strong><%= log.actor_name %></strong>
+                  <% if (log.actor_email) { %><small><%= log.actor_email %></small><% } %>
+                </td>
+                <td>
+                  <% if (log.timestampIso) { %>
+                    <time datetime="<%= log.timestampIso %>"><%= log.timestampLabel %></time>
+                  <% } else { %>
+                    <%= log.timestampLabel %>
+                  <% } %>
+                </td>
+                <td><code><%= log.action %></code></td>
+                <td><%= log.organization_name || 'System-wide' %></td>
+                <td>
+                  <% if (log.target_type || log.target_id) { %>
+                    <span><%= log.target_type || 'Record' %></span>
+                    <% if (log.target_id) { %><small>#<%= log.target_id %></small><% } %>
+                  <% } else { %>
+                    <span>—</span>
+                  <% } %>
+                </td>
+                <td>
+                  <% if (log.detailsFormatted) { %>
+                    <details class="audit-log-details">
+                      <summary>View details</summary>
+                      <% if (log.beforeAvailable) { %>
+                        <h3>Before</h3>
+                        <pre><code><%= log.beforeFormatted %></code></pre>
+                      <% } %>
+                      <% if (log.afterAvailable) { %>
+                        <h3>After</h3>
+                        <pre><code><%= log.afterFormatted %></code></pre>
+                      <% } %>
+                      <h3>Recorded details</h3>
+                      <pre><code><%= log.detailsFormatted %></code></pre>
+                    </details>
+                  <% } else { %>
+                    <span>—</span>
+                  <% } %>
+                </td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+
+      <nav class="audit-log-pagination" aria-label="Audit log pagination">
+        <% if (pagination.hasPrevious) { %>
+          <a class="button button--secondary" href="<%= pagination.previousHref %>">Previous</a>
+        <% } else { %>
+          <span class="button button--secondary" aria-disabled="true">Previous</span>
+        <% } %>
+        <span class="audit-log-pagination__status">Page <%= pagination.currentPage %> of <%= pagination.totalPages %></span>
+        <form method="get" action="<%= filterAction %>" class="audit-log-pagination__page-size" data-audit-page-size-form>
+          <% if (filters.scope) { %><input type="hidden" name="scope" value="<%= filters.scope %>"><% } %>
+          <% if (filters.scope === 'organization' && filters.organizationId) { %><input type="hidden" name="organizationId" value="<%= filters.organizationId %>"><% } %>
+          <% if (filters.action) { %><input type="hidden" name="action" value="<%= filters.action %>"><% } %>
+          <% if (filters.from) { %><input type="hidden" name="from" value="<%= filters.from %>"><% } %>
+          <% if (filters.to) { %><input type="hidden" name="to" value="<%= filters.to %>"><% } %>
+          <% if (filters.search) { %><input type="hidden" name="search" value="<%= filters.search %>"><% } %>
+          <label>
+            <span class="visually-hidden">Rows per page</span>
+            <select name="pageSize" aria-label="Rows per page">
+              <% pageSizes.forEach(function(size) { %>
+                <option value="<%= size %>" <%= filters.pageSize === size ? 'selected' : '' %>><%= size %> per page</option>
+              <% }); %>
+            </select>
+          </label>
+        </form>
+        <% if (pagination.hasNext) { %>
+          <a class="button button--secondary" href="<%= pagination.nextHref %>">Next</a>
+        <% } else { %>
+          <span class="button button--secondary" aria-disabled="true">Next</span>
+        <% } %>
+      </nav>
+    <% } else { %>
+      <div class="empty-state audit-logs__empty">
+        <p><%= emptyMessage %></p>
+      </div>
+    <% } %>
+  </section>
+</div>

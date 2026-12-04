@@ -14,6 +14,7 @@ function resolveActiveNav(pathname) {
     || /^\/admin\/organizations\/\d+\/academic-years(?:\/|$)/.test(path)
   ) return 'admin-organizations';
   if (isPathWithin(path, '/admin/organizations')) return 'admin-organizations';
+  if (isPathWithin(path, '/admin/audit-logs')) return 'admin-audit-logs';
   if (isPathWithin(path, '/admin/users')) return 'admin-users';
   if (path === '/admin') return 'admin-dashboard';
 
@@ -35,7 +36,7 @@ function resolveActiveNav(pathname) {
     if (url.searchParams.get('section') === 'drafts') return 'workspace-event-drafts';
   }
 
-  const workspaceMatch = path.match(/^\/organizations\/\d+\/(workspace|members|applications|calendar|events|documents|minutes)(?:\/|$)/);
+  const workspaceMatch = path.match(/^\/organizations\/\d+\/(workspace|members|applications|calendar|events|documents|minutes|audit-logs)(?:\/|$)/);
   if (workspaceMatch) return `workspace-${workspaceMatch[1]}`;
 
   return null;

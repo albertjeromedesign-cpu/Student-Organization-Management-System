@@ -63,11 +63,13 @@ test('system administrator dashboard separates snapshot and quick actions into r
   const responsiveCss = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
 
   assert.match(dashboard, /<p class="eyebrow">System Administrator<\/p>[\s\S]*?<h1 class="page-title">Dashboard<\/h1>[\s\S]*?Manage system resources, organizations, and administrative settings\./);
-  assert.match(dashboard, /page-admin-dashboard__snapshot[\s\S]*?System snapshot[\s\S]*?Total users[\s\S]*?Total organizations[\s\S]*?Active organizations/);
+  assert.match(dashboard, /page-admin-dashboard__snapshot[\s\S]*?System snapshot[\s\S]*?Total users[\s\S]*?Total organizations[\s\S]*?Total events/);
+  assert.match(dashboard, /Users by College Department[\s\S]*?data-department-chart[\s\S]*?Recent Audit Logs[\s\S]*?View All Audit Logs/);
   assert.match(dashboard, /page-admin-dashboard__quick-actions[\s\S]*?Quick Actions[\s\S]*?Manage system resources/);
   for (const [label, href] of [
     ['User Management', '/admin/users'],
     ['Organization Management', '/admin/organizations'],
+    ['Audit Logs', '/admin/audit-logs'],
   ]) {
     assert.match(dashboard, new RegExp(`href="${href}"[^>]*>${label}`));
   }

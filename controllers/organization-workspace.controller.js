@@ -18,8 +18,6 @@ const {
   storeDocument,
   getDocumentForDownload,
   deleteDocument,
-  DOCUMENT_CATEGORIES,
-  getDocumentUploadCategories,
 } = require('../services/organization-workspace.service');
 const {
   listMeetingMinutes,
@@ -29,7 +27,7 @@ const {
   getMeetingMinutesDocument,
   validateMeetingMinutesUpload,
 } = require('../services/organization-workspace-modules.service');
-const { resolveActiveNav } = require('../utils/navigation');
+const { baseLocals } = require('../utils/organization-workspace-locals');
 const { DOCUMENT_TYPES, sendDocumentFile } = require('../utils/document-files');
 const { listOrganizationDirectoryYears } = require('../services/organization-academic-year.service');
 const {
@@ -91,46 +89,6 @@ function idOr404(value, label) {
   return id;
 }
 
-function baseLocals(req) {
-  const permissions = new Set(req.currentOrganizationPermissions || []);
-  const membership = req.currentMembership || {};
-  const isSystemAdmin = req.isSystemAdminForOrganization === true;
-  const canViewDocuments = permissions.has('organization.document_view');
-  const canViewMinutes = permissions.has('organization.minutes_view');
-  const canViewEvents = permissions.has('organization.event_view');
-  const canCreateEvent = canViewEvents
-    && permissions.has('organization.event_create');
-  const canManageMinutes = canViewMinutes
-    && permissions.has('organization.minutes_manage');
-  const canUploadDocuments = canViewDocuments
-    && permissions.has('organization.document_upload');
-  const documentUploadCategories = canUploadDocuments ? getDocumentUploadCategories() : [];
-  const activeNav = resolveActiveNav(req.originalUrl.split('?')[0]);
-  return {
-    organization: req.currentOrganization,
-    membership,
-    organizationId: req.currentOrganization.id,
-    isSystemAdmin,
-    canManageMembers: permissions.has('organization.membership_manage'),
-    canManageMembershipApplications: isSystemAdmin
-      || permissions.has('organization.membership_manage'),
-    membershipApplicationsOpen: req.currentOrganization.membership_applications_open == null
-      || Number(req.currentOrganization.membership_applications_open) === 1,
-    canViewEvents,
-    canCreateEvent,
-    canViewDocuments,
-    documentUploadCategories,
-    canUploadDocuments,
-    documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),
-    canManageBranding: permissions.has('organization.branding_manage'),
-    canViewMinutes,
-    canManageMinutes,
-    brandingReturnTo: `/organizations/${req.currentOrganization.id}/workspace`,
-    activeNav,
-    extraStyles: ['/css/organization.css'],
-  };
-}
-
 function currentDateString(date = new Date()) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -153,7 +111,7 @@ function workspaceContextHref(req, month, date) {
 
 async function loadWorkspaceContext(req, res, next) {
   if (req.method !== 'GET' || req.path.endsWith('.csv')
-      || !/(?:^|\/)(?:workspace|minutes|members|applications|calendar|events|documents)(?:\/|$)/.test(req.path)
+      || !/(?:^|\/)(?:workspace|minutes|members|applications|calendar|events|documents|audit-logs)(?:\/|$)/.test(req.path)
       || /\/(?:documents\/\d+(?:\/download)?|minutes\/\d+\/document(?:\/download)?)$/.test(req.path)) {
     return next();
   }

@@ -383,6 +383,7 @@ function saveWorkspaceMemberPermissions(options) {
 
 module.exports = {
   MemberPermissionError,
+  isOrganizationPresident,
   listOrganizationMembers,
   getMemberPermissionPage,
   getWorkspaceMemberPermissionPage,

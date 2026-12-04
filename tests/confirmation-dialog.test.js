@@ -196,12 +196,14 @@ test('canceling an uploaded-file delete sends no request', async () => {
 
 test('shared modal markup exposes accessible dialog semantics and actions', () => {
   const partial = fs.readFileSync(path.join(__dirname, '..', 'views', 'partials', 'confirmation-dialog.ejs'), 'utf8');
+  const sharedStyles = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'components.css'), 'utf8');
   const deleteDraftForm = fs.readFileSync(path.join(__dirname, '..', 'views', 'organization', 'partials', 'event-delete-form.ejs'), 'utf8');
   const documentsPage = fs.readFileSync(path.join(__dirname, '..', 'views', 'organization', 'documents.ejs'), 'utf8');
   assert.match(partial, /<dialog[^>]+aria-labelledby="confirmation-dialog-title"/);
   assert.match(partial, /aria-describedby="confirmation-dialog-message"/);
   assert.match(partial, /data-confirmation-cancel/);
   assert.match(partial, /data-confirmation-accept/);
+  assert.match(sharedStyles, /\.confirmation-dialog\s*\{[^}]*max-height:\s*min\(90vh,\s*42rem\);[^}]*max-height:\s*min\(90dvh,\s*42rem\);/);
   assert.match(deleteDraftForm, /event\.status === 'cancelled'/);
   assert.match(deleteDraftForm, /Delete this draft event\?/);
   assert.match(deleteDraftForm, /Delete this event\?/);
@@ -221,6 +223,25 @@ test('Edit Event modal is viewport-centered and scrolls long form content intern
   assert.match(styles, /\.event-create-dialog\[data-event-edit-dialog\]\s*>\s*\.event-create-dialog__content\s*\{[^}]*max-height:\s*inherit;[^}]*overflow:\s*hidden;/);
   assert.match(styles, /\.event-create-dialog__body\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/);
   assert.match(styles, /\.event-create-dialog\[data-event-edit-dialog\]\s+\.event-create-dialog__body\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/);
+});
+
+test('mobile image, event, and organization-year dialogs use dynamic viewport height caps', () => {
+  const styles = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'organization.css'), 'utf8');
+  const dialogRules = [
+    [/\.organization-year-admin__officer-dialog\s*\{([^}]*)\}/, /max-height:\s*min\(90vh,\s*760px\);/, /max-height:\s*min\(90dvh,\s*760px\);/],
+    [/\.organization-year-admin__position-dialog\s*\{([^}]*)\}/, /max-height:\s*min\(90vh,\s*760px\);/, /max-height:\s*min\(90dvh,\s*760px\);/],
+    [/\.organization-year-admin__add-position-dialog\s*\{([^}]*)\}/, /max-height:\s*min\(90vh,\s*760px\);/, /max-height:\s*min\(90dvh,\s*760px\);/],
+    [/\.branding-crop-dialog\s*\{([^}]*)\}/, /max-height:\s*min\(92vh,\s*900px\);/, /max-height:\s*min\(92dvh,\s*900px\);/],
+    [/\.event-create-dialog\s*\{([^}]*)\}/, /max-height:\s*min\(92vh,\s*900px\);/, /max-height:\s*min\(92dvh,\s*900px\);/],
+    [/\.profile-photo-dialog\s*\{([^}]*)\}/, /max-height:\s*min\(92vh,\s*850px\);/, /max-height:\s*min\(92dvh,\s*850px\);/],
+  ];
+
+  for (const [selector, fallback, dynamic] of dialogRules) {
+    const body = styles.match(selector)?.[1];
+    assert.ok(body, `expected CSS rule ${selector}`);
+    assert.match(body, fallback);
+    assert.match(body, dynamic);
+  }
 });
 
 test('high-impact application flows use the shared confirmation API', () => {

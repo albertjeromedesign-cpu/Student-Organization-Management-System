@@ -20,6 +20,7 @@ const ORGANIZATION_PERMISSION_KEYS = Object.freeze([
   'organization.event_delete',
   'organization.event_submit',
   'organization.event_cancel',
+  'organization.audit_view',
 ]);
 
 const GLOBAL_PERMISSION_KEYS = SYSTEM_PERMISSION_KEYS;
@@ -43,6 +44,7 @@ const PERMISSION_DETAILS = Object.freeze({
   'organization.event_delete': { label: 'Delete event drafts', description: 'Delete eligible event drafts. Also requires View organization events.' },
   'organization.event_submit': { label: 'Publish events', description: 'Publish eligible organization events directly. Also requires View organization events and active organization membership.' },
   'organization.event_cancel': { label: 'Cancel events', description: 'Cancel eligible pending or published events. Also requires View organization events.' },
+  'organization.audit_view': { label: 'View organization audit logs', description: 'Read activity and audit records for this organization.' },
 });
 
 const PERMISSION_DEPENDENCIES = Object.freeze({

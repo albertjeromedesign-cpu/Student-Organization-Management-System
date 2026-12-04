@@ -46,7 +46,7 @@ test('Application public endpoints (Degraded Mode & Public Routes)', async (t) =
     const login = await visitor.get('/login');
     assert.strictEqual(login.status, 200);
     assert.match(login.text, /Sign In/);
-    assert.match(login.text, /Student Organization Management System for Camarines Sur Polytechnic Colleges/);
+    assert.match(login.text, /platform for CSPC Student Organizations at Camarines Sur Polytechnic Colleges/);
     assert.match(login.text, /name="_csrf"/);
     assert.match(login.text, /name="returnTo" value=""/);
     assert.match(login.headers['cache-control'], /no-store/);

@@ -25,10 +25,81 @@
         <dd><%= stats.orgCount %></dd>
       </div>
       <div data-magic-bento-card>
-        <dt>Active organizations</dt>
-        <dd><%= stats.activeOrg %></dd>
+        <dt>Total events</dt>
+        <dd><%= stats.eventCount %></dd>
       </div>
     </dl>
+  </section>
+
+  <section class="panel page-admin-dashboard__departments" aria-labelledby="admin-dashboard-departments-heading">
+    <div class="section-heading-row">
+      <div>
+        <p class="eyebrow">People</p>
+        <h2 class="card-title" id="admin-dashboard-departments-heading">Users by College Department</h2>
+      </div>
+    </div>
+    <div
+      class="page-admin-dashboard__department-content"
+      data-department-chart="<%= JSON.stringify(departments) %>">
+      <svg
+        class="page-admin-dashboard__pie"
+        viewBox="0 0 200 200"
+        data-department-pie
+        role="group"
+        aria-label="Interactive pie chart of registered users by college department"
+        aria-describedby="department-chart-summary">
+        <g data-department-pie-slices></g>
+      </svg>
+      <div class="page-admin-dashboard__department-legend">
+        <ul>
+          <% departments.forEach(function(department, index) { %>
+            <li>
+              <button
+                type="button"
+                class="page-admin-dashboard__department-legend-item"
+                data-department-legend-index="<%= index %>"
+                aria-pressed="false">
+                <span class="page-admin-dashboard__department-name"><%= department.name %></span>
+                <span class="page-admin-dashboard__department-value"><%= department.userCount %> · <%= department.percentage.toFixed(1) %>%</span>
+              </button>
+            </li>
+          <% }); %>
+        </ul>
+        <p class="page-admin-dashboard__chart-summary" id="department-chart-summary" data-department-chart-summary>
+          <% if (stats.userCount > 0) { %>Hover over or select a department to view its count and percentage.<% } else { %>No registered users are currently assigned to a college department.<% } %>
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel page-admin-dashboard__audit-preview" aria-labelledby="admin-dashboard-audit-heading">
+    <div class="section-heading-row">
+      <div>
+        <p class="eyebrow">System activity</p>
+        <h2 class="card-title" id="admin-dashboard-audit-heading">Recent Audit Logs</h2>
+      </div>
+      <% if (canViewAuditLogs) { %>
+        <a class="button button--secondary" href="/admin/audit-logs">View All Audit Logs</a>
+      <% } %>
+    </div>
+    <% if (recentAuditLogs.length) { %>
+      <ul class="page-admin-dashboard__audit-list">
+        <% recentAuditLogs.forEach(function(log) { %>
+          <li>
+            <div>
+              <strong><%= log.action %></strong>
+              <span><%= log.actor_name %></span>
+            </div>
+            <div>
+              <span><%= log.organization_name || 'System-wide' %></span>
+              <time datetime="<%= new Date(log.created_at).toISOString() %>"><%= new Date(log.created_at).toLocaleString() %></time>
+            </div>
+          </li>
+        <% }); %>
+      </ul>
+    <% } else { %>
+      <div class="empty-state"><p>No audit records have been recorded yet.</p></div>
+    <% } %>
   </section>
 
   <section class="panel page-admin-dashboard__quick-actions" aria-labelledby="admin-dashboard-actions-heading">
@@ -44,6 +115,9 @@
       <% } %>
       <% if (canManageOrganizations) { %>
         <a href="/admin/organizations" class="button button--secondary">Organization Management</a>
+      <% } %>
+      <% if (canViewAuditLogs) { %>
+        <a href="/admin/audit-logs" class="button button--secondary">Audit Logs</a>
       <% } %>
     </div>
   </section>

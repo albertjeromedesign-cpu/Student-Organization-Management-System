@@ -104,7 +104,7 @@ test('user detail renders account status and supported direct permission grants'
     .map((match) => match[1]);
   assert.deepEqual(renderedLocals.allPermissions, GLOBAL_PERMISSION_KEYS);
   assert.deepEqual(GLOBAL_PERMISSION_KEYS, SYSTEM_PERMISSION_KEYS);
-  assert.equal(ORGANIZATION_PERMISSION_KEYS.length, 13);
+  assert.equal(ORGANIZATION_PERMISSION_KEYS.length, 15);
   assert.deepEqual(displayedPermissions, SYSTEM_PERMISSION_KEYS);
   for (const permission of SYSTEM_PERMISSION_KEYS) {
     assert.ok(permissionList.includes(`<strong>${PERMISSION_DETAILS[permission].label}</strong>`));

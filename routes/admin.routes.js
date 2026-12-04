@@ -7,6 +7,7 @@ const controller = require('../controllers/admin.controller');
 const brandingController = require('../controllers/organization-branding.controller');
 const organizationDirectoriesController = require('../controllers/admin-organization-directories.controller');
 const memberPermissionsController = require('../controllers/admin-member-permissions.controller');
+const auditLogsController = require('../controllers/audit-logs.controller');
 
 const router = express.Router();
 
@@ -34,8 +35,11 @@ router.param('grantId', validatePositiveIntegerParam);
 const canViewUsers = requireUserPermission(['system.user_manage', 'system.permission_manage']);
 const canManageUsers = requireUserPermission('system.user_manage');
 const canManageOrganizations = requireUserPermission('system.organization_manage');
+const canViewAuditLogs = requireUserPermission('system.audit_view');
 
 router.get('/', controller.showDashboard);
+router.get('/audit-logs/export.csv', canViewAuditLogs, auditLogsController.exportSystemAuditLogs);
+router.get('/audit-logs', canViewAuditLogs, auditLogsController.showSystemAuditLogs);
 router.get('/users', canViewUsers, controller.listUsers);
 router.get('/users/:userId', canViewUsers, controller.showUser);
 router.post('/users/:userId/delete', canManageUsers, controller.deleteUser);

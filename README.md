@@ -1,6 +1,6 @@
 # CSPC ORBIT
 
-**CSPC ORBIT is a Student Organization Management System for Camarines Sur Polytechnic Colleges (CSPC).**
+**CSPC ORBIT is a platform for CSPC Student Organizations at Camarines Sur Polytechnic Colleges (CSPC).**
 
 _Centralized coordination. Clear responsibilities. Structured workflows._
 

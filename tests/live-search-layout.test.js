@@ -30,6 +30,7 @@ test('shared search component retains accessible labels and page-specific placeh
 test('shared search controls flex to available width while actions keep natural sizing', () => {
   const organizationStyles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
   const pageStyles = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
+  const responsiveStyles = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
   const rules = (css, selector) => {
     const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const body = css.match(new RegExp(`^${escapedSelector}\\s*\\{([^}]*)\\}`, 'm'))?.[1];
@@ -66,4 +67,6 @@ test('shared search controls flex to available width while actions keep natural 
   assert.ok(registrationFilters, 'expected a grid rule for registration filters');
   assert.match(registrationFilters, /grid-template-columns:\s*minmax\(0,\s*1fr\);/);
   assert.match(organizationStyles, /@media \(max-width: 760px\)[\s\S]*?\.system-search-controls__row\s*\{[^}]*flex-wrap:\s*wrap;/);
+  assert.match(responsiveStyles, /@media \(max-width: 640px\)\s*\{[\s\S]*?\.system-search-controls \.system-search-input,[\s\S]*?\.system-search-controls \.system-search-filter__trigger,[\s\S]*?\.system-search-controls \.system-search-sort > select,[\s\S]*?\.system-search-controls \.system-search-filter__panel select,[\s\S]*?\.adaptive-table-pagination__page-size select\s*\{[^}]*min-height:\s*44px;/);
+  assert.match(responsiveStyles, /@media \(max-width: 640px\)\s*\{[\s\S]*?\.system-search-controls \.system-search-filter__reset\s*\{[^}]*min-height:\s*44px;/);
 });

@@ -3,6 +3,7 @@
   width: min(32rem, calc(100vw - 2rem));
   max-width: none;
   max-height: min(90vh, 42rem);
+  max-height: min(90dvh, 42rem);
   margin: auto;
   padding: 0;
   overflow: auto;
@@ -527,6 +528,10 @@ button.site-nav__link:hover,
   stroke-linejoin: round;
   stroke-width: 1.8;
   pointer-events: none;
+}
+
+.site-nav__guest-icon {
+  display: none;
 }
 
 .activity-meta-item {

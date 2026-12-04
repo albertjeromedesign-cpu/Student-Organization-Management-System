@@ -13,6 +13,8 @@ const { userHasPermission } = require('../utils/permissions');
 const { removeProfilePhoto } = require('../utils/profile-photo');
 const { syncOrganizationMemberRole } = require('../services/system-role.service');
 const organizationAcademicYearService = require('../services/organization-academic-year.service');
+const { getAdminDashboardAnalytics } = require('../services/admin-dashboard.service');
+const { listAuditLogRows } = require('../services/audit-log-query.service');
 const {
   MembershipWorkflowError,
   searchOrganizationAccounts,
@@ -217,18 +219,26 @@ async function getRoleList() {
 
 async function showDashboard(req, res, next) {
   try {
-    const [[{ count: userCount }]] = await pool.execute('SELECT COUNT(*) AS count FROM users');
-    const [[{ count: orgCount }]] = await pool.execute('SELECT COUNT(*) AS count FROM organizations');
-    const [[{ count: activeOrg }]] = await pool.execute("SELECT COUNT(*) AS count FROM organizations WHERE organization_status = 'active'");
+    const canViewAuditLogs = hasPermission(req, 'system.audit_view');
+    const [{ stats, departments }, recentAuditLogResult] = await Promise.all([
+      getAdminDashboardAnalytics(),
+      canViewAuditLogs
+        ? listAuditLogRows({ scope: 'system' }, { limit: 5, offset: 0 })
+        : Promise.resolve([]),
+    ]);
     const canViewUserAdministration = hasPermission(req, 'system.user_manage') || hasPermission(req, 'system.permission_manage');
     const canManageOrganizations = hasPermission(req, 'system.organization_manage');
     const canManagePermissions = hasPermission(req, 'system.permission_manage');
     res.renderPage('admin/dashboard', {
       pageTitle: 'System Administrator Dashboard',
-      stats: { userCount, orgCount, activeOrg },
+      extraScripts: ['/js/admin-dashboard-departments.js'],
+      stats,
+      departments,
+      recentAuditLogs: recentAuditLogResult,
       canViewUserAdministration,
       canManageOrganizations,
       canManagePermissions,
+      canViewAuditLogs,
     });
   } catch (err) {
     next(err);

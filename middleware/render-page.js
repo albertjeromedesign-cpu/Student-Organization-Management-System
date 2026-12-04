@@ -1,5 +1,5 @@
 const DEFAULT_DESCRIPTION =
-  'CSPC ORBIT is a Student Organization Management System for Camarines Sur Polytechnic Colleges, designed to help student organizations coordinate responsibilities, organize information, and follow structured workflows.';
+  'CSPC ORBIT is a platform for CSPC Student Organizations at Camarines Sur Polytechnic Colleges, designed to help them coordinate responsibilities, organize information, and follow structured workflows.';
 const { resolveActiveNav } = require('../utils/navigation');
 
 const PUBLIC_PAGE_VIEWS = new Set([
