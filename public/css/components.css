@@ -919,6 +919,14 @@ button.site-nav__link:hover,
   display: none;
 }
 
+.notification-nav-link--mobile {
+  display: none;
+}
+
+.notification-menu__chevron {
+  display: none;
+}
+
 .notification-menu__panel {
   position: absolute;
   z-index: 70;
@@ -1395,6 +1403,18 @@ textarea:focus-visible {
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.link-with-arrow {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.35em;
+  white-space: nowrap;
+}
+
+.link-with-arrow > .nav-icon {
+  flex: 0 0 auto;
 }
 
 .text-link:hover {

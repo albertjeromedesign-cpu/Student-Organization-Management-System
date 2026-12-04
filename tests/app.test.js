@@ -25,7 +25,8 @@ test('Application public endpoints (Degraded Mode & Public Routes)', async (t) =
     assert.match(res.text, /href="\/student\/organizations">Explore the directory/);
     assert.match(res.text, /Upcoming events/);
     assert.match(res.text, /Public officers/);
-    assert.match(res.text, /id="about"/);
+    assert.match(res.text, /<div class="page-home" id="about">/);
+    assert.doesNotMatch(res.text, /class="section landing-community"|class="section landing-about"|Transparency and community|Stay informed\. Take part\. Find your community\.|About CSPC ORBIT|One connected community at Camarines Sur Polytechnic Colleges\./);
     assert.match(res.text, /href="\/student\/organizations"[^>]*data-nav="organizations"/);
     assert.match(res.text, /href="\/student\/activities"[^>]*data-nav="activities"/);
     assert.match(res.text, /href="\/#about"[^>]*data-nav="about"/);

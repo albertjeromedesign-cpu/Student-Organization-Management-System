@@ -981,7 +981,10 @@ test('public homepage presents organizations without a singled-out organization'
   assert.ok(html.indexOf('alt="Arts Council logo"') < html.indexOf('alt="Supreme Student Council logo"'));
   assert.ok(html.indexOf('alt="Engineering Council logo"') < html.indexOf('alt="Supreme Student Council logo"'));
   assert.match(html, /aria-label="Student organizations"/);
-  assert.match(html, /href="\/student\/organizations">Explore organization officers/);
+  assert.match(html, /<div class="page-home" id="about">/);
+  assert.match(html, /Upcoming events/);
+  assert.doesNotMatch(html, /class="section landing-community"|class="section landing-about"|Transparency and community|Stay informed\. Take part\. Find your community\.|About CSPC ORBIT|One connected community at Camarines Sur Polytechnic Colleges\./);
+  assert.doesNotMatch(html, /landing-community|Explore organization officers/);
   assert.doesNotMatch(html, /\/student\/organizations\/\d+\/members/);
   assert.match(html, /class="badge-pill__new">New<\/span>[\s\S]*?Academic Year 2026–2027/);
   assert.doesNotMatch(html, /class="badge-pill__arrow"/);
@@ -1099,12 +1102,18 @@ test('notification navigation badge shows unread counts and hides at zero', asyn
 
   assert.match(unreadHtml, /data-unread-count-url="\/notifications\/unread-count"/);
   assert.match(unreadHtml, /data-notifications-url="\/notifications\/recent"/);
+  assert.match(unreadHtml, /<a class="site-nav__link notification-nav-link notification-nav-link--mobile" href="\/notifications" data-nav="notifications"/);
+  assert.match(unreadHtml, /<details class="notification-menu">/);
   assert.match(unreadHtml, /aria-label="Notifications, 3 unread"/);
   assert.match(unreadHtml, /data-notification-badge[^>]*>3<\/span>/);
   assert.match(unreadHtml, /action="\/notifications\/5\/open"/);
   assert.match(unreadHtml, /action="\/notifications\/5\/read"/);
   assert.match(unreadHtml, /href="\/notifications"/);
   assert.match(caughtUpHtml, /data-notification-badge[^>]*hidden[^>]*>0<\/span>/);
+
+  const mainScript = fs.readFileSync(path.join(root, 'public', 'js', 'main.js'), 'utf8');
+  assert.match(mainScript, /notificationLinks\.forEach\(function \(link\)/);
+  assert.match(mainScript, /badge\.textContent = String\(count\)/);
 
   const styles = fs.readFileSync(path.join(root, 'public', 'css', 'components.css'), 'utf8');
   const unreadRule = styles.match(/\.notification-menu__item\.is-unread\s*\{([^}]*)\}/)?.[1];

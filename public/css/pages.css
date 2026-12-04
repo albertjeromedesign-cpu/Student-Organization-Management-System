@@ -2522,9 +2522,7 @@ main > [class^="page-admin-"] {
   border-bottom: 1px solid var(--color-border);
 }
 
-.landing-section-heading h2,
-.landing-community h2,
-.landing-about h2 {
+.landing-section-heading h2 {
   color: var(--color-text);
   font-size: var(--text-h2);
 }
@@ -2718,67 +2716,6 @@ main > [class^="page-admin-"] {
   color: var(--color-text-muted);
 }
 
-.landing-community {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(240px, 0.8fr);
-  align-items: start;
-  gap: var(--card-padding-large);
-  padding: var(--card-padding-large);
-  border: 1px solid var(--color-brand-border);
-  border-radius: var(--radius-card);
-  background: var(--color-brand-soft);
-}
-
-.landing-community > div {
-  display: grid;
-  justify-items: start;
-  gap: var(--gap);
-}
-
-.landing-community > div > p:last-child,
-.landing-about > p:last-child {
-  max-width: 68ch;
-  color: var(--color-text-muted);
-  line-height: 1.7;
-}
-
-.landing-community__links {
-  display: grid;
-  gap: 8px;
-}
-
-.landing-community__links a {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 13px 15px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-  background: var(--color-surface);
-  color: var(--color-brand);
-  font-size: var(--text-small);
-  font-weight: 600;
-  transition:
-    border-color var(--transition),
-    background-color var(--transition);
-}
-
-.landing-community__links a:hover,
-.landing-community__links a:focus-visible {
-  border-color: var(--color-brand-border);
-  background: var(--color-brand-soft-hover);
-}
-
-.page-home > .landing-about {
-  display: grid;
-  justify-items: start;
-  gap: var(--gap);
-  max-width: 100%;
-  padding-top: 28px;
-  border-top: 1px solid var(--color-border);
-}
-
 .site-header--landing ~ .site-footer > .container {
   width: min(var(--landing-header-width), 88vw);
 }
@@ -2797,18 +2734,11 @@ main > [class^="page-admin-"] {
 
   .landing-section-heading {
     align-items: flex-start;
-  }
-
-  .landing-section-heading .text-link {
-    white-space: normal;
+    flex-wrap: wrap;
   }
 
   .landing-organization-grid,
   .landing-event-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .landing-community {
     grid-template-columns: minmax(0, 1fr);
   }
 

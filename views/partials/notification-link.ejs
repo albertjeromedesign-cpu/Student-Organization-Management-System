@@ -3,11 +3,17 @@
   const navigationNotifications = Array.isArray(locals.recentNotifications) ? locals.recentNotifications : [];
 %>
 <li class="notification-menu-item site-nav__account-start">
+  <a class="site-nav__link notification-nav-link notification-nav-link--mobile" href="/notifications" data-nav="notifications" data-unread-count-url="/notifications/unread-count" data-notifications-url="/notifications/recent" data-csrf-token="<%= locals.csrfToken || '' %>" aria-label="Notifications<% if (notificationUnreadCount > 0) { %>, <%= notificationUnreadCount %> unread<% } %>"<% if (activeNav === 'notifications') { %> aria-current="page"<% } %>>
+    <%- include('nav-icon', { name: 'bell' }) %>
+    <span>Notifications</span>
+    <span class="notification-badge" data-notification-badge<% if (notificationUnreadCount === 0) { %> hidden<% } %> aria-hidden="true"><%= notificationUnreadCount %></span>
+  </a>
   <details class="notification-menu">
     <summary class="site-nav__link notification-nav-link" data-nav="notifications" data-unread-count-url="/notifications/unread-count" data-notifications-url="/notifications/recent" data-csrf-token="<%= locals.csrfToken || '' %>" aria-label="Notifications<% if (notificationUnreadCount > 0) { %>, <%= notificationUnreadCount %> unread<% } %>"<% if (activeNav === 'notifications') { %> aria-current="page"<% } %>>
       <%- include('nav-icon', { name: 'bell' }) %>
       <span>Notifications</span>
       <span class="notification-badge" data-notification-badge<% if (notificationUnreadCount === 0) { %> hidden<% } %> aria-hidden="true"><%= notificationUnreadCount %></span>
+      <%- include('nav-icon', { name: 'chevron-down', iconClass: 'notification-menu__chevron' }) %>
     </summary>
     <section class="notification-menu__panel" aria-label="Recent notifications">
       <div class="notification-menu__heading">

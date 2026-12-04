@@ -714,3 +714,15 @@ html[data-theme="dark"] .governance-table tbody tr:hover {
     transition: none;
   }
 }
+
+@media (max-width: 1024px) {
+  .site-header--landing:not(.is-scrolled),
+  html[data-theme="dark"] .site-header--landing:not(.is-scrolled) {
+    border-color: color-mix(in srgb, var(--color-border) 55%, transparent);
+    border-radius: var(--radius-card);
+    background-color: color-mix(in srgb, var(--color-surface) 72%, transparent);
+    box-shadow: var(--shadow-card);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+}

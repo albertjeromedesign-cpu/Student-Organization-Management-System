@@ -45,6 +45,7 @@
       </button>
 
       <nav id="site-nav" class="site-nav<% if (isHomepage && !locals.currentUser) { %> site-nav--landing-guest<% } %>" aria-label="Primary">
+        <h2 class="site-nav__mobile-section-title" data-mobile-main-heading hidden>Main Navigation</h2>
         <% if (isHomepage && !isSystemAdmin) { %>
           <% if (!locals.currentUser) { %>
             <div class="site-nav__primary site-nav__primary--guest">
@@ -82,13 +83,13 @@
               <%- include('notification-link', { activeNav: activeNav }) %>
               <% if (!isSystemAdmin && activeWorkspace) { %>
                 <%- include('workspace-nav-link', { activeWorkspace, activeWorkspaceInitials, navigationWorkspaces, activeNav, isWorkspaceNavigationActive }) %>
+                <li
+                  class="site-nav__mobile-sidebar-section"
+                  data-mobile-sidebar-slot
+                  hidden>
+                </li>
               <% } %>
-              <%- include('settings-nav', {
-                navigationUser: navigationUser,
-                accountInitials: accountInitials,
-                profileHref: isSystemAdmin ? '/account/profile' : '/student/profile',
-                activeNav: activeNav
-              }) %>
+              <li class="site-nav__settings-placeholder" data-site-profile-placeholder hidden aria-hidden="true"></li>
               <%- include('theme-selector') %>
             </ul>
           <% } %>
@@ -100,7 +101,7 @@
           <% } %>
           <% if (locals.currentUser) { %>
             <% if (isSystemAdmin) { %>
-              <%- include('settings-nav', { navigationUser: navigationUser, accountInitials: accountInitials, profileHref: '/account/profile', activeNav: activeNav }) %>
+              <li class="site-nav__settings-placeholder" data-site-profile-placeholder hidden aria-hidden="true"></li>
               <li><a class="site-nav__link" href="/admin" data-nav="admin-dashboard"<% if (activeNav === 'admin-dashboard') { %> aria-current="page"<% } %>>Admin Dashboard</a></li>
               <% if (canViewUserAdministration || canManageOrganizations) { %>
               <li class="site-nav__group">
@@ -135,8 +136,13 @@
               <%- include('notification-link', { activeNav: activeNav }) %>
               <% if (activeWorkspace) { %>
                 <%- include('workspace-nav-link', { activeWorkspace, activeWorkspaceInitials, navigationWorkspaces, activeNav, isWorkspaceNavigationActive }) %>
+                <li
+                  class="site-nav__mobile-sidebar-section"
+                  data-mobile-sidebar-slot
+                  hidden>
+                </li>
               <% } %>
-              <%- include('settings-nav', { navigationUser: navigationUser, accountInitials: accountInitials, profileHref: '/student/profile', activeNav: activeNav }) %>
+              <li class="site-nav__settings-placeholder" data-site-profile-placeholder hidden aria-hidden="true"></li>
             <% } %>
             <%- include('theme-selector') %>
           <% } else { %>
@@ -148,6 +154,18 @@
         </ul>
         <% } %>
       </nav>
+      <% if (locals.currentUser) { %>
+        <div class="site-header__profile" data-site-profile-slot hidden>
+          <ul class="site-nav__list site-header__profile-list">
+            <%- include('settings-nav', {
+              navigationUser: navigationUser,
+              accountInitials: accountInitials,
+              profileHref: isSystemAdmin ? '/account/profile' : '/student/profile',
+              activeNav: activeNav
+            }) %>
+          </ul>
+        </div>
+      <% } %>
     </div>
   </div>
 </header>

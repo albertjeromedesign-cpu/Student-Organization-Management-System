@@ -29,6 +29,7 @@ test('authenticated main navigation uses an avatar-only settings dropdown with e
   const menu = header.match(/<details class="site-nav__settings-details" open>([\s\S]*?)<\/details>/)?.[1];
 
   assert.ok(menu, 'authenticated navigation should render the settings dropdown');
+  assert.match(header, /data-site-profile-slot hidden>[\s\S]*?site-header__profile-list/);
   assert.match(menu, /<summary[^>]*aria-label="Settings"[^>]*>[\s\S]*?site-nav__profile-avatar[\s\S]*?avatar\.png[\s\S]*?<\/summary>/);
   assert.doesNotMatch(menu.match(/<summary[\s\S]*?<\/summary>/)?.[0] || '', /Profile|Avery|Student|avery\.student/);
   assert.match(menu, />ACCOUNT<\/h2>/);
@@ -164,9 +165,14 @@ test('settings dropdown styles support keyboard focus and compact responsive nav
   assert.match(components, /\.site-nav__settings-details:not\(\[open\]\) > \.site-nav__settings-menu\s*\{\s*display:\s*none;/);
   assert.match(components, /\.site-nav__settings-menu \.site-nav__settings-link\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/);
   assert.match(components, /\.site-nav__settings-logout-form\s*\{[^}]*border-top:\s*1px solid var\(--color-border\);/);
-  assert.match(responsive, /@media \(max-width: 1024px\)[\s\S]*?\.site-nav__settings-trigger\s*\{[^}]*width:\s*48px;[^}]*min-height:\s*48px;/);
-  assert.match(responsive, /\.site-nav__workspace-menu\s*\{[^}]*position:\s*static;[^}]*width:\s*100%;/);
-  assert.match(responsive, /\.site-nav__settings-menu\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;/);
+  assert.match(responsive, /@media \(max-width: 1024px\)[\s\S]*?\.site-nav__settings-trigger\s*\{[^}]*width:\s*48px;[^}]*min-height:\s*48px;[^}]*padding:\s*0;/);
+  assert.match(responsive, /\.site-header__profile \.site-header__profile-list\s*\{[^}]*flex-direction:\s*row;[^}]*align-items:\s*center;[^}]*padding:\s*0;/);
+  assert.match(responsive, /\.site-nav__workspace-menu:not\(\.site-nav__settings-menu\)\s*\{[^}]*position:\s*static;[^}]*width:\s*100%;/);
+  assert.match(responsive, /\.site-header__profile \.site-nav__settings-menu\s*\{[^}]*position:\s*absolute;[^}]*background-color:\s*color-mix\(in srgb, var\(--color-surface\) 72%, transparent\);[^}]*backdrop-filter:\s*blur\(16px\);/);
+  assert.match(responsive, /\.site-header__profile \.site-nav__settings-menu\s*\{[^}]*top:\s*calc\(100% \+ 8px\);[^}]*right:\s*0;[^}]*width:\s*min\(16rem,[^}]*transform-origin:\s*top right;/);
+  assert.match(responsive, /width:\s*min\(16rem,\s*calc\(100vw - var\(--gutter\) - var\(--gutter\) - var\(--gutter\)\)\);/);
+  assert.match(responsive, /\.site-header__profile \.site-nav__settings-trigger:focus-visible\s*\{\s*outline:\s*none;/);
+  assert.match(responsive, /\.site-header__profile \.site-nav__settings-trigger:focus-visible \.site-nav__profile-avatar\s*\{[^}]*outline:\s*3px solid var\(--color-brand-focus\);/);
 });
 
 test('settings pages use theme tokens and stack their support cards on tablet and mobile', () => {
