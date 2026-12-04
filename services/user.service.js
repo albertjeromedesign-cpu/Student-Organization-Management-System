@@ -3,11 +3,25 @@ const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
 const { SYSTEM_PERMISSION_KEYS } = require('../config/permission-keys');
 const { logAuditEvent } = require('./audit.service');
 const {
+  hashPassword,
+  verifyPassword,
+  validatePasswordPolicy,
+  MAX_PASSWORD_LENGTH,
+} = require('../utils/password');
+const {
   getCollegeDepartmentName,
   validateCollegeDepartmentId,
 } = require('./college-department.service');
 const { normalizeGoogleProfilePhotoUrl } = require('../utils/google-profile-photo');
 const { resolveProfilePhotoPath } = require('../utils/profile-photo');
+
+class PasswordChangeError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'PasswordChangeError';
+    this.code = code;
+  }
+}
 
 /**
  * Finds an account by email address or username.
@@ -170,6 +184,76 @@ async function updateCustomProfilePhoto(userId, filename, ipAddress = null) {
   } finally {
     connection.release();
   }
+}
+
+async function changeUserPassword(userId, {
+  currentPassword,
+  newPassword,
+  confirmPassword,
+}, { ipAddress = null } = {}) {
+  if (
+    typeof currentPassword !== 'string'
+    || !currentPassword
+    || currentPassword.length > MAX_PASSWORD_LENGTH
+  ) {
+    throw new PasswordChangeError(
+      'INVALID_CURRENT_PASSWORD',
+      'The current password is incorrect.'
+    );
+  }
+
+  const [rows] = await pool.execute(
+    'SELECT password_hash FROM users WHERE id = ? LIMIT 1',
+    [userId]
+  );
+  if (!rows.length) {
+    throw new PasswordChangeError('ACCOUNT_NOT_FOUND', 'Your account could not be found.');
+  }
+
+  const currentHash = rows[0].password_hash;
+  if (!await verifyPassword(currentPassword, currentHash)) {
+    throw new PasswordChangeError(
+      'INVALID_CURRENT_PASSWORD',
+      'The current password is incorrect.'
+    );
+  }
+
+  const passwordCheck = validatePasswordPolicy(newPassword);
+  if (!passwordCheck.isValid) {
+    throw new PasswordChangeError('INVALID_NEW_PASSWORD', passwordCheck.message);
+  }
+  if (typeof confirmPassword !== 'string' || newPassword !== confirmPassword) {
+    throw new PasswordChangeError(
+      'PASSWORD_MISMATCH',
+      'The new password and confirmation do not match.'
+    );
+  }
+  if (await verifyPassword(newPassword, currentHash)) {
+    throw new PasswordChangeError(
+      'PASSWORD_UNCHANGED',
+      'Choose a new password that is different from your current password.'
+    );
+  }
+
+  const newHash = await hashPassword(newPassword);
+  const [updateResult] = await pool.execute(
+    'UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?',
+    [newHash, userId, currentHash]
+  );
+  if (Number(updateResult?.affectedRows) !== 1) {
+    throw new PasswordChangeError(
+      'PASSWORD_UPDATE_CONFLICT',
+      'Your password could not be updated. Refresh the page and try again.'
+    );
+  }
+
+  await logAuditEvent({
+    actorUserId: userId,
+    action: 'user.password_changed',
+    targetType: 'user',
+    targetId: userId,
+    ipAddress,
+  });
 }
 
 /**
@@ -392,6 +476,8 @@ module.exports = {
   linkGoogleSubjectToUser,
   updateGoogleProfilePhoto,
   updateCustomProfilePhoto,
+  PasswordChangeError,
+  changeUserPassword,
   createStudentUser,
   updateLastLogin,
   getUserRoles,

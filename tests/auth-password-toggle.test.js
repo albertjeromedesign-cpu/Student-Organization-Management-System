@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const ejs = require('ejs');
 
 const authViews = path.join(__dirname, '..', 'views', 'pages', 'auth');
+const settingsPasswordView = path.join(__dirname, '..', 'views', 'pages', 'settings', 'password-security.ejs');
 
 async function renderLogin() {
   return ejs.renderFile(path.join(authViews, 'login.ejs'), {
@@ -26,6 +27,10 @@ async function renderRegister() {
   });
 }
 
+async function renderPasswordSettings() {
+  return ejs.renderFile(settingsPasswordView, { csrfToken: 'token' });
+}
+
 function getToggleMarkup(html, inputId) {
   const escapedId = inputId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = html.match(new RegExp(
@@ -42,14 +47,18 @@ function getInputMarkup(html, inputId) {
   return match[0];
 }
 
-test('sign in and registration render one eye-off icon per hidden password input', async () => {
+test('sign in, registration, and password settings render one eye-off icon per hidden password input', async () => {
   const loginHtml = await renderLogin();
   const registerHtml = await renderRegister();
+  const settingsHtml = await renderPasswordSettings();
 
   for (const [html, inputId] of [
     [loginHtml, 'login-password'],
     [registerHtml, 'password'],
     [registerHtml, 'confirmPassword'],
+    [settingsHtml, 'currentPassword'],
+    [settingsHtml, 'newPassword'],
+    [settingsHtml, 'confirmNewPassword'],
   ]) {
     assert.match(getInputMarkup(html, inputId), /type="password"/);
     assert.match(getInputMarkup(html, inputId), /required/);
@@ -59,6 +68,9 @@ test('sign in and registration render one eye-off icon per hidden password input
     [loginHtml, 'login-password'],
     [registerHtml, 'password'],
     [registerHtml, 'confirmPassword'],
+    [settingsHtml, 'currentPassword'],
+    [settingsHtml, 'newPassword'],
+    [settingsHtml, 'confirmNewPassword'],
   ]) {
     const markup = getToggleMarkup(html, inputId);
     assert.match(markup, /type="button"/);
@@ -69,6 +81,7 @@ test('sign in and registration render one eye-off icon per hidden password input
     assert.match(markup, /data-lucide="eye-off"/);
   }
   assert.equal((registerHtml.match(/data-password-toggle\b/g) || []).length, 2);
+  assert.equal((settingsHtml.match(/data-password-toggle\b/g) || []).length, 3);
 });
 
 test('password visibility changes the same icon independently without changing values or mouse focus', () => {
@@ -77,6 +90,9 @@ test('password visibility changes the same icon independently without changing v
     ['login-password', { type: 'password', value: 'login-secret' }],
     ['password', { type: 'password', value: 'register-secret' }],
     ['confirmPassword', { type: 'password', value: 'confirm-secret' }],
+    ['currentPassword', { type: 'password', value: 'current-secret' }],
+    ['newPassword', { type: 'password', value: 'new-secret' }],
+    ['confirmNewPassword', { type: 'password', value: 'confirm-new-secret' }],
   ]);
   const toggles = [];
   const replacements = [];
@@ -117,6 +133,9 @@ test('password visibility changes the same icon independently without changing v
   const loginToggle = makeToggle('login-password');
   const registrationToggle = makeToggle('password');
   const confirmationToggle = makeToggle('confirmPassword');
+  const currentPasswordToggle = makeToggle('currentPassword');
+  const newPasswordToggle = makeToggle('newPassword');
+  const confirmNewPasswordToggle = makeToggle('confirmNewPassword');
   const document = {
     querySelectorAll(selector) {
       if (selector === '[data-password-toggle]') return toggles;
@@ -183,5 +202,11 @@ test('password visibility changes the same icon independently without changing v
   assert.equal(confirmationInput.type, 'text');
   assert.equal(registrationInput.value, 'register-secret');
   assert.equal(confirmationInput.value, 'confirm-secret');
-  assert.deepEqual(replacements, ['eye', 'eye-off', 'eye', 'eye']);
+  currentPasswordToggle.fire('click');
+  newPasswordToggle.fire('click');
+  confirmNewPasswordToggle.fire('click');
+  assert.equal(inputs.get('currentPassword').type, 'text');
+  assert.equal(inputs.get('newPassword').type, 'text');
+  assert.equal(inputs.get('confirmNewPassword').type, 'text');
+  assert.deepEqual(replacements, ['eye', 'eye-off', 'eye', 'eye', 'eye', 'eye', 'eye']);
 });

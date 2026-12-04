@@ -1,0 +1,83 @@
+<div class="settings-page">
+  <header class="settings-page__header">
+    <p class="eyebrow">Settings</p>
+    <h1>Help &amp; Support</h1>
+    <p>Find guidance for common account, organization, and event tasks.</p>
+  </header>
+
+  <section class="settings-page__section" aria-labelledby="support-categories-title">
+    <div class="settings-page__section-title">
+      <h2 id="support-categories-title">Support Categories</h2>
+      <p>Choose a category to jump to its frequently asked questions.</p>
+    </div>
+    <div class="settings-support-grid">
+      <a class="bento-card settings-support-card" href="#faq-account">
+        <%- include('../../partials/nav-icon', { name: 'user-round' }) %>
+        <span><strong>Account &amp; Login</strong><small>Profiles, passwords, and signing in</small></span>
+        <%- include('../../partials/nav-icon', { name: 'arrow-right' }) %>
+      </a>
+      <a class="bento-card settings-support-card" href="#faq-organization">
+        <%- include('../../partials/nav-icon', { name: 'building-2' }) %>
+        <span><strong>Organization Workspace</strong><small>Membership and organization access</small></span>
+        <%- include('../../partials/nav-icon', { name: 'arrow-right' }) %>
+      </a>
+      <a class="bento-card settings-support-card" href="#faq-events">
+        <%- include('../../partials/nav-icon', { name: 'calendar-days' }) %>
+        <span><strong>Events &amp; Activities</strong><small>Registration and event editing</small></span>
+        <%- include('../../partials/nav-icon', { name: 'arrow-right' }) %>
+      </a>
+    </div>
+  </section>
+
+  <section class="settings-page__section settings-faq" aria-labelledby="faq-title">
+    <div class="settings-page__section-title">
+      <h2 id="faq-title">Frequently Asked Questions</h2>
+    </div>
+
+    <section class="settings-faq__group" id="faq-account" aria-labelledby="faq-account-title">
+      <h3 id="faq-account-title">Account &amp; Login</h3>
+      <details class="settings-accordion">
+        <summary>How do I update my profile?<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+        <p>Open the Settings menu from your profile picture and choose Personal Information. There you can update the profile details and photo that the page makes available, then save your changes.</p>
+      </details>
+      <details class="settings-accordion">
+        <summary>How do I change my password?<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+        <p>Open Settings, choose Password &amp; Security, enter your current password, then enter and confirm a new password that meets the listed requirements. Google sign-in users who do not have a separate ORBIT password cannot change one through this page.</p>
+      </details>
+    </section>
+
+    <section class="settings-faq__group" id="faq-organization" aria-labelledby="faq-organization-title">
+      <h3 id="faq-organization-title">Organization Workspace</h3>
+      <details class="settings-accordion">
+        <summary>How do I join an organization?<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+        <p>Open Organizations, select an organization, and use Join Organization when applications are open and you meet its eligibility rules. You can optionally include an introduction. After submitting, track the application from My activity → Membership Applications. Some organizations restrict applications to students in a specific College Department.</p>
+      </details>
+      <details class="settings-accordion">
+        <summary>Why can’t I open an organization workspace?<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+        <p>Workspace access is available to active organization members with an assignment in the current academic year. If you believe your membership or assignment is incorrect, the application does not currently provide an in-page support request.</p>
+      </details>
+    </section>
+
+    <section class="settings-faq__group" id="faq-events" aria-labelledby="faq-events-title">
+      <h3 id="faq-events-title">Events &amp; Activities</h3>
+      <details class="settings-accordion">
+        <summary>How do I register for an event?<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+        <p>Open Events &amp; Activities and select a published event. If registration is required and currently available, sign in and use Register for activity. Registration can depend on its opening and closing times and available capacity. Some activities do not require registration.</p>
+      </details>
+      <details class="settings-accordion">
+        <summary>Why can’t I edit my event?<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+        <p>Organization event editing requires the relevant event permissions. Organization managers can edit events in the current academic year when the event is in an editable status; older or unassigned-year events are read-only, and cancelled events do not offer editing. System administrators have a separate management path.</p>
+      </details>
+    </section>
+  </section>
+
+  <section class="bento-card settings-report-card" aria-labelledby="report-problem-title">
+    <div class="settings-page__section-heading">
+      <%- include('../../partials/nav-icon', { name: 'circle-help' }) %>
+      <div>
+        <h2 id="report-problem-title">Report a Problem</h2>
+        <p>There is no in-app problem-report form or configured support contact in CSPC ORBIT. Official CSPC instructions are needed before a reporting channel can be listed here.</p>
+      </div>
+    </div>
+  </section>
+</div>

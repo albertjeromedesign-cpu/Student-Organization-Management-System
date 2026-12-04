@@ -60,7 +60,7 @@ test('guest navigation retains theme controls and has no settings dropdown', asy
   assert.doesNotMatch(header, /action="\/logout"|Sign Out/);
 });
 
-test('settings destinations require authentication and render the shared blank page with global navigation', async () => {
+test('settings destinations require authentication and render their pages with global navigation', async () => {
   const app = express();
   app.set('view engine', 'ejs');
   app.set('views', path.join(root, 'views'));
@@ -102,8 +102,55 @@ test('settings destinations require authentication and render the shared blank p
     assert.match(response.text, /data-theme-choice="light"/);
     assert.match(response.text, /data-theme-choice="dark"/);
     assert.match(response.text, /data-theme-choice="system"/);
-    assert.match(response.text, /<main id="main-content"[^>]*>\s*<\/main>/);
+    assert.match(response.text, /<main id="main-content"[^>]*>[\s\S]+<\/main>/);
+    assert.match(response.text, /class="site-nav__settings-logout-form"/);
   }
+
+  const passwordPage = (await request(app)
+    .get('/account/password-security')
+    .set('x-test-user', 'authenticated')).text;
+  assert.match(passwordPage, /action="\/account\/password-security" method="POST"/);
+  assert.match(passwordPage, /name="currentPassword"/);
+  assert.match(passwordPage, /name="newPassword"/);
+  assert.match(passwordPage, /name="confirmPassword"/);
+  assert.match(passwordPage, /data-password-toggle/);
+  assert.match(passwordPage, /8–128 characters, including at least one letter and one number/);
+  assert.match(passwordPage, /Update Password/);
+
+  const helpPage = (await request(app)
+    .get('/account/help-support')
+    .set('x-test-user', 'authenticated')).text;
+  assert.match(helpPage, /How do I join an organization\?/);
+  assert.match(helpPage, /How do I register for an event\?/);
+  assert.match(helpPage, /Why can’t I edit my event\?/);
+  assert.match(helpPage, /How do I update my profile\?/);
+  assert.equal((helpPage.match(/<details class="settings-accordion">/g) || []).length, 6);
+  assert.match(helpPage, /Report a Problem/);
+  assert.doesNotMatch(helpPage, /<button[^>]*>[^<]*(?:Report|Submit)/);
+  assert.match(helpPage, /href="#faq-account"/);
+  assert.match(helpPage, /href="#faq-organization"/);
+  assert.match(helpPage, /href="#faq-events"/);
+
+  const privacyPage = (await request(app)
+    .get('/account/privacy-policy-terms')
+    .set('x-test-user', 'authenticated')).text;
+  for (const section of [
+    'Information Collected',
+    'How Information Is Used',
+    'Data Access and Protection',
+    'Data Retention',
+    'User Privacy Rights',
+    'Acceptable System Use',
+    'Account Responsibilities',
+    'Organization and Event Information',
+    'Prohibited Activities',
+    'Changes to the Terms',
+  ]) {
+    assert.match(privacyPage, new RegExp(section));
+  }
+  assert.match(privacyPage, /awaiting official CSPC approval/i);
+  assert.match(privacyPage, /No effective or last-updated date has been assigned/);
+  assert.equal((privacyPage.match(/<details class="settings-accordion">/g) || []).length, 10);
 });
 
 test('settings dropdown styles support keyboard focus and compact responsive navigation', async () => {
@@ -120,4 +167,14 @@ test('settings dropdown styles support keyboard focus and compact responsive nav
   assert.match(responsive, /@media \(max-width: 1024px\)[\s\S]*?\.site-nav__settings-trigger\s*\{[^}]*width:\s*48px;[^}]*min-height:\s*48px;/);
   assert.match(responsive, /\.site-nav__workspace-menu\s*\{[^}]*position:\s*static;[^}]*width:\s*100%;/);
   assert.match(responsive, /\.site-nav__settings-menu\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;/);
+});
+
+test('settings pages use theme tokens and stack their support cards on tablet and mobile', () => {
+  const styles = require('node:fs').readFileSync(path.join(root, 'public', 'css', 'settings-pages.css'), 'utf8');
+
+  assert.match(styles, /color:\s*var\(--color-brand\)/);
+  assert.match(styles, /background:\s*var\(--color-surface\)/);
+  assert.match(styles, /@media \(max-width: 900px\)[\s\S]*?\.settings-support-grid\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\);/);
+  assert.match(styles, /@media \(max-width: 640px\)[\s\S]*?\.settings-page__actions,\s*\.settings-page__actions \.button\s*\{\s*width:\s*100%;/);
+  assert.match(styles, /\.settings-accordion summary:focus-visible/);
 });

@@ -9,6 +9,7 @@ const router = express.Router();
 
 router.get('/profile', requireAuth, accountController.showProfile);
 router.get('/password-security', requireAuth, settingsController.showPasswordSecurity);
+router.post('/password-security', requireAuth, settingsController.processPasswordChange);
 router.get('/help-support', requireAuth, settingsController.showHelpSupport);
 router.get('/privacy-policy-terms', requireAuth, settingsController.showPrivacyPolicyTerms);
 router.get('/profile-photo/:filename', requireAuth, profilePhotoController.serveProfilePhoto);

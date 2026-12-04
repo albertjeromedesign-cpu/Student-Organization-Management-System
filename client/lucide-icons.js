@@ -96,7 +96,7 @@ const iconRegistry = {
 };
 
 function initializeIcons(root = document) {
-  const iconRoot = root.matches?.('i[data-lucide]') ? root.parentElement : root;
+  const iconRoot = root?.matches?.('i[data-lucide]') ? root.parentElement : root;
   if (!iconRoot) return;
 
   createIcons({ icons: iconRegistry, root: iconRoot });

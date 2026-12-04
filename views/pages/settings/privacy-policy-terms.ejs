@@ -1,0 +1,72 @@
+<div class="settings-page settings-page--policy">
+  <header class="settings-page__header">
+    <p class="eyebrow">Settings</p>
+    <h1>Privacy Policy &amp; Terms</h1>
+    <p>Review how the application works and the draft information that requires official review.</p>
+  </header>
+
+  <div class="form-alert form-alert--warning settings-policy-notice" role="note">
+    <%- include('../../partials/alert-icon', { severity: 'warning' }) %>
+    <span class="form-alert__message"><strong>Draft — awaiting official CSPC approval.</strong> The content below is based on current application behavior and is not an approved institutional policy. No effective or last-updated date has been assigned.</span>
+  </div>
+
+  <section class="bento-card settings-page__card settings-policy-section" aria-labelledby="privacy-policy-title">
+    <div class="settings-page__section-heading">
+      <%- include('../../partials/nav-icon', { name: 'lock-keyhole' }) %>
+      <div>
+        <h2 id="privacy-policy-title">Privacy Policy</h2>
+        <p>Draft description of data handled by the application.</p>
+      </div>
+    </div>
+    <details class="settings-accordion">
+      <summary>Information Collected<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+      <p>The application stores account information such as names, email address, student ID when provided, College Department, username when set, password hash, and profile-photo references. Google sign-in may also provide a Google account identifier and profile-photo URL. Organization records may include contact details; features also create membership applications, memberships, event registrations, notifications, session records, and security or management audit records, which may include the request IP address.</p>
+    </details>
+    <details class="settings-accordion">
+      <summary>How Information Is Used<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+      <p>Application records support sign-in and account sessions, profile management, organization discovery and membership workflows, event information and registration, notifications, and role- or permission-controlled administration. Audit records are used to record selected security and management actions.</p>
+    </details>
+    <details class="settings-accordion">
+      <summary>Data Access and Protection<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+      <p>The application checks authentication and role or organization permissions for protected features and uses CSRF tokens for state-changing requests. Password-based credentials are stored as bcrypt hashes; the application does not need to store the submitted plain-text password. These implementation details do not replace an institution-approved security statement or guarantee.</p>
+    </details>
+    <details class="settings-accordion">
+      <summary>Data Retention<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+      <p>The application database stores account and activity records, but the codebase does not define an approved retention schedule or a general self-service account-deletion workflow. The applicable retention periods, archival process, and deletion rules require official CSPC determination.</p>
+    </details>
+    <details class="settings-accordion">
+      <summary>User Privacy Rights<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+      <p>The Personal Information page provides controls to update certain profile details and profile photos. The application does not provide a general data-export or account-deletion control. Any additional access, correction, deletion, or other privacy-request process must be confirmed and published through an official CSPC-approved channel.</p>
+    </details>
+  </section>
+
+  <section class="bento-card settings-page__card settings-policy-section" aria-labelledby="terms-title">
+    <div class="settings-page__section-heading">
+      <%- include('../../partials/nav-icon', { name: 'file-text' }) %>
+      <div>
+        <h2 id="terms-title">Terms of Use</h2>
+        <p>Draft terms for review; all sections require official CSPC approval.</p>
+      </div>
+    </div>
+    <details class="settings-accordion">
+      <summary>Acceptable System Use<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+      <p>Use CSPC ORBIT’s available features for their intended organization, membership, profile, and event workflows. Do not attempt to bypass access controls or use another person’s account. This draft requires official review and approval.</p>
+    </details>
+    <details class="settings-accordion">
+      <summary>Account Responsibilities<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+      <p>Keep account credentials private, use your own account, and sign out when you have finished on a shared device. Provide accurate information in account forms. The final responsibilities and any consequences must be defined by CSPC.</p>
+    </details>
+    <details class="settings-accordion">
+      <summary>Organization and Event Information<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+      <p>Organization and event details are managed through the application’s existing roles, permissions, and workflow rules. Some event information is visible to students only after publication and when its required approved document is available. Official rules for accuracy, ownership, and use of submitted information require CSPC approval.</p>
+    </details>
+    <details class="settings-accordion">
+      <summary>Prohibited Activities<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+      <p>Do not attempt unauthorized access, interfere with application operation, impersonate another person, or submit knowingly misleading information. This draft does not define disciplinary or legal consequences; those require official CSPC approval.</p>
+    </details>
+    <details class="settings-accordion">
+      <summary>Changes to the Terms<%- include('../../partials/nav-icon', { name: 'chevron-down' }) %></summary>
+      <p>The application does not define an approved terms-update or notice schedule. CSPC must approve the process for making changes and communicating them. No effective date or last-updated date is currently published.</p>
+    </details>
+  </section>
+</div>

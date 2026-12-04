@@ -23,6 +23,7 @@ function toPascalCase(name) {
 }
 
 test('all EJS and dynamically-created icons are valid and registered Lucide icons', async () => {
+  assert.match(iconClient, /const iconRoot = root\?\.matches\?\./);
   const iconNames = new Set();
   for (const file of getFiles(viewsDirectory)) {
     const source = fs.readFileSync(file, 'utf8');
