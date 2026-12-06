@@ -111,7 +111,7 @@
   min-width: 0;
   padding: var(--card-padding);
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  border: 0;
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
 }
@@ -119,7 +119,7 @@
 .panel {
   min-width: 0;
   padding: var(--card-padding);
-  border: 1px solid var(--color-border);
+  border: 0;
   border-radius: var(--radius-card);
   background: var(--color-surface);
   color: var(--color-text);
@@ -530,10 +530,6 @@ button.site-nav__link:hover,
   pointer-events: none;
 }
 
-.site-nav__guest-icon {
-  display: none;
-}
-
 .activity-meta-item {
   display: flex;
   align-items: center;
@@ -797,9 +793,10 @@ button.site-nav__link:hover,
 .site-nav__settings-trigger {
   display: inline-flex;
   width: 36px;
+  height: 36px;
   min-height: 36px;
   justify-content: center;
-  padding: 5px;
+  padding: 0;
   border-radius: 50%;
   color: var(--color-text-muted);
   cursor: pointer;
@@ -823,10 +820,18 @@ button.site-nav__link:hover,
 }
 
 .site-nav__settings-menu {
-  width: min(340px, calc(100vw - 32px));
-  min-width: min(300px, calc(100vw - 32px));
+  width: min(16rem, calc(100vw - 32px));
+  min-width: 0;
   gap: 0;
   padding: 8px;
+}
+
+.site-header__profile .site-nav__settings-menu {
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--color-header-surface);
+  box-shadow: var(--shadow-card);
+  transform-origin: top right;
 }
 
 .site-nav__settings-section + .site-nav__settings-section {
@@ -925,10 +930,6 @@ button.site-nav__link:hover,
 }
 
 .notification-nav-link--mobile {
-  display: none;
-}
-
-.notification-menu__chevron {
   display: none;
 }
 

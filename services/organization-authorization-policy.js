@@ -172,6 +172,7 @@ async function getEffectiveOrganizationPermissions(executor, userId, organizatio
 
 module.exports = {
   evaluateOrganizationPermission,
+  getActiveOrganizationMembershipId,
   getEffectiveOrganizationPermissions,
   getOrganizationPermissionGrants,
   hasActivePresidentAuthority,

@@ -50,8 +50,8 @@
           <% if (!locals.currentUser) { %>
             <div class="site-nav__primary site-nav__primary--guest">
               <ul class="site-nav__list site-nav__list--landing site-nav__list--guest-primary">
-                <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations"><%- include('nav-icon', { name: 'building-2', iconClass: 'site-nav__guest-icon' }) %>Organizations</a></li>
-                <li><a class="site-nav__link" href="/student/activities" data-nav="activities"><%- include('nav-icon', { name: 'calendar-days', iconClass: 'site-nav__guest-icon' }) %>Events &amp; Activities</a></li>
+                <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations">Organizations</a></li>
+                <li><a class="site-nav__link" href="/student/activities" data-nav="activities">Events &amp; Activities</a></li>
                 <li class="site-nav__guest-about"><a class="site-nav__link" href="/#about" data-nav="about"><%- include('nav-icon', { name: 'info' }) %>About</a></li>
               </ul>
             </div>
@@ -72,7 +72,7 @@
                 <li><a class="site-nav__link" href="/student/dashboard" data-nav="dashboard">Dashboard</a></li>
                 <li class="site-nav__group">
                   <details class="site-nav__group-details">
-                    <summary class="site-nav__link site-nav__workspace-trigger">My activity<%- include('nav-icon', { name: 'chevron-down' }) %></summary>
+                    <summary class="site-nav__link site-nav__workspace-trigger">My activity</summary>
                     <div class="site-nav__workspace-menu site-nav__group-menu" aria-label="My activity">
                       <a class="site-nav__link" href="/student/participation" data-nav="participation"><%- include('nav-icon', { name: 'check-circle' }) %>My Events</a>
                       <a class="site-nav__link" href="/student/membership-applications" data-nav="membership-applications"><%- include('nav-icon', { name: 'clipboard' }) %>Membership Applications</a>
@@ -96,8 +96,8 @@
         <% } else { %>
         <ul class="site-nav__list<% if (isHomepage) { %> site-nav__list--landing<% } %>">
           <% if (!isSystemAdmin) { %>
-            <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations"<% if (activeNav === 'organizations') { %> aria-current="page"<% } %>><% if (!navigationUser) { %><%- include('nav-icon', { name: 'building-2', iconClass: 'site-nav__guest-icon' }) %><% } %>Organizations</a></li>
-            <li><a class="site-nav__link" href="/student/activities" data-nav="activities"<% if (activeNav === 'activities') { %> aria-current="page"<% } %>><% if (!navigationUser) { %><%- include('nav-icon', { name: 'calendar-days', iconClass: 'site-nav__guest-icon' }) %><% } %>Events &amp; Activities</a></li>
+            <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations"<% if (activeNav === 'organizations') { %> aria-current="page"<% } %>>Organizations</a></li>
+            <li><a class="site-nav__link" href="/student/activities" data-nav="activities"<% if (activeNav === 'activities') { %> aria-current="page"<% } %>>Events &amp; Activities</a></li>
           <% } %>
           <% if (locals.currentUser) { %>
             <% if (isSystemAdmin) { %>
@@ -106,7 +106,7 @@
               <% if (canViewUserAdministration || canManageOrganizations) { %>
               <li class="site-nav__group">
                 <details class="site-nav__group-details"<% if (activeNav && ['admin-organizations', 'admin-users'].includes(activeNav)) { %> open<% } %>>
-                  <summary class="site-nav__link site-nav__workspace-trigger<% if (activeNav && ['admin-organizations', 'admin-users'].includes(activeNav)) { %> is-active<% } %>">Administration<%- include('nav-icon', { name: 'chevron-down' }) %></summary>
+                  <summary class="site-nav__link site-nav__workspace-trigger<% if (activeNav && ['admin-organizations', 'admin-users'].includes(activeNav)) { %> is-active<% } %>"><%- include('nav-icon', { name: 'settings-2' }) %>Administration<%- include('nav-icon', { name: 'chevron-down' }) %></summary>
                   <div class="site-nav__workspace-menu site-nav__group-menu" aria-label="Administration">
                     <% if (canManageOrganizations) { %>
                       <a class="site-nav__link" href="/admin/organizations" data-nav="admin-organizations"<% if (activeNav === 'admin-organizations') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'organization' }) %>Organizations</a>
@@ -123,7 +123,7 @@
                 <li><a class="site-nav__link" href="/student/dashboard" data-nav="dashboard"<% if (activeNav === 'dashboard') { %> aria-current="page"<% } %>>Dashboard</a></li>
                 <li class="site-nav__group">
                   <details class="site-nav__group-details"<% if (activeNav && ['participation', 'membership-applications'].includes(activeNav)) { %> open<% } %>>
-                    <summary class="site-nav__link site-nav__workspace-trigger<% if (activeNav && ['participation', 'membership-applications'].includes(activeNav)) { %> is-active<% } %>">My activity<%- include('nav-icon', { name: 'chevron-down' }) %></summary>
+                    <summary class="site-nav__link site-nav__workspace-trigger<% if (activeNav && ['participation', 'membership-applications'].includes(activeNav)) { %> is-active<% } %>">My activity</summary>
                     <div class="site-nav__workspace-menu site-nav__group-menu" aria-label="My activity">
                       <a class="site-nav__link" href="/student/participation" data-nav="participation"<% if (activeNav === 'participation') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'check-circle' }) %>My Events</a>
                       <a class="site-nav__link" href="/student/membership-applications" data-nav="membership-applications"<% if (activeNav === 'membership-applications') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'clipboard' }) %>Membership Applications</a>

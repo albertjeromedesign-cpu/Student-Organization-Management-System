@@ -10,6 +10,7 @@ const membershipApplicationsController = require('../controllers/membership-appl
 const notificationsController = require('../controllers/notifications.controller');
 const studentProfileController = require('../controllers/student-profile.controller');
 const participationController = require('../controllers/participation.controller');
+const organizationFeedController = require('../controllers/organization-feed.controller');
 
 const router = express.Router();
 router.use(restrictSystemAdmin);
@@ -23,6 +24,11 @@ router.get('/organizations/:id/members', organizationsController.showOrganizatio
 router.get('/organizations/:id', organizationsController.showOrganizationDetail);
 router.post('/organizations/:id/follow', requireAuth, organizationsController.processFollowOrganization);
 router.post('/organizations/:id/unfollow', requireAuth, organizationsController.processUnfollowOrganization);
+router.post(
+  '/organizations/:id/posts/:postId/like',
+  requireAuth,
+  organizationFeedController.toggleLike
+);
 router.get('/organizations/:id/documents/:documentId/download', organizationsController.downloadPublicDocument);
 router.get('/organizations/:id/documents/:documentId', organizationsController.openPublicDocument);
 

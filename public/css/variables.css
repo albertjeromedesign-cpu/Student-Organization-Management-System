@@ -1,10 +1,11 @@
 /* Design tokens. Every other stylesheet reads from these variables. */
 :root {
   /* Surfaces */
-  --color-page: #ffffff;
+  --color-page: #f3f5f9;
   --color-surface: #ffffff;
   --color-surface-secondary: #f7f7f9;
   --color-surface-muted: #f1f0f3;
+  --color-header-surface: #ffffff;
 
   /* Neutral surfaces with CSPC blue for interaction and action states. */
   --color-text: #18171b;
@@ -62,8 +63,7 @@
   --radius-pill: 999px;
 
   /* Elevation */
-  --shadow-card:
-    0 1px 2px rgba(25, 20, 32, 0.035), 0 8px 24px rgba(25, 20, 32, 0.025);
+  --shadow-card: 0 4px 20px -2px rgb(15 23 42 / 5%);
   --shadow-dialog: 0 24px 80px rgb(20 14 16 / 30%);
 
   /* Typography */

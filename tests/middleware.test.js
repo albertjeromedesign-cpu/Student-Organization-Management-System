@@ -34,6 +34,15 @@ test('multipart upload CSRF exceptions are limited to active upload routes', () 
   });
   assert.equal(uploadError, undefined);
 
+  let feedImageCsrfError;
+  csrfProtection({
+    ...uploadRequest,
+    path: '/organizations/7/posts/12/update',
+  }, {}, (error) => {
+    feedImageCsrfError = error;
+  });
+  assert.equal(feedImageCsrfError, undefined);
+
   let removedMemberPhotoUploadError;
   csrfProtection({
     ...uploadRequest,

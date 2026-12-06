@@ -1,0 +1,22 @@
+<div class="workspace-page workspace-page--with-nav organization-feed-page">
+  <header class="workspace-page__heading">
+    <div>
+      <p class="eyebrow"><%= organization.name %></p>
+      <h1>Posts</h1>
+      <p>Publish organization updates and manage the shared public feed.</p>
+    </div>
+    <a class="button button--secondary" href="/student/organizations/<%= organization.id %>#posts">View public feed</a>
+  </header>
+  <%- include('partials/posts-feed', {
+    profileMode: false,
+    organizationPosts,
+    organizationPostsPage,
+    organizationPostsTotalPages,
+    organizationCurrentAcademicYearId,
+    academicYears,
+    canManagePosts,
+    canManageHistoricalPosts,
+    canLikePosts,
+    isSystemAdmin,
+  }) %>
+</div>

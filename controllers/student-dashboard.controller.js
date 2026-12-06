@@ -7,6 +7,7 @@ const { getCompletedParticipationCount } = require('../services/participation.se
 const { getUserNotifications, getUnreadNotificationCount } = require('../services/notification.service');
 const { getUserMemberships } = require('../services/user.service');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
+const { getDashboardClockLabels } = require('../public/js/student-dashboard-clock');
 
 async function showDashboard(req, res, next) {
   const userId = req.currentUser.id;
@@ -37,7 +38,9 @@ async function showDashboard(req, res, next) {
     res.renderPage('student/dashboard', {
       pageTitle: 'Student Dashboard',
       activeNav: 'dashboard',
+      extraScripts: ['/js/student-dashboard-clock.js'],
       user: req.currentUser,
+      dashboardClock: getDashboardClockLabels(new Date()),
       metrics: {
         myOrganizations: activeOrganizationCount,
         eventRegistrations: upcomingRegistrationsCount,

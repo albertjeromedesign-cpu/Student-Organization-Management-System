@@ -15,6 +15,7 @@ const directoryService = require('../services/organization-academic-year.service
 const { getEffectiveOrganizationPermissions } = require('../services/organization-authorization-policy');
 const { pool } = require('../config/database');
 const { sendDocumentFile } = require('../utils/document-files');
+const { listPublishedOrganizationPosts } = require('../services/organization-feed.service');
 const {
   OrganizationFollowError,
   isOrganizationFollowedByUser,
@@ -100,6 +101,13 @@ async function showOrganizationDetail(req, res, next) {
       currentUserId: req.currentUser?.id || null,
     });
     const documents = await listPublicOrganizationDocuments(organization.id);
+    const canLikePosts = req.currentUser?.accountStatus === 'active'
+      && Array.isArray(req.currentUser.roles)
+      && req.currentUser.roles.includes('student');
+    const organizationPostsData = await listPublishedOrganizationPosts(organization.id, {
+      page: req.query.postsPage,
+      currentUserId: canLikePosts ? req.currentUser.id : null,
+    });
     const isFollowingOrganization = req.currentUser
       ? await isOrganizationFollowedByUser(organization.id, req.currentUser.id)
       : false;
@@ -130,6 +138,15 @@ async function showOrganizationDetail(req, res, next) {
       organizationEvents: eventData.events,
       organizationEventsPage: eventData.page,
       organizationEventsTotalPages: eventData.totalPages,
+      organizationPosts: organizationPostsData.posts,
+      organizationPostsPage: organizationPostsData.page,
+      organizationPostsTotalPages: organizationPostsData.totalPages,
+      organizationPostsTotalCount: organizationPostsData.totalCount,
+      canLikePosts,
+      canManagePosts: req.currentUser?.accountStatus === 'active'
+        && organization.user_membership_status === 'active'
+        && Boolean(currentYearAssignment),
+      organizationCurrentAcademicYearId: currentYearAssignment?.academic_year_id || null,
       isFollowingOrganization,
       documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),
       documents,

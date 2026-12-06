@@ -16,7 +16,7 @@ function walk(directory) {
   });
 }
 
-function assertNavigationLinksHaveIcons(html) {
+function assertNavigationIconsMatchNavigationIntent(html) {
   const navigationBlocks = Array.from(html.matchAll(/<nav\b[^>]*>[\s\S]*?<\/nav>/g), (match) => match[0]);
   const navigationLinks = navigationBlocks.flatMap((navigation) => {
     if (/class="[^"]*\bworkspace-nav\b/.test(navigation)) {
@@ -30,10 +30,13 @@ function assertNavigationLinksHaveIcons(html) {
 
   assert.ok(navigationLinks.length > 0, 'expected navigation links to be rendered');
   for (const link of navigationLinks) {
-    assert.ok(
-      /<i class="nav-icon"/.test(link) || /site-nav__profile-avatar/.test(link),
-      `navigation link is missing its icon or account avatar: ${link}`
-    );
+    if (/site-nav__link--iconless/.test(link)) {
+      assert.doesNotMatch(link, /<i class="nav-icon"/);
+      continue;
+    }
+
+    assert.ok(/<i class="nav-icon"/.test(link) || /site-nav__profile-avatar/.test(link),
+      `navigation link is missing its icon or account avatar: ${link}`);
   }
 }
 
@@ -203,9 +206,11 @@ test('student portal views render their populated and empty states', async () =>
       assert.match(html, /href="\/student\/organizations\/4\/members"/);
       assert.match(html, /class="bento-card workspace-panel member-directory organization-profile-panel"/);
       assert.match(html, /member-directory__profile-heading/);
-      assert.match(html, /About Organization[\s\S]*Events[\s\S]*Officers[\s\S]*Organization Documents/);
+      assert.match(html, /Posts[\s\S]*About Organization[\s\S]*Events[\s\S]*Officers[\s\S]*Organization Documents/);
       assert.match(html, /id="organization-profile-panel-about" role="tabpanel"[^>]*data-organization-profile-panel="about"/);
       assert.match(html, /data-organization-profile-panel="events"[^>]*hidden/);
+      assert.match(html, /id="organization-profile-tab-posts"[^>]*aria-selected="true"/);
+      assert.doesNotMatch(html, /data-organization-profile-panel="posts"[^>]*hidden/);
       assert.match(html, /data-organization-profile-panel="officers"[^>]*hidden/);
       assert.match(html, /data-organization-profile-panel="documents"[^>]*hidden/);
       assert.match(html, /Jordan Lee Jones/);
@@ -528,7 +533,7 @@ test('student activity card metadata uses aligned accessible icon rows', async (
   });
 
   const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
-  assert.match(styles, /\.published-event-card__meta > div\s*\{[^}]*grid-template-columns:\s*16px minmax\(0, 1fr\);[^}]*column-gap:\s*10px;/);
+  assert.match(styles, /\.published-event-card__meta > div\s*\{[^}]*display:\s*flex;[^}]*min-width:\s*0;[^}]*align-items:\s*center;[^}]*gap:\s*8px;/);
   assert.match(styles, /\.published-event-card__meta dd\s*\{[^}]*min-width:\s*0;[^}]*color:\s*var\(--color-text\);[^}]*font-weight:\s*550;[^}]*overflow-wrap:\s*anywhere;/);
   assert.match(styles, /\.published-event-card__meta \.nav-icon\s*\{[^}]*color:\s*var\(--color-text-muted\);/);
   assert.match(styles, /\.published-event-card__meta-label\s*\{[^}]*position:\s*absolute;[^}]*clip-path:\s*inset\(50%\);/);
@@ -715,10 +720,10 @@ test('all public organization profiles use the shared dynamic identity layout', 
     assert.doesNotMatch(html, /data-organization-code|organization_code/i);
     assert.match(html, /class="organization-profile-summary"/);
     assert.match(html, /class="organization-profile-tabs"/);
-    assert.equal((html.match(/data-organization-profile-tab="/g) || []).length, 4);
-    assert.equal((html.match(/data-organization-profile-panel="/g) || []).length, 4);
+    assert.equal((html.match(/data-organization-profile-tab="/g) || []).length, 5);
+    assert.equal((html.match(/data-organization-profile-panel="/g) || []).length, 5);
     assert.match(html, /About the organization/);
-    assert.match(html, /Upcoming events/);
+    assert.match(html, /<h2 id="organization-upcoming-heading">Our Events<\/h2>/);
   }
 
   const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
@@ -733,7 +738,8 @@ test('all public organization profiles use the shared dynamic identity layout', 
   assert.match(styles, /\.organization-profile-heading__copy p\s*\{[^}]*font-size:\s*var\(--text-body\);/);
   assert.match(styles, /\.organization-profile-heading__actions\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*flex-wrap:\s*nowrap;[^}]*gap:\s*10px;/);
   assert.match(styles, /\.organization-profile-heading__actions \.button\s*\{[^}]*min-height:\s*42px;[^}]*white-space:\s*nowrap;/);
-  assert.match(styles, /\.organization-profile-tabs\s*\{[^}]*display:\s*flex;[^}]*overflow-x:\s*auto;[^}]*border-bottom:\s*1px solid var\(--color-border\);/);
+  assert.match(styles, /\.organization-profile-tabs\s*\{[^}]*display:\s*flex;[^}]*overflow-x:\s*auto;[^}]*border-bottom:\s*1px solid var\(--color-border\);[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/);
+  assert.match(styles, /\.organization-profile-tabs::\-webkit-scrollbar\s*\{\s*display:\s*none;/);
   assert.match(styles, /\.organization-profile-tabs__tab\[aria-selected="true"\]\s*\{[^}]*border-bottom-color:\s*var\(--color-brand\);[^}]*color:\s*var\(--color-brand\);/);
   assert.match(styles, /\.organization-profile-panel\[hidden\]\s*\{[^}]*display:\s*none\s*!important;/);
   assert.match(styles, /@media \(max-width: 1000px\) and \(min-width: 761px\) \{[\s\S]*?\.organization-profile-summary\s*\{[^}]*gap:\s*16px;/);
@@ -901,7 +907,7 @@ test('public organization profile tabs switch panels without navigating away', (
       joinOpenListeners.push(callback);
     },
   };
-  const tabs = ['about', 'events', 'officers', 'documents'].map((name) => {
+  const tabs = ['about', 'posts', 'events', 'officers', 'documents'].map((name) => {
     const attributes = {};
     const classes = new Set();
     return {
@@ -925,7 +931,7 @@ test('public organization profile tabs switch panels without navigating away', (
       tabIndex: -1,
     };
   });
-  const panels = ['about', 'events', 'officers', 'documents'].map((name) => ({
+  const panels = ['about', 'posts', 'events', 'officers', 'documents'].map((name) => ({
     dataset: { organizationProfilePanel: name },
     hidden: true,
   }));
@@ -958,20 +964,20 @@ test('public organization profile tabs switch panels without navigating away', (
   };
 
   vm.runInNewContext(source, { document, window });
-  assert.equal(tabs[2].attributes['aria-selected'], 'true');
-  assert.equal(panels[2].hidden, false);
-  assert.deepEqual(panels.map((panel) => panel.hidden), [true, true, false, true]);
+  assert.equal(tabs[3].attributes['aria-selected'], 'true');
+  assert.equal(panels[3].hidden, false);
+  assert.deepEqual(panels.map((panel) => panel.hidden), [true, true, true, false, true]);
 
   listeners.click({
-    target: { closest: () => tabs[1] },
+    target: { closest: () => tabs[2] },
   });
-  assert.equal(tabs[1].attributes['aria-selected'], 'true');
-  assert.deepEqual(panels.map((panel) => panel.hidden), [true, false, true, true]);
+  assert.equal(tabs[2].attributes['aria-selected'], 'true');
+  assert.deepEqual(panels.map((panel) => panel.hidden), [true, true, false, true, true]);
   assert.equal(historyUpdates.at(-1)[2], '/student/organizations/4#events');
 
   let preventedDefault = false;
   listeners.keydown({
-    target: { closest: () => tabs[1] },
+    target: { closest: () => tabs[2] },
     key: 'ArrowRight',
     preventDefault() {
       preventedDefault = true;
@@ -979,8 +985,8 @@ test('public organization profile tabs switch panels without navigating away', (
   });
   assert.equal(preventedDefault, true);
   assert.equal(focusedTab, 'officers');
-  assert.equal(tabs[2].attributes['aria-selected'], 'true');
-  assert.deepEqual(panels.map((panel) => panel.hidden), [true, true, false, true]);
+  assert.equal(tabs[3].attributes['aria-selected'], 'true');
+  assert.deepEqual(panels.map((panel) => panel.hidden), [true, true, true, false, true]);
 
   joinOpenListeners[0]();
   assert.equal(dialog.open, true);
@@ -1023,6 +1029,7 @@ test('student dashboard renders the requested dynamic sections and destinations'
   const file = path.join(root, 'views', 'student', 'dashboard.ejs');
   const html = await ejs.renderFile(file, {
     user: { firstName: 'Test' },
+    dashboardClock: { greeting: 'Good afternoon,', date: 'Sunday, December 6' },
     metrics: { myOrganizations: 2, eventRegistrations: 3, verifiedParticipation: 4, unreadNotifications: 5 },
     upcomingRegistered: [],
     featuredActivities: [],
@@ -1030,7 +1037,8 @@ test('student dashboard renders the requested dynamic sections and destinations'
   });
 
   assert.match(html, /page-student-dashboard/);
-  assert.match(html, /Welcome back, Test/);
+  assert.match(html, /<span data-dashboard-greeting>Good afternoon,<\/span>\s*<strong>Test!<\/strong>/);
+  assert.match(html, /data-dashboard-date>Sunday, December 6/);
   assert.match(html, /My Organizations[\s\S]*?>2</);
   assert.match(html, /Event Registrations[\s\S]*?>3</);
   assert.match(html, /Verified Attendance[\s\S]*?>4</);
@@ -1047,9 +1055,30 @@ test('student dashboard renders the requested dynamic sections and destinations'
   assert.match(html, /href="\/student\/notifications"/);
   assert.ok(html.indexOf('My Events') < html.indexOf('Recent Updates'));
   assert.ok(html.indexOf('Recent Updates') < html.indexOf('Published Campus Opportunities'));
+  const dashboardStyles = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
+  const dashboardThemeStyles = fs.readFileSync(path.join(root, 'public', 'css', 'themes.css'), 'utf8');
+  assert.match(dashboardStyles, /\.dashboard-welcome__greeting span,\s*\.dashboard-welcome__greeting strong\s*\{[^}]*font-size:\s*inherit;[^}]*line-height:\s*inherit;[^}]*vertical-align:\s*baseline;/);
+  assert.match(dashboardStyles, /\.dashboard-welcome__greeting span\s*\{[^}]*font-weight:\s*400;/);
+  assert.match(dashboardStyles, /\.dashboard-welcome__greeting strong\s*\{[^}]*font-weight:\s*700;/);
+  const cloudIllustration = html.match(/<svg class="dashboard-welcome__illustration"[\s\S]*?<\/svg>/)?.[0];
+  assert.ok(cloudIllustration);
+  assert.match(cloudIllustration, /viewBox="0 0 240 100"/);
+  assert.equal((cloudIllustration.match(/<path\b/g) || []).length, 1);
+  assert.match(cloudIllustration, /stop-color="#FFFFFF" stop-opacity="0\.95"/);
+  assert.match(cloudIllustration, /stop-color="#F1F5F9" stop-opacity="0\.85"/);
+  assert.doesNotMatch(cloudIllustration, /<circle\b|<ellipse\b|stroke=/);
+  assert.doesNotMatch(`${html}\n${dashboardStyles}\n${dashboardThemeStyles}`, /dashboard-welcome__(?:orb|moon|star|cloud--|cloud-glow|night-glow)|illustration-(?:light|night)/);
+  assert.match(dashboardStyles, /\.dashboard-welcome__illustration\s*\{[^}]*z-index:\s*0;[^}]*top:\s*-8px;[^}]*right:\s*16px;[^}]*pointer-events:\s*none;[^}]*user-select:\s*none;[^}]*drop-shadow\(0 8px 16px rgba\(148, 163, 184, 0\.12\)\)/);
+  assert.match(dashboardStyles, /\.dashboard-welcome__illustration\s*\{[^}]*z-index:\s*0;[^}]*pointer-events:\s*none;[^}]*user-select:\s*none;/);
+  assert.match(dashboardStyles, /\.dashboard-welcome__copy\s*\{[^}]*z-index:\s*10;/);
+  assert.match(dashboardStyles, /\.dashboard-welcome__actions\s*\{[^}]*z-index:\s*10;/);
+  assert.match(dashboardThemeStyles, /html\[data-theme="dark"\] \.dashboard-welcome__cloud-stop--top\s*\{[^}]*stop-opacity:\s*0\.07;/);
+  assert.match(dashboardThemeStyles, /html\[data-theme="dark"\] \.dashboard-welcome__cloud-stop--bottom\s*\{[^}]*stop-opacity:\s*0\.01;/);
+  assert.match(dashboardThemeStyles, /html\[data-theme="dark"\] \.dashboard-welcome__illustration\s*\{\s*filter:\s*none;/);
 
   const populated = await ejs.renderFile(file, {
     user: { firstName: 'Test' },
+    dashboardClock: { greeting: 'Good afternoon,', date: 'Sunday, December 6' },
     metrics: { myOrganizations: 1, eventRegistrations: 1, verifiedParticipation: 0, unreadNotifications: 0 },
     upcomingRegistered: [{
       id: 10, title: 'Campus workshop', poster_path: null, category: 'Academic',
@@ -1077,6 +1106,25 @@ test('student dashboard renders the requested dynamic sections and destinations'
   assert.equal((populated.match(/event-poster-placeholder\.svg/g) || []).length, 0);
   assert.equal((populated.match(/<i class="nav-icon"/g) || []).length, 4);
   assert.doesNotMatch(populated, /\p{Extended_Pictographic}/u);
+});
+
+test('student dashboard clock uses Manila time across greeting and date boundaries', () => {
+  const { getDashboardClockLabels } = require('../public/js/student-dashboard-clock');
+  const cases = [
+    ['2026-12-05T20:59:00.000Z', 'Good evening,', 'Sunday, December 6'],
+    ['2026-12-05T21:00:00.000Z', 'Good morning,', 'Sunday, December 6'],
+    ['2026-12-06T03:59:00.000Z', 'Good morning,', 'Sunday, December 6'],
+    ['2026-12-06T04:00:00.000Z', 'Good afternoon,', 'Sunday, December 6'],
+    ['2026-12-06T09:59:00.000Z', 'Good afternoon,', 'Sunday, December 6'],
+    ['2026-12-06T10:00:00.000Z', 'Good evening,', 'Sunday, December 6'],
+    ['2026-12-06T16:00:00.000Z', 'Good evening,', 'Monday, December 7'],
+    ['2026-12-06T20:59:00.000Z', 'Good evening,', 'Monday, December 7'],
+    ['2026-12-06T21:00:00.000Z', 'Good morning,', 'Monday, December 7'],
+  ];
+
+  for (const [timestamp, greeting, date] of cases) {
+    assert.deepEqual(getDashboardClockLabels(new Date(timestamp)), { greeting, date });
+  }
 });
 
 test('organization directory renders only the current page in the organization grid', async () => {
@@ -1219,7 +1267,7 @@ test('SSC users no longer receive overview navigation links', async () => {
   assert.match(sscHtml, /href="\/student\/organizations"[^>]*data-nav="organizations"/);
   assert.match(studentHtml.replace(/<svg\b[\s\S]*?<\/svg>/g, ''), />\s*Events &amp; Activities<\/a>/);
   assert.match(studentHtml.replace(/<svg\b[\s\S]*?<\/svg>/g, ''), />\s*Organizations<\/a>/);
-  assert.match(studentHtml, /<summary class="site-nav__link site-nav__workspace-trigger">/);
+  assert.match(studentHtml, /<summary class="site-nav__link site-nav__workspace-trigger site-nav__link--iconless">/);
   assert.match(studentHtml, /href="\/organizations\/9\/workspace"/);
   assert.doesNotMatch(studentHtml, /href="\/organizations\/10\/workspace"/);
   assert.match(studentHtml, /m6 9 6 6 6-6/);
@@ -1231,12 +1279,12 @@ test('SSC users no longer receive overview navigation links', async () => {
   const headerSource = fs.readFileSync(file, 'utf8');
   const primaryNavigationSource = headerSource.match(/<nav id="site-nav"[\s\S]*?<\/nav>/)[0];
   const primaryLinkCount = (primaryNavigationSource.match(/<a class="site-nav__link/g) || []).length;
-  const primaryIconCount = (primaryNavigationSource.match(/include\('nav-icon'/g) || []).length;
-  assert.ok(primaryIconCount >= primaryLinkCount);
+  assert.ok(primaryLinkCount > 0);
+  assert.match(primaryNavigationSource, /site-nav__link--iconless/);
   assert.match(sscHtml, /class="[^"]*site-nav__settings-menu[\s\S]*?action="\/logout" method="POST"[\s\S]*?Sign Out/);
 });
 
-test('organization and shared navigation render consistent Lucide icons', async () => {
+test('organization and shared navigation keep Lucide icons on other navigation items', async () => {
   const organizationNavigation = await ejs.renderFile(
     path.join(root, 'views', 'organization', 'partials', 'nav.ejs'),
     {
@@ -1261,8 +1309,8 @@ test('organization and shared navigation render consistent Lucide icons', async 
     }
   );
 
-  assertNavigationLinksHaveIcons(organizationNavigation);
-  assertNavigationLinksHaveIcons(sharedNavigation);
+  assertNavigationIconsMatchNavigationIntent(organizationNavigation);
+  assertNavigationIconsMatchNavigationIntent(sharedNavigation);
 });
 
 test('notification navigation badge shows unread counts and hides at zero', async () => {
@@ -1289,6 +1337,17 @@ test('notification navigation badge shows unread counts and hides at zero', asyn
   assert.match(unreadHtml, /<a class="site-nav__link notification-nav-link notification-nav-link--mobile" href="\/notifications" data-nav="notifications"/);
   assert.match(unreadHtml, /<details class="notification-menu">/);
   assert.match(unreadHtml, /aria-label="Notifications, 3 unread"/);
+  const notificationControls = [
+    unreadHtml.match(/<a class="site-nav__link notification-nav-link notification-nav-link--mobile"[\s\S]*?<\/a>/)?.[0],
+    unreadHtml.match(/<summary class="site-nav__link notification-nav-link"[\s\S]*?<\/summary>/)?.[0],
+  ];
+  assert.ok(notificationControls.every(Boolean));
+  for (const control of notificationControls) {
+    assert.match(control, /aria-label="Notifications, 3 unread"/);
+    assert.deepEqual(Array.from(control.matchAll(/data-lucide="([^"]+)"/g), (match) => match[1]), ['bell']);
+    assert.doesNotMatch(control, /<span>Notifications<\/span>/);
+  }
+  assert.match(unreadHtml, /data-nav="notifications"[^>]*aria-current="page"/);
   assert.match(unreadHtml, /data-notification-badge[^>]*>3<\/span>/);
   assert.match(unreadHtml, /action="\/notifications\/5\/open"/);
   assert.match(unreadHtml, /action="\/notifications\/5\/read"/);

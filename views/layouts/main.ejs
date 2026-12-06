@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<% const isOrganizationWorkspace = /^\/organizations\/\d+\/(?:workspace|minutes|members|applications|calendar|events|documents|audit-logs)(?:\/|$)/.test(currentPath || ''); %>
+<% const isOrganizationWorkspace = /^\/organizations\/\d+\/(?:workspace|posts|minutes|members|applications|calendar|events|documents|audit-logs)(?:\/|$)/.test(currentPath || ''); %>
 <% const isOrganizationCalendarPage = /^\/organizations\/\d+\/calendar\/?$/.test(currentPath || ''); %>
 <% const hasOrganizationWorkspaceShell = isOrganizationWorkspace && locals.organization && locals.membership; %>
 <% const organizationWorkspaceContext = locals.organizationWorkspaceContext || null; %>

@@ -5,6 +5,7 @@ const requireUserPermission = require('../middleware/require-user-permission');
 const controller = require('../controllers/organization-workspace.controller');
 const eventController = require('../controllers/organization-events.controller');
 const brandingController = require('../controllers/organization-branding.controller');
+const feedController = require('../controllers/organization-feed.controller');
 const memberPermissionsController = require('../controllers/admin-member-permissions.controller');
 const auditLogsController = require('../controllers/audit-logs.controller');
 
@@ -39,6 +40,10 @@ router.get(
   auditLogsController.showOrganizationAuditLogs
 );
 router.get('/:organizationId/workspace', controller.showWorkspace);
+router.get('/:organizationId/posts', feedController.showWorkspacePosts);
+router.post('/:organizationId/posts', feedController.createPost);
+router.post('/:organizationId/posts/:postId/update', feedController.updatePost);
+router.post('/:organizationId/posts/:postId/delete', feedController.deletePost);
 router.get('/:organizationId/minutes', requireUserPermission('organization.minutes_view'), controller.showMeetingMinutes);
 router.get('/:organizationId/minutes/new', requireUserPermission('organization.minutes_view'), requireUserPermission('organization.minutes_manage'), controller.showNewMeetingMinutes);
 router.post('/:organizationId/minutes', requireUserPermission('organization.minutes_view'), requireUserPermission('organization.minutes_manage'), controller.requireMeetingMinutesManage, controller.uploadMeetingMinutes);

@@ -9,10 +9,11 @@ html[data-theme="light"] {
 @media (prefers-color-scheme: dark) {
   html:not([data-theme]) {
     color-scheme: dark;
-    --color-page: #09090b;
-    --color-surface: #18181b;
-    --color-surface-secondary: #202b37;
-    --color-surface-muted: #283441;
+    --color-page: #161920;
+    --color-surface: #1e222b;
+    --color-surface-secondary: #252b36;
+    --color-surface-muted: #2a303b;
+    --color-header-surface: #161920;
     --color-text: #fafafa;
     --color-text-muted: #b5c0cd;
     --color-text-subtle: #9eabb9;
@@ -58,7 +59,7 @@ html[data-theme="light"] {
     --color-neutral-border: #48424f;
     --color-neutral-text: #d2c7de;
     --color-table-row-hover: rgb(255 255 255 / 2.5%);
-    --shadow-card: 0 1px 3px rgb(0 0 0 / 26%);
+    --shadow-card: 0 4px 20px -2px rgb(0 0 0 / 24%);
     --shadow-dialog: 0 24px 80px rgb(0 0 0 / 48%);
     --magic-accent: var(--color-brand);
     --color-hero-dot: color-mix(in srgb, var(--color-text) 10%, transparent);
@@ -72,10 +73,11 @@ html[data-theme="light"] {
 
 html[data-theme="dark"] {
   color-scheme: dark;
-  --color-page: #09090b;
-  --color-surface: #18181b;
-  --color-surface-secondary: #202b37;
-  --color-surface-muted: #283441;
+  --color-page: #161920;
+  --color-surface: #1e222b;
+  --color-surface-secondary: #252b36;
+  --color-surface-muted: #2a303b;
+  --color-header-surface: #161920;
   --color-text: #fafafa;
   --color-text-muted: #b5c0cd;
   --color-text-subtle: #9eabb9;
@@ -121,7 +123,7 @@ html[data-theme="dark"] {
   --color-neutral-border: #48424f;
   --color-neutral-text: #d2c7de;
   --color-table-row-hover: rgb(255 255 255 / 2.5%);
-    --shadow-card: 0 1px 3px rgb(0 0 0 / 26%);
+    --shadow-card: 0 4px 20px -2px rgb(0 0 0 / 24%);
     --shadow-dialog: 0 24px 80px rgb(0 0 0 / 48%);
     --magic-accent: var(--color-brand);
     --color-hero-dot: color-mix(in srgb, var(--color-text) 10%, transparent);
@@ -136,6 +138,20 @@ html[data-theme="dark"] {
 html[data-theme="dark"] body {
   background-color: var(--color-page);
   color: var(--color-text);
+}
+
+html[data-theme="dark"] .dashboard-welcome__illustration {
+  filter: none;
+}
+
+html[data-theme="dark"] .dashboard-welcome__cloud-stop--top {
+  stop-color: #ffffff;
+  stop-opacity: 0.07;
+}
+
+html[data-theme="dark"] .dashboard-welcome__cloud-stop--bottom {
+  stop-color: #ffffff;
+  stop-opacity: 0.01;
 }
 
 html[data-theme="dark"] ::selection {
@@ -279,6 +295,11 @@ html[data-theme="dark"] .event-create-dialog__content {
   border-color: var(--color-border);
   background: var(--color-surface);
   color: var(--color-text);
+}
+
+html[data-theme="dark"] .site-header__profile .site-nav__settings-menu {
+  border: 0;
+  background: var(--color-header-surface);
 }
 
 html[data-theme="dark"] .site-nav__link[aria-current="page"],
@@ -614,7 +635,7 @@ html[data-theme="dark"] .theme-selector__option[aria-pressed="true"] {
 
 html[data-theme="dark"] .site-header:not(.site-header--landing) {
   border-bottom-color: var(--color-border);
-  background: var(--color-surface);
+  background-color: color-mix(in srgb, var(--color-header-surface) 90%, transparent);
 }
 
 html[data-theme="dark"] .site-header--landing:not(.is-scrolled) {
@@ -625,6 +646,18 @@ html[data-theme="dark"] .site-header--landing:not(.is-scrolled) {
   box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+html[data-theme="dark"] .site-header--landing.is-scrolled {
+  background-color: color-mix(in srgb, #18181b 72%, transparent);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 26%);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) .site-header--landing.is-scrolled {
+    background-color: color-mix(in srgb, #18181b 72%, transparent);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 26%);
+  }
 }
 
 html[data-theme="dark"] .site-header__bar {
@@ -716,13 +749,20 @@ html[data-theme="dark"] .governance-table tbody tr:hover {
 }
 
 @media (max-width: 1024px) {
-  .site-header--landing:not(.is-scrolled),
-  html[data-theme="dark"] .site-header--landing:not(.is-scrolled) {
-    border-color: color-mix(in srgb, var(--color-border) 55%, transparent);
-    border-radius: var(--radius-card);
-    background-color: color-mix(in srgb, var(--color-surface) 72%, transparent);
-    box-shadow: var(--shadow-card);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+  .site-header__bar > .site-nav.is-open .site-nav__theme-item .theme-selector__options {
+    border: 0;
+    background: transparent;
+  }
+
+  html[data-theme="dark"] .site-header__bar > .site-nav.is-open .site-nav__theme-item .theme-selector__options {
+    border: 0;
+    background: transparent;
+  }
+
+  html[data-theme="dark"] .site-header__bar > .site-nav.is-open .site-nav__theme-item .theme-selector__option[aria-pressed="true"] {
+    border: 0;
+    background: var(--color-surface-secondary);
+    color: var(--color-text);
+    box-shadow: none;
   }
 }

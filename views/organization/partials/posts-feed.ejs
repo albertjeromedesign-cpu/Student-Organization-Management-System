@@ -1,0 +1,194 @@
+<% const profileMode = locals.profileMode === true; %>
+<% const feedPosts = Array.isArray(locals.organizationPosts) ? locals.organizationPosts : []; %>
+<% const feedPage = Number.isSafeInteger(Number(locals.organizationPostsPage)) && Number(locals.organizationPostsPage) > 0 ? Number(locals.organizationPostsPage) : 1; %>
+<% const feedTotalPages = Number.isSafeInteger(Number(locals.organizationPostsTotalPages)) && Number(locals.organizationPostsTotalPages) > 0 ? Number(locals.organizationPostsTotalPages) : 1; %>
+<% const feedCanManage = locals.canManagePosts === true; %>
+<% const feedCanLike = locals.canLikePosts === true; %>
+<% const feedCurrentYearId = Number(locals.organizationCurrentAcademicYearId) || null; %>
+<% const feedIsSystemAdmin = locals.isSystemAdmin === true; %>
+<% const feedCanManageHistoricalPosts = locals.canManageHistoricalPosts === true; %>
+<% const feedProfileYearId = Number(locals.profileAcademicYearId) || null; %>
+<% const feedAcademicYears = Array.isArray(locals.academicYears) ? locals.academicYears : []; %>
+<% const workspacePostsUrl = `/organizations/${organization.id}/posts`; %>
+<% const profilePostsUrl = `/student/organizations/${organization.id}`; %>
+<% const feedPageUrl = function(page) { const params = new URLSearchParams({ [profileMode ? 'postsPage' : 'page']: String(page) }); if (profileMode && feedProfileYearId) params.set('academicYearId', String(feedProfileYearId)); return `${profileMode ? profilePostsUrl : workspacePostsUrl}?${params.toString()}${profileMode ? '#posts' : ''}`; }; %>
+<% const feedRedirectYearId = feedIsSystemAdmin && !feedCurrentYearId ? null : feedCurrentYearId; %>
+<% const formatPostTimestamp = function(post) { const date = new Date(post.created_at); return Number.isNaN(date.getTime()) ? { iso: '', label: '' } : { iso: date.toISOString(), label: date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) }; }; %>
+<section class="organization-feed<%= profileMode ? ' organization-profile-panel' : '' %>"<% if (profileMode) { %> id="organization-profile-panel-posts" role="tabpanel" aria-labelledby="organization-profile-tab-posts" tabindex="0" data-organization-profile-panel="posts"<% } %>>
+  <% if (feedCanManage) { %>
+    <form class="organization-feed__composer" action="<%= workspacePostsUrl %>" method="POST" enctype="multipart/form-data" data-post-busy-form>
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="feedContext" value="<%= profileMode ? 'profile' : 'workspace' %>">
+      <h3 class="organization-feed__composer-title">Share an update</h3>
+      <% if (feedRedirectYearId) { %>
+        <input type="hidden" name="academicYearId" value="<%= feedRedirectYearId %>">
+      <% } else if (feedIsSystemAdmin) { %>
+        <label for="organization-post-academic-year">Academic year</label>
+        <select id="organization-post-academic-year" name="academicYearId" required>
+          <option value="">Choose an academic year</option>
+          <% feedAcademicYears.forEach(function(year) { %><option value="<%= year.id %>"><%= year.name %></option><% }); %>
+        </select>
+      <% } %>
+      <textarea id="workspace-organization-post-content" name="content" maxlength="5000" rows="1" required aria-label="Share an update" placeholder="Write an update for your organization..." data-post-autoresize></textarea>
+      <div class="organization-feed__composer-actions">
+        <label class="organization-feed__file-control" for="workspace-organization-post-image"><%- include('../../partials/nav-icon', { name: 'camera' }) %><span>Add photo</span></label>
+        <input class="organization-feed__file-input" id="workspace-organization-post-image" type="file" name="image" accept="image/jpeg,image/png,image/webp" data-post-image-input>
+        <div class="organization-feed__file-meta">
+          <span class="organization-feed__file-name" data-post-image-name aria-live="polite">No photo selected</span>
+          <button class="organization-feed__file-remove" type="button" data-post-image-remove hidden>Remove</button>
+          <span class="organization-feed__file-format">
+            <span class="organization-feed__file-separator" aria-hidden="true">&bull;</span>
+            <span class="organization-feed__file-help">JPG, PNG, or WebP up to 5 MB</span>
+          </span>
+        </div>
+        <button class="button button--primary" type="submit" data-busy-label="Publishing...">Publish</button>
+      </div>
+    </form>
+  <% } %>
+
+  <% if (feedPosts.length) { %>
+    <div class="organization-feed__list">
+      <% feedPosts.forEach(function(post) { %>
+        <% const postTimestamp = formatPostTimestamp(post); %>
+        <% const canManageThisPost = feedCanManage && (feedCanManageHistoricalPosts || Number(post.academic_year_id) === feedCurrentYearId); %>
+        <article class="organization-feed__post" data-post-id="<%= post.id %>">
+          <header class="organization-feed__post-header">
+            <span class="organization-feed__publisher-avatar">
+            <% if (organization.logo_path) { %>
+              <img class="organization-feed__publisher-logo" src="<%= organization.logo_path %>" alt="" loading="lazy">
+            <% } else { %>
+              <span class="organization-feed__publisher-fallback" aria-hidden="true"><%= organization.name.trim().charAt(0).toUpperCase() %></span>
+            <% } %>
+            </span>
+            <div class="organization-feed__publisher">
+              <strong><%= organization.name %></strong>
+              <% if (postTimestamp.iso) { %><time datetime="<%= postTimestamp.iso %>"><%= postTimestamp.label %></time><% } %>
+            </div>
+            <% if (canManageThisPost) { %>
+              <div class="organization-feed__post-menu" data-post-menu>
+                <button class="organization-feed__post-menu-trigger" type="button" aria-label="More actions for <%= organization.name %> post" aria-haspopup="menu" aria-expanded="false" data-post-menu-trigger>
+                  <%- include('../../partials/nav-icon', { name: 'more-horizontal' }) %>
+                </button>
+                <div class="organization-feed__post-menu-panel" role="menu" aria-label="Post actions" data-post-menu-panel hidden>
+                  <button class="organization-feed__post-menu-item" type="button" role="menuitem" data-post-edit-action data-post-edit-url="<%= workspacePostsUrl %>/<%= post.id %>/update">
+                    <%- include('../../partials/nav-icon', { name: 'pencil' }) %><span>Edit post</span>
+                  </button>
+                  <button class="organization-feed__post-menu-item organization-feed__post-menu-item--danger" type="button" role="menuitem" data-post-delete-action data-post-delete-url="<%= workspacePostsUrl %>/<%= post.id %>/delete">
+                    <%- include('../../partials/nav-icon', { name: 'trash' }) %><span>Delete post</span>
+                  </button>
+                </div>
+              </div>
+            <% } %>
+          </header>
+
+          <div class="organization-feed__content"><%= post.content %></div>
+          <% if (post.image_path) { %>
+            <img class="organization-feed__image" src="<%= post.image_path %>" alt="Photo shared by <%= organization.name %>" loading="lazy">
+          <% } %>
+
+          <footer class="organization-feed__post-footer">
+            <% if (feedCanLike && currentUser) { %>
+              <form class="organization-feed__like-form" action="/student/organizations/<%= organization.id %>/posts/<%= post.id %>/like" method="POST" data-post-like-form>
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <input type="hidden" name="feedContext" value="<%= profileMode ? 'profile' : 'workspace' %>">
+                <input type="hidden" name="postsPage" value="<%= feedPage %>">
+                <% if (feedProfileYearId) { %><input type="hidden" name="academicYearId" value="<%= feedProfileYearId %>"><% } %>
+                <button class="organization-feed__like-button<%= post.liked_by_current_user ? ' is-liked' : '' %>" type="submit" aria-label="<%= post.liked_by_current_user ? 'Unlike post' : 'Like post' %>; <%= post.like_count %> <%= post.like_count === 1 ? 'like' : 'likes' %>" aria-pressed="<%= post.liked_by_current_user ? 'true' : 'false' %>">
+                  <%- include('../../partials/nav-icon', { name: 'heart', iconClass: 'organization-feed__like-icon' }) %>
+                  <span data-post-like-label><%= post.liked_by_current_user ? 'Liked' : 'Like' %></span>
+                  <span class="organization-feed__like-separator" aria-hidden="true">&bull;</span>
+                  <span class="organization-feed__like-count" aria-live="polite" data-post-like-count><%= post.like_count %></span>
+                </button>
+                <span class="organization-feed__like-error" role="alert" data-post-like-error hidden></span>
+              </form>
+            <% } else if (profileMode && !currentUser) { %>
+              <span class="organization-feed__like-count-pill" aria-label="<%= post.like_count %> <%= post.like_count === 1 ? 'like' : 'likes' %>">
+                <%- include('../../partials/nav-icon', { name: 'heart' }) %><span><%= post.like_count %></span>
+              </span>
+              <a class="organization-feed__sign-in" href="/login?returnTo=<%= encodeURIComponent(`${profilePostsUrl}?postsPage=${feedPage}#posts`) %>">Sign in to like</a>
+            <% } else { %>
+              <span class="organization-feed__like-count-pill" aria-label="<%= post.like_count %> <%= post.like_count === 1 ? 'like' : 'likes' %>">
+                <%- include('../../partials/nav-icon', { name: 'heart' }) %><span><%= post.like_count %></span>
+              </span>
+            <% } %>
+          </footer>
+
+        </article>
+      <% }); %>
+    </div>
+    <% if (feedCanManage) { %>
+      <dialog class="organization-feed__modal" data-post-edit-modal aria-labelledby="organization-post-edit-title">
+        <form class="organization-feed__modal-form organization-feed__edit-form" action="" method="POST" enctype="multipart/form-data" novalidate data-post-edit-form>
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="feedContext" value="<%= profileMode ? 'profile' : 'workspace' %>">
+          <input type="hidden" name="postsPage" value="<%= feedPage %>">
+          <% if (feedRedirectYearId) { %><input type="hidden" name="academicYearId" value="<%= feedRedirectYearId %>"><% } %>
+          <header class="organization-feed__modal-heading">
+            <div>
+              <p class="eyebrow">Organization post</p>
+              <h2 id="organization-post-edit-title">Edit post</h2>
+            </div>
+            <%- include('../../partials/nav-icon', { name: 'pencil' }) %>
+          </header>
+          <div class="organization-feed__edit-preview" data-post-edit-preview hidden>
+            <img src="" alt="Current post photo" data-post-edit-preview-image>
+          </div>
+          <label for="organization-post-edit-content">Post text</label>
+          <textarea id="organization-post-edit-content" name="content" maxlength="5000" rows="4" data-post-edit-content data-post-autoresize></textarea>
+          <label class="organization-feed__remove-image" data-post-remove-current-image-label hidden>
+            <input type="checkbox" name="removeImage" value="1" data-post-remove-current-image>
+            Remove the current photo
+          </label>
+          <label class="organization-feed__file-control" for="organization-post-edit-image"><%- include('../../partials/nav-icon', { name: 'camera' }) %><span>Replace or add a photo</span></label>
+          <input class="organization-feed__file-input" id="organization-post-edit-image" type="file" name="image" accept="image/jpeg,image/png,image/webp" data-post-image-input>
+          <div class="organization-feed__modal-file-row">
+            <span class="organization-feed__file-name" data-post-image-name aria-live="polite">No photo selected</span>
+            <button class="organization-feed__file-remove" type="button" data-post-image-remove hidden>Remove selected photo</button>
+          </div>
+          <p class="organization-feed__modal-error" role="alert" data-post-edit-error hidden></p>
+          <footer class="organization-feed__modal-actions">
+            <button class="button button--secondary" type="button" data-post-modal-cancel>Cancel</button>
+            <button class="button button--primary" type="submit" data-post-edit-submit>Save Changes</button>
+          </footer>
+        </form>
+      </dialog>
+
+      <dialog class="organization-feed__modal organization-feed__delete-modal" data-post-delete-modal aria-labelledby="organization-post-delete-title" aria-describedby="organization-post-delete-message">
+        <form class="organization-feed__modal-form" action="" method="POST" data-post-delete-form>
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="feedContext" value="<%= profileMode ? 'profile' : 'workspace' %>">
+          <input type="hidden" name="postsPage" value="<%= feedPage %>">
+          <% if (feedRedirectYearId) { %><input type="hidden" name="academicYearId" value="<%= feedRedirectYearId %>"><% } %>
+          <header class="organization-feed__modal-heading">
+            <div>
+              <p class="eyebrow">Delete post</p>
+              <h2 id="organization-post-delete-title">Delete this post?</h2>
+            </div>
+            <%- include('../../partials/nav-icon', { name: 'trash' }) %>
+          </header>
+          <p id="organization-post-delete-message" class="organization-feed__delete-message">
+            Are you sure you want to delete this post? This action cannot be undone.
+          </p>
+          <p class="organization-feed__modal-error" role="alert" data-post-delete-error hidden></p>
+          <footer class="organization-feed__modal-actions">
+            <button class="button button--secondary" type="button" data-post-modal-cancel>Cancel</button>
+            <button class="button button--danger" type="submit" data-post-delete-submit>Delete Post</button>
+          </footer>
+        </form>
+      </dialog>
+    <% } %>
+    <% if (feedTotalPages > 1) { %>
+      <nav class="organization-feed__pagination" aria-label="Organization post pages">
+        <% if (feedPage > 1) { %><a class="button button--secondary button--small" href="<%= feedPageUrl(feedPage - 1) %>">Previous</a><% } else { %><button class="button button--secondary button--small" type="button" disabled>Previous</button><% } %>
+        <span class="caption" aria-current="page">Page <%= feedPage %> of <%= feedTotalPages %></span>
+        <% if (feedPage < feedTotalPages) { %><a class="button button--secondary button--small" href="<%= feedPageUrl(feedPage + 1) %>">Next</a><% } else { %><button class="button button--secondary button--small" type="button" disabled>Next</button><% } %>
+      </nav>
+    <% } %>
+  <% } else { %>
+    <div class="organization-feed__empty" role="status">
+      <span class="organization-feed__empty-icon" aria-hidden="true"><%- include('../../partials/nav-icon', { name: 'megaphone' }) %></span>
+      <h3>No posts yet</h3>
+      <p>Share announcements, updates, and highlights with your organization.</p>
+    </div>
+  <% } %>
+</section>

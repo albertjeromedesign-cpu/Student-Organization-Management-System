@@ -345,12 +345,42 @@ test('workspace branding controls float inside cover and on lower-right profile 
   assert.match(workspaceHtml, /organization-branding__cover-button[\s\S]*aria-label="Change organization cover photo"/);
   assert.match(workspaceHtml, /organization-branding__logo-wrapper[\s\S]*organization-branding__logo-button[\s\S]*aria-label="Change organization profile picture"/);
   assert.doesNotMatch(workspaceHtml, /organization-branding__controls/);
-  assert.match(styles, /\.workspace-page--with-nav \.organization-branding__cover-form\s*\{[^}]*position:\s*absolute;/);
-  assert.match(styles, /\.workspace-page--with-nav \.organization-branding__cover-form\s*\{[^}]*right:\s*16px;[^}]*bottom:\s*16px;/);
+  assert.match(styles, /\.workspace-page--with-nav \.organization-branding__cover-form,\s*\.organization-profile-page \.organization-branding__cover-form\s*\{[^}]*position:\s*absolute;[^}]*right:\s*16px;[^}]*bottom:\s*16px;/);
   assert.match(styles, /\.workspace-page--with-nav \.organization-branding__logo-wrapper\s*\{[^}]*position:\s*relative;/);
-  assert.match(styles, /\.workspace-page--with-nav \.organization-branding__logo-form\s*\{[^}]*position:\s*absolute;[^}]*right:\s*-2px;[^}]*bottom:\s*-2px;/);
+  assert.match(styles, /\.workspace-page--with-nav \.organization-branding__logo-form,\s*\.organization-profile-page \.organization-branding__logo-form\s*\{[^}]*position:\s*absolute;[^}]*right:\s*-2px;[^}]*bottom:\s*-2px;/);
   assert.match(styles, /\.organization-branding__cover\s*\{[^}]*position:\s*relative;[^}]*z-index:\s*0;/);
   assert.match(styles, /\.workspace-page--with-nav \.organization-branding__identity\s*\{[^}]*position:\s*relative;[^}]*z-index:\s*1;/);
+  assert.match(styles, /\.organization-profile-page \.organization-branding__logo-wrapper\s*\{[^}]*position:\s*relative;[^}]*width:\s*120px;[^}]*height:\s*120px;/);
+  assert.match(styles, /\.organization-profile-page\s+\.organization-branding__logo-wrapper\s+\.organization-branding__logo\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*margin:\s*0;/);
+  assert.match(styles, /@media \(max-width: 1000px\) and \(min-width: 761px\) \{[\s\S]*?\.organization-profile-page \.organization-branding__logo-wrapper\s*\{[^}]*width:\s*104px;[^}]*height:\s*104px;/);
+  assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.organization-profile-page \.organization-branding__logo-button\s*\{[^}]*width:\s*34px;[^}]*height:\s*34px;/);
+  assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.organization-profile-page \.organization-branding__logo-wrapper\s*\{[^}]*width:\s*72px;[^}]*height:\s*72px;/);
+  assert.match(styles, /@media \(max-width: 420px\) \{[\s\S]*?\.organization-profile-page \.organization-branding__logo-wrapper\s*\{[^}]*width:\s*56px;[^}]*height:\s*56px;/);
+
+  const publicProfileView = await fs.readFile(
+    path.join(__dirname, '..', 'views', 'student', 'organization-detail.ejs'),
+    'utf8'
+  );
+  assert.match(publicProfileView, /brandingReturnTo:[\s\S]*compactBrandingControls:\s*true/);
+  const publicProfileHtml = await ejs.renderFile(file, {
+    organization: { id: 8, name: 'Test Organization', description: 'Public profile' },
+    canManageBranding: true,
+    brandingAction: '/organizations/8/branding',
+    brandingReturnTo: '/student/organizations/8',
+    compactBrandingControls: true,
+    showProfileHeading: true,
+    showDirectoryLink: false,
+    showProfileJoinAction: false,
+    joinEligibilityConfigured: false,
+    canApplyToOrganization: false,
+    isFollowingOrganization: false,
+    csrfToken: 'test-token',
+  });
+  assert.match(publicProfileHtml, /organization-branding__cover-button[\s\S]*Change Cover/);
+  assert.match(publicProfileHtml, /organization-branding__logo-wrapper[\s\S]*organization-branding__logo-button[\s\S]*aria-label="Change organization profile picture"/);
+  assert.match(publicProfileHtml, /action="\/organizations\/8\/branding\/cover"/);
+  assert.match(publicProfileHtml, /action="\/organizations\/8\/branding\/logo"/);
+  assert.doesNotMatch(publicProfileHtml, /organization-branding__controls/);
 
   const unauthorizedHtml = await ejs.renderFile(file, {
     organization: { id: 8, name: 'Test Organization' },

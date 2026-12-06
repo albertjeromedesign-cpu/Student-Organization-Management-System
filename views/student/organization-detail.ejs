@@ -32,6 +32,7 @@
     canManageBranding: typeof canManageBranding !== 'undefined' && canManageBranding,
     brandingAction: typeof brandingAction !== 'undefined' ? brandingAction : '',
     brandingReturnTo: typeof brandingReturnTo !== 'undefined' ? brandingReturnTo : `/student/organizations/${organization.id}`,
+    compactBrandingControls: true,
     showProfileHeading: true,
     directoryUrl: '/student/organizations',
     showDirectoryLink: false,
@@ -42,12 +43,24 @@
     isFollowingOrganization: typeof isFollowingOrganization !== 'undefined' && isFollowingOrganization,
   }) %>
   <nav class="organization-profile-tabs" role="tablist" aria-label="Organization profile sections" data-organization-profile-tabs>
-    <button class="organization-profile-tabs__tab is-active" id="organization-profile-tab-about" type="button" role="tab" aria-selected="true" aria-controls="organization-profile-panel-about" tabindex="0" data-organization-profile-tab="about">About Organization</button>
+    <button class="organization-profile-tabs__tab is-active" id="organization-profile-tab-posts" type="button" role="tab" aria-selected="true" aria-controls="organization-profile-panel-posts" tabindex="0" data-organization-profile-tab="posts">Posts</button>
+    <button class="organization-profile-tabs__tab" id="organization-profile-tab-about" type="button" role="tab" aria-selected="false" aria-controls="organization-profile-panel-about" tabindex="-1" data-organization-profile-tab="about">About Organization</button>
     <button class="organization-profile-tabs__tab" id="organization-profile-tab-events" type="button" role="tab" aria-selected="false" aria-controls="organization-profile-panel-events" tabindex="-1" data-organization-profile-tab="events">Events</button>
     <button class="organization-profile-tabs__tab" id="organization-profile-tab-officers" type="button" role="tab" aria-selected="false" aria-controls="organization-profile-panel-officers" tabindex="-1" data-organization-profile-tab="officers">Officers</button>
     <button class="organization-profile-tabs__tab" id="organization-profile-tab-documents" type="button" role="tab" aria-selected="false" aria-controls="organization-profile-panel-documents" tabindex="-1" data-organization-profile-tab="documents">Organization Documents</button>
   </nav>
-  <section class="bento-card workspace-panel organization-profile-panel" id="organization-profile-panel-about" role="tabpanel" aria-labelledby="organization-profile-tab-about" tabindex="0" data-organization-profile-panel="about">
+  <%- include('../organization/partials/posts-feed', {
+    profileMode: true,
+    organizationPosts: locals.organizationPosts || [],
+    organizationPostsPage: locals.organizationPostsPage || 1,
+    organizationPostsTotalPages: locals.organizationPostsTotalPages || 1,
+    canManagePosts: locals.canManagePosts === true,
+    canLikePosts: locals.canLikePosts === true,
+    organizationCurrentAcademicYearId: locals.organizationCurrentAcademicYearId,
+    profileAcademicYearId: locals.selectedAcademicYear && locals.selectedAcademicYear.id,
+    isSystemAdmin: false,
+  }) %>
+  <section class="bento-card workspace-panel organization-profile-panel" id="organization-profile-panel-about" role="tabpanel" aria-labelledby="organization-profile-tab-about" tabindex="0" data-organization-profile-panel="about" hidden>
     <h2>About the organization</h2>
     <p><%= organization.description || 'Organization details will be added by its members.' %></p>
     <% if (!currentUser) { %>
@@ -81,7 +94,7 @@
     <% } %>
   </section>
   <section class="bento-card workspace-panel organization-profile-panel organization-profile-upcoming" id="organization-profile-panel-events" role="tabpanel" aria-labelledby="organization-profile-tab-events" tabindex="0" data-organization-profile-panel="events" hidden>
-    <h2 id="organization-upcoming-heading">Upcoming events</h2>
+    <h2 id="organization-upcoming-heading">Our Events</h2>
     <% if (organizationEventsList.length) { %>
       <div class="published-event-grid">
         <% organizationEventsList.forEach(function(event) { %>

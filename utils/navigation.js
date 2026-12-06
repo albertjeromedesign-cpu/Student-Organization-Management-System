@@ -28,6 +28,7 @@ function resolveActiveNav(pathname) {
   if (isPathWithin(path, '/notifications')) return 'notifications';
 
   if (/^\/organizations\/\d+\/events\/new$/.test(path)) return 'workspace-event-create';
+  if (/^\/organizations\/\d+\/posts(?:\/|$)/.test(path)) return 'workspace-posts';
   if (/^\/organizations\/\d+\/events\/\d+\/registrations(?:\/|$)/.test(path)) {
     return 'workspace-event-registrations';
   }
