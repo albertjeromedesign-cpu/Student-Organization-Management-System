@@ -12,14 +12,30 @@
     </div>
   </header>
 
-  <section class="panel">
+  <section class="organization-management" data-organization-list>
+    <div class="organization-management__toolbar" role="group" aria-label="Organization filters">
+      <label class="system-search-input organization-management__search" for="organization-search">
+        <%- include('../partials/nav-icon', { name: 'search' }) %>
+        <span class="visually-hidden">Search organizations</span>
+        <input id="organization-search" type="search" placeholder="Search organizations" autocomplete="off" data-organization-search />
+      </label>
+      <label class="organization-management__status-filter" for="organization-status-filter">
+        <span>Status</span>
+        <select id="organization-status-filter" data-organization-status-filter>
+          <option value="">All Statuses</option>
+          <option value="active">Active</option>
+          <option value="pending">Pending</option>
+          <option value="inactive">Inactive</option>
+        </select>
+      </label>
+    </div>
     <div class="table-scroll">
-      <table class="data-table" data-adaptive-min-page-size="5">
+      <table class="data-table" data-organization-table data-adaptive-min-page-size="5" aria-label="Organization management">
         <thead>
           <tr>
-            <th>Name</th>
-            <th>Status</th>
-            <th>Actions</th>
+            <th scope="col">Name</th>
+            <th scope="col">Status</th>
+            <th scope="col">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -28,39 +44,47 @@
               <tr data-organization-row="<%= org.id %>">
                 <td data-organization-name-cell><%= org.name %></td>
                 <td>
-                  <span class="status-badge status-badge--<%= org.organization_status %>" data-organization-status><%= org.organization_status %></span>
+                  <span class="status-badge status-badge--<%= org.organization_status %> organization-management__status-badge" data-organization-status><%= org.organization_status %></span>
                 </td>
-                <td>
-                  <div class="inline-actions">
-                    <% if (canManageOrganizations) { %>
-                      <button class="button button--secondary button--small" type="button"
-                        data-edit-organization
-                        data-organization-id="<%= org.id %>"
-                        data-organization-name="<%= org.name %>"
-                        data-organization-description="<%= org.description || '' %>"
-                        data-organization-status="<%= org.organization_status %>"
-                        data-organization-join-eligibility="<%= org.join_eligibility || 'all_students' %>"
-                        data-organization-join-department-id="<%= org.join_department_id || '' %>">
-                        Edit Organization
-                      </button>
-                      <a class="button button--secondary button--small" href="/admin/organizations/<%= org.id %>/members">Manage Members</a>
-                      <% if (org.organization_status === 'active') { %>
-                        <a class="button button--secondary button--small" href="/organizations/<%= org.id %>/workspace" data-organization-workspace-action>Open Workspace</a>
-                      <% } %>
-                      <form method="POST" action="/admin/organizations/<%= org.id %>/delete" class="inline-form" data-confirm-context="Delete organization" data-confirm-title="Delete this organization?" data-confirm-message="Delete “<%= org.name %>” and its organization record and memberships? This cannot be undone." data-confirm-label="Delete organization" data-confirm-variant="danger" data-organization-delete-form>
-                        <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
-                        <button type="submit" class="button button--danger button--small">Delete</button>
-                      </form>
-                    <% } %>
-                  </div>
+                <td class="organization-management__actions-cell">
+                  <% if (canManageOrganizations) { %>
+                    <details class="organization-actions">
+                      <summary class="organization-actions__trigger" aria-label="More actions for <%= org.name %>" title="More actions">
+                        <%- include('../partials/nav-icon', { name: 'more-horizontal' }) %>
+                      </summary>
+                      <div class="organization-actions__menu">
+                        <button class="organization-actions__item" type="button"
+                          data-edit-organization
+                          data-organization-id="<%= org.id %>"
+                          data-organization-name="<%= org.name %>"
+                          data-organization-description="<%= org.description || '' %>"
+                          data-organization-status="<%= org.organization_status %>"
+                          data-organization-join-eligibility="<%= org.join_eligibility || 'all_students' %>"
+                          data-organization-join-department-id="<%= org.join_department_id || '' %>">
+                          Edit Organization
+                        </button>
+                        <a class="organization-actions__item" href="/admin/organizations/<%= org.id %>/members">Manage Members</a>
+                        <% if (org.organization_status === 'active') { %>
+                          <a class="organization-actions__item" href="/organizations/<%= org.id %>/workspace" data-organization-workspace-action>Open Workspace</a>
+                        <% } %>
+                        <hr class="organization-actions__divider" />
+                        <form method="POST" action="/admin/organizations/<%= org.id %>/delete" class="inline-form" data-confirm-context="Delete organization" data-confirm-title="Delete this organization?" data-confirm-message="Delete “<%= org.name %>” and its organization record and memberships? This cannot be undone." data-confirm-label="Delete organization" data-confirm-variant="danger" data-organization-delete-form>
+                          <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                          <button type="submit" class="organization-actions__item organization-actions__item--danger">
+                            <%- include('../partials/nav-icon', { name: 'trash-2' }) %>
+                            Delete Organization
+                          </button>
+                        </form>
+                      </div>
+                    </details>
+                  <% } %>
                 </td>
               </tr>
             <% }); %>
-          <% } else { %>
-            <tr>
-              <td colspan="3" class="empty-cell">No organizations exist yet.</td>
-            </tr>
           <% } %>
+          <tr class="empty-cell" data-organization-empty data-adaptive-pagination-empty hidden>
+            <td colspan="3" role="status">No organizations exist yet.</td>
+          </tr>
         </tbody>
       </table>
     </div>

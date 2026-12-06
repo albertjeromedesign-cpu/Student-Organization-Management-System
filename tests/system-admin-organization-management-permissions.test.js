@@ -117,7 +117,11 @@ test('active System Admin can create, edit, change status, and attempt a protect
   }]);
   assert.deepEqual(
     organizationList.body.data.extraScripts,
-    ['/js/admin-organization-eligibility.js', '/js/admin-organization-edit.js']
+    [
+      '/js/admin-organization-eligibility.js',
+      '/js/admin-organization-edit.js',
+      '/js/admin-organization-list.js',
+    ]
   );
 
   await request(app)

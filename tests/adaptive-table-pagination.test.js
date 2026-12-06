@@ -88,6 +88,7 @@ function initializeClientPagination({
   let domContentLoaded;
   const queriedSelectors = [];
   const pagers = [];
+  const observers = [];
   const configs = tableConfigs || [{
     minPageSize,
     rowCount,
@@ -157,7 +158,16 @@ function initializeClientPagination({
     },
   };
   class MutationObserverMock {
-    observe() {}
+    constructor(callback) {
+      this.callback = callback;
+      this.targets = [];
+      observers.push(this);
+    }
+
+    observe(target) {
+      this.targets.push(target);
+    }
+
     disconnect() {}
   }
   const window = {
@@ -178,6 +188,12 @@ function initializeClientPagination({
     rowsByTable,
     pagers,
     queriedSelectors,
+    triggerTableMutation() {
+      const body = tables[0].tBodies[0];
+      const observer = observers.find((candidate) => candidate.targets.includes(body));
+      assert.ok(observer, 'expected pagination to observe the table body');
+      observer.callback([]);
+    },
   };
 }
 
@@ -208,6 +224,26 @@ test('admin organization table displays five rows on a viewport that would other
   next.listeners.click();
   assert.equal(status.textContent, 'Showing 6-7 of 7');
   assert.equal(pageNumbers.children.length, 2);
+});
+
+test('adaptive pagination recalculates after client-side filters hide organization rows', () => {
+  const { rows, pager, triggerTableMutation } = initializeClientPagination({
+    minPageSize: 5,
+    rowCount: 7,
+    viewportHeight: 360,
+    tableLabel: 'Organization Management',
+  });
+  const [status, , controls] = pager.children;
+  const [, pageNumbers, next] = controls.children;
+
+  rows.forEach((row, index) => {
+    row.hidden = index < 4;
+  });
+  triggerTableMutation();
+
+  assert.equal(status.textContent, 'Showing 1-3 of 3');
+  assert.equal(pageNumbers.children.length, 1);
+  assert.equal(next.disabled, true);
 });
 
 test('admin user table displays at least ten rows on a short viewport and all rows when fewer exist', () => {
@@ -442,7 +478,7 @@ test('shared page shell loads adaptive pagination after live search and includes
   assert.match(layout, /src="\/js\/live-search\.js" defer><\/script>[\s\S]*src="\/js\/adaptive-table-pagination\.js" defer/);
   assert.match(styles, /\.adaptive-table-pagination\s*\{[^}]*grid-template-columns:/);
   assert.match(styles, /\.adaptive-table-pagination__status\s*\{[^}]*grid-column:\s*1;/);
-  assert.match(adminOrganizations, /<table class="data-table" data-adaptive-min-page-size="5">/);
+  assert.match(adminOrganizations, /<table class="data-table"[^>]*data-adaptive-min-page-size="5"/);
   assert.match(adminUsers, /<table class="data-table" data-adaptive-min-page-size="10">/);
   assert.match(adaptivePagination, /minPageSize:\s*table\.dataset\?\.adaptiveMinPageSize/);
   assert.match(adaptivePagination, /if \(sizeInput\.value === nextSize\) return;/);

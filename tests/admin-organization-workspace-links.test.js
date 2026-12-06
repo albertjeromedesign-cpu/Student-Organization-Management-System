@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const ejs = require('ejs');
 const test = require('node:test');
@@ -72,6 +73,24 @@ test('organization list opens edit modal and preserves management, delete, and a
     }
   }
 
+  assert.match(html, /class="organization-management" data-organization-list/);
+  assert.match(html, /data-organization-search/);
+  assert.match(html, /<option value="">All Statuses<\/option>/);
+  assert.match(html, /<option value="active">Active<\/option>/);
+  assert.match(html, /<option value="pending">Pending<\/option>/);
+  assert.match(html, /<option value="inactive">Inactive<\/option>/);
+  assert.match(html, /data-lucide="search"/);
+  assert.match(html, /data-lucide="more-horizontal"/);
+  assert.match(html, /class="organization-actions__item organization-actions__item--danger"/);
+  assert.match(html, /class="organization-actions__divider"/);
+  assert.match(html, /data-confirm-title="Delete this organization\?"/);
+  assert.doesNotMatch(html, /<section class="panel">/);
+
+  const styles = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
+  assert.match(styles, /\.organization-management__status-badge\s*\{\s*white-space:\s*nowrap;/);
+  assert.match(styles, /\.organization-management > \.adaptive-table-pagination\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\) max-content max-content;/);
+  assert.match(styles, /\.organization-actions__item--danger[^}]*color:\s*var\(--color-danger-text\);/);
+
   assert.match(html, /<dialog class="organization-edit-dialog" data-organization-edit-dialog/);
   const editDialog = html.match(/<dialog\b[\s\S]*?<\/dialog>/)?.[0] || '';
   assert.match(editDialog, /<input type="hidden" name="_csrf" value="test-token"/);
@@ -86,6 +105,27 @@ test('organization list opens edit modal and preserves management, delete, and a
   assert.match(html, /data-organization-edit-dismiss>[\s\S]*?data-lucide="x"[\s\S]*?<\/button>/);
   assert.match(html, />Cancel<\/button>/);
   assert.match(html, />Save Organization<\/button>/);
+});
+
+test('organization action menu is only rendered for administrators with organization-management permission', async () => {
+  const html = await ejs.renderFile(
+    path.join(root, 'views', 'admin', 'organizations.ejs'),
+    {
+      organizations: [{
+        id: 21,
+        name: 'Restricted Organization',
+        description: '',
+        organization_status: 'active',
+        join_eligibility: 'all_students',
+        join_department_id: null,
+      }],
+      collegeDepartments: [],
+      canManageOrganizations: false,
+      csrfToken: 'test-token',
+    }
+  );
+
+  assert.doesNotMatch(html, /data-edit-organization|data-organization-delete-form|Manage Members|data-organization-workspace-action/);
 });
 
 test('organization detail links to workspace only when the organization is active', async () => {

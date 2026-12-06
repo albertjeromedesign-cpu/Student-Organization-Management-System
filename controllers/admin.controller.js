@@ -1138,7 +1138,11 @@ async function listOrganizations(req, res, next) {
       organizations: rows,
       collegeDepartments,
       canManageOrganizations: hasPermission(req, 'system.organization_manage'),
-      extraScripts: ['/js/admin-organization-eligibility.js', '/js/admin-organization-edit.js'],
+      extraScripts: [
+        '/js/admin-organization-eligibility.js',
+        '/js/admin-organization-edit.js',
+        '/js/admin-organization-list.js',
+      ],
     });
   } catch (err) {
     next(err);
