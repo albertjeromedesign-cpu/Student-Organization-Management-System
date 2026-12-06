@@ -121,8 +121,8 @@ async function createOrganizationMembership({ organizationId, userId, positionId
 
     const [membershipResult] = await connection.execute(
       `INSERT INTO organization_members
-         (organization_id, user_id, membership_role, membership_status, joined_at)
-       VALUES (?, ?, 'member', 'active', CURRENT_TIMESTAMP)`,
+         (organization_id, user_id, membership_status, joined_at)
+       VALUES (?, ?, 'active', CURRENT_TIMESTAMP)`,
       [orgId, user]
     );
     const assignmentId = await insertNewOrganizationYearMemberAssignment(connection, {

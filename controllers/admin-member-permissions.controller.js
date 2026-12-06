@@ -6,6 +6,7 @@ const {
   saveWorkspaceMemberPermissions,
 } = require('../services/member-permission.service');
 const directoryService = require('../services/organization-academic-year.service');
+const presidentAuthorityService = require('../services/organization-president-authority.service');
 const { PERMISSION_DETAILS } = require('../config/permission-keys');
 const {
   getOrganizationMemberDirectoryReturnUrl,
@@ -52,6 +53,12 @@ async function showOrganizationMembers(req, res, next) {
     const yearData = selectedAcademicYear
       ? await directoryService.getOrganizationYearAdminData(organizationId, selectedAcademicYear.id)
       : null;
+    const activePresidentAuthority = yearData
+      ? await presidentAuthorityService.getActivePresidentAuthority({
+        organizationId,
+        academicYearId: selectedAcademicYear.id,
+      })
+      : null;
     return res.renderPage('admin/organization-members', {
       pageTitle: `Manage Members | ${organization.name}`,
       organization: yearData ? yearData.organization : organization,
@@ -60,11 +67,17 @@ async function showOrganizationMembers(req, res, next) {
       activeAcademicYearCount,
       positions: yearData ? yearData.positions : [],
       candidates: yearData ? yearData.candidates : [],
+      activePresidentAuthority,
+      canManagePresidentAuthority: req.currentUser?.accountStatus === 'active'
+        && req.currentUser.roles?.includes('system_admin') === true,
       directoryPath: yearData
         ? `/admin/organizations/${organizationId}/academic-years/${yearData.academicYear.id}`
         : null,
       extraStyles: ['/css/organization.css'],
-      extraScripts: ['/js/organization-year-admin.js'],
+      extraScripts: [
+        '/js/organization-year-admin.js',
+        '/js/president-authority-controls.js',
+      ],
     });
   } catch (error) {
     if (error instanceof MemberPermissionError) {

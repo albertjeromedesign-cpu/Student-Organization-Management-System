@@ -1,15 +1,11 @@
-const { isOrganizationPresident } = require('../services/member-permission.service');
-
 function canViewOrganizationAuditLogs({
   isSystemAdmin = false,
   permissions = [],
-  membership = {},
+  hasPresidentAuthority = false,
 } = {}) {
   if (isSystemAdmin) return true;
   const permissionSet = new Set(permissions);
-  if (isOrganizationPresident(membership)) {
-    return permissionSet.has('organization.membership_manage');
-  }
+  if (hasPresidentAuthority) return true;
   return permissionSet.has('organization.audit_view');
 }
 

@@ -15,6 +15,7 @@ function installDatabaseMock(t, {
   systemAdmin = false,
   organizationGrants = [],
   historicalMembers = [],
+  presidentAuthorities = [],
 } = {}) {
   const queries = [];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
@@ -26,7 +27,6 @@ function installDatabaseMock(t, {
       return [membershipRows || [{
         organization_id: 7,
         user_id: userId,
-        membership_role: membershipRole,
         membership_status: 'active',
         position_title: oldPositionTitle,
       }]];
@@ -44,11 +44,22 @@ function installDatabaseMock(t, {
         && Number(assignment.user_id) === Number(params[2])
       ).map((assignment) => ({
         id: assignment.id,
+        academic_year_id: assignment.academic_year_id,
         position_id: assignment.position_id,
         position_title: assignment.position_title,
         membership_role: assignment.membership_role,
         position_is_active: assignment.position_is_active,
       }))];
+    }
+    if (sql.includes('FROM organization_president_authorities')) {
+      const [organizationId, academicYearId, designatedUserId] = params.map(Number);
+      return [presidentAuthorities.filter((designation) => (
+        Number(designation.organization_id) === organizationId
+        && Number(designation.academic_year_id) === academicYearId
+        && Number(designation.user_id) === designatedUserId
+        && designation.ended_at == null
+        && designation.revoked_at == null
+      ))];
     }
     if (sql.includes("r.name = 'system_admin'")) {
       return [systemAdmin ? [{ 1: 1 }] : []];
@@ -120,7 +131,7 @@ test('workspace access requires a current-year officer assignment and uses its p
 });
 
 test('active current-year assignment grants workspace entry independent of legacy membership role', async (t) => {
-  installDatabaseMock(t, {
+  const queries = installDatabaseMock(t, {
     membershipRole: 'officer',
     assignments: [{
       id: 20,
@@ -138,6 +149,7 @@ test('active current-year assignment grants workspace entry independent of legac
   assert.equal(result.nextCalled, true);
   assert.equal(result.req.currentMembership.position_title, 'SSC President');
   assert.equal(Object.hasOwn(result.req.currentMembership, 'membership_role'), false);
+  assert.ok(queries.every(({ sql }) => !/membership_role/.test(sql)));
 });
 
 test('active assignment does not depend on a president or officer title', async (t) => {
@@ -158,6 +170,52 @@ test('active assignment does not depend on a president or officer title', async 
   const result = await checkWorkspaceAccess();
   assert.equal(result.nextCalled, true);
   assert.equal(result.req.currentMembership.position_title, 'Vice President for Internal Affairs');
+  assert.equal(result.req.isPresidentAuthority, false);
+});
+
+test('President Authority is attached only for the active organization and academic year', async (t) => {
+  const assignment = {
+    id: 21,
+    organization_id: 7,
+    academic_year_id: 2026,
+    user_id: 44,
+    position_id: 9,
+    position_title: 'Treasurer',
+    membership_role: 'officer',
+    position_is_active: 1,
+  };
+  for (const { presidentAuthorities, expected } of [
+    {
+      presidentAuthorities: [{ organization_id: 7, academic_year_id: 2026, user_id: 44 }],
+      expected: true,
+    },
+    {
+      presidentAuthorities: [{ organization_id: 8, academic_year_id: 2026, user_id: 44 }],
+      expected: false,
+    },
+    {
+      presidentAuthorities: [{ organization_id: 7, academic_year_id: 2025, user_id: 44 }],
+      expected: false,
+    },
+    {
+      presidentAuthorities: [{
+        organization_id: 7, academic_year_id: 2026, user_id: 44, ended_at: '2027-01-01 00:00:00',
+      }],
+      expected: false,
+    },
+    {
+      presidentAuthorities: [{
+        organization_id: 7, academic_year_id: 2026, user_id: 44, revoked_at: '2026-10-01 00:00:00',
+      }],
+      expected: false,
+    },
+  ]) {
+    installDatabaseMock(t, { assignments: [assignment], presidentAuthorities });
+    const result = await checkWorkspaceAccess();
+    assert.equal(result.nextCalled, true);
+    assert.equal(result.req.isPresidentAuthority, expected);
+    t.mock.restoreAll();
+  }
 });
 
 test('inactive membership blocks workspace access even when a current-year position assignment remains', async (t) => {
@@ -188,7 +246,7 @@ test('inactive membership blocks workspace access even when a current-year posit
 });
 
 test('president-like position names do not add authorization context', async (t) => {
-  installDatabaseMock(t, {
+  const queries = installDatabaseMock(t, {
     membershipRole: 'president',
     assignments: [{
       id: 23,
@@ -205,6 +263,7 @@ test('president-like position names do not add authorization context', async (t)
   assert.equal(result.nextCalled, true);
   assert.equal(result.req.currentMembership.position_title, 'Organization President');
   assert.equal(Object.hasOwn(result.req.currentMembership, 'membership_role'), false);
+  assert.ok(queries.every(({ sql }) => !/membership_role/.test(sql)));
 });
 
 test('a former President without a current-year assignment cannot access the workspace', async (t) => {

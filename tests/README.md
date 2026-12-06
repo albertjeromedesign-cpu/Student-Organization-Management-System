@@ -49,4 +49,37 @@ node --test tests/organization-validation.test.js
 5. **Organization validation (`tests/organization-validation.test.js`)**:
    - Event field/date and registration-window validation, SQL date formatting, organization workspace page rendering, and SSC activities calendar rendering.
 
-Organization database transactions and cross-organization isolation need a configured MySQL test database. The current automated suite uses the local configured database connection and does not create or reset a separate fixture database; apply the migration manually and perform the documented two-organization authorization checks in a dedicated test environment before deployment.
+The regular automated suite does not create or reset database fixtures. The President Authority MariaDB service test uses explicit `ORBIT_MARIADB_TEST_*` settings and does not inherit the application's normal database target.
+
+## President Authority MariaDB Integration Test
+
+The live service integration test runs separately from `npm test`. It requires an explicit integration command, ignores the regular `DB_*` settings, requires confirmation, only allows a loopback MariaDB host, and refuses a production `NODE_ENV`. Dedicated test databases must end in `_test`.
+
+```powershell
+$env:ORBIT_MARIADB_TEST_HOST = '127.0.0.1'
+$env:ORBIT_MARIADB_TEST_PORT = '3306'
+$env:ORBIT_MARIADB_TEST_DATABASE = 'orbit_president_authority_test'
+$env:ORBIT_MARIADB_TEST_USER = 'orbit_test_user'
+$env:ORBIT_MARIADB_TEST_PASSWORD = 'replace-with-test-password'
+$env:ORBIT_MARIADB_TEST_CONFIRM = 'YES'
+npm run test:president-authority:integration
+```
+
+To explicitly run against the existing local development database instead, set the additional opt-in and exact database name:
+
+```powershell
+$env:ALLOW_LOCAL_DB_INTEGRATION_TESTS = 'true'
+$env:ORBIT_MARIADB_TEST_HOST = '127.0.0.1'
+$env:ORBIT_MARIADB_TEST_PORT = '3306'
+$env:ORBIT_MARIADB_TEST_DATABASE = 'cspc_orbit_local'
+$env:ORBIT_MARIADB_TEST_USER = 'your-local-database-user'
+$env:ORBIT_MARIADB_TEST_PASSWORD = 'your-local-database-password'
+$env:ORBIT_MARIADB_TEST_CONFIRM = 'YES'
+npm run test:president-authority:integration
+```
+
+The local mode is rejected unless `ALLOW_LOCAL_DB_INTEGRATION_TESTS=true` and `ORBIT_MARIADB_TEST_DATABASE` exactly equals `cspc_orbit_local`. Do not set these variables unless the local database is the intended target.
+
+Both modes require Migration 062 and its triggers to be installed already. Before writing, the test verifies the active System Admin (user `1`), active SSC (`organizations.id = 1`, “Supreme Student Council”), academic year `1` (`2026-2027`), eligible participant (user `5`, membership `2`, assignment `2`), and a second eligible participant for replacement. It refuses to run if an active President Authority already exists for that SSC year. Existing finalized designation history is allowed and snapshotted for an unchanged-after-test check.
+
+The test never creates or modifies users, memberships, positions, organizations, academic years, or assignments. It designates only through the existing service. Cleanup is restricted to authority IDs returned by the service or recovered from audit rows carrying a run-unique audit IP marker; audit deletion is likewise restricted to that marker, actor, target type, and known actions. Cleanup runs transactionally, and an ownership/scope mismatch aborts cleanup rather than deleting records. If the required fixtures or migration are absent, it stops before writing anything.

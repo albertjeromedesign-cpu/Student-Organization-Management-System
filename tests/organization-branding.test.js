@@ -193,8 +193,8 @@ test('branding updates commit before safely removing the replaced image', async 
       if (sql.includes('FROM organization_permission_grants')) {
         return [[{ permission_key: params[1], effect: 'allow', expires_at: null }], []];
       }
-      if (sql.includes('FROM organization_members om')) {
-        return [[{ position_title: 'Public Relations Officer' }], []];
+      if (sql.startsWith('SELECT om.id') && sql.includes('FROM organization_members om')) {
+        return [[{ id: 1, position_title: 'Public Relations Officer' }], []];
       }
       return sql.startsWith('SELECT') ? [[{ logo_path: previousPath }], []] : [{ affectedRows: 1 }];
     },
@@ -395,6 +395,9 @@ test('public organization profile shows branding controls to active members with
     if (sql.includes('FROM organization_permission_grants')) {
       return [[{ permission_key: 'organization.branding_manage', effect: 'allow', expires_at: null }], []];
     }
+    if (sql.startsWith('SELECT om.id') && sql.includes('FROM organization_members om')) {
+      return [[{ id: 1 }], []];
+    }
     if (sql.includes('FROM organizations o')) {
       return [[{
         id: 8,
@@ -486,6 +489,7 @@ test('multipart branding upload validates CSRF, updates only its organization im
     if (sql.includes('FROM organization_members om')) {
       if (Number(params[0]) !== 8) return [[], []];
       return [[{
+        id: 1,
         organization_id: 8,
         user_id: Number(params[1]),
         membership_status: 'active',
@@ -513,6 +517,7 @@ test('multipart branding upload validates CSRF, updates only its organization im
       }
       if (sql.includes('FROM organization_members om')) {
         return [[{
+          id: 1,
           position_title: actor.membershipPositionTitle ?? actor.positionTitle,
         }], []];
       }

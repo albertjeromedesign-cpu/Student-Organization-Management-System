@@ -76,6 +76,7 @@ function mockConnection(t, {
       if (sql.includes('FROM organization_year_members m')) {
         return [allowAccess ? [{
           id: 1,
+          academic_year_id: 2026,
           position_id: positionTitle ? 3 : null,
           position_title: positionTitle,
           membership_role: membershipRole,
@@ -305,7 +306,7 @@ test('active organization members with both permissions can upload minutes regar
     { positionTitle: 'Public Relations Officer', membershipRole: 'member' },
     { positionTitle: 'Treasurer', membershipRole: 'member' },
     { positionTitle: 'Auditor', membershipRole: 'officer' },
-    { positionTitle: null, membershipRole: 'member' },
+    { positionTitle: 'Member-at-Large', membershipRole: 'member' },
   ];
   const sourcePaths = [];
   const storedPaths = [];
@@ -352,6 +353,7 @@ test('minutes upload requires both view and manage permissions', async (t) => {
       );
     }
     if (sql.includes('FROM organization_members om')) return [[{
+      id: 1,
       membership_role: 'officer',
       position_title: 'Treasurer',
     }]];
@@ -379,7 +381,7 @@ test('minutes upload is allowed for an otherwise ineligible position with both p
     if (sql.includes('FROM organization_permission_grants')) {
       return organizationGrantRows(['organization.minutes_view', 'organization.minutes_manage'], params);
     }
-    if (sql.includes('FROM organization_members om')) return [[{ position_title: 'Treasurer' }]];
+    if (sql.includes('FROM organization_members om')) return [[{ id: 1, position_title: 'Treasurer' }]];
     return [[]];
   });
 
@@ -393,7 +395,7 @@ test('minutes upload is allowed for an otherwise ineligible position with both p
 
 test('upload is denied when view permission is disabled even if manage permission is enabled', async (t) => {
   t.mock.method(pool, 'execute', async (sql, params = []) => {
-    if (sql.includes('FROM organization_members om')) return [[{ membership_role: 'president', position_title: 'Treasurer' }]];
+    if (sql.includes('FROM organization_members om')) return [[{ id: 1, membership_role: 'president', position_title: 'Treasurer' }]];
     if (sql.includes('FROM organization_permission_grants')) {
       return organizationGrantRows(['organization.minutes_manage'], params);
     }
@@ -416,6 +418,7 @@ test('other recorded organization positions can view shared minutes without uplo
     }
     if (sql.includes('FROM organization_members om')) {
       return [[{
+        id: 1,
         membership_role: 'member',
         position_title: 'Auditor',
         can_view: 1,
@@ -439,7 +442,7 @@ test('officers in the same organization can list, open, and download shared meet
       return organizationGrantRows(['organization.minutes_view'], params);
     }
     if (sql.includes('FROM organization_members om')) {
-      return [[{ can_view: 1, can_manage: 0 }]];
+      return [[{ id: 1, can_view: 1, can_manage: 0 }]];
     }
     if (sql.includes('FROM organization_meeting_minutes m')) return [[{
       ...sourceMinutes, document_path: 'minutes.pdf', original_filename: 'official-minutes.pdf',
@@ -570,6 +573,7 @@ test('the meeting document route serves the same organization file to two office
     if (sql.includes('FROM organization_members om')) {
       const userId = Number(params[2]);
       return [[{
+        id: 1,
         can_view: 1,
         can_manage: 0,
       }]];
@@ -640,7 +644,7 @@ test('an officer from another organization and a regular student cannot access m
     if (sql.includes('FROM organization_permission_grants')) return [[]];
     if (sql.includes('FROM organization_members om')) {
       return Number(params[3]) === 99
-        ? [[{ can_view: 0, can_manage: 0 }]]
+        ? [[{ id: 1, can_view: 0, can_manage: 0 }]]
         : [[]];
     }
     if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
@@ -661,7 +665,7 @@ test('an explicitly authorized non-officer can access minutes through the existi
       return organizationGrantRows(['organization.minutes_view'], params);
     }
     if (sql.includes('FROM organization_members om')) {
-      return [[{ can_view: 1, can_manage: 0 }]];
+      return [[{ id: 1, can_view: 1, can_manage: 0 }]];
     }
     if (sql.includes('FROM organization_meeting_minutes m')) return [[sourceMinutes]];
     return [[]];
@@ -937,6 +941,7 @@ test('minutes upload page and route authorization depend on permissions, not pos
     }
     if (sql.includes('FROM organization_members om')) {
       return [[{
+        id: 1,
         position_title: positionTitle,
         can_view: Number(assignedPermissions.includes('organization.minutes_view')),
         can_manage: Number(assignedPermissions.includes('organization.minutes_manage')),

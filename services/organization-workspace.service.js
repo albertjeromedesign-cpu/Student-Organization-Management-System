@@ -8,6 +8,7 @@ const { createNotification } = require('./notification.service');
 const { syncOrganizationMemberRole } = require('./system-role.service');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
 const {
+  hasActivePresidentAuthority,
   hasOrganizationPermission,
   isActiveSystemAdministrator,
 } = require('./organization-authorization-policy');
@@ -124,20 +125,46 @@ async function requireActiveOrganizationMember(connection, organizationId, actor
   return { ...rows[0], assignment };
 }
 
-async function requireActorPermission(connection, organizationId, actorId, permissionKey) {
-  if (!await hasOrganizationPermission(connection, {
+async function requireActorPermission(
+  connection,
+  organizationId,
+  actorId,
+  permissionKey,
+  { academicYearId } = {}
+) {
+  let authorized = await hasOrganizationPermission(connection, {
     userId: actorId,
     organizationId,
     permissionKey,
     lock: true,
-  })) {
+  });
+  if (
+    !authorized
+    && permissionKey === 'organization.membership_manage'
+    && academicYearId
+  ) {
+    authorized = await hasActivePresidentAuthority(connection, {
+      userId: actorId,
+      organizationId,
+      academicYearId,
+      lock: true,
+    });
+  }
+  if (!authorized) {
     throw new WorkspaceError('Your account does not have permission to perform this action.', 403);
   }
 }
 
-async function getDashboard(organizationId, permissions = [], isSystemAdmin = false) {
+async function getDashboard(
+  organizationId,
+  permissions = [],
+  isSystemAdmin = false,
+  isPresidentAuthority = false
+) {
   const permissionSet = new Set(permissions);
-  const canManageApplications = isSystemAdmin || permissionSet.has('organization.membership_manage');
+  const canManageApplications = isSystemAdmin
+    || isPresidentAuthority
+    || permissionSet.has('organization.membership_manage');
   const canViewDocuments = permissionSet.has('organization.document_view');
   const canViewEvents = permissionSet.has('organization.event_view');
   const documentVisibility = canSeeLeadershipDocuments(permissions, isSystemAdmin) ? 1 : 0;
@@ -299,9 +326,18 @@ async function getMembers(organizationId, {
   const offset = (currentPage - 1) * pageSize;
   const [rows] = academicYear && totalCount
     ? await pool.execute(
-      `SELECT om.id AS membership_id, om.user_id, om.membership_role,
+      `SELECT om.id AS membership_id, om.user_id,
               year_position.title AS position_title, om.membership_status, om.joined_at,
               year_position.sort_order AS position_priority,
+              EXISTS (
+                SELECT 1
+                FROM organization_president_authorities opa
+                WHERE opa.organization_id = year_member.organization_id
+                  AND opa.academic_year_id = year_member.academic_year_id
+                  AND opa.user_id = year_member.user_id
+                  AND opa.ended_at IS NULL
+                  AND opa.revoked_at IS NULL
+              ) AS is_president_authority,
               u.first_name, u.middle_name, u.last_name
        ${from}
        WHERE ${where}
@@ -335,7 +371,7 @@ async function getMembers(organizationId, {
 
 async function getPublicOrganizationMembers(organizationId) {
   const [rows] = await pool.execute(
-    `SELECT om.membership_role, om.position_title,
+    `SELECT om.position_title,
             u.first_name, u.middle_name, u.last_name,
             ${memberDirectoryPositionPrioritySql()} AS position_priority
      FROM organization_members om
@@ -344,15 +380,6 @@ async function getPublicOrganizationMembers(organizationId) {
      WHERE om.organization_id = ? AND om.membership_status = 'active'
        AND u.account_status = 'active' AND o.organization_status = 'active'
      ORDER BY position_priority,
-              CASE om.membership_role
-                WHEN 'president' THEN 1
-                WHEN 'vice_president' THEN 2
-                WHEN 'officer' THEN 3
-                WHEN 'secretary' THEN 4
-                WHEN 'treasurer' THEN 5
-                WHEN 'adviser' THEN 6
-                ELSE 100
-              END,
               CASE WHEN position_priority = 100 THEN LOWER(TRIM(COALESCE(om.position_title, ''))) ELSE '' END,
               LOWER(u.last_name), LOWER(u.first_name), om.user_id, om.id`,
     [organizationId]
@@ -381,9 +408,11 @@ async function changeMembershipStatus({
       throw new WorkspaceError('Members can only be removed while viewing the active Academic Year.', 403);
     }
     await requireActiveOrganizationMember(connection, organizationId, actorId);
-    await requireActorPermission(connection, organizationId, actorId, 'organization.membership_manage');
+    await requireActorPermission(connection, organizationId, actorId, 'organization.membership_manage', {
+      academicYearId: requestedAcademicYearId,
+    });
     const [rows] = await connection.execute(
-      `SELECT id, user_id, membership_role, membership_status
+      `SELECT id, user_id, membership_status
        FROM organization_members WHERE id = ? AND organization_id = ? FOR UPDATE`,
       [membershipId, organizationId]
     );
@@ -393,7 +422,12 @@ async function changeMembershipStatus({
     if (Number(member.user_id) === Number(actorId)) {
       throw new WorkspaceError('You cannot remove your own organization membership.', 403);
     }
-    if (member.membership_role === 'president') {
+    if (await hasActivePresidentAuthority(connection, {
+      userId: member.user_id,
+      organizationId,
+      academicYearId: requestedAcademicYearId,
+      lock: true,
+    })) {
       throw new WorkspaceError('The organization President cannot be removed from the workspace.', 403);
     }
     const [targetAssignments] = await connection.execute(
@@ -478,10 +512,12 @@ async function updateMembershipApplicationsStatus({ organizationId, actorId, isO
       throw new WorkspaceError('Organization not found or inactive.', 404);
     }
 
-    await requireActiveOrganizationMember(connection, safeOrganizationId, safeActorId, {
+    const actorContext = await requireActiveOrganizationMember(connection, safeOrganizationId, safeActorId, {
       allowSystemAdmin: true,
     });
-    await requireActorPermission(connection, safeOrganizationId, safeActorId, 'organization.membership_manage');
+    await requireActorPermission(connection, safeOrganizationId, safeActorId, 'organization.membership_manage', {
+      academicYearId: actorContext.assignment && actorContext.assignment.academic_year_id,
+    });
 
     await connection.execute(
       'UPDATE organizations SET membership_applications_open = ? WHERE id = ?',
@@ -511,10 +547,12 @@ async function reviewApplication({ organizationId, applicationId, actorId, decis
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    await requireActiveOrganizationMember(connection, organizationId, actorId, {
+    const actorContext = await requireActiveOrganizationMember(connection, organizationId, actorId, {
       allowSystemAdmin: true,
     });
-    await requireActorPermission(connection, organizationId, actorId, 'organization.membership_manage');
+    await requireActorPermission(connection, organizationId, actorId, 'organization.membership_manage', {
+      academicYearId: actorContext.assignment && actorContext.assignment.academic_year_id,
+    });
     const [rows] = await connection.execute(
       `SELECT ma.id, ma.user_id, ma.status, o.name AS organization_name
        FROM membership_applications ma INNER JOIN organizations o ON o.id = ma.organization_id
@@ -540,14 +578,14 @@ async function reviewApplication({ organizationId, applicationId, actorId, decis
       if (members.length) {
         await connection.execute(
           `UPDATE organization_members
-           SET membership_role = 'member', membership_status = 'active', academic_year_deactivated_id = NULL, joined_at = CURRENT_TIMESTAMP
+           SET membership_status = 'active', academic_year_deactivated_id = NULL, joined_at = CURRENT_TIMESTAMP
            WHERE id = ?`,
           [members[0].id]
         );
       } else {
         await connection.execute(
-          `INSERT INTO organization_members (organization_id, user_id, membership_role, membership_status, joined_at)
-           VALUES (?, ?, 'member', 'active', CURRENT_TIMESTAMP)`,
+          `INSERT INTO organization_members (organization_id, user_id, membership_status, joined_at)
+           VALUES (?, ?, 'active', CURRENT_TIMESTAMP)`,
           [organizationId, application.user_id]
         );
       }

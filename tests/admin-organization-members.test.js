@@ -10,6 +10,7 @@ const { pool } = require('../config/database');
 const adminController = require('../controllers/admin.controller');
 const memberService = require('../services/admin-organization-members.service');
 const directoryService = require('../services/organization-academic-year.service');
+const presidentAuthorityService = require('../services/organization-president-authority.service');
 const adminRoutes = require('../routes/admin.routes');
 
 const root = path.join(__dirname, '..');
@@ -48,6 +49,7 @@ function createConnection(options = {}) {
           end_year: 2026,
         }], []];
       }
+      if (sql.includes('FROM organization_president_authorities a')) return [[], []];
       if (sql.includes('SELECT id FROM organization_members')) {
         return [options.membershipExists ? [{ id: 31 }] : [], []];
       }
@@ -109,6 +111,20 @@ test('Manage Members selects only the requested organization academic year and i
     { id: 10, name: '2025-2026', start_year: 2025, end_year: 2026, is_active: 0 },
   ];
   const selectedIds = [];
+  const authorityScopes = [];
+  t.mock.method(presidentAuthorityService, 'getActivePresidentAuthority', async (input) => {
+    authorityScopes.push(input);
+    return Number(input.academicYearId) === 12
+      ? {
+        id: 91,
+        organization_id: 7,
+        academic_year_id: 12,
+        membership_id: 501,
+        assignment_id: 62,
+        user_id: 102,
+      }
+      : null;
+  });
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     if (sql.includes('FROM organizations ORDER BY name')) return [[organization], []];
     if (sql.includes('FROM organization_year_catalog oy') && sql.includes('oy.is_active = 1')) {
@@ -133,6 +149,7 @@ test('Manage Members selects only the requested organization academic year and i
         assigned_last_name: 'Officer',
       }], []];
     }
+    if (sql.includes('FROM organization_president_authorities a')) return [[], []];
     if (sql.startsWith('SELECT u.id, u.first_name')) return [[], []];
     throw new Error(`Unexpected Manage Members query: ${sql}`);
   });
@@ -141,19 +158,114 @@ test('Manage Members selects only the requested organization academic year and i
     id: 1,
     roles: ['system_admin'],
     permissions: ['system.organization_manage'],
+    accountStatus: 'active',
   });
 
   const defaultPage = await request(app).get('/admin/organizations/7/members').expect(200);
   assert.equal(defaultPage.body.view, 'admin/organization-members');
   assert.equal(defaultPage.body.data.academicYear.id, 12);
   assert.equal(defaultPage.body.data.positions[0].assigned_user_id, 102);
+  assert.equal(defaultPage.body.data.activePresidentAuthority.id, 91);
+  assert.deepEqual(authorityScopes[0], { organizationId: '7', academicYearId: 12 });
 
   const historicalPage = await request(app)
     .get('/admin/organizations/7/members?academicYearId=10')
     .expect(200);
   assert.equal(historicalPage.body.data.academicYear.id, 10);
   assert.equal(historicalPage.body.data.positions[0].assigned_user_id, 100);
+  assert.equal(historicalPage.body.data.activePresidentAuthority, null);
+  assert.deepEqual(authorityScopes[1], { organizationId: '7', academicYearId: 10 });
+  assert.deepEqual(defaultPage.body.data.extraScripts, [
+    '/js/organization-year-admin.js',
+    '/js/president-authority-controls.js',
+  ]);
   assert.deepEqual(selectedIds, [12, 10]);
+});
+
+test('President Authority crowns require an active assignment and active membership, not a position title', async () => {
+  const render = (canManagePresidentAuthority, activePresidentAuthority = null) => ejs.renderFile(
+    path.join(root, 'views', 'admin', 'organization-members.ejs'),
+    {
+      organization: { id: 7, name: 'CSPC Council' },
+      academicYears: [{ id: 12, name: '2026-2027', is_active: 1 }],
+      academicYear: { id: 12, name: '2026-2027', is_active: 1 },
+      activeAcademicYearCount: 1,
+      positions: [
+        {
+          id: 45,
+          title: 'Governor',
+          is_active: 1,
+          assignment_id: 82,
+          assigned_user_id: 44,
+          assigned_membership_id: 501,
+          assigned_first_name: 'Taylor',
+          assigned_last_name: 'Officer',
+        },
+        {
+          id: 48,
+          title: 'Secretary',
+          is_active: 1,
+          assignment_id: 85,
+          assigned_user_id: 47,
+          assigned_membership_id: 503,
+          assigned_first_name: 'Riley',
+          assigned_last_name: 'Officer',
+        },
+        {
+          id: 46,
+          title: 'President',
+          is_active: 1,
+          assignment_id: 83,
+          assigned_user_id: 45,
+          assigned_membership_id: null,
+          assigned_first_name: 'Jordan',
+          assigned_last_name: 'Member',
+        },
+        {
+          id: 47,
+          title: 'Chairperson',
+          is_active: 0,
+          assignment_id: 84,
+          assigned_user_id: 46,
+          assigned_membership_id: 502,
+          assigned_first_name: 'Casey',
+          assigned_last_name: 'Member',
+        },
+      ],
+      candidates: [],
+      directoryPath: '/admin/organizations/7/academic-years/12',
+      csrfToken: 'test-token',
+      canManagePresidentAuthority,
+      activePresidentAuthority,
+    }
+  );
+
+  const activeAuthority = {
+    id: 91,
+    membership_id: 501,
+    assignment_id: 82,
+    user_id: 44,
+    first_name: 'Taylor',
+    last_name: 'Officer',
+  };
+  const adminHtml = await render(true, activeAuthority);
+  const controlHtml = Array.from(
+    adminHtml.matchAll(/<button\b[^>]*data-president-authority-control[^>]*>[\s\S]*?<\/button>/g),
+    (match) => match[0]
+  );
+  assert.equal(controlHtml.length, 2);
+  const designatedControl = controlHtml.find((control) => control.includes('data-user-id="44"'));
+  const outlineControl = controlHtml.find((control) => control.includes('data-user-id="47"'));
+  assert.match(designatedControl, /president-authority-control--active/);
+  assert.match(designatedControl, /aria-pressed="true"[\s\S]*?disabled>/);
+  assert.doesNotMatch(outlineControl, /president-authority-control--active/);
+  assert.match(outlineControl, /aria-pressed="false"/);
+  assert.doesNotMatch(adminHtml, /data-user-id="45"[\s\S]*?data-president-authority-control/);
+  assert.doesNotMatch(adminHtml, /data-user-id="46"[\s\S]*?data-president-authority-control/);
+
+  const nonAdminHtml = await render(false);
+  assert.doesNotMatch(nonAdminHtml, /<button[^>]*data-president-authority-control/);
+  assert.match(nonAdminHtml, /<span class="president-authority-control"/);
 });
 
 test('Manage Members does not choose an academic year automatically when multiple are marked active', async (t) => {
@@ -218,6 +330,16 @@ test('Manage Members view uses layered edit dialogs and a non-wrapping actions c
       }],
       directoryPath: '/admin/organizations/7/academic-years/12',
       csrfToken: 'test-token',
+      canManagePresidentAuthority: true,
+      activePresidentAuthority: {
+        id: 91,
+        membership_id: 501,
+        assignment_id: 82,
+        user_id: 44,
+        first_name: 'Demo',
+        middle_name: 'Chief Ethical Standards',
+        last_name: 'Officer',
+      },
     }),
     fs.readFile(path.join(root, 'public', 'css', 'organization.css'), 'utf8'),
     fs.readFile(path.join(root, 'public', 'css', 'responsive.css'), 'utf8'),
@@ -241,6 +363,10 @@ test('Manage Members view uses layered edit dialogs and a non-wrapping actions c
   assert.match(html, /data-open-officer-dialog="officer-assignment-46"[^>]*>[\s\S]*?Change Officer/);
   assert.match(html, /<dialog id="officer-assignment-46"[^>]*>[\s\S]*?Unassign Officer/);
   assert.match(html, /Demo Chief Ethical Standards Officer/);
+  assert.match(html, /data-lucide="crown"/);
+  assert.match(html, /president-authority-control--active/);
+  assert.match(html, /aria-pressed="true"/);
+  assert.match(html, /data-president-authority-url="\/admin\/organizations\/7\/academic-years\/12\/president-authority"/);
   assert.doesNotMatch(html, /<dialog id="officer-assignment-45"[^>]* open/);
   assert.match(html, /data-open-add-position-dialog="add-position-dialog"[^>]*aria-haspopup="dialog"[\s\S]*?data-lucide="plus"[\s\S]*?Add Position/);
   assert.match(html, /<dialog id="add-position-dialog"[^>]*aria-labelledby="add-position-dialog-title">[\s\S]*?data-add-position-form[\s\S]*?id="add-position-dialog-title"[^>]*>Add New Position[\s\S]*?Position Name[\s\S]*?data-cancel-add-position[^>]*>Cancel[\s\S]*?data-save-add-position[^>]*>Save Position/);
@@ -250,7 +376,7 @@ test('Manage Members view uses layered edit dialogs and a non-wrapping actions c
   assert.doesNotMatch(html, /href="\/admin\/organizations\/7\/members\/501\/permissions"/);
   assert.match(html, /disabled title="Manage Permission is available only in the active academic year."[\s\S]*?Manage Permission/);
   assert.doesNotMatch(html, /<button[^>]*>\s*Archive\s*<\/button>/);
-  assert.match(organizationCss, /\.organization-year-admin__member-positions \.organization-year-admin__positions-table\s*\{[^}]*min-width:\s*1120px;[^}]*table-layout:\s*fixed/);
+  assert.match(organizationCss, /\.organization-year-admin__member-positions\s+\.organization-year-admin__positions-table\s*\{[^}]*min-width:\s*1120px;[^}]*table-layout:\s*fixed/);
   assert.match(organizationCss, /\.organization-year-admin__member-row-actions\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*white-space:\s*nowrap/);
   assert.match(organizationCss, /\.organization-year-admin__position-dialog\s*\{[^}]*max-height:\s*min\(90vh, 760px\)/);
   assert.match(organizationCss, /\.organization-year-admin__add-position-dialog\s*\{[^}]*max-height:\s*min\(90vh, 760px\)/);
@@ -259,7 +385,7 @@ test('Manage Members view uses layered edit dialogs and a non-wrapping actions c
   assert.match(organizationCss, /\.organization-year-admin__add-position-form \.field input,[\s\S]*?min-height:\s*44px/);
   assert.match(organizationCss, /\.organization-year-admin__add-position-actions\s*\{[^}]*justify-content:\s*flex-end/);
   assert.match(organizationCss, /@media \(max-width: 760px\)[\s\S]*?\.organization-year-admin__add-position-dialog\s*\{[^}]*width:\s*calc\(100vw - 24px\)/);
-  assert.match(organizationCss, /\.organization-year-admin__officer-dialog[\s\S]*?\.organization-year-admin__member-picker > input\[type="text"\]\s*\{[^}]*width:\s*100%/);
+  assert.match(organizationCss, /\.organization-year-admin__officer-dialog[\s\S]*?\.organization-year-admin__member-picker\s+>\s+input\[type="text"\]\s*\{[^}]*width:\s*100%/);
   assert.match(yearAdminScript, /event\.target === dialog\) dialog\.close\(\)/);
   assert.match(yearAdminScript, /form\.dataset\.submitting === 'true'/);
   assert.match(responsiveCss, /@media \(max-width: 1024px\) \{[\s\S]*?\.is-enhanced \.nav-toggle/);
@@ -738,7 +864,7 @@ test('current position list is scoped to the latest active organization school y
   assert.deepEqual(queries[1].params, [7, 12]);
 });
 
-test('existing member editing remains independent of the new position assignment flow', async (t) => {
+test('existing member editing updates status without changing legacy membership roles', async (t) => {
   const statements = [];
   const connection = {
     committed: false,
@@ -775,7 +901,8 @@ test('existing member editing remains independent of the new position assignment
   await adminController.updateMembership(req, res, (error) => { throw error; });
 
   const update = statements.find(({ sql }) => sql.includes('UPDATE organization_members SET'));
-  assert.deepEqual(update.params, ['secretary', 'active', 31, 7]);
+  assert.deepEqual(update.params, ['active', 31, 7]);
+  assert.doesNotMatch(update.sql, /membership_role/);
   assert.equal(statements.some(({ sql }) => sql.includes('organization_year_members')), false);
   assert.equal(connection.committed, true);
   assert.equal(connection.rolledBack, false);
@@ -798,7 +925,8 @@ test('adding a member creates an active membership and current-year position ass
   const assignmentInsert = fake.statements.find(({ sql }) => sql.includes('INSERT INTO organization_year_members'));
   const auditInserts = fake.statements.filter(({ sql }) => sql.includes('INSERT INTO audit_logs'));
   assert.equal(result.positionTitle, 'President');
-  assert.match(membershipInsert.sql, /'member', 'active'/);
+  assert.match(membershipInsert.sql, /membership_status, joined_at/);
+  assert.doesNotMatch(membershipInsert.sql, /membership_role|'member'/);
   assert.deepEqual(membershipInsert.params, [7, '17']);
   assert.deepEqual(assignmentInsert.params, [7, 12, '17', '5', '1', '1']);
   assert.equal(fake.statements.some(({ sql }) => /ON DUPLICATE KEY UPDATE/.test(sql)), false);
@@ -830,7 +958,8 @@ test('Add Member controller ignores submitted role and status and redirects with
   await adminController.addMembership(req, res, (error) => { throw error; });
 
   const membershipInsert = fake.statements.find(({ sql }) => sql.includes('INSERT INTO organization_members'));
-  assert.match(membershipInsert.sql, /'member', 'active'/);
+  assert.match(membershipInsert.sql, /membership_status, joined_at/);
+  assert.doesNotMatch(membershipInsert.sql, /membership_role|'member'/);
   assert.equal(res.redirectUrl, '/admin/organizations/7');
   assert.deepEqual(req.session.flash, {
     type: 'success',

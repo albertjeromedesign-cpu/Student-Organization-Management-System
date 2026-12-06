@@ -25,7 +25,9 @@ async function findOrganizationById(id) {
  */
 async function getUserOrganizationMembership(orgId, userId) {
   const [rows] = await pool.execute(
-    `SELECT om.*, o.name AS organization_name, o.organization_status
+    `SELECT om.id, om.organization_id, om.user_id, om.position_title,
+            om.membership_status, om.joined_at, om.academic_year_deactivated_id,
+            o.name AS organization_name, o.organization_status
      FROM organization_members om
      INNER JOIN organizations o ON o.id = om.organization_id
      WHERE om.organization_id = ? AND om.user_id = ?
@@ -96,17 +98,16 @@ async function getOrganizationsDirectory({
   const rangeStart = totalCount > 0 ? offset + 1 : 0;
   const rangeEnd = Math.min(offset + ORGANIZATION_DIRECTORY_PAGE_SIZE, totalCount);
 
-  let userSelect = 'NULL AS user_membership_role, NULL AS user_membership_status, NULL AS user_has_pending_app, NULL AS user_college_department_id';
+  let userSelect = 'NULL AS user_membership_status, NULL AS user_has_pending_app, NULL AS user_college_department_id';
   const queryParams = [...params];
 
   if (currentUserId) {
     userSelect = `
-      (SELECT om.membership_role FROM organization_members om WHERE om.organization_id = o.id AND om.user_id = ? AND om.membership_status = 'active' LIMIT 1) AS user_membership_role,
       (SELECT om.membership_status FROM organization_members om WHERE om.organization_id = o.id AND om.user_id = ? LIMIT 1) AS user_membership_status,
       (SELECT ma.status FROM membership_applications ma WHERE ma.organization_id = o.id AND ma.user_id = ? AND ma.status = 'pending' LIMIT 1) AS user_has_pending_app,
       (SELECT u.college_department_id FROM users u WHERE u.id = ? LIMIT 1) AS user_college_department_id
     `;
-    queryParams.unshift(currentUserId, currentUserId, currentUserId, currentUserId);
+    queryParams.unshift(currentUserId, currentUserId, currentUserId);
   }
 
   const selectSql = `
@@ -153,7 +154,7 @@ async function getOrganizationDetailsById(orgId, { currentUserId = null } = {}) 
   const safeId = parseInt(orgId, 10);
   if (!Number.isInteger(safeId) || safeId <= 0) return null;
 
-  let userSelect = 'NULL AS user_membership_role, NULL AS user_membership_status, NULL AS user_has_pending_app, NULL AS user_college_department_id';
+  let userSelect = 'NULL AS user_membership_status, NULL AS user_has_pending_app, NULL AS user_college_department_id';
   let joinEligibilitySelect = 'NULL AS join_eligibility, NULL AS join_department_id, NULL AS join_department_name';
   const params = [safeId];
 
@@ -163,13 +164,12 @@ async function getOrganizationDetailsById(orgId, { currentUserId = null } = {}) 
       (SELECT d.name FROM organizations d WHERE d.id = o.join_department_id LIMIT 1) AS join_department_name
     `;
     userSelect = `
-      (SELECT om.membership_role FROM organization_members om WHERE om.organization_id = o.id AND om.user_id = ? AND om.membership_status = 'active' LIMIT 1) AS user_membership_role,
       (SELECT om.membership_status FROM organization_members om WHERE om.organization_id = o.id AND om.user_id = ? LIMIT 1) AS user_membership_status,
       (SELECT om.position_title FROM organization_members om WHERE om.organization_id = o.id AND om.user_id = ? AND om.membership_status = 'active' LIMIT 1) AS user_position_title,
       (SELECT ma.status FROM membership_applications ma WHERE ma.organization_id = o.id AND ma.user_id = ? AND ma.status = 'pending' LIMIT 1) AS user_has_pending_app,
       (SELECT u.college_department_id FROM users u WHERE u.id = ? LIMIT 1) AS user_college_department_id
     `;
-    params.unshift(currentUserId, currentUserId, currentUserId, currentUserId, currentUserId);
+    params.unshift(currentUserId, currentUserId, currentUserId, currentUserId);
   }
 
   const sql = `

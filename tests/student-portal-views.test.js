@@ -990,6 +990,26 @@ test('public homepage presents organizations without a singled-out organization'
   assert.doesNotMatch(html, /class="badge-pill__arrow"/);
 });
 
+test('homepage workspace link includes active memberships without checking legacy role values', async () => {
+  const file = path.join(root, 'views', 'pages', 'home.ejs');
+  const html = await ejs.renderFile(file, {
+    currentUser: { id: 44, roles: ['student'] },
+    workspaceMemberships: [
+      {
+        organization_id: 7,
+        membership_role: 'legacy-custom-role',
+        membership_status: 'active',
+        organization_status: 'active',
+      },
+    ],
+    organizations: [],
+    upcomingActivities: [],
+    homeContentUnavailable: false,
+  });
+
+  assert.match(html, /href="\/organizations\/7\/workspace">Organization Workspace/);
+});
+
 test('SSC users no longer receive overview navigation links', async () => {
   const file = path.join(root, 'views', 'partials', 'header.ejs');
   const common = { csrfToken: 'test-token', memberships: [] };

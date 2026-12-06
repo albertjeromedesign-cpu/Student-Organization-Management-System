@@ -55,8 +55,8 @@
         <section class="workspace-context__overview" aria-labelledby="workspace-context-overview-title">
           <h2 id="workspace-context-overview-title">Organization overview</h2>
           <% if (organization.name) { %><p><%= organization.name %></p><% } %>
-          <% if (membership.position_title || membership.membership_role) { %>
-            <span><%= membership.position_title || membership.membership_role %></span>
+          <% if (membership.position_title) { %>
+            <span><%= membership.position_title %></span>
           <% } %>
         </section>
       <% } %>

@@ -410,7 +410,8 @@ async function showWorkspace(req, res, next) {
     const dashboard = await getDashboard(
       req.currentOrganization.id,
       req.currentOrganizationPermissions || [],
-      req.isSystemAdminForOrganization === true
+      req.isSystemAdminForOrganization === true,
+      req.isPresidentAuthority === true
     );
     res.renderPage('organization/workspace', {
       ...baseLocals(req),

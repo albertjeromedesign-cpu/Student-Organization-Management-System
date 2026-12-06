@@ -5,7 +5,7 @@ async function requireOrganizationAuditAccess(req, res, next) {
   const allowed = canViewOrganizationAuditLogs({
     isSystemAdmin: req.isSystemAdminForOrganization === true,
     permissions: req.currentOrganizationPermissions || [],
-    membership: req.currentMembership || {},
+    hasPresidentAuthority: req.isPresidentAuthority === true,
   });
   if (allowed) return next();
 

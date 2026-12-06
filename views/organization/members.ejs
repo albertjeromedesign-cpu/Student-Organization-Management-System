@@ -89,11 +89,7 @@
           <tbody>
             <% members.forEach(function(member) { %>
               <% const memberName = [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(' '); %>
-              <% const memberPosition = member.position_title || (
-                member.membership_role === 'member' || member.membership_role === 'officer'
-                  ? 'Officer'
-                  : member.membership_role || 'Officer'
-              ); %>
+              <% const memberPosition = member.position_title || 'Organization member'; %>
               <tr>
                 <td class="organization-members__member-cell" data-label="Member"><strong><%= memberName %></strong></td>
                 <td data-label="Position"><%= memberPosition %></td>
@@ -102,12 +98,12 @@
                   <td class="organization-members__actions-cell" data-label="Actions">
                     <% const canManageThisMemberPermissions = canManageMemberPermissions
                       && member.membership_status === 'active'
-                      && String(member.membership_role || '').trim().toLowerCase() !== 'president'
-                      && !(/(?:^|\s)president$/.test(String(member.position_title || '').trim().toLowerCase())
-                        && !/(?:^|\s)vice[-\s]+president$/.test(String(member.position_title || '').trim().toLowerCase())); %>
+                      && member.is_president_authority !== true
+                      && Number(member.is_president_authority) !== 1; %>
                     <% const canRemoveThisMember = canManageMembers
                       && member.membership_status === 'active'
-                      && member.membership_role !== 'president'
+                      && member.is_president_authority !== true
+                      && Number(member.is_president_authority) !== 1
                       && Number(member.user_id) !== Number(currentUser.id); %>
                     <% if (canManageThisMemberPermissions || canRemoveThisMember) { %>
                       <div class="organization-members__actions">

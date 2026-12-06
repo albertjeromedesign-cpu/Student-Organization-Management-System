@@ -57,6 +57,20 @@ test('workspace upcoming activities query returns the three nearest future publi
   assert.match(activitiesQuery, /ORDER BY e\.start_at ASC,\s*e\.id ASC LIMIT 3/);
 });
 
+test('President Authority enables the membership-application dashboard without adding a permission grant', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('COUNT(*) AS count')) return [[{ count: 0 }]];
+    return [[]];
+  });
+
+  await getDashboard(7, [], false, true);
+
+  assert.equal(queries.length, 2);
+  assert.ok(queries.some(({ sql }) => sql.includes('FROM membership_applications')));
+});
+
 test('workspace published schedule card uses responsive horizontal rows', () => {
   const template = fs.readFileSync(path.join(root, 'views', 'organization', 'workspace.ejs'), 'utf8');
   const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');

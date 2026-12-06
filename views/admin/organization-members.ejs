@@ -1,4 +1,13 @@
-<div class="page-admin-organization-members">
+<% const activePresidentAuthority = locals.activePresidentAuthority || null; %>
+<% const canManagePresidentAuthority = locals.canManagePresidentAuthority === true; %>
+<div class="page-admin-organization-members"
+  <% if (academicYear) { %>
+    data-president-authority-url="/admin/organizations/<%= organization.id %>/academic-years/<%= academicYear.id %>/president-authority"
+    data-academic-year-name="<%= academicYear.name %>"
+    data-president-authority-csrf-token="<%= csrfToken %>"
+    data-active-authority-id="<%= activePresidentAuthority ? activePresidentAuthority.id : '' %>"
+    data-active-president-name="<%= activePresidentAuthority ? [activePresidentAuthority.first_name, activePresidentAuthority.middle_name, activePresidentAuthority.last_name].filter(Boolean).join(' ') : '' %>"
+  <% } %>>
   <% const markedActiveYearCount = typeof activeAcademicYearCount === 'undefined'
     ? academicYears.filter(function(year) { return Number(year.is_active) === 1; }).length
     : Number(activeAcademicYearCount); %>
@@ -93,7 +102,39 @@
             <td>
               <% if (position.assignment_id) { %>
                 <% const assignedName = [position.assigned_first_name, position.assigned_middle_name, position.assigned_last_name].filter(Boolean).join(' '); %>
-                <strong><%= assignedName %></strong>
+                <div class="organization-year-admin__assigned-officer">
+                  <strong><%= assignedName %></strong>
+                  <% if (Number(position.is_active) === 1 && position.assignment_id
+                    && position.assigned_membership_id && position.assigned_user_id) {
+                    const isPresidentAuthority = activePresidentAuthority
+                      && String(activePresidentAuthority.membership_id) === String(position.assigned_membership_id)
+                      && String(activePresidentAuthority.assignment_id) === String(position.assignment_id)
+                      && String(activePresidentAuthority.user_id) === String(position.assigned_user_id);
+                    const presidentControlLabel = isPresidentAuthority
+                      ? `${assignedName} is President Authority for ${academicYear.name}`
+                      : `Designate ${assignedName} as President Authority for ${academicYear.name}`;
+                  %>
+                    <% if (canManagePresidentAuthority) { %>
+                      <button class="president-authority-control<%= isPresidentAuthority ? ' president-authority-control--active' : '' %>"
+                        type="button"
+                        data-president-authority-control
+                        data-membership-id="<%= position.assigned_membership_id %>"
+                        data-assignment-id="<%= position.assignment_id %>"
+                        data-user-id="<%= position.assigned_user_id %>"
+                        data-user-name="<%= assignedName %>"
+                        aria-label="<%= presidentControlLabel %>"
+                        aria-pressed="<%= isPresidentAuthority ? 'true' : 'false' %>"
+                        <%= isPresidentAuthority ? 'disabled' : '' %>>
+                        <i data-lucide="crown" aria-hidden="true"></i>
+                      </button>
+                    <% } else { %>
+                      <span class="president-authority-control<%= isPresidentAuthority ? ' president-authority-control--active' : '' %>"
+                        aria-label="<%= presidentControlLabel %>">
+                        <i data-lucide="crown" aria-hidden="true"></i>
+                      </span>
+                    <% } %>
+                  <% } %>
+                </div>
               <% } else { %>
                 <span class="muted-text">Unassigned</span>
               <% } %>
@@ -186,6 +227,7 @@
     </table>
   </div>
   <p class="organization-year-admin__reorder-status" role="status" aria-live="polite" data-position-reorder-status hidden></p>
+  <p class="organization-year-admin__reorder-status" role="status" aria-live="polite" data-president-authority-status hidden></p>
 
   <% if (academicYear) { %>
     <button class="button button--primary organization-year-admin__add-position-trigger" type="button"

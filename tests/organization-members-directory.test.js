@@ -67,6 +67,8 @@ test('organization member directory returns every officer for the actual active 
   assert.match(memberQuery.sql, /year_member\.academic_year_id = \?/);
   assert.match(memberQuery.sql, /\? = 0 OR year_position\.is_active = 1/);
   assert.match(memberQuery.sql, /year_member\.position_id/);
+  assert.match(memberQuery.sql, /organization_president_authorities/);
+  assert.doesNotMatch(memberQuery.sql, /membership_role|position_title.*president/i);
 });
 
 test('42 filtered officers paginate by 15 without skips or duplicates', async (t) => {
@@ -482,13 +484,13 @@ test('organization member directory renders filters, actions, and pagination', a
   assert.match(html, /data-confirm-message="Are you sure you want to remove this officer from the organization\? They will lose access to the organization workspace\. Their historical records and position assignments will be preserved\."/);
   assert.match(html, /data-confirm-label="Remove"/);
   assert.match(html, /<button class="button button--danger" type="submit">Remove<\/button>/);
-  assert.equal((html.match(/>Remove<\/button>/g) || []).length, 1);
+  assert.equal((html.match(/>Remove<\/button>/g) || []).length, 2);
   assert.doesNotMatch(html, />Deactivate</);
   assert.doesNotMatch(html, /membershipRole|member-role-filter|\/members\/\d+\/role|name="role"/);
   assert.doesNotMatch(html, /<option[^>]*>Member<\/option>/);
   assert.doesNotMatch(html, /No permitted action/);
   assert.doesNotMatch(html, /Add Academic Year|Create AY|\/members\/academic-years/);
-  assert.match(html, /Showing 1&ndash;2 of 2 officers/);
+  assert.match(html, /Showing 1-2 of 2/);
   assert.match(html, /aria-label="Member directory pages"/);
   const organizationCss = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
   assert.doesNotMatch(organizationCss, /\.organization-members__table-wrap\s*\{[^}]*max-height:/);
@@ -580,13 +582,13 @@ test('organization member directory renders 15 officers and complete pagination 
   assert.match(html, /Member1/);
   assert.match(html, /Member15/);
   assert.doesNotMatch(html, /Member16/);
-  assert.match(html, /Showing 1&ndash;15 of 42 officers/);
+  assert.match(html, /Showing 1-15 of 42/);
   assert.match(html, /class="workspace-table-wrap organization-members__table-wrap"/);
   assert.match(html, /<table class="workspace-table organization-members__table" data-adaptive-pagination="off">/);
-  assert.match(html, /aria-current="page">1<\/span>/);
+  assert.match(html, /aria-current="page">1<\/a>/);
   assert.match(html, /aria-label="Page 2"/);
   assert.match(html, /aria-label="Page 3"/);
-  assert.match(html, /<button[^>]*class="[^"]*organization-directory__page-control[^"]*"[^>]*disabled[^>]*>[\s\S]*?Previous/);
+  assert.match(html, /<button class="table-pagination__arrow" type="button" aria-label="Previous page" disabled>/);
   assert.match(html, /href="\/organizations\/7\/members\?academicYearId=2026&amp;keyword=Member&amp;position=Treasurer&amp;page=2"/);
   assert.match(html, /href="\/organizations\/7\/members\?academicYearId=2026&amp;keyword=Member&amp;position=Treasurer&amp;page=3"/);
 });
@@ -615,7 +617,7 @@ test('one-page member results retain only the server-rendered pagination control
   );
 
   assert.equal((html.match(/aria-label="Member directory pages"/g) || []).length, 1);
-  assert.equal((html.match(/organization-directory__page-control/g) || []).length, 2);
+  assert.equal((html.match(/table-pagination__arrow/g) || []).length, 2);
   assert.match(html, /data-adaptive-pagination="off"/);
 });
 
@@ -659,39 +661,65 @@ test('users without membership management permission do not see Remove', async (
   assert.doesNotMatch(html, /\/members\/13\/status/);
 });
 
-test('authorized users cannot see Remove for themselves or the President', async () => {
+test('membership role and position title do not protect a member from management actions', async () => {
+  const html = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'members.ejs'),
+    {
+      ...directoryLocals({
+        members: [
+          {
+            membership_id: 13,
+            user_id: 5,
+            first_name: 'Current',
+            middle_name: null,
+            last_name: 'User',
+            position_title: 'Secretary',
+            membership_role: 'officer',
+            membership_status: 'active',
+            joined_at: null,
+          },
+          {
+            membership_id: 14,
+            user_id: 22,
+            first_name: 'Organization',
+            middle_name: null,
+            last_name: 'President',
+            position_title: 'President',
+            membership_role: 'president',
+            membership_status: 'active',
+            joined_at: null,
+          },
+        ],
+      }),
+      canManageMemberPermissions: true,
+    },
+  );
+
+  assert.doesNotMatch(html, /\/members\/13\/status/);
+  assert.match(html, /\/members\/14\/status/);
+  assert.match(html, /\/members\/14\/permissions\?/);
+});
+
+test('President Authority, rather than a legacy role or title, protects the designated member', async () => {
   const html = await ejs.renderFile(
     path.join(root, 'views', 'organization', 'members.ejs'),
     directoryLocals({
-      members: [
-        {
-          membership_id: 13,
-          user_id: 5,
-          first_name: 'Current',
-          middle_name: null,
-          last_name: 'User',
-          position_title: 'Secretary',
-          membership_role: 'officer',
-          membership_status: 'active',
-          joined_at: null,
-        },
-        {
-          membership_id: 14,
-          user_id: 22,
-          first_name: 'Organization',
-          middle_name: null,
-          last_name: 'President',
-          position_title: 'President',
-          membership_role: 'president',
-          membership_status: 'active',
-          joined_at: null,
-        },
-      ],
+      members: [{
+        membership_id: 14,
+        user_id: 22,
+        first_name: 'Organization',
+        middle_name: null,
+        last_name: 'President',
+        position_title: 'Treasurer',
+        membership_role: 'officer',
+        is_president_authority: 1,
+        membership_status: 'active',
+        joined_at: null,
+      }],
     }),
   );
 
-  assert.doesNotMatch(html, />Remove</);
-  assert.doesNotMatch(html, /\/members\/13\/status|\/members\/14\/status/);
+  assert.doesNotMatch(html, /\/members\/14\/status|\/members\/14\/permissions\?/);
 });
 
 test('authorized permission managers can open their own and other active members’ permission workflows', async () => {
@@ -754,7 +782,8 @@ test('authorized permission managers can open their own and other active members
 
   assert.match(html, /href="\/organizations\/7\/members\/31\/permissions\?academicYearId=2026&amp;returnTo=%2Forganizations%2F7%2Fmembers%3FacademicYearId%3D2026%26keyword%3DCurrent%26position%3DTreasurer%26page%3D2">Manage Permission<\/a>/);
   assert.match(html, /href="\/organizations\/7\/members\/32\/permissions\?academicYearId=2026&amp;returnTo=%2Forganizations%2F7%2Fmembers%3FacademicYearId%3D2026%26keyword%3DCurrent%26position%3DTreasurer%26page%3D2">Manage Permission<\/a>/);
-  assert.doesNotMatch(html, /\/members\/33\/permissions|\/members\/34\/permissions/);
+  assert.doesNotMatch(html, /\/members\/33\/permissions/);
+  assert.match(html, /\/members\/34\/permissions/);
   assert.doesNotMatch(html, /\/members\/31\/status|>Remove</);
 });
 
@@ -857,7 +886,7 @@ test('member directory responsive rules stack rows and action controls below tab
   assert.doesNotMatch(css, /\.organization-members__table-wrap\s*\{[^}]*max-height:/);
   assert.doesNotMatch(css, /\.organization-members__table-wrap\s*\{[^}]*overflow-y:/);
   assert.match(css, /\.organization-members__table thead th\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;/);
-  assert.match(css, /\.workspace-page--with-nav \.workspace-table-wrap:not\(\.organization-members__table-wrap\)/);
+  assert.match(css, /\.workspace-page--with-nav\s+\.workspace-table-wrap:not\(\.organization-members__table-wrap\)/);
   assert.match(css, /\.organization-members__table tbody \.organization-members__actions-cell\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;/);
   assert.match(css, /\.organization-members__actions,\s*\.organization-members__remove-form\s*\{[^}]*align-items:\s*center;/);
   assert.doesNotMatch(css, /\.organization-members__role-form/);
@@ -877,11 +906,12 @@ test('workspace keeps membership status management permission-gated', async (t) 
 
   t.mock.method(pool, 'execute', async () => [[]]);
   const permissionCheck = statusRoute.stack[0].handle;
-  const makeRequest = (permissions) => ({
+  const makeRequest = (permissions, isPresidentAuthority = false) => ({
     currentUser: { id: 5 },
     params: { organizationId: '7' },
     currentOrganization: { id: 7 },
     currentOrganizationPermissions: permissions,
+    isPresidentAuthority,
     originalUrl: '/organizations/7/members/13/status',
     ip: '127.0.0.1',
   });
@@ -892,6 +922,14 @@ test('workspace keeps membership status management permission-gated', async (t) 
   const denied = await runPermissionCheck(makeRequest([]));
   assert.equal(denied.status, 403);
   assert.equal(await runPermissionCheck(makeRequest(['organization.membership_manage'])), null);
+  assert.equal(await runPermissionCheck(makeRequest([], true)), null);
+
+  const eventPermissionCheck = require('../middleware/require-user-permission')('organization.event_view');
+  const presidentWithoutEventPermission = makeRequest([], true);
+  const eventPermissionError = await new Promise((resolve) => {
+    eventPermissionCheck(presidentWithoutEventPermission, {}, (error) => resolve(error || null));
+  });
+  assert.equal(eventPermissionError.status, 403);
 });
 
 function createMemberStatusConnection({
@@ -900,6 +938,7 @@ function createMemberStatusConnection({
   targetRole = 'member',
   targetAssigned = true,
   otherActiveMembership = false,
+  presidentAuthorities = [],
 }) {
   const statements = [];
   const memberships = [{
@@ -964,7 +1003,12 @@ function createMemberStatusConnection({
           && row.userId === Number(params[2])
         ));
         return [assignment
-          ? [{ id: assignment.id, position_id: assignment.positionId, position_is_active: 1 }]
+          ? [{
+            id: assignment.id,
+            academic_year_id: assignment.academicYearId,
+            position_id: assignment.positionId,
+            position_is_active: 1,
+          }]
           : []];
       }
       if (sql.includes('FROM organization_year_members target_assignment')) {
@@ -976,6 +1020,16 @@ function createMemberStatusConnection({
         ));
         return [assignment ? [{ id: assignment.id }] : []];
       }
+      if (sql.includes('FROM organization_president_authorities')) {
+        const [organizationId, academicYearId, userId] = params.map(Number);
+        return [presidentAuthorities.filter((designation) => (
+          Number(designation.organization_id) === organizationId
+          && Number(designation.academic_year_id) === academicYearId
+          && Number(designation.user_id) === userId
+          && designation.ended_at == null
+          && designation.revoked_at == null
+        ))];
+      }
       if (sql.includes('FROM users u') && sql.includes("r.name = 'system_admin'")) return [[]];
       if (sql.includes('FROM organization_permission_grants')) {
         return [canManageMemberships
@@ -983,7 +1037,7 @@ function createMemberStatusConnection({
           : []];
       }
       if (sql.includes('FROM organization_member_permission_overrides')) return [[]];
-      if (sql.includes('SELECT id, user_id, membership_role, membership_status')) {
+      if (sql.includes('SELECT id, user_id, membership_status')) {
         const [membershipId, organizationId] = params.map(Number);
         const target = memberships.find((member) => (
           member.id === membershipId
@@ -1137,10 +1191,15 @@ test('direct membership changes reject members without an active-year position a
   )), false);
 });
 
-test('membership managers cannot remove their own membership or the President server-side', async (t) => {
+test('membership managers cannot remove their own membership or an explicitly designated President', async (t) => {
   let fixture;
   t.mock.method(pool, 'getConnection', async () => fixture.connection);
-  for (const { targetUserId, targetRole, expectedMessage } of [
+  for (const {
+    targetUserId,
+    targetRole,
+    presidentAuthorities,
+    expectedMessage,
+  } of [
     {
       targetUserId: 5,
       targetRole: 'officer',
@@ -1148,7 +1207,8 @@ test('membership managers cannot remove their own membership or the President se
     },
     {
       targetUserId: 21,
-      targetRole: 'president',
+      targetRole: 'officer',
+      presidentAuthorities: [{ organization_id: 7, academic_year_id: 2026, user_id: 21 }],
       expectedMessage: /organization President/,
     },
   ]) {
@@ -1156,6 +1216,7 @@ test('membership managers cannot remove their own membership or the President se
       canManageMemberships: true,
       targetUserId,
       targetRole,
+      presidentAuthorities,
     });
 
     await assert.rejects(
@@ -1173,6 +1234,44 @@ test('membership managers cannot remove their own membership or the President se
     assert.equal(fixture.memberships.find((member) => member.id === 13).status, 'active');
     assert.equal(fixture.wasRolledBack(), true);
   }
+});
+
+test('legacy President membership roles do not block workspace removal', async (t) => {
+  const fixture = createMemberStatusConnection({
+    canManageMemberships: true,
+    targetRole: 'president',
+  });
+  t.mock.method(pool, 'getConnection', async () => fixture.connection);
+
+  await changeMembershipStatus({
+    organizationId: 7,
+    membershipId: 13,
+    actorId: 5,
+    status: 'inactive',
+    academicYearId: 2026,
+  });
+
+  assert.equal(fixture.memberships.find((member) => member.id === 13).status, 'inactive');
+  assert.equal(fixture.wasCommitted(), true);
+});
+
+test('active President Authority can remove another assigned member without a membership permission grant', async (t) => {
+  const fixture = createMemberStatusConnection({
+    canManageMemberships: false,
+    presidentAuthorities: [{ organization_id: 7, academic_year_id: 2026, user_id: 5 }],
+  });
+  t.mock.method(pool, 'getConnection', async () => fixture.connection);
+
+  await changeMembershipStatus({
+    organizationId: 7,
+    membershipId: 13,
+    actorId: 5,
+    status: 'inactive',
+    academicYearId: 2026,
+  });
+
+  assert.equal(fixture.memberships.find((member) => member.id === 13).status, 'inactive');
+  assert.equal(fixture.wasCommitted(), true);
 });
 
 test('removing a member leaves their active memberships in other organizations intact', async (t) => {

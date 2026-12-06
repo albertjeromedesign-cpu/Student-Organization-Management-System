@@ -29,7 +29,6 @@ const {
 } = require('../services/college-department.service');
 
 const VALID_ACCOUNT_STATUSES = ['active', 'pending', 'suspended'];
-const VALID_MEMBERSHIP_ROLES = ['member', 'officer', 'president', 'vice_president', 'secretary', 'treasurer', 'adviser'];
 const VALID_ORGANIZATION_STATUSES = ['active', 'pending', 'inactive'];
 const VALID_ORGANIZATION_JOIN_ELIGIBILITY = ['all_students', 'department_only'];
 const SYSTEM_ADMIN_PERMISSION = 'system.permission_manage';
@@ -183,7 +182,7 @@ async function getUserFull(userId) {
   );
 
   const [membershipRows] = await pool.execute(
-    `SELECT om.id AS membership_id, om.organization_id, o.name AS organization_name, om.membership_role, om.position_title, om.membership_status, om.joined_at
+    `SELECT om.id AS membership_id, om.organization_id, o.name AS organization_name, om.position_title, om.membership_status, om.joined_at
      FROM organization_members om
      INNER JOIN organizations o ON o.id = om.organization_id
      WHERE om.user_id = ? ORDER BY o.name`,
@@ -994,11 +993,10 @@ async function addUserMembership(req, res, next) {
   try {
     const userId = Number(req.params.userId);
     const orgId = parsePositiveInteger(req.body.organizationId);
-    const role = typeof req.body.role === 'string' ? req.body.role.trim() : '';
     const status = typeof req.body.status === 'string' ? req.body.status.trim() : 'active';
 
-    if (!orgId || !VALID_MEMBERSHIP_ROLES.includes(role)) {
-      setFlash(req, 'error', 'Select a valid organization and membership role.');
+    if (!orgId) {
+      setFlash(req, 'error', 'Select a valid organization.');
       return res.redirect(`/admin/users/${userId}`);
     }
 
@@ -1016,16 +1014,16 @@ async function addUserMembership(req, res, next) {
 
     await withMembershipRoleSync(async (connection) => {
       await connection.execute(
-        `INSERT INTO organization_members (organization_id, user_id, membership_role, membership_status, joined_at)
-         VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-         ON DUPLICATE KEY UPDATE membership_role = VALUES(membership_role), membership_status = VALUES(membership_status), academic_year_deactivated_id = NULL`,
-        [orgId, userId, role, status]
+        `INSERT INTO organization_members (organization_id, user_id, membership_status, joined_at)
+         VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+         ON DUPLICATE KEY UPDATE membership_status = VALUES(membership_status), academic_year_deactivated_id = NULL`,
+        [orgId, userId, status]
       );
       await logAuditEvent({
         actorUserId: req.currentUser.id,
         action: 'admin.membership.added',
         targetType: 'membership',
-        details: { userId, organizationId: orgId, role, status },
+        details: { userId, organizationId: orgId, status },
         connection,
       });
       return userId;
@@ -1042,18 +1040,9 @@ async function updateUserMembership(req, res, next) {
   try {
     const userId = Number(req.params.userId);
     const membershipId = Number(req.params.membershipId);
-    const { role, status } = req.body;
+    const { status } = req.body;
     const updates = [];
     const params = [];
-
-    if (role) {
-      if (!VALID_MEMBERSHIP_ROLES.includes(role)) {
-        setFlash(req, 'error', 'Invalid membership role.');
-        return res.redirect(`/admin/users/${userId}`);
-      }
-      updates.push('membership_role = ?');
-      params.push(role);
-    }
 
     if (status) {
       if (!['active', 'pending', 'inactive', 'rejected'].includes(status)) {
@@ -1078,7 +1067,7 @@ async function updateUserMembership(req, res, next) {
         actorUserId: req.currentUser.id,
         action: 'admin.membership.updated',
         targetType: 'membership',
-        details: { userId, membershipId, role, status },
+        details: { userId, membershipId, status },
         connection,
       });
       return userId;
@@ -1307,7 +1296,7 @@ async function showOrganization(req, res, next) {
     const { academicYear, positions } = await organizationAcademicYearService.listCurrentOrganizationYearPositions(orgId);
     const [members] = await pool.execute(
       `SELECT om.id AS membership_id, u.id AS user_id, CONCAT(u.first_name, ' ', u.last_name) AS full_name,
-              u.email, om.membership_role, COALESCE(yearPosition.title, om.position_title) AS position_title,
+              u.email, COALESCE(yearPosition.title, om.position_title) AS position_title,
               om.membership_status
        FROM organization_members om
        INNER JOIN users u ON u.id = om.user_id
@@ -1330,7 +1319,6 @@ async function showOrganization(req, res, next) {
       academicYear,
       organizationPositions: positions,
       collegeDepartments,
-      membershipRoles: VALID_MEMBERSHIP_ROLES,
       canManageBranding: true,
       brandingAction: `/admin/organizations/${orgId}/branding`,
       extraStyles: ['/css/organization.css'],
@@ -1385,19 +1373,9 @@ async function updateMembership(req, res, next) {
   try {
     const orgId = Number(req.params.orgId);
     const membershipId = Number(req.params.membershipId);
-    const role = (req.body.role || '').trim();
     const status = (req.body.status || '').trim();
     const updates = [];
     const params = [];
-
-    if (role) {
-      if (!VALID_MEMBERSHIP_ROLES.includes(role)) {
-        setFlash(req, 'error', 'Invalid membership role.');
-        return res.redirect(`/admin/organizations/${orgId}`);
-      }
-      updates.push('membership_role = ?');
-      params.push(role);
-    }
 
     if (status) {
       if (!['active', 'pending', 'inactive', 'rejected'].includes(status)) {
@@ -1432,7 +1410,7 @@ async function updateMembership(req, res, next) {
         actorUserId: req.currentUser.id,
         action: 'admin.membership.updated',
         targetType: 'membership',
-        details: { organizationId: orgId, membershipId, role, status },
+        details: { organizationId: orgId, membershipId, status },
         connection,
       });
     }

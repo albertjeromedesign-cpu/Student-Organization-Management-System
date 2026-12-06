@@ -9,6 +9,7 @@ function baseLocals(req) {
   const permissions = new Set(req.currentOrganizationPermissions || []);
   const membership = req.currentMembership || {};
   const isSystemAdmin = req.isSystemAdminForOrganization === true;
+  const isPresidentAuthority = req.isPresidentAuthority === true;
   const canViewDocuments = permissions.has('organization.document_view');
   const canViewMinutes = permissions.has('organization.minutes_view');
   const canViewEvents = permissions.has('organization.event_view');
@@ -25,13 +26,16 @@ function baseLocals(req) {
     membership,
     organizationId: req.currentOrganization.id,
     isSystemAdmin,
-    canManageMembers: permissions.has('organization.membership_manage'),
+    canManageMembers: isSystemAdmin
+      || isPresidentAuthority
+      || permissions.has('organization.membership_manage'),
     canViewAuditLogs: canViewOrganizationAuditLogs({
       isSystemAdmin,
       permissions,
-      membership,
+      hasPresidentAuthority: isPresidentAuthority,
     }),
     canManageMembershipApplications: isSystemAdmin
+      || isPresidentAuthority
       || permissions.has('organization.membership_manage'),
     membershipApplicationsOpen: req.currentOrganization.membership_applications_open == null
       || Number(req.currentOrganization.membership_applications_open) === 1,

@@ -24,10 +24,30 @@ function workspacePermissionQuery(sql, params, options, statements) {
     return [options.systemAdminUserIds.includes(Number(params[0])) ? [{ 1: 1 }] : []];
   }
   if (sql.includes('FROM organization_members om') && sql.includes('INNER JOIN organizations o')) {
-    return [options.actorActive ? [{ id: options.actorMembershipId }] : []];
+    const [organizationId, userId] = params.map(Number);
+    if (organizationId !== 7) return [[]];
+    if (userId === options.actorId && options.actorActive) {
+      return [[{ id: options.actorMembershipId }]];
+    }
+    if (userId === options.targetUserId && options.targetOrganizationId === organizationId) {
+      return [[{ id: 71 }]];
+    }
+    return [[]];
   }
   if (sql.includes('FROM organization_year_catalog oy')) {
-    return [options.activeYear ? [{ id: 2026, name: '2026-2027', is_active: 1 }] : []];
+    return [options.activeYear
+      ? [{ id: options.activeAcademicYearId, name: '2026-2027', is_active: 1 }]
+      : []];
+  }
+  if (sql.includes('FROM organization_president_authorities')) {
+    const [organizationId, academicYearId, userId] = params.map(Number);
+    return [options.presidentAuthorities.filter((designation) => (
+      Number(designation.organization_id) === organizationId
+      && Number(designation.academic_year_id) === academicYearId
+      && Number(designation.user_id) === userId
+      && designation.ended_at == null
+      && designation.revoked_at == null
+    ))];
   }
   if (sql.includes('FROM organization_year_members target_assignment')) {
     return [options.targetAssigned ? [{ id: 71 }] : []];
@@ -100,11 +120,13 @@ function workspacePermissionOptions(overrides = {}) {
     actorHasPermission: true,
     permissionSource: 'override',
     activeYear: true,
+    activeAcademicYearId: 2026,
     targetOrganizationId: 7,
     targetUserId: 22,
     targetMembershipRole: 'officer',
     targetPositionTitle: 'Treasurer',
     targetAssigned: true,
+    presidentAuthorities: [],
     targetPermissions: [
       { permission_key: 'organization.event_view', effect: 'allow', expires_at: null },
     ],
@@ -418,8 +440,11 @@ test('saving member permissions updates only the selected membership', async (t)
   assert.ok(inserts.some(({ params }) => params[1] === 'organization.event_delete' && params[2] === 'deny'));
 });
 
-test('workspace permission managers can load and save another active member using membership overrides', async (t) => {
-  const options = workspacePermissionOptions();
+test('legacy President roles and titles do not block workspace permission management', async (t) => {
+  const options = workspacePermissionOptions({
+    targetMembershipRole: 'president',
+    targetPositionTitle: 'SSC President',
+  });
   const reads = [];
   t.mock.method(pool, 'execute', async (sql, params = []) =>
     workspacePermissionQuery(sql, params, options, reads));
@@ -428,6 +453,7 @@ test('workspace permission managers can load and save another active member usin
   assert.equal(page.member.membership_id, 71);
   assert.equal(page.member.user_id, 22);
   assert.equal(page.isSelfTarget, false);
+  assert.equal(page.isPresident, false);
   assert.ok(page.effectivePermissions.includes('organization.event_view'));
 
   const fixture = createWorkspacePermissionConnection(options);
@@ -638,18 +664,13 @@ test('workspace permission GET and POST require a target assignment in the activ
     sql.startsWith('DELETE FROM organization_member_permission_overrides')), false);
 });
 
-test('workspace permission access rejects cross-organization and System Administrator targets', async (t) => {
+test('workspace permission access protects only explicitly designated Presidents and System Administrators', async (t) => {
   for (const { options, status } of [
     { options: workspacePermissionOptions({ targetOrganizationId: 8 }), status: 404 },
     {
       options: workspacePermissionOptions({
-        targetMembershipRole: 'officer',
-        targetPositionTitle: 'SSC President',
+        presidentAuthorities: [{ organization_id: 7, academic_year_id: 2026, user_id: 22 }],
       }),
-      status: 403,
-    },
-    {
-      options: workspacePermissionOptions({ targetMembershipRole: 'president' }),
       status: 403,
     },
     {
@@ -667,13 +688,48 @@ test('workspace permission access rejects cross-organization and System Administ
     t.mock.restoreAll();
   }
 
-  const vicePresidentOptions = workspacePermissionOptions({
-    targetPositionTitle: 'Vice President for Internal Affairs',
-  });
-  t.mock.method(pool, 'execute', async (sql, params = []) =>
-    workspacePermissionQuery(sql, params, vicePresidentOptions, []));
-  const vicePresidentPage = await getWorkspaceMemberPermissionPage(7, 71, 5, 2026);
-  assert.equal(vicePresidentPage.isPresident, false);
+  const legacyOnlyCases = [
+    workspacePermissionOptions({
+      targetPositionTitle: 'SSC President',
+      targetMembershipRole: 'officer',
+    }),
+    workspacePermissionOptions({
+      targetPositionTitle: 'Treasurer',
+      targetMembershipRole: 'president',
+    }),
+    workspacePermissionOptions({
+      presidentAuthorities: [{ organization_id: 8, academic_year_id: 2026, user_id: 22 }],
+    }),
+    workspacePermissionOptions({
+      presidentAuthorities: [{ organization_id: 7, academic_year_id: 2025, user_id: 22 }],
+    }),
+    workspacePermissionOptions({
+      presidentAuthorities: [{
+        organization_id: 7, academic_year_id: 2026, user_id: 22, ended_at: '2027-01-01 00:00:00',
+      }],
+    }),
+    workspacePermissionOptions({
+      presidentAuthorities: [{
+        organization_id: 7, academic_year_id: 2026, user_id: 22, revoked_at: '2026-10-01 00:00:00',
+      }],
+    }),
+    workspacePermissionOptions({
+      activeAcademicYearId: 2027,
+      presidentAuthorities: [{ organization_id: 7, academic_year_id: 2026, user_id: 22 }],
+    }),
+  ];
+  for (const options of legacyOnlyCases) {
+    t.mock.method(pool, 'execute', async (sql, params = []) =>
+      workspacePermissionQuery(sql, params, options, []));
+    const page = await getWorkspaceMemberPermissionPage(
+      7,
+      71,
+      5,
+      options.activeAcademicYearId,
+    );
+    assert.equal(page.isPresident, false);
+    t.mock.restoreAll();
+  }
 });
 
 test('workspace permission managers can edit their own permission page', async (t) => {
@@ -737,6 +793,8 @@ test('a President can only view their workspace permission page read-only', asyn
     actorMembershipId: 71,
     targetMembershipRole: 'officer',
     targetPositionTitle: 'SSC President',
+    actorHasPermission: false,
+    presidentAuthorities: [{ organization_id: 7, academic_year_id: 2026, user_id: 5 }],
   });
   t.mock.method(pool, 'execute', async (sql, params = []) =>
     workspacePermissionQuery(sql, params, options, []));
@@ -769,6 +827,88 @@ test('a President can only view their workspace permission page read-only', asyn
   );
   assert.match(html, /Only a System Administrator may change the organization President’s permissions/);
   assert.doesNotMatch(html, /data-member-permission-submit|data-unsaved-permission-dialog|data-self-permission-warning/);
+});
+
+test('President Authority permits peer permission delegation but rejects self permission changes', async (t) => {
+  const presidentAuthority = {
+    organization_id: 7,
+    academic_year_id: 2026,
+    user_id: 5,
+  };
+  let options = workspacePermissionOptions({
+    actorHasPermission: false,
+    presidentAuthorities: [presidentAuthority],
+  });
+  t.mock.method(pool, 'execute', async (sql, params = []) =>
+    workspacePermissionQuery(sql, params, options, []));
+  const page = await getWorkspaceMemberPermissionPage(7, 71, 5, 2026);
+  assert.equal(page.isPresident, false);
+  assert.equal(page.isSelfTarget, false);
+  const presidentPermissions = await getEffectiveOrganizationPermissions(pool, 5, 7);
+  assert.equal(presidentPermissions.includes('organization.membership_manage'), false);
+  t.mock.restoreAll();
+
+  let fixture = createWorkspacePermissionConnection(options);
+  t.mock.method(pool, 'getConnection', async () => fixture.connection);
+  await saveWorkspaceMemberPermissions({
+    organizationId: 7,
+    membershipId: 71,
+    actorId: 5,
+    academicYearId: 2026,
+    enabledPermissionKeys: ['organization.event_view'],
+  });
+  assert.equal(fixture.wasCommitted(), true);
+  t.mock.restoreAll();
+
+  options = workspacePermissionOptions({
+    actorHasPermission: false,
+    targetUserId: 5,
+    actorMembershipId: 71,
+    presidentAuthorities: [presidentAuthority],
+  });
+  fixture = createWorkspacePermissionConnection(options);
+  t.mock.method(pool, 'getConnection', async () => fixture.connection);
+  await assert.rejects(
+    saveWorkspaceMemberPermissions({
+      organizationId: 7,
+      membershipId: 71,
+      actorId: 5,
+      academicYearId: 2026,
+      enabledPermissionKeys: ['organization.event_view'],
+    }),
+    (error) => error instanceof MemberPermissionError
+      && error.status === 403
+      && /cannot change your own delegated permissions/i.test(error.message),
+  );
+  assert.equal(fixture.wasRolledBack(), true);
+  assert.equal(fixture.statements.some(({ sql }) =>
+    sql.startsWith('DELETE FROM organization_member_permission_overrides')), false);
+});
+
+test('President Authority from another academic year cannot authorize current-year delegation', async (t) => {
+  const options = workspacePermissionOptions({
+    actorHasPermission: false,
+    presidentAuthorities: [{
+      organization_id: 7,
+      academic_year_id: 2025,
+      user_id: 5,
+    }],
+  });
+  const statements = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) =>
+    workspacePermissionQuery(sql, params, options, statements));
+
+  await assert.rejects(
+    getWorkspaceMemberPermissionPage(7, 71, 5, 2026),
+    (error) => error instanceof MemberPermissionError && error.status === 403,
+  );
+  assert.ok(statements.some(({ sql, params }) => (
+    sql.includes('FROM organization_president_authorities')
+    && params[0] === 7
+    && params[1] === 2026
+    && params[2] === 5
+  )));
+  assert.equal(statements.some(({ sql }) => sql.includes('SELECT om.id AS membership_id')), false);
 });
 
 test('workspace permission saves reject President, System Administrator, and system-wide permission changes', async (t) => {
@@ -811,6 +951,7 @@ test('workspace permission saves reject President, System Administrator, and sys
       targetUserId,
       targetMembershipRole: 'officer',
       targetPositionTitle: 'SSC President',
+      presidentAuthorities: [{ organization_id: 7, academic_year_id: 2026, user_id: targetUserId }],
     });
     fixture = createWorkspacePermissionConnection(options);
     t.mock.method(pool, 'getConnection', async () => fixture.connection);
@@ -969,6 +1110,7 @@ test('System Administrator can still manage a President through the existing Adm
     targetUserId: 22,
     targetMembershipRole: 'officer',
     targetPositionTitle: 'SSC President',
+    presidentAuthorities: [{ organization_id: 7, academic_year_id: 2026, user_id: 22 }],
   });
   const fixture = createWorkspacePermissionConnection(options);
   t.mock.method(pool, 'getConnection', async () => fixture.connection);

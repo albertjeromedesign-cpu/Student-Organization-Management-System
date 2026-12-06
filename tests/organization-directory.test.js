@@ -55,8 +55,8 @@ test('organization directory searches and paginates active organizations six at 
     assert.equal(queries.length, 2);
     assert.doesNotMatch(queries[1].sql, /organization_type/);
     assert.match(queries[1].sql, /user_college_department_id/);
-    assert.deepEqual(queries[1].params.slice(0, 4), [42, 42, 42, 42]);
-    assert.deepEqual(queries[1].params.slice(4, 6), ['%council%', '%council%']);
+    assert.deepEqual(queries[1].params.slice(0, 3), [42, 42, 42]);
+    assert.deepEqual(queries[1].params.slice(3, 5), ['%council%', '%council%']);
     assert.deepEqual(queries[1].params.slice(-2), [6, 6]);
   } finally {
     pool.execute = originalExecute;
@@ -159,7 +159,7 @@ test('organization directory controller forwards filter and sort state to the li
     });
     assert.match(queries[0].sql, /membership_applications_open = 1/);
     assert.match(queries[1].sql, /ORDER BY o\.created_at DESC, o\.id DESC/);
-    assert.deepEqual(queries[1].params.slice(0, 4), [42, 42, 42, 42]);
+    assert.deepEqual(queries[1].params.slice(0, 3), [42, 42, 42]);
     assert.deepEqual(queries[1].params.slice(-4), ['%arts%', '%arts%', 6, 0]);
   } finally {
     pool.execute = originalExecute;

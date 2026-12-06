@@ -8,6 +8,7 @@ const brandingController = require('../controllers/organization-branding.control
 const organizationDirectoriesController = require('../controllers/admin-organization-directories.controller');
 const memberPermissionsController = require('../controllers/admin-member-permissions.controller');
 const auditLogsController = require('../controllers/audit-logs.controller');
+const presidentAuthorityController = require('../controllers/admin-president-authority.controller');
 
 const router = express.Router();
 
@@ -31,11 +32,24 @@ router.param('academicYearId', validatePositiveIntegerParam);
 router.param('positionId', validatePositiveIntegerParam);
 router.param('assignmentId', validatePositiveIntegerParam);
 router.param('grantId', validatePositiveIntegerParam);
+router.param('presidentAuthorityId', validatePositiveIntegerParam);
 
 const canViewUsers = requireUserPermission(['system.user_manage', 'system.permission_manage']);
 const canManageUsers = requireUserPermission('system.user_manage');
 const canManageOrganizations = requireUserPermission('system.organization_manage');
 const canViewAuditLogs = requireUserPermission('system.audit_view');
+
+function requireActiveSystemAdmin(req, res, next) {
+  if (
+    req.currentUser?.accountStatus !== 'active'
+    || !req.currentUser.roles?.includes('system_admin')
+  ) {
+    const error = new Error('Only an active System Administrator can manage President Authority.');
+    error.status = 403;
+    return next(error);
+  }
+  return next();
+}
 
 router.get('/', controller.showDashboard);
 router.get('/audit-logs/export.csv', canViewAuditLogs, auditLogsController.exportSystemAuditLogs);
@@ -76,6 +90,36 @@ router.post(
   '/organizations/:orgId/members/:membershipId/permissions',
   canManageOrganizations,
   memberPermissionsController.saveMemberPermissionChanges
+);
+router.get(
+  '/organizations/:orgId/academic-years/:academicYearId/president-authority/history',
+  requireActiveSystemAdmin,
+  presidentAuthorityController.getPresidentHistory
+);
+router.get(
+  '/organizations/:orgId/academic-years/:academicYearId/president-authority',
+  requireActiveSystemAdmin,
+  presidentAuthorityController.getActivePresident
+);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/president-authority',
+  requireActiveSystemAdmin,
+  presidentAuthorityController.designatePresident
+);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/president-authority/:presidentAuthorityId/replace',
+  requireActiveSystemAdmin,
+  presidentAuthorityController.replacePresident
+);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/president-authority/:presidentAuthorityId/revoke',
+  requireActiveSystemAdmin,
+  presidentAuthorityController.revokePresident
+);
+router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/president-authority/:presidentAuthorityId/end',
+  requireActiveSystemAdmin,
+  presidentAuthorityController.endPresidentTerm
 );
 router.get(
   '/organizations/:orgId/member-account-search',

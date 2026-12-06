@@ -133,27 +133,28 @@ test('pagination clamps a page beyond the filtered result range before querying 
   assert.deepEqual(statements[1].params.slice(-2), [25, 25]);
 });
 
-test('organization audit access is limited to System Admins, authorized Presidents, or explicitly granted officers', async (t) => {
+test('organization audit access uses explicit President Authority or the audit-view permission', async (t) => {
   assert.equal(canViewOrganizationAuditLogs({ isSystemAdmin: true }), true);
   assert.equal(canViewOrganizationAuditLogs({
-    permissions: ['organization.membership_manage'],
-    membership: { position_title: 'President' },
+    permissions: [],
+    hasPresidentAuthority: true,
   }), true);
   assert.equal(canViewOrganizationAuditLogs({
     permissions: ['organization.membership_manage'],
-    membership: { position_title: 'Vice President' },
+    hasPresidentAuthority: false,
+    membership: { membership_role: 'president', position_title: 'President' },
   }), false);
   assert.equal(canViewOrganizationAuditLogs({
-    permissions: [],
-    membership: { position_title: 'President' },
-  }), false);
-  assert.equal(canViewOrganizationAuditLogs({
-    permissions: ['organization.audit_view'],
-    membership: { position_title: 'President' },
+    permissions: ['organization.membership_manage'],
+    hasPresidentAuthority: false,
   }), false);
   assert.equal(canViewOrganizationAuditLogs({
     permissions: ['organization.audit_view'],
-    membership: { position_title: 'Treasurer' },
+    hasPresidentAuthority: true,
+  }), true);
+  assert.equal(canViewOrganizationAuditLogs({
+    permissions: ['organization.audit_view'],
+    hasPresidentAuthority: false,
   }), true);
   assert.ok(ORGANIZATION_PERMISSION_KEYS.includes('organization.audit_view'));
 
@@ -162,16 +163,27 @@ test('organization audit access is limited to System Admins, authorized Presiden
     isSystemAdminForOrganization: false,
     currentOrganizationPermissions: ['organization.audit_view'],
     currentMembership: { position_title: 'Treasurer' },
+    isPresidentAuthority: false,
   };
   let allowedNext = false;
   await requireOrganizationAuditAccess(allowedRequest, {}, () => { allowedNext = true; });
   assert.equal(allowedNext, true);
+
+  const presidentRequest = {
+    isSystemAdminForOrganization: false,
+    currentOrganizationPermissions: [],
+    isPresidentAuthority: true,
+  };
+  let presidentNext = false;
+  await requireOrganizationAuditAccess(presidentRequest, {}, () => { presidentNext = true; });
+  assert.equal(presidentNext, true);
 
   const deniedRequest = {
     currentUser: { id: 3 },
     currentOrganization: { id: 9 },
     currentOrganizationPermissions: ['organization.event_view'],
     currentMembership: { position_title: 'Officer' },
+    isPresidentAuthority: false,
     ip: '127.0.0.1',
   };
   let deniedError;
@@ -197,17 +209,19 @@ test('organization audit pages retain the existing permission-aware workspace na
     currentOrganization: { id: 9, name: 'Student Council', membership_applications_open: 1 },
     currentMembership: { position_title: 'President' },
     currentOrganizationPermissions: [
-      'organization.membership_manage',
       'organization.event_view',
       'organization.document_view',
       'organization.minutes_view',
     ],
+    isPresidentAuthority: true,
     isSystemAdminForOrganization: false,
     originalUrl: '/organizations/9/audit-logs',
   });
 
   assert.equal(locals.activeNav, 'workspace-audit-logs');
   assert.equal(locals.canViewAuditLogs, true);
+  assert.equal(locals.canManageMembers, true);
+  assert.equal(locals.canManageMembershipApplications, true);
   assert.equal(locals.canViewEvents, true);
   assert.equal(locals.canViewDocuments, true);
   assert.equal(locals.canViewMinutes, true);

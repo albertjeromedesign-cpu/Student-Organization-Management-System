@@ -162,16 +162,11 @@
           <article class="membership-card">
             <div>
               <strong><%= member.full_name %></strong>
-              <div class="muted-text"><%= member.email %> · <%= member.position_title || member.membership_role %></div>
+              <div class="muted-text"><%= member.email %> · <%= member.position_title || 'Organization member' %></div>
             </div>
             <div class="membership-card__controls">
               <form method="POST" action="/admin/organizations/<%= organization.id %>/members/<%= member.membership_id %>">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
-                <select name="role">
-                  <% ['member', 'officer', 'president', 'vice_president', 'secretary', 'treasurer', 'adviser'].forEach(function(position) { %>
-                    <option value="<%= position %>" <%= member.membership_role === position ? 'selected' : '' %>><%= position %></option>
-                  <% }); %>
-                </select>
                 <select name="status">
                   <% ['active', 'pending', 'inactive', 'rejected'].forEach(function(status) { %>
                     <option value="<%= status %>" <%= member.membership_status === status ? 'selected' : '' %>><%= status %></option>

@@ -10,8 +10,8 @@
       <span class="pill"><%= organization.organization_status %></span>
       <% if (isSystemAdmin) { %>
         <span class="pill">System Administrator</span>
-      <% } else if (membership.position_title || membership.membership_role) { %>
-        <span class="pill"><%= membership.position_title || membership.membership_role %></span>
+      <% } else if (membership.position_title) { %>
+        <span class="pill"><%= membership.position_title %></span>
       <% } %>
       <% if (canManageMembershipApplications) { %>
         <form class="workspace-actions" action="/organizations/<%= organization.id %>/membership-applications/status" method="POST">

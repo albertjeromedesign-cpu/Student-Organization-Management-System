@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS `organization_members` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY `uq_org_member` (`organization_id`, `user_id`),
+  UNIQUE KEY `uq_org_member_scope` (`id`, `organization_id`, `user_id`),
   UNIQUE KEY `uq_org_member_position` (`organization_id`, `position_title`),
   INDEX `idx_org_members_user` (`user_id`),
   INDEX `idx_org_members_status` (`membership_status`),
@@ -234,6 +235,7 @@ CREATE TABLE IF NOT EXISTS `organization_year_members` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY `uq_org_year_member` (`organization_id`, `academic_year_id`, `user_id`),
+  UNIQUE KEY `uq_org_year_member_scope` (`id`, `organization_id`, `academic_year_id`, `user_id`),
   INDEX `idx_org_year_members_sort` (`organization_id`, `academic_year_id`, `position_id`),
   CONSTRAINT `fk_org_year_member_position_scope`
     FOREIGN KEY (`position_id`, `organization_id`, `academic_year_id`)
@@ -265,6 +267,176 @@ CREATE TABLE IF NOT EXISTS `organization_year_member_assignment_history` (
   CONSTRAINT `fk_org_year_assignment_history_actor`
     FOREIGN KEY (`changed_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `organization_president_authorities` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `organization_id` INT NOT NULL,
+  `academic_year_id` BIGINT NOT NULL,
+  `membership_id` BIGINT NOT NULL,
+  `assignment_id` BIGINT NOT NULL,
+  `user_id` BIGINT NOT NULL,
+  `designated_by` BIGINT NOT NULL,
+  `designated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `ended_at` DATETIME NULL,
+  `revoked_at` DATETIME NULL,
+  `revoked_by` BIGINT NULL,
+  `replacement_reason` VARCHAR(255) NULL,
+  `active_organization_id` INT GENERATED ALWAYS AS
+    (CASE WHEN `ended_at` IS NULL AND `revoked_at` IS NULL THEN `organization_id` ELSE NULL END) STORED,
+  `active_academic_year_id` BIGINT GENERATED ALWAYS AS
+    (CASE WHEN `ended_at` IS NULL AND `revoked_at` IS NULL THEN `academic_year_id` ELSE NULL END) STORED,
+  UNIQUE KEY `uq_org_president_authority_active_scope`
+    (`active_organization_id`, `active_academic_year_id`),
+  INDEX `idx_org_president_authority_history`
+    (`organization_id`, `academic_year_id`, `designated_at`, `ended_at`, `revoked_at`),
+  INDEX `idx_org_president_authority_user` (`organization_id`, `user_id`, `academic_year_id`),
+  CONSTRAINT `fk_org_president_authority_org`
+    FOREIGN KEY (`organization_id`) REFERENCES `organizations` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_org_president_authority_year`
+    FOREIGN KEY (`academic_year_id`) REFERENCES `organization_academic_years` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_org_president_authority_membership_scope`
+    FOREIGN KEY (`membership_id`, `organization_id`, `user_id`)
+    REFERENCES `organization_members` (`id`, `organization_id`, `user_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_org_president_authority_assignment_scope`
+    FOREIGN KEY (`assignment_id`, `organization_id`, `academic_year_id`, `user_id`)
+    REFERENCES `organization_year_members`
+    (`id`, `organization_id`, `academic_year_id`, `user_id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_org_president_authority_user`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_org_president_authority_designated_by`
+    FOREIGN KEY (`designated_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_org_president_authority_revoked_by`
+    FOREIGN KEY (`revoked_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TRIGGER IF EXISTS `tr_org_president_authority_insert_eligibility`;
+DELIMITER $$
+CREATE TRIGGER `tr_org_president_authority_insert_eligibility`
+BEFORE INSERT ON `organization_president_authorities`
+FOR EACH ROW
+BEGIN
+  DECLARE eligible_count INT DEFAULT 0;
+  IF NEW.ended_at IS NOT NULL OR NEW.revoked_at IS NOT NULL
+    OR NEW.revoked_by IS NOT NULL OR NEW.replacement_reason IS NOT NULL THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'A new President Authority designation must start active.';
+  END IF;
+  IF NEW.designated_by IS NULL THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'A President Authority designation requires a System Admin actor.';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM `users` actor
+    INNER JOIN `user_roles` ur ON ur.user_id = actor.id
+    INNER JOIN `roles` r ON r.id = ur.role_id AND r.name = 'system_admin'
+    WHERE actor.id = NEW.designated_by AND actor.account_status = 'active'
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'President Authority must be designated by an active System Admin.';
+  END IF;
+  SELECT COUNT(*) INTO eligible_count
+  FROM `organization_members` om
+  INNER JOIN `organizations` o
+    ON o.id = om.organization_id AND o.organization_status = 'active'
+  INNER JOIN `users` u
+    ON u.id = om.user_id AND u.account_status = 'active'
+  INNER JOIN `organization_year_members` ym
+    ON ym.organization_id = om.organization_id
+   AND ym.user_id = om.user_id
+   AND ym.id = NEW.assignment_id
+   AND ym.academic_year_id = NEW.academic_year_id
+  INNER JOIN `organization_year_positions` yp
+    ON yp.id = ym.position_id
+   AND yp.organization_id = ym.organization_id
+   AND yp.academic_year_id = ym.academic_year_id
+   AND yp.is_active = 1
+  INNER JOIN `organization_year_catalog` yc
+    ON yc.organization_id = ym.organization_id
+   AND yc.academic_year_id = ym.academic_year_id
+  WHERE om.id = NEW.membership_id
+    AND om.organization_id = NEW.organization_id
+    AND om.user_id = NEW.user_id
+    AND om.membership_status = 'active'
+    AND ym.position_id IS NOT NULL;
+  IF eligible_count <> 1 THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'President Authority requires an active membership and valid academic-year assignment.';
+  END IF;
+END$$
+DELIMITER ;
+
+DROP TRIGGER IF EXISTS `tr_org_president_authority_update_lifecycle`;
+DELIMITER $$
+CREATE TRIGGER `tr_org_president_authority_update_lifecycle`
+BEFORE UPDATE ON `organization_president_authorities`
+FOR EACH ROW
+BEGIN
+  IF NOT (NEW.id <=> OLD.id)
+    OR NOT (NEW.organization_id <=> OLD.organization_id)
+    OR NOT (NEW.academic_year_id <=> OLD.academic_year_id)
+    OR NOT (NEW.membership_id <=> OLD.membership_id)
+    OR NOT (NEW.assignment_id <=> OLD.assignment_id)
+    OR NOT (NEW.user_id <=> OLD.user_id)
+    OR NOT (NEW.designated_by <=> OLD.designated_by)
+    OR NOT (NEW.designated_at <=> OLD.designated_at)
+  THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'President Authority identity and original audit fields are immutable.';
+  END IF;
+
+  IF OLD.ended_at IS NOT NULL OR OLD.revoked_at IS NOT NULL THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Ended or revoked President Authority records cannot be modified.';
+  END IF;
+
+  IF NEW.ended_at IS NOT NULL AND NEW.revoked_at IS NOT NULL THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'President Authority cannot be both ended and revoked.';
+  END IF;
+
+  IF NEW.ended_at IS NOT NULL THEN
+    IF NEW.ended_at < OLD.designated_at THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'President Authority ended_at cannot be earlier than designated_at.';
+    END IF;
+    IF NEW.revoked_by IS NOT NULL OR NEW.replacement_reason IS NOT NULL THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Normal term completion cannot contain revocation fields.';
+    END IF;
+  END IF;
+
+  IF NEW.revoked_at IS NOT NULL THEN
+    IF NEW.revoked_at < OLD.designated_at THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'President Authority revoked_at cannot be earlier than designated_at.';
+    END IF;
+    IF NEW.revoked_by IS NULL THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Early revocation requires a revoked_by System Admin.';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM `users` actor
+      INNER JOIN `user_roles` ur ON ur.user_id = actor.id
+      INNER JOIN `roles` r ON r.id = ur.role_id AND r.name = 'system_admin'
+      WHERE actor.id = NEW.revoked_by AND actor.account_status = 'active'
+    ) THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'President Authority must be revoked by an active System Admin.';
+    END IF;
+  ELSE
+    IF NEW.revoked_by IS NOT NULL THEN
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'An active President Authority cannot retain revoked_by.';
+    END IF;
+  END IF;
+
+  IF NEW.ended_at IS NULL AND NEW.revoked_at IS NULL
+    AND NEW.replacement_reason IS NOT NULL THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Replacement reason is only valid during early revocation.';
+  END IF;
+END$$
+DELIMITER ;
 
 -- 6b. User permissions table for granular admin and role-based controls
 CREATE TABLE IF NOT EXISTS `user_permissions` (
@@ -637,3 +809,6 @@ VALUES ('060_organization_department_classification');
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('061_organization_member_academic_year_status');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('062_explicit_president_authority');

@@ -28,6 +28,47 @@ async function isActiveSystemAdministrator(executor, userId) {
   return rows.length > 0;
 }
 
+async function getActiveOrganizationMembershipId(executor, userId, organizationId, lock = false) {
+  const [rows] = await executor.execute(
+    `SELECT om.id
+     FROM organization_members om
+     INNER JOIN users u ON u.id = om.user_id AND u.account_status = 'active'
+     INNER JOIN organizations o
+       ON o.id = om.organization_id AND o.organization_status = 'active'
+     WHERE om.organization_id = ? AND om.user_id = ?
+       AND om.membership_status = 'active'
+     LIMIT 1
+     ${lock ? 'FOR UPDATE' : ''}`,
+    [Number(organizationId), Number(userId)]
+  );
+  return rows.length ? Number(rows[0].id) : null;
+}
+
+async function hasActivePresidentAuthority(executor, {
+  userId,
+  organizationId,
+  academicYearId,
+  lock = false,
+}) {
+  if (
+    !isValidPositiveId(userId)
+    || !isValidPositiveId(organizationId)
+    || !isValidPositiveId(academicYearId)
+  ) {
+    return false;
+  }
+  const [rows] = await executor.execute(
+    `SELECT id
+     FROM organization_president_authorities
+     WHERE organization_id = ? AND academic_year_id = ? AND user_id = ?
+       AND ended_at IS NULL AND revoked_at IS NULL
+     LIMIT 1
+     ${lock ? 'FOR UPDATE' : ''}`,
+    [Number(organizationId), Number(academicYearId), Number(userId)]
+  );
+  return rows.length > 0;
+}
+
 async function getOrganizationPermissionGrants(executor, organizationId, {
   lock = false,
   permissionKey,
@@ -64,32 +105,27 @@ async function hasOrganizationPermission(executor, {
   if (!ORGANIZATION_PERMISSION_KEYS.includes(permissionKey)) return false;
   if (await isActiveSystemAdministrator(executor, Number(userId))) return true;
 
+  const membershipId = await getActiveOrganizationMembershipId(
+    executor,
+    userId,
+    organizationId,
+    lock
+  );
+  if (!membershipId) return false;
+
   const grants = await getOrganizationPermissionGrants(executor, organizationId, {
     lock,
     permissionKey,
   });
-  const [membershipRows] = await executor.execute(
-    `SELECT id
-     FROM organization_members
-     WHERE organization_id = ? AND user_id = ? AND membership_status = 'active'
+  const [overrides] = await executor.execute(
+    `SELECT effect
+     FROM organization_member_permission_overrides
+     WHERE membership_id = ?
+       AND permission_key = ?
+       AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
      LIMIT 1`,
-    [Number(organizationId), Number(userId)]
+    [membershipId, permissionKey]
   );
-  const membershipId = membershipRows[0] ? Number(membershipRows[0].id) : null;
-
-  let overrides = [];
-  if (membershipId) {
-    const [overrideRows] = await executor.execute(
-      `SELECT effect
-       FROM organization_member_permission_overrides
-       WHERE membership_id = ?
-         AND permission_key = ?
-         AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
-       LIMIT 1`,
-      [membershipId, permissionKey]
-    );
-    overrides = overrideRows;
-  }
 
   if (grants.some((grant) => grant.effect === 'deny')
     || overrides.some((override) => override.effect === 'deny')) {
@@ -108,30 +144,17 @@ async function getEffectiveOrganizationPermissions(executor, userId, organizatio
   if (await isActiveSystemAdministrator(executor, Number(userId))) {
     return [...ORGANIZATION_PERMISSION_KEYS];
   }
-  const grants = await getOrganizationPermissionGrants(executor, organizationId);
-  let membershipId = null;
-  const [membershipRows] = await executor.execute(
-    `SELECT id
-     FROM organization_members
-     WHERE organization_id = ? AND user_id = ? AND membership_status = 'active'
-     LIMIT 1`,
-    [Number(organizationId), Number(userId)]
-  );
-  if (membershipRows[0]) {
-    membershipId = Number(membershipRows[0].id);
-  }
+  const membershipId = await getActiveOrganizationMembershipId(executor, userId, organizationId);
+  if (!membershipId) return [];
 
-  let overrides = [];
-  if (membershipId) {
-    const [overrideRows] = await executor.execute(
-      `SELECT permission_key, effect, expires_at
-       FROM organization_member_permission_overrides
-       WHERE membership_id = ?
-         AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)`,
-      [membershipId]
-    );
-    overrides = overrideRows;
-  }
+  const grants = await getOrganizationPermissionGrants(executor, organizationId);
+  const [overrides] = await executor.execute(
+    `SELECT permission_key, effect, expires_at
+     FROM organization_member_permission_overrides
+     WHERE membership_id = ?
+       AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)`,
+    [membershipId]
+  );
 
   return ORGANIZATION_PERMISSION_KEYS.filter((permissionKey) => {
     const relevantOverrides = overrides.filter((override) =>
@@ -151,6 +174,7 @@ module.exports = {
   evaluateOrganizationPermission,
   getEffectiveOrganizationPermissions,
   getOrganizationPermissionGrants,
+  hasActivePresidentAuthority,
   hasOrganizationPermission,
   isActiveSystemAdministrator,
 };

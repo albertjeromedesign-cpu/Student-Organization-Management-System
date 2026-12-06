@@ -6,6 +6,7 @@ const {
 const { logAuditEvent } = require('./audit.service');
 const {
   getEffectiveOrganizationPermissions,
+  hasActivePresidentAuthority,
   hasOrganizationPermission,
   isActiveSystemAdministrator,
 } = require('./organization-authorization-policy');
@@ -30,13 +31,6 @@ function positiveId(value, label) {
     throw new MemberPermissionError(`Invalid ${label}.`, 400);
   }
   return id;
-}
-
-function isOrganizationPresident(member) {
-  if (String(member.membership_role || '').trim().toLowerCase() === 'president') return true;
-  const positionTitle = String(member.position_title || '').trim().toLowerCase();
-  return /(?:^|\s)president$/.test(positionTitle)
-    && !/(?:^|\s)vice[-\s]+president$/.test(positionTitle);
 }
 
 async function assertWorkspacePermissionActor(
@@ -82,12 +76,20 @@ async function assertWorkspacePermissionActor(
     throw new MemberPermissionError('A valid current academic-year assignment is required.', 403);
   }
 
-  const authorized = await hasOrganizationPermission(executor, {
+  let authorized = await hasOrganizationPermission(executor, {
     userId: actorId,
     organizationId,
     permissionKey: 'organization.membership_manage',
     lock,
   });
+  if (!authorized) {
+    authorized = await hasActivePresidentAuthority(executor, {
+      userId: actorId,
+      organizationId,
+      academicYearId: academicYear.id,
+      lock,
+    });
+  }
   if (!authorized) {
     throw new MemberPermissionError('Manage organization membership permission is required.', 403);
   }
@@ -163,7 +165,6 @@ async function getMemberPermissionPage(organizationId, membershipId) {
 
   const [memberRows] = await pool.execute(
     `SELECT om.id AS membership_id, om.organization_id, om.membership_status,
-            om.membership_role,
             COALESCE(year_position.title, om.position_title) AS position_title,
             u.id AS user_id, u.email, u.student_id,
             CONCAT(u.first_name, ' ', u.last_name) AS full_name
@@ -220,7 +221,11 @@ async function getWorkspaceMemberPermissionPage(organizationId, membershipId, ac
     result.member.user_id
   );
   const isSelfTarget = Number(result.member.user_id) === actor;
-  const isPresident = isOrganizationPresident(result.member);
+  const isPresident = await hasActivePresidentAuthority(pool, {
+    userId: result.member.user_id,
+    organizationId: orgId,
+    academicYearId,
+  });
   const isSystemAdministrator = await isActiveSystemAdministrator(pool, result.member.user_id);
   if (!isSelfTarget && isPresident) {
     throw new MemberPermissionError('Only a System Administrator may manage the organization President’s permissions.', 403);
@@ -271,7 +276,7 @@ async function saveMemberPermissions({
     }
     transactionStage = 'load_target';
     const [memberRows] = await connection.execute(
-      `SELECT om.id, om.organization_id, om.user_id, om.membership_role,
+      `SELECT om.id, om.organization_id, om.user_id,
               COALESCE(year_position.title, om.position_title) AS position_title
        FROM organization_members om
        INNER JOIN users u ON u.id = om.user_id
@@ -312,8 +317,19 @@ async function saveMemberPermissions({
       throw new MemberPermissionError('System Administrator permissions cannot be managed here.', 403);
     }
     transactionStage = 'protect_president';
-    if (workspaceManaged && isOrganizationPresident(memberRows[0])) {
-      throw new MemberPermissionError('Only a System Administrator may manage the organization President’s permissions.', 403);
+    if (workspaceManaged) {
+      const targetIsPresident = await hasActivePresidentAuthority(connection, {
+        userId: memberRows[0].user_id,
+        organizationId: orgId,
+        academicYearId,
+        lock: true,
+      });
+      if (targetIsPresident && Number(memberRows[0].user_id) === actor) {
+        throw new MemberPermissionError('You cannot change your own delegated permissions.', 403);
+      }
+      if (targetIsPresident) {
+        throw new MemberPermissionError('Only a System Administrator may manage the organization President’s permissions.', 403);
+      }
     }
 
     transactionStage = 'delete_overrides';
@@ -383,7 +399,6 @@ function saveWorkspaceMemberPermissions(options) {
 
 module.exports = {
   MemberPermissionError,
-  isOrganizationPresident,
   listOrganizationMembers,
   getMemberPermissionPage,
   getWorkspaceMemberPermissionPage,

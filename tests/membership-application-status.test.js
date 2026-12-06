@@ -29,6 +29,8 @@ function mockOrganizationAuthorization(t, membershipRole, positionTitle, {
   hasAssignment = true,
   positionIsActive = 1,
   positionRole = membershipRole,
+  presidentAuthority = false,
+  hasPermission = true,
 } = {}) {
   t.mock.method(pool, 'execute', async (sql) => {
     if (sql.includes('FROM organization_year_catalog oy')) {
@@ -37,6 +39,7 @@ function mockOrganizationAuthorization(t, membershipRole, positionTitle, {
     if (sql.includes('FROM organization_year_members m')) {
       return [hasAssignment ? [{
         id: 1,
+        academic_year_id: 2026,
         position_id: 3,
         position_title: positionTitle,
         membership_role: positionRole,
@@ -60,16 +63,22 @@ function mockOrganizationAuthorization(t, membershipRole, positionTitle, {
         organization_status: 'active',
       }]];
     }
+    if (sql.includes('FROM organization_president_authorities')) {
+      return [presidentAuthority ? [{ id: 901 }] : []];
+    }
     if (sql.includes('FROM organization_permission_grants')) {
-      return [[{
+      return [hasPermission ? [{
         permission_key: 'organization.membership_manage',
         effect: 'allow',
         expires_at: null,
-      }]];
+      }] : []];
     }
     if (sql.includes('FROM organization_members')
       && sql.includes("membership_status = 'active'")
       && sql.includes('SELECT id')) {
+      return [[{ id: 71 }]];
+    }
+    if (sql.includes('FROM organization_members om') && sql.includes('u.account_status')) {
       return [[{ id: 71 }]];
     }
     if (sql.includes('FROM organization_member_permission_overrides')) {
@@ -93,6 +102,7 @@ function createStatusConnection(t, {
   positionId = 3,
   positionRole = membershipRole,
   positionIsActive = 1,
+  presidentAuthority = false,
 } = {}) {
   const organizationWrites = [];
   const inserts = [];
@@ -123,6 +133,7 @@ function createStatusConnection(t, {
       if (sql.includes('FROM organization_year_members m')) {
         return [currentYearAssignment ? [{
           id: 1,
+          academic_year_id: 2026,
           position_id: positionId,
           position_title: positionTitle,
           membership_role: positionRole,
@@ -137,13 +148,16 @@ function createStatusConnection(t, {
           && params[1] === 42
           && membershipStatus === 'active'
           && accountStatus === 'active'
-          ? [{ membership_role: membershipRole, membership_status: membershipStatus, account_status: accountStatus }]
+          ? [{ id: 71, membership_role: membershipRole, membership_status: membershipStatus, account_status: accountStatus }]
           : []];
       }
       if (sql.includes('FROM organization_permission_grants')) {
         return [hasPermission && params[1] === 'organization.membership_manage'
           ? [{ permission_key: params[1], effect: 'allow', expires_at: null }]
           : []];
+      }
+      if (sql.includes('FROM organization_president_authorities')) {
+        return [presidentAuthority ? [{ id: 901 }] : []];
       }
       if (sql.includes('FROM organization_members')
         && sql.includes("membership_status = 'active'")
@@ -321,6 +335,35 @@ test('explicit membership permission authorizes an active assignment without a P
   assert.deepEqual(fake.organizationWrites.map(({ params }) => params), [[0, 17]]);
   assert.equal(fake.committed, true);
   assert.equal(fake.rolledBack, false);
+});
+
+test('active President Authority can manage membership applications without an ordinary permission grant', async (t) => {
+  mockOrganizationAuthorization(t, 'officer', 'Secretary', {
+    presidentAuthority: true,
+    hasPermission: false,
+  });
+  const fake = createStatusConnection(t, {
+    membershipRole: 'officer',
+    positionTitle: 'Secretary',
+    positionRole: 'officer',
+    hasPermission: false,
+    presidentAuthority: true,
+  });
+  const app = createWorkspaceApp({
+    id: 42,
+    accountStatus: 'active',
+    roles: ['student'],
+    permissions: [],
+  });
+
+  const response = await request(app)
+    .post('/organizations/17/membership-applications/status')
+    .type('form')
+    .send({ status: 'closed' });
+
+  assert.equal(response.status, 302, JSON.stringify(response.body));
+  assert.deepEqual(fake.organizationWrites.map(({ params }) => params), [[0, 17]]);
+  assert.equal(fake.committed, true);
 });
 
 test('active System Admin can change application status without membership or year assignment', async (t) => {

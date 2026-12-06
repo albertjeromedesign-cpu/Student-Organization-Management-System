@@ -131,14 +131,14 @@ test('member directory ignores obsolete role and status filters while requiring 
   assert.match(memberQuery.sql, /LIMIT \? OFFSET \?$/);
 });
 
-test('public members directory filters inactive records and sorts positions before members', async (t) => {
+test('public members directory filters inactive records and sorts by position and name, not membership role', async (t) => {
   let memberQuery;
   t.mock.method(pool, 'execute', async (sql, params) => {
     memberQuery = sql;
     assert.deepEqual(params, [7]);
     return [[
       { user_id: 1, first_name: 'Alex', last_name: 'Adams', position_title: 'Governor', membership_role: 'officer' },
-      { user_id: 2, first_name: 'Casey', last_name: 'Cruz', position_title: null, membership_role: 'member' },
+      { user_id: 2, first_name: 'Casey', last_name: 'Cruz', position_title: null, membership_role: 'president' },
     ]];
   });
 
@@ -150,12 +150,12 @@ test('public members directory filters inactive records and sorts positions befo
   assert.match(memberQuery, /FROM organization_year_positions current_position/);
   assert.match(memberQuery, /FROM organization_position_templates opt/);
   assert.doesNotMatch(memberQuery, /organization_code/);
-  assert.match(memberQuery, /WHEN 'president' THEN 1[\s\S]*WHEN 'officer' THEN 3[\s\S]*ELSE 100/);
+  assert.doesNotMatch(memberQuery, /membership_role|WHEN 'president'/);
   assert.match(
     memberQuery,
     /ORDER BY position_priority,[\s\S]*LOWER\(u\.last_name\), LOWER\(u\.first_name\), om\.user_id, om\.id/
   );
-  assert.match(memberQuery, /SELECT om\.membership_role, om\.position_title/);
+  assert.match(memberQuery, /SELECT om\.position_title/);
   assert.doesNotMatch(memberQuery, /u\.email|password_hash|student_id/);
   assert.doesNotMatch(memberQuery, /SELECT om\.id AS membership_id/);
 });

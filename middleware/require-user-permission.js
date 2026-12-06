@@ -16,8 +16,16 @@ function requireUserPermission(permissionKey) {
       const requestedOrganizationId = Number(req.params?.organizationId);
       return Number.isSafeInteger(requestedOrganizationId)
         && Number(req.currentOrganization?.id) === requestedOrganizationId
-        && Array.isArray(req.currentOrganizationPermissions)
-        && req.currentOrganizationPermissions.includes(key);
+        && (
+          (
+            key === 'organization.membership_manage'
+            && req.isPresidentAuthority === true
+          )
+          || (
+            Array.isArray(req.currentOrganizationPermissions)
+            && req.currentOrganizationPermissions.includes(key)
+          )
+        );
     });
     if (!hasPermission) {
       await logAuditEvent({

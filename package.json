@@ -15,7 +15,8 @@
     "db:backup": "node database/backup.js",
     "db:backfill-college-departments": "node scripts/backfill-college-departments.js",
     "db:backfill-event-academic-years": "node scripts/backfill-event-academic-years.js",
-    "test": "node --test"
+    "test": "node --test",
+    "test:president-authority:integration": "node scripts/run-president-authority-mariadb-tests.js"
   },
   "author": "",
   "license": "ISC",

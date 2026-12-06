@@ -804,6 +804,56 @@
   white-space: nowrap;
 }
 
+.organization-year-admin__assigned-officer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.president-authority-control {
+  display: inline-grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 4px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-muted);
+}
+
+button.president-authority-control {
+  cursor: pointer;
+}
+
+button.president-authority-control:hover:not(:disabled),
+button.president-authority-control:focus-visible {
+  background: var(--color-warning-surface);
+  color: var(--color-warning);
+}
+
+.president-authority-control svg {
+  width: 19px;
+  height: 19px;
+}
+
+.president-authority-control--active {
+  color: var(--color-warning);
+}
+
+.president-authority-control--active svg path {
+  fill: currentColor;
+}
+
+.president-authority-control:disabled {
+  opacity: 1;
+}
+
+.page-admin-organization-members [data-president-authority-status]:not([hidden]) {
+  margin-top: 8px;
+}
+
 .organization-year-admin__member-row-actions > form {
   flex: 0 0 auto;
   margin: 0;

@@ -6,6 +6,7 @@ const { logAuditEvent } = require('../services/audit.service');
 const { pool } = require('../config/database');
 const {
   getEffectiveOrganizationPermissions,
+  hasActivePresidentAuthority,
   isActiveSystemAdministrator,
 } = require('../services/organization-authorization-policy');
 const {
@@ -124,6 +125,7 @@ function requireOrganizationMembership({
 
         req.currentOrganization = organization;
         req.currentMembership = null;
+        req.isPresidentAuthority = false;
         req.isSystemAdminForOrganization = true;
         req.currentOrganizationPermissions = await getEffectiveOrganizationPermissions(
           pool,
@@ -189,14 +191,19 @@ function requireOrganizationMembership({
         });
       }
 
+      const isPresidentAuthority = await hasActivePresidentAuthority(pool, {
+        userId: req.currentUser.id,
+        organizationId: orgId,
+        academicYearId: currentYearAssignment.academic_year_id,
+      });
+
       // Attach verified organization context to request
       req.currentOrganization = organization;
-      const membershipContext = { ...membership };
-      delete membershipContext.membership_role;
       req.currentMembership = {
-        ...membershipContext,
+        ...membership,
         position_title: currentYearAssignment.position_title,
       };
+      req.isPresidentAuthority = isPresidentAuthority;
       req.isSystemAdminForOrganization = false;
       req.currentOrganizationPermissions = await getEffectiveOrganizationPermissions(
         pool,

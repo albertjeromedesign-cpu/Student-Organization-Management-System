@@ -337,7 +337,7 @@ async function getCurrentOrganizationYearAssignment(organizationId, userId, exec
   if (!academicYear) return null;
 
   const [rows] = await executor.execute(
-    `SELECT m.id, m.position_id, p.title AS position_title,
+    `SELECT m.id, m.academic_year_id, m.position_id, p.title AS position_title,
             p.is_active AS position_is_active
      FROM organization_year_members m
      LEFT JOIN organization_year_positions p
@@ -1491,8 +1491,8 @@ async function saveOrganizationYearMember({
           try {
             [membershipResult] = await connection.execute(
               `INSERT INTO organization_members
-                 (organization_id, user_id, membership_role, membership_status, joined_at)
-               VALUES (?, ?, 'member', 'active', CURRENT_TIMESTAMP)`,
+                 (organization_id, user_id, membership_status, joined_at)
+               VALUES (?, ?, 'active', CURRENT_TIMESTAMP)`,
               [orgId, user]
             );
           } catch (error) {

@@ -3,7 +3,10 @@ const { logAuditEvent } = require('./audit.service');
 const { createNotification } = require('./notification.service');
 const { listCollegeDepartments } = require('./college-department.service');
 const { getCurrentOrganizationYearAssignment } = require('./organization-academic-year.service');
-const { hasOrganizationPermission } = require('./organization-authorization-policy');
+const {
+  hasActivePresidentAuthority,
+  hasOrganizationPermission,
+} = require('./organization-authorization-policy');
 
 class ApplicationError extends Error {
   constructor(message, statusCode = 400) {
@@ -30,11 +33,19 @@ async function getApplicationReviewers(connection, organizationId, excludedUserI
       connection
     );
     if (!assignment) continue;
-    if (!await hasOrganizationPermission(connection, {
+    const hasMembershipPermission = await hasOrganizationPermission(connection, {
       userId: reviewer.id,
       organizationId,
       permissionKey: 'organization.membership_manage',
-    })) continue;
+    });
+    const hasPresidentAuthority = hasMembershipPermission
+      ? false
+      : await hasActivePresidentAuthority(connection, {
+        userId: reviewer.id,
+        organizationId,
+        academicYearId: assignment.academic_year_id,
+      });
+    if (!hasMembershipPermission && !hasPresidentAuthority) continue;
     reviewers.push(reviewer);
   }
   return reviewers;

@@ -397,7 +397,6 @@ async function getUserMemberships(userId) {
     `SELECT
        om.id AS membership_id,
        om.organization_id,
-       om.membership_role,
        om.position_title,
        om.membership_status,
        om.joined_at,
