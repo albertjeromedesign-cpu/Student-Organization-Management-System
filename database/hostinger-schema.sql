@@ -834,6 +834,19 @@ CREATE TABLE IF NOT EXISTS `organization_posts` (
     FOREIGN KEY (`author_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `organization_post_images` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `post_id` BIGINT NOT NULL,
+  `image_path` VARCHAR(500) NOT NULL,
+  `sort_order` SMALLINT UNSIGNED NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_organization_post_images_order` (`post_id`, `sort_order`),
+  UNIQUE KEY `uq_organization_post_images_path` (`post_id`, `image_path`),
+  INDEX `idx_organization_post_images_path` (`image_path`),
+  CONSTRAINT `fk_organization_post_images_post`
+    FOREIGN KEY (`post_id`) REFERENCES `organization_posts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `organization_post_likes` (
   `post_id` BIGINT NOT NULL,
   `user_id` BIGINT NOT NULL,
@@ -848,3 +861,6 @@ CREATE TABLE IF NOT EXISTS `organization_post_likes` (
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('063_organization_posts_feed');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('064_organization_post_images');

@@ -6,6 +6,7 @@ const { randomUUID } = require('crypto');
 const { loadConfig } = require('../config/env');
 const { multipartCsrfProtection } = require('../middleware/csrf');
 const feedService = require('../services/organization-feed.service');
+const { MAX_ORGANIZATION_POST_IMAGES } = feedService;
 const academicYearService = require('../services/organization-academic-year.service');
 const { baseLocals } = require('../utils/organization-workspace-locals');
 const {
@@ -23,7 +24,7 @@ const STAGING_DIRECTORY = path.join(
 fsSync.mkdirSync(STAGING_DIRECTORY, { recursive: true });
 
 const imageUpload = multer({
-  limits: { fileSize: MAX_ORGANIZATION_IMAGE_BYTES, files: 1 },
+  limits: { fileSize: MAX_ORGANIZATION_IMAGE_BYTES, files: MAX_ORGANIZATION_POST_IMAGES },
   storage: multer.diskStorage({
     destination: (req, file, callback) => callback(null, STAGING_DIRECTORY),
     filename: (req, file, callback) => callback(null, randomUUID()),
@@ -37,7 +38,7 @@ const imageUpload = multer({
       '.webp': 'image/webp',
     }[extension];
     if (!expectedMimeType || expectedMimeType !== file.mimetype) {
-      const error = new Error('Choose a JPG, PNG, or WebP image.');
+      const error = new Error('Choose a JPG, JPEG, PNG, or WebP image.');
       error.status = 400;
       return callback(error);
     }
@@ -56,12 +57,28 @@ async function removeStagedFile(file) {
   }
 }
 
+async function removeStagedFiles(files) {
+  await Promise.all((Array.isArray(files) ? files : []).map(removeStagedFile));
+}
+
 async function removeStoredImage(imagePath) {
   if (!imagePath) return;
   try {
     await removeOrganizationImage(imagePath);
   } catch (error) {
     console.error('[organization-feed] Failed to remove a replaced or deleted image.', error);
+  }
+}
+
+async function removeUnreferencedImages(imagePaths) {
+  for (const imagePath of new Set(Array.isArray(imagePaths) ? imagePaths : [])) {
+    try {
+      if (!(await feedService.isOrganizationPostImageReferenced(imagePath))) {
+        await removeOrganizationImage(imagePath);
+      }
+    } catch (error) {
+      console.error('[organization-feed] Failed to clean up an unused post image.', error);
+    }
   }
 }
 
@@ -155,12 +172,17 @@ async function showWorkspacePosts(req, res, next) {
 }
 
 function handleImageUpload(req, res, next, operation) {
-  imageUpload.single('image')(req, res, (uploadError) => {
+  imageUpload.array('images', MAX_ORGANIZATION_POST_IMAGES)(req, res, async (uploadError) => {
     if (uploadError) {
+      const tooManyFiles = uploadError.code === 'LIMIT_FILE_COUNT'
+        || uploadError.code === 'LIMIT_UNEXPECTED_FILE';
       const status = uploadError.code === 'LIMIT_FILE_SIZE' ? 413 : (uploadError.status || 400);
       const message = status === 413
-        ? 'The image must be 5 MB or smaller.'
-        : uploadError.message;
+        ? 'Each image must be 5 MB or smaller.'
+        : tooManyFiles
+          ? `Posts can have up to ${MAX_ORGANIZATION_POST_IMAGES} photos.`
+          : uploadError.message;
+      await removeStagedFiles(req.files);
       if (wantsJson(req)) {
         return res.status(status).json({ success: false, message });
       }
@@ -174,33 +196,22 @@ function handleImageUpload(req, res, next, operation) {
 
     multipartCsrfProtection(req, res, async (csrfError) => {
       if (csrfError) {
-        await removeStagedFile(req.file);
+        await removeStagedFiles(req.files);
         return next(csrfError);
       }
 
-      let storedPath = null;
+      const storedPaths = [];
+      let result;
       try {
-        let imagePath;
-        if (req.file) {
-          const image = await validateOrganizationImage(req.file);
-          storedPath = await storeOrganizationImage(req.file.path, image.extension);
-          imagePath = storedPath;
+        const files = Array.isArray(req.files) ? req.files : [];
+        for (const file of files) {
+          const image = await validateOrganizationImage(file);
+          storedPaths.push(await storeOrganizationImage(file.path, image.extension));
         }
 
-        const result = await operation(imagePath);
-        if (
-          result.previousImagePath
-          && result.previousImagePath !== result.imagePath
-        ) {
-          await removeStoredImage(result.previousImagePath);
-        }
-        if (wantsJson(req) && result.jsonResponse) {
-          res.set('Cache-Control', 'no-store');
-          return res.json({ success: true, ...result.jsonResponse });
-        }
-        return res.redirect(postActionPath(req, result.redirectPage));
+        result = await operation(storedPaths);
       } catch (error) {
-        if (storedPath) await removeStoredImage(storedPath);
+        await Promise.all(storedPaths.map(removeStoredImage));
         if (error.status === 400 || error.status === 413) {
           if (wantsJson(req)) {
             return res.status(error.status).json({ success: false, message: error.message });
@@ -210,50 +221,66 @@ function handleImageUpload(req, res, next, operation) {
         }
         return next(error);
       } finally {
-        await removeStagedFile(req.file);
+        await removeStagedFiles(req.files);
+      }
+
+      try {
+        await removeUnreferencedImages(result.removedImagePaths || []);
+        if (!wantsJson(req) && result.successMessage) {
+          setFlash(req, 'success', result.successMessage);
+        }
+        if (wantsJson(req) && result.jsonResponse) {
+          res.set('Cache-Control', 'no-store');
+          return res.json({ success: true, ...result.jsonResponse });
+        }
+        return res.redirect(postActionPath(req, result.redirectPage));
+      } catch (error) {
+        return next(error);
       }
     });
   });
 }
 
 function createPost(req, res, next) {
-  return handleImageUpload(req, res, next, async (imagePath) => {
+  return handleImageUpload(req, res, next, async (imagePaths) => {
     const created = await feedService.createOrganizationPost({
       organizationId: req.params.organizationId,
       actorId: req.currentUser.id,
       content: req.body.content,
-      imagePath: imagePath || null,
+      imagePaths,
       requestedAcademicYearId: req.body.academicYearId,
       ipAddress: req.ip,
     });
-    setFlash(req, 'success', 'Your post is now published.');
     return {
       ...created,
       redirectPage: 1,
       profileAcademicYearId: req.body.academicYearId,
+      successMessage: 'Your post is now published.',
     };
   });
 }
 
 function updatePost(req, res, next) {
-  return handleImageUpload(req, res, next, async (imagePath) => {
+  return handleImageUpload(req, res, next, async (imagePaths) => {
     const updated = await feedService.updateOrganizationPost({
       organizationId: req.params.organizationId,
       postId: req.params.postId,
       actorId: req.currentUser.id,
       content: req.body.content,
-      ...(imagePath ? { imagePath } : {}),
-      removeImage: req.body.removeImage === '1',
+      imageListSubmitted: req.body.imageListSubmitted === '1',
+      existingImagePaths: req.body.existingImagePaths,
+      newImagePaths: imagePaths,
       ipAddress: req.ip,
     });
-    if (!wantsJson(req)) setFlash(req, 'success', 'Post updated.');
     return {
       ...updated,
       redirectPage: req.body.postsPage,
       profileAcademicYearId: req.body.academicYearId,
+      successMessage: 'Post updated.',
       jsonResponse: {
         content: updated.content,
         imagePath: updated.imagePath,
+        images: updated.imagePaths,
       },
     };
   });
@@ -267,7 +294,9 @@ async function deletePost(req, res, next) {
       actorId: req.currentUser.id,
       ipAddress: req.ip,
     });
-    await removeStoredImage(deleted.imagePath);
+    await removeUnreferencedImages(
+      deleted.imagePaths || (deleted.imagePath ? [deleted.imagePath] : [])
+    );
     if (wantsJson(req)) {
       res.set('Cache-Control', 'no-store');
       return res.json({ success: true, postId: Number(req.params.postId) });

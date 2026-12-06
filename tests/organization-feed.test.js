@@ -5,6 +5,9 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const ejs = require('ejs');
+const express = require('express');
+const session = require('express-session');
+const supertest = require('supertest');
 const { pool } = require('../config/database');
 const authorizationPolicy = require('../services/organization-authorization-policy');
 const academicYearService = require('../services/organization-academic-year.service');
@@ -12,7 +15,12 @@ const resourceYearService = require('../services/organization-resource-year.serv
 const auditService = require('../services/audit.service');
 const feedService = require('../services/organization-feed.service');
 const feedController = require('../controllers/organization-feed.controller');
-const { validateOrganizationImage, MAX_ORGANIZATION_IMAGE_BYTES } = require('../utils/organization-branding');
+const { csrfProtection } = require('../middleware/csrf');
+const {
+  validateOrganizationImage,
+  removeOrganizationImage,
+  MAX_ORGANIZATION_IMAGE_BYTES,
+} = require('../utils/organization-branding');
 
 const root = path.join(__dirname, '..');
 
@@ -35,9 +43,13 @@ function installManagementMocks(t, {
 } = {}) {
   const state = {
     post: post ? { ...post } : null,
+    postImages: Array.isArray(post?.images)
+      ? post.images.map((image_path, sort_order) => ({ image_path, sort_order }))
+      : [],
     nextPostId: 25,
     audits: [],
     inserts: [],
+    imageInserts: [],
     updates: [],
     deleted: false,
   };
@@ -55,6 +67,20 @@ function installManagementMocks(t, {
         deleted_at: null,
       };
       return [{ insertId: state.nextPostId }, []];
+    }
+    if (sql.includes('INSERT INTO organization_post_images')) {
+      state.imageInserts.push({ sql, params });
+      for (let index = 0; index < params.length; index += 3) {
+        state.postImages.push({ image_path: params[index + 1], sort_order: params[index + 2] });
+      }
+      return [{ affectedRows: params.length / 3 }, []];
+    }
+    if (sql.includes('SELECT image_path FROM organization_post_images')) {
+      return [state.postImages.map((image) => ({ ...image })), []];
+    }
+    if (sql.includes('DELETE FROM organization_post_images')) {
+      state.postImages = [];
+      return [{ affectedRows: 1 }, []];
     }
     if (sql.includes('SELECT id, academic_year_id, image_path')) {
       return [[
@@ -115,6 +141,7 @@ test('public feed queries stay organization-scoped and omit the internal author 
     async execute(sql, params) {
       queries.push({ sql, params });
       if (sql.includes('COUNT(*) AS total')) return [[{ total: 1 }], []];
+      if (sql.includes('FROM organization_post_images')) return [[], []];
       return [[{
         id: 8,
         academic_year_id: 2026,
@@ -180,6 +207,34 @@ test('public feed pagination clamps empty and out-of-range pages', async () => {
   assert.equal(postParams[4], 20);
 });
 
+test('public feed returns ordered gallery images with the legacy first-image fallback', async () => {
+  const imagePaths = [
+    '/uploads/organizations/00000000-0000-4000-8000-000000000021.jpg',
+    '/uploads/organizations/00000000-0000-4000-8000-000000000022.png',
+  ];
+  const executor = {
+    async execute(sql, params) {
+      if (sql.includes('COUNT(*) AS total')) return [[{ total: 2 }], []];
+      if (sql.includes('FROM organization_post_images')) {
+        assert.deepEqual(params, [8, 9]);
+        assert.match(sql, /ORDER BY post_id, sort_order, id/);
+        return [[
+          { post_id: 8, image_path: imagePaths[0], sort_order: 0 },
+          { post_id: 8, image_path: imagePaths[1], sort_order: 1 },
+        ], []];
+      }
+      return [[
+        { id: 8, academic_year_id: 2026, content: 'Gallery', image_path: imagePaths[0], like_count: 0 },
+        { id: 9, academic_year_id: 2026, content: 'Legacy', image_path: imagePaths[1], like_count: 0 },
+      ], []];
+    },
+  };
+  const result = await feedService.listPublishedOrganizationPosts(7, { executor });
+  assert.deepEqual(result.posts[0].images, imagePaths);
+  assert.equal(result.posts[0].image_path, imagePaths[0]);
+  assert.deepEqual(result.posts[1].images, [imagePaths[1]]);
+});
+
 test('current-year assigned officers can publish immediately regardless of titles or legacy roles', async (t) => {
   const state = installManagementMocks(t);
   const result = await feedService.createOrganizationPost({
@@ -199,6 +254,102 @@ test('current-year assigned officers can publish immediately regardless of title
   ]);
   assert.doesNotMatch(state.inserts[0].sql, /status|draft|approval/i);
   assert.equal(state.audits[0].action, 'organization.feed.post_published');
+});
+
+test('post image paths preserve order and enforce the five-photo limit', async (t) => {
+  const imagePaths = Array.from({ length: 5 }, (_, index) => (
+    `/uploads/organizations/00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}.jpg`
+  ));
+  for (let count = 1; count <= 5; count += 1) {
+    assert.deepEqual(feedService.normalizePostImagePaths(imagePaths.slice(0, count)), imagePaths.slice(0, count));
+  }
+  assert.throws(
+    () => feedService.normalizePostImagePaths([...imagePaths, imagePaths[0]]),
+    { status: 400, message: 'Posts can have up to 5 photos.' }
+  );
+  assert.throws(
+    () => feedService.normalizePostImagePaths([imagePaths[0], imagePaths[0]]),
+    /cannot be attached more than once/
+  );
+
+  const state = installManagementMocks(t);
+  await feedService.createOrganizationPost({
+    organizationId: 7,
+    actorId: 44,
+    content: 'Photos in order',
+    imagePaths,
+  });
+  assert.equal(state.post.image_path, imagePaths[0]);
+  assert.deepEqual(
+    state.postImages.sort((left, right) => left.sort_order - right.sort_order),
+    imagePaths.map((image_path, sort_order) => ({ image_path, sort_order }))
+  );
+  assert.equal(state.imageInserts[0].params.length, 15);
+});
+
+test('post edits retain only owned existing photos and append new photos in order', async (t) => {
+  const existingImagePaths = [
+    '/uploads/organizations/00000000-0000-4000-8000-000000000011.jpg',
+    '/uploads/organizations/00000000-0000-4000-8000-000000000012.png',
+  ];
+  const addedImagePath = '/uploads/organizations/00000000-0000-4000-8000-000000000013.webp';
+  const state = installManagementMocks(t, {
+    post: {
+      id: 8,
+      organization_id: 7,
+      academic_year_id: 2026,
+      author_user_id: 900,
+      content: 'Before',
+      image_path: existingImagePaths[0],
+      images: existingImagePaths,
+      deleted_at: null,
+    },
+  });
+  const updated = await feedService.updateOrganizationPost({
+    organizationId: 7,
+    postId: 8,
+    actorId: 44,
+    content: 'After',
+    imageListSubmitted: true,
+    existingImagePaths: [existingImagePaths[1]],
+    newImagePaths: [addedImagePath],
+  });
+  assert.equal(state.post.image_path, existingImagePaths[1]);
+  assert.deepEqual(updated.imagePaths, [existingImagePaths[1], addedImagePath]);
+  assert.deepEqual(updated.removedImagePaths, [existingImagePaths[0]]);
+  assert.deepEqual(
+    state.postImages.sort((left, right) => left.sort_order - right.sort_order),
+    [
+      { image_path: existingImagePaths[1], sort_order: 0 },
+      { image_path: addedImagePath, sort_order: 1 },
+    ]
+  );
+
+  const preserved = await feedService.updateOrganizationPost({
+    organizationId: 7,
+    postId: 8,
+    actorId: 44,
+    content: 'Keep both photos',
+    imageListSubmitted: true,
+    existingImagePaths: [existingImagePaths[1], addedImagePath],
+    newImagePaths: [],
+  });
+  assert.deepEqual(preserved.imagePaths, [existingImagePaths[1], addedImagePath]);
+  assert.deepEqual(preserved.removedImagePaths, []);
+
+  await assert.rejects(
+    feedService.updateOrganizationPost({
+      organizationId: 7,
+      postId: 8,
+      actorId: 44,
+      content: 'Reject an unrelated path',
+      imageListSubmitted: true,
+      existingImagePaths: [existingImagePaths[0]],
+      newImagePaths: [],
+    }),
+    /do not belong to this post/
+  );
+  assert.equal(state.updates.length, 2);
 });
 
 test('any current-year officer can edit another officer’s current-year post', async (t) => {
@@ -460,7 +611,7 @@ test('post images use shared secure image validation and enforce the upload size
         mimetype: 'image/jpeg',
         size: image.length,
       }),
-      /Choose a JPG, PNG, or WebP/
+      /Choose a JPG, JPEG, PNG, or WebP/
     );
     await assert.rejects(
       validateOrganizationImage({
@@ -473,6 +624,155 @@ test('post images use shared secure image validation and enforce the upload size
     );
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('stored post images survive response failures after the post is committed', async (t) => {
+  const app = express();
+  app.use(session({
+    secret: 'organization-feed-test-secret',
+    resave: false,
+    saveUninitialized: true,
+  }));
+  app.use(csrfProtection);
+  app.use((req, res, next) => {
+    req.currentUser = { id: 44 };
+    if (req.method === 'POST') {
+      res.redirect = () => {
+        throw new Error('Simulated redirect failure after post creation.');
+      };
+    }
+    next();
+  });
+  app.get('/test-csrf', (req, res) => res.send(req.csrfToken()));
+  app.post('/organizations/:organizationId/posts', feedController.createPost);
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    return res.status(500).send('Handled test error.');
+  });
+
+  let savedImagePaths = [];
+  t.mock.method(feedService, 'createOrganizationPost', async ({ imagePaths }) => {
+    savedImagePaths = imagePaths;
+    return { id: 20, academicYearId: 2026 };
+  });
+  const png = Buffer.alloc(24);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(png);
+  png.write('IHDR', 12, 'ascii');
+  png.writeUInt32BE(64, 16);
+  png.writeUInt32BE(64, 20);
+  const agent = supertest.agent(app);
+  const csrfToken = (await agent.get('/test-csrf')).text;
+
+  try {
+    const response = await agent
+      .post('/organizations/7/posts')
+      .field('_csrf', csrfToken)
+      .field('content', 'Published with a photo')
+      .field('feedContext', 'workspace')
+      .attach('images', png, { filename: 'photo.png', contentType: 'image/png' });
+    assert.equal(response.status, 500);
+    assert.equal(savedImagePaths.length, 1);
+    const storedFile = path.join(root, 'public', savedImagePaths[0].slice(1).split('/').join(path.sep));
+    await fs.access(storedFile);
+  } finally {
+    await Promise.all(savedImagePaths.map(removeOrganizationImage));
+  }
+});
+
+test('create and edit routes receive and store every multipart post image', async (t) => {
+  const app = express();
+  app.use(session({
+    secret: 'organization-feed-test-secret',
+    resave: false,
+    saveUninitialized: true,
+  }));
+  app.use(csrfProtection);
+  app.use((req, res, next) => {
+    req.currentUser = { id: 44 };
+    next();
+  });
+  app.get('/test-csrf', (req, res) => res.send(req.csrfToken()));
+  app.post('/organizations/:organizationId/posts', feedController.createPost);
+  app.post('/organizations/:organizationId/posts/:postId/update', feedController.updatePost);
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    return res.status(500).send('Handled test error.');
+  });
+
+  let createdImagePaths = [];
+  let editedImagePaths = [];
+  let preservedImagePaths = [];
+  t.mock.method(feedService, 'createOrganizationPost', async ({ imagePaths }) => {
+    createdImagePaths = imagePaths;
+    return { id: 20, academicYearId: 2026 };
+  });
+  t.mock.method(feedService, 'updateOrganizationPost', async (input) => {
+    editedImagePaths = input.newImagePaths;
+    preservedImagePaths = input.existingImagePaths;
+    const imagePaths = [...preservedImagePaths, ...editedImagePaths];
+    return {
+      content: input.content,
+      imagePath: imagePaths[0],
+      imagePaths,
+      removedImagePaths: [],
+    };
+  });
+  const createImages = Array.from({ length: 2 }, (_, index) => {
+    const png = Buffer.alloc(24);
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(png);
+    png.write('IHDR', 12, 'ascii');
+    png.writeUInt32BE(64 + index, 16);
+    png.writeUInt32BE(64, 20);
+    return png;
+  });
+  const editImages = createImages.map((image) => Buffer.from(image));
+  const agent = supertest.agent(app);
+  const csrfToken = (await agent.get('/test-csrf')).text;
+  const storedPaths = [];
+  const assertStored = async (imagePaths) => {
+    for (const imagePath of imagePaths) {
+      const filePath = path.join(root, 'public', imagePath.slice(1).split('/').join(path.sep));
+      await fs.access(filePath);
+      storedPaths.push(imagePath);
+    }
+  };
+
+  try {
+    const createResponse = await agent
+      .post('/organizations/7/posts')
+      .field('_csrf', csrfToken)
+      .field('content', 'Published with multiple photos')
+      .field('feedContext', 'workspace')
+      .attach('images', createImages[0], { filename: 'first.png', contentType: 'image/png' })
+      .attach('images', createImages[1], { filename: 'second.png', contentType: 'image/png' });
+    assert.equal(createResponse.status, 302);
+    assert.equal(createdImagePaths.length, 2);
+    await assertStored(createdImagePaths);
+
+    const existingPaths = [
+      '/uploads/organizations/existing-1.jpg',
+      '/uploads/organizations/existing-2.jpg',
+      '/uploads/organizations/existing-3.jpg',
+    ];
+    let updateResponse = await agent
+      .post('/organizations/7/posts/20/update')
+      .set('Accept', 'application/json')
+      .field('_csrf', csrfToken)
+      .field('content', 'Edited with additional photos')
+      .field('imageListSubmitted', '1')
+      .field('existingImagePaths', existingPaths[0])
+      .field('existingImagePaths', existingPaths[1])
+      .field('existingImagePaths', existingPaths[2])
+      .attach('images', editImages[0], { filename: 'third.png', contentType: 'image/png' })
+      .attach('images', editImages[1], { filename: 'fourth.png', contentType: 'image/png' });
+    assert.equal(updateResponse.status, 200);
+    assert.deepEqual(preservedImagePaths, existingPaths);
+    assert.equal(editedImagePaths.length, 2);
+    await assertStored(editedImagePaths);
+    assert.deepEqual(updateResponse.body.images, [...existingPaths, ...editedImagePaths]);
+  } finally {
+    await Promise.all(storedPaths.map(removeOrganizationImage));
   }
 });
 
@@ -552,9 +852,10 @@ test('Posts is the default public tab and shows organization identity, likes and
   assert.match(html, /<h3 class="organization-feed__composer-title">Share an update<\/h3>/);
   assert.match(html, /action="\/organizations\/7\/posts" method="POST"/);
   assert.match(html, /name="feedContext" value="profile"/);
-  assert.match(html, /data-post-image-input/);
-  assert.match(html, /organization-feed__file-meta[\s\S]*&bull;[\s\S]*JPG, PNG, or WebP up to 5 MB/);
-  assert.match(html, /data-lucide="camera"/);
+  assert.match(html, /name="images"[^>]*multiple data-post-image-input/);
+  assert.match(html, /0\/5 photos/);
+  assert.match(html, /JPG, JPEG, PNG, or WebP &middot; up to 5 MB each/);
+  assert.match(html, /data-lucide="image"/);
   assert.match(html, /data-post-menu-trigger/);
   assert.match(html, /data-post-edit-action/);
   assert.match(html, /data-post-edit-modal/);
@@ -562,7 +863,7 @@ test('Posts is the default public tab and shows organization identity, likes and
   assert.match(html, /data-post-delete-form/);
   assert.match(html, /Are you sure you want to delete this post\?/);
   assert.match(html, /This action cannot be undone\./);
-  assert.match(html, /data-post-edit-preview-image/);
+  assert.match(html, /data-post-edit-existing-gallery/);
   assert.match(html, /data-post-edit-content/);
   assert.match(html, /data-lucide="more-horizontal"/);
   assert.match(html, /data-lucide="pencil"/);
@@ -573,7 +874,7 @@ test('Posts is the default public tab and shows organization identity, likes and
   assert.doesNotMatch(html, /<details class="organization-feed__manage"|<summary>Edit post<\/summary>/);
   assert.match(html, /data-post-delete-url="\/organizations\/7\/posts\/8\/delete"/);
   assert.doesNotMatch(html, /data-post-delete-url="\/organizations\/7\/posts\/7\/delete"/);
-  assert.match(html, /Photo shared by Research Society/);
+  assert.match(html, /Research Society post photo 1 of 1/);
 
   const guestHtml = await ejs.renderFile(file, {
     ...locals,
@@ -660,11 +961,11 @@ test('workspace and public profile share post presentation and authorized manage
   assert.doesNotMatch(publicHtml, /class="organization-feed__heading"|organization-feed-heading|organization-workspace-feed-heading/);
   assert.match(workspaceHtml, /<h3 class="organization-feed__composer-title">Share an update<\/h3>/);
   assert.match(workspaceHtml, /data-post-autoresize/);
-  assert.match(workspaceHtml, /data-post-image-input/);
-  assert.match(workspaceHtml, /data-post-image-name/);
-  assert.match(workspaceHtml, /data-post-image-remove hidden/);
-  assert.match(workspaceHtml, /data-lucide="camera"/);
-  assert.match(workspaceHtml, /organization-feed__file-meta[\s\S]*data-post-image-name[\s\S]*&bull;[\s\S]*JPG, PNG, or WebP up to 5 MB/);
+  assert.match(workspaceHtml, /name="images"[^>]*multiple data-post-image-input/);
+  assert.match(workspaceHtml, /data-post-image-count/);
+  assert.match(workspaceHtml, /data-post-photo-preview/);
+  assert.match(workspaceHtml, /data-post-add-photos[\s\S]*data-lucide="image"[\s\S]*Photo\/Video/);
+  assert.match(workspaceHtml, /JPG, JPEG, PNG, or WebP &middot; up to 5 MB each/);
   assert.match(workspaceHtml, /href="\/student\/organizations\/7#posts">View public feed/);
   assert.match(workspaceHtml, /action="\/organizations\/7\/posts" method="POST"/);
   assert.match(workspaceHtml, /data-post-edit-url="\/organizations\/7\/posts\/8\/update"/);
@@ -674,6 +975,45 @@ test('workspace and public profile share post presentation and authorized manage
   assert.match(publicHtml, /data-post-edit-modal/);
   assert.match(publicHtml, /data-post-delete-modal/);
   assert.match(workspaceHtml, /name="feedContext" value="workspace"/);
+});
+
+test('shared post gallery renders ordered layouts from one through five photos', async () => {
+  const file = path.join(root, 'views', 'organization', 'partials', 'posts-feed.ejs');
+  for (let count = 1; count <= 5; count += 1) {
+    const images = Array.from({ length: count }, (_, index) => (
+      `/uploads/organizations/00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}.jpg`
+    ));
+    const html = await ejs.renderFile(file, {
+      organization: { id: 7, name: 'Research Society', logo_path: null },
+      organizationPosts: [{
+        id: 8,
+        academic_year_id: 2026,
+        content: 'Gallery layout',
+        images,
+        image_path: images[0],
+        created_at: new Date('2026-03-01T04:00:00Z'),
+        like_count: 0,
+        liked_by_current_user: false,
+      }],
+      organizationPostsPage: 1,
+      organizationPostsTotalPages: 1,
+      organizationCurrentAcademicYearId: 2026,
+      canManagePosts: false,
+      canLikePosts: false,
+      isSystemAdmin: false,
+      currentUser: null,
+      csrfToken: 'test-token',
+    });
+    assert.match(html, new RegExp(`organization-feed__gallery--${count}`));
+    assert.equal((html.match(/data-post-gallery-image/g) || []).length, count);
+    images.forEach((imagePath) => assert.ok(html.includes(imagePath)));
+    if (count === 5) {
+      assert.match(html, /data-post-gallery-open-index="4"[^>]*>\+1/);
+      assert.match(html, /organization-feed__gallery-item" hidden/);
+    } else {
+      assert.doesNotMatch(html, /data-post-gallery-open-index/);
+    }
+  }
 });
 
 test('both interfaces render the same empty state and gate the public composer by authorization', async () => {
@@ -745,63 +1085,296 @@ test('both interfaces render the same empty state and gate the public composer b
   assert.doesNotMatch(visitorHtml, /Share an update|data-post-menu-trigger|data-post-edit-modal|data-post-delete-modal|Delete post/);
 });
 
-test('post composer expands text and selected image can be removed', () => {
-  const listeners = new Map();
-  const textarea = {
-    style: {},
-    scrollHeight: 116,
-    closest: () => null,
-    addEventListener: (eventName, listener) => listeners.set(`textarea:${eventName}`, listener),
+test('multi-photo composer previews, removes, caps and validates selected images', () => {
+  const createElement = () => {
+    const listeners = new Map();
+    return {
+      listeners,
+      children: [],
+      attributes: {},
+      style: {},
+      hidden: false,
+      textContent: '',
+      className: '',
+      addEventListener(name, listener) { listeners.set(name, listener); },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      append(...elements) { this.children.push(...elements); },
+      replaceChildren(...elements) { this.children = elements; },
+      dispatch(name) { return this.listeners.get(name)?.({ preventDefault() {} }); },
+    };
   };
-  const fileName = { textContent: '' };
-  const removeButton = {
-    hidden: true,
-    addEventListener: (eventName, listener) => listeners.set(`remove:${eventName}`, listener),
-  };
+  const textarea = createElement();
+  textarea.value = 'Caption remains unchanged';
+  textarea.scrollHeight = 116;
+  const preview = createElement();
+  const count = createElement();
+  const addPhotos = createElement();
+  const error = createElement();
   const form = {
     querySelector(selector) {
-      if (selector === '[data-post-image-name]') return fileName;
-      if (selector === '[data-post-image-remove]') return removeButton;
-      return null;
+      return {
+        '[data-post-image-input]': input,
+        '[data-post-image-count]': count,
+        '[data-post-add-photos]': addPhotos,
+        '[data-post-photo-preview]': preview,
+        '[data-post-image-error]': error,
+      }[selector] || null;
     },
+    querySelectorAll() { return []; },
   };
-  let selectedFiles = [];
-  const input = {
-    value: '',
-    get files() {
-      return this.value ? selectedFiles : [];
-    },
-    closest: () => form,
-    addEventListener: (eventName, listener) => listeners.set(`input:${eventName}`, listener),
-  };
+  const input = createElement();
+  input.closest = () => form;
+  input.files = [];
+  input.disabled = false;
+  class Transfer {
+    constructor() {
+      this.items = { add: (file) => this.files.push(file) };
+      this.files = [];
+    }
+  }
   const document = {
     readyState: 'complete',
     querySelector: () => null,
     addEventListener: () => {},
+    createElement,
     querySelectorAll(selector) {
       if (selector === '[data-post-autoresize]') return [textarea];
       if (selector === '[data-post-image-input]') return [input];
       return [];
     },
   };
+  const window = {
+    URL: {
+      createObjectURL: (file) => `blob:${file.name}`,
+      revokeObjectURL: () => {},
+    },
+    OrbitLucideIcons: { initialize() {} },
+  };
   const script = require('node:fs').readFileSync(
     path.join(root, 'public', 'js', 'public-organization-profile.js'),
     'utf8'
   );
+  vm.runInNewContext(script, { document, window, DataTransfer: Transfer });
 
-  vm.runInNewContext(script, { document, window: { confirm: () => true } });
-  assert.equal(textarea.style.height, '116px');
-  assert.equal(fileName.textContent, 'No photo selected');
-  assert.equal(removeButton.hidden, true);
-  input.value = 'C:\\fakepath\\announcement.png';
-  selectedFiles = [{ name: 'announcement.png' }];
-  listeners.get('input:change')();
-  assert.equal(fileName.textContent, 'announcement.png');
-  assert.equal(removeButton.hidden, false);
-  listeners.get('remove:click')();
-  assert.equal(input.value, '');
-  assert.equal(fileName.textContent, 'No photo selected');
-  assert.equal(removeButton.hidden, true);
+  const makeFile = (name, size = 100, type = 'image/jpeg') => ({ name, size, type, lastModified: 1 });
+  input.files = Array.from({ length: 6 }, (_, index) => makeFile(`photo-${index}.jpg`));
+  input.dispatch('change');
+  assert.equal(preview.children.length, 5);
+  assert.equal(count.textContent, '5/5 photos');
+  assert.equal(addPhotos.hidden, true);
+  assert.equal(input.disabled, false);
+  assert.match(error.textContent, /up to 5 photos/);
+  preview.children[0].children[1].dispatch('click');
+  assert.equal(preview.children.length, 4);
+  assert.equal(count.textContent, '4/5 photos');
+  assert.equal(input.files.length, 4);
+  assert.equal(input.disabled, false);
+  assert.equal(textarea.value, 'Caption remains unchanged');
+
+  input.files = [makeFile('invalid.gif', 100, 'image/gif')];
+  input.dispatch('change');
+  assert.match(error.textContent, /Choose JPG, JPEG, PNG, or WebP/);
+  input.files = [makeFile('large.jpg', 5 * 1024 * 1024 + 1)];
+  input.dispatch('change');
+  assert.match(error.textContent, /5 MB or smaller/);
+  assert.equal(count.textContent, '4/5 photos');
+});
+
+test('photo viewer opens from the fifth-photo overlay and supports navigation and keyboard controls', () => {
+  const createElement = (properties = {}) => {
+    const listeners = new Map();
+    return Object.assign({
+      listeners,
+      dataset: {},
+      attributes: {},
+      disabled: false,
+      isConnected: true,
+      addEventListener(name, listener) { listeners.set(name, listener); },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      removeAttribute(name) { delete this.attributes[name]; },
+      dispatch(name, event = {}) { return listeners.get(name)?.(event); },
+      focus() { this.focused = true; },
+    }, properties);
+  };
+  const viewerImage = createElement({});
+  const position = createElement({ textContent: '' });
+  const previous = createElement();
+  const next = createElement();
+  const close = createElement();
+  const viewer = createElement({
+    open: false,
+    showModal() { this.open = true; },
+    close() {
+      this.open = false;
+      this.dispatch('close');
+    },
+    querySelector(selector) {
+      return {
+        '[data-post-photo-viewer-image]': viewerImage,
+        '[data-post-photo-viewer-position]': position,
+        '[data-post-photo-viewer-previous]': previous,
+        '[data-post-photo-viewer-next]': next,
+        '[data-post-photo-viewer-close]': close,
+      }[selector] || null;
+    },
+  });
+  const gallery = createElement();
+  const imageButtons = Array.from({ length: 5 }, (_, index) => {
+    const image = createElement({
+      alt: `Photo ${index + 1}`,
+    });
+    return createElement({
+      dataset: {
+        postImagePath: `/uploads/organizations/photo-${index + 1}.jpg`,
+        postGalleryIndex: String(index),
+      },
+      querySelector(selector) { return selector === 'img' ? image : null; },
+      closest(selector) { return selector === '[data-post-gallery]' ? gallery : null; },
+    });
+  });
+  gallery.querySelectorAll = (selector) => (
+    selector === '[data-post-gallery-image]' ? imageButtons : []
+  );
+  const overlay = createElement({
+    dataset: { postGalleryOpenIndex: '4' },
+    closest(selector) { return selector === '[data-post-gallery]' ? gallery : null; },
+  });
+  const documentListeners = new Map();
+  const document = {
+    readyState: 'complete',
+    querySelector(selector) {
+      return selector === '[data-post-photo-viewer]' ? viewer : null;
+    },
+    querySelectorAll() { return []; },
+    addEventListener(name, listener) { documentListeners.set(name, listener); },
+  };
+  const script = require('node:fs').readFileSync(
+    path.join(root, 'public', 'js', 'public-organization-profile.js'),
+    'utf8'
+  );
+  vm.runInNewContext(script, { document, window: {} });
+
+  let prevented = false;
+  documentListeners.get('click')({
+    target: { closest: (selector) => (
+      selector === '[data-post-gallery-open-index]' ? overlay : null
+    ) },
+    preventDefault() { prevented = true; },
+  });
+  assert.equal(prevented, true);
+  assert.equal(viewer.open, true);
+  assert.equal(viewerImage.src, '/uploads/organizations/photo-5.jpg');
+  assert.equal(position.textContent, '5 of 5');
+  assert.equal(previous.disabled, false);
+  assert.equal(next.disabled, true);
+
+  previous.dispatch('click');
+  assert.equal(viewerImage.src, '/uploads/organizations/photo-4.jpg');
+  assert.equal(position.textContent, '4 of 5');
+  viewer.dispatch('keydown', { key: 'ArrowRight', preventDefault() {} });
+  assert.equal(viewerImage.src, '/uploads/organizations/photo-5.jpg');
+  viewer.dispatch('keydown', { key: 'ArrowLeft', preventDefault() {} });
+  assert.equal(position.textContent, '4 of 5');
+  close.dispatch('click');
+  assert.equal(viewer.open, false);
+  assert.equal(overlay.focused, true);
+});
+
+test('a missing post photo is removed from its gallery without removing the post', () => {
+  const createElement = (properties = {}) => Object.assign({
+    attributes: {},
+    children: [],
+    dataset: {},
+    addEventListener() {},
+    setAttribute(name, value) { this.attributes[name] = value; },
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    remove() { this.removed = true; },
+    closest(selector) {
+      if (selector === '[data-post-gallery]') return gallery;
+      if (selector === '.organization-feed__post') return post;
+      return null;
+    },
+  }, properties);
+  const content = createElement({ textContent: 'The post remains available' });
+  const footer = createElement();
+  const publisher = createElement({ textContent: 'Research Society' });
+  const post = createElement({
+    querySelector(selector) {
+      if (selector === '.organization-feed__post-footer') return footer;
+      if (selector === '[data-post-gallery]') return gallery.removed ? null : gallery;
+      if (selector === '.organization-feed__publisher strong') return publisher;
+      if (selector === '.organization-feed__content') return content;
+      return null;
+    },
+  });
+  const gallery = createElement({
+    className: 'organization-feed__gallery organization-feed__gallery--2',
+    setAttribute(name, value) { this.attributes[name] = value; },
+    closest(selector) { return selector === '.organization-feed__post' ? post : null; },
+    querySelectorAll(selector) {
+      if (selector !== '[data-post-gallery-image]') return [];
+      const buttons = [];
+      const visit = (element) => {
+        if (element.attributes['data-post-gallery-image'] !== undefined) buttons.push(element);
+        element.children.forEach(visit);
+      };
+      this.children.forEach(visit);
+      return buttons;
+    },
+  });
+  const initialButtons = [
+    '/uploads/organizations/missing.png',
+    '/uploads/organizations/available.png',
+  ].map((imagePath) => {
+    const button = createElement({
+      dataset: { postImagePath: imagePath },
+      closest(selector) { return selector === '[data-post-gallery]' ? gallery : null; },
+    });
+    button.setAttribute('data-post-gallery-image', '');
+    return button;
+  });
+  gallery.children = initialButtons.map((button) => createElement({ children: [button] }));
+  const missingImage = createElement({
+    tagName: 'IMG',
+    closest(selector) {
+      return selector === '[data-post-gallery-image]' ? initialButtons[0] : null;
+    },
+  });
+  const documentListeners = new Map();
+  const document = {
+    readyState: 'complete',
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement,
+    addEventListener(name, listener, capture) {
+      documentListeners.set(name, { listener, capture });
+    },
+  };
+  const script = require('node:fs').readFileSync(
+    path.join(root, 'public', 'js', 'public-organization-profile.js'),
+    'utf8'
+  );
+  vm.runInNewContext(script, { document, window: {} });
+
+  const errorHandler = documentListeners.get('error');
+  assert.equal(errorHandler.capture, true);
+  errorHandler.listener({ target: missingImage });
+  assert.equal(gallery.className, 'organization-feed__gallery organization-feed__gallery--1');
+  assert.equal(gallery.querySelectorAll('[data-post-gallery-image]').length, 1);
+  assert.equal(content.textContent, 'The post remains available');
+
+  const remainingImage = createElement({
+    tagName: 'IMG',
+    closest(selector) {
+      return selector === '[data-post-gallery-image]'
+        ? gallery.querySelectorAll('[data-post-gallery-image]')[0]
+        : null;
+    },
+  });
+  errorHandler.listener({ target: remainingImage });
+  assert.equal(gallery.removed, true);
+  assert.equal(content.textContent, 'The post remains available');
 });
 
 test('post management modals cancel, save, delete, and keep server errors in the modal', async () => {
@@ -826,7 +1399,9 @@ test('post management modals cancel, save, delete, and keep server errors in the
       getAttribute(name) { return attributes.get(name) || null; },
       removeAttribute(name) { attributes.delete(name); },
       focus() { activeElement = this; },
-      append() {},
+      append(...children) { this.children = [...(this.children || []), ...children]; },
+      replaceChildren(...children) { this.children = children; },
+      remove() { this.removed = true; },
       isConnected: true,
     };
     return Object.assign(element, properties);
@@ -834,7 +1409,13 @@ test('post management modals cancel, save, delete, and keep server errors in the
 
   const textarea = makeElement({ style: {}, scrollHeight: 72, value: '' });
   const postContent = makeElement({ textContent: 'Original post content' });
-  const postImage = makeElement({ src: '/uploads/original.webp' });
+  const postGallery = makeElement({ children: [] });
+  const galleryImage = makeElement({
+    dataset: { postImagePath: '/uploads/original.webp' },
+    querySelector(selector) {
+      return selector === 'img' ? makeElement({ alt: 'Research Society post photo 1 of 1' }) : null;
+    },
+  });
   const postFooter = makeElement({});
   const publisher = makeElement({ textContent: 'Research Society' });
   const postList = makeElement({
@@ -849,10 +1430,16 @@ test('post management modals cancel, save, delete, and keep server errors in the
     nextElementSibling: null,
     querySelector(selector) {
       if (selector === '.organization-feed__content') return postContent;
-      if (selector === '.organization-feed__image') return postImage;
       if (selector === '.organization-feed__post-footer') return postFooter;
+      if (selector === '[data-post-gallery]') return postGallery;
       if (selector === '.organization-feed__publisher strong') return publisher;
       return null;
+    },
+    querySelectorAll(selector) {
+      return selector === '[data-post-gallery-image]' ? [galleryImage] : [];
+    },
+    insertBefore(element) {
+      if (element === postGallery) this.gallery = element;
     },
     closest(selector) {
       if (selector === '.organization-feed__list') return postList;
@@ -880,11 +1467,11 @@ test('post management modals cancel, save, delete, and keep server errors in the
     },
   });
 
-  const currentImagePreview = makeElement({});
   const preview = makeElement({ hidden: true });
-  const removeImageLabel = makeElement({ hidden: true });
-  const fileName = makeElement({ textContent: 'No photo selected' });
-  const removeSelectedImage = makeElement({ hidden: true });
+  const existingGallery = makeElement({ hidden: true, children: [] });
+  const existingInputs = makeElement({ children: [] });
+  const imageCount = makeElement({ textContent: '0/5 photos' });
+  const addPhotos = makeElement({ hidden: false });
   const editError = makeElement({ hidden: true, textContent: '' });
   const editSubmit = makeElement({ disabled: false });
   const editCancel = makeElement({});
@@ -896,13 +1483,16 @@ test('post management modals cancel, save, delete, and keep server errors in the
         '[data-post-edit-content]': textarea,
         '[data-post-edit-error]': editError,
         '[data-post-edit-submit]': editSubmit,
-        '[data-post-edit-preview]': preview,
-        '[data-post-edit-preview-image]': currentImagePreview,
-        '[data-post-remove-current-image-label]': removeImageLabel,
-        '[data-post-image-name]': fileName,
-        '[data-post-image-remove]': removeSelectedImage,
+        '[data-post-photo-preview]': preview,
+        '[data-post-edit-existing-gallery]': existingGallery,
+        '[data-post-edit-existing-inputs]': existingInputs,
+        '[data-post-image-count]': imageCount,
+        '[data-post-add-photos]': addPhotos,
       };
       return values[selector] || null;
+    },
+    querySelectorAll(selector) {
+      return selector === '[data-post-existing-image-path]' ? existingInputs.children : [];
     },
   });
   const deleteError = makeElement({ hidden: true, textContent: '' });
@@ -969,7 +1559,8 @@ test('post management modals cancel, save, delete, and keep server errors in the
     },
     createElement() {
       return makeElement({
-        append() {},
+        append(...children) { this.children = [...(this.children || []), ...children]; },
+        remove() { this.removed = true; },
       });
     },
   };
@@ -1011,8 +1602,9 @@ test('post management modals cancel, save, delete, and keep server errors in the
   assert.equal(editDialog.open, true);
   assert.equal(editForm.action, '/organizations/7/posts/8/update');
   assert.equal(textarea.value, 'Original post content');
-  assert.equal(preview.hidden, false);
-  assert.equal(currentImagePreview.src, postImage.src);
+  assert.equal(existingGallery.children.length, 1);
+  assert.equal(existingGallery.children[0].children[0].src, '/uploads/original.webp');
+  assert.equal(imageCount.textContent, '1/5 photos');
   assert.equal(activeElement, textarea);
   textarea.value = '  ';
   await submitForm(editForm);
@@ -1037,13 +1629,21 @@ test('post management modals cancel, save, delete, and keep server errors in the
   resolveSaveResponse({
     ok: true,
     async json() {
-      return { success: true, content: 'Updated content', imagePath: '/uploads/replacement.webp' };
+      return {
+        success: true,
+        content: 'Updated content',
+        imagePath: '/uploads/organizations/replacement.webp',
+      };
     },
   });
   await saving;
   assert.equal(editDialog.open, false);
   assert.equal(postContent.textContent, 'Updated content');
-  assert.equal(postImage.src, '/uploads/replacement.webp');
+  assert.equal(postGallery.children.length, 1);
+  assert.equal(
+    postGallery.children[0].children[0].children[0].src,
+    '/uploads/organizations/replacement.webp'
+  );
 
   await openMenu();
   await editAction.dispatch('click');
@@ -1224,7 +1824,7 @@ test('Like form uses fetch, blocks duplicate requests, and restores state on fai
   assert.equal(location.href, 'http://localhost:3000/student/organizations/7#posts');
 });
 
-test('feed styles constrain width, provide quiet white cards, and wrap the mobile toolbar', () => {
+test('feed styles constrain width, provide quiet white cards, and arrange multi-photo galleries', () => {
   const styles = require('node:fs').readFileSync(
     path.join(root, 'public', 'css', 'organization.css'),
     'utf8'
@@ -1233,8 +1833,11 @@ test('feed styles constrain width, provide quiet white cards, and wrap the mobil
   assert.match(styles, /\.organization-feed__composer\s*\{[^}]*border-radius:\s*18px;[^}]*background:\s*#ffffff;/);
   assert.match(styles, /\.organization-feed__post\s*\{[^}]*border-radius:\s*18px;[^}]*background:\s*#ffffff;/);
   assert.match(styles, /\.organization-feed__file-input\s*\{[^}]*clip-path:\s*inset\(50%\);/);
-  assert.match(styles, /\.organization-feed__file-meta\s*\{[^}]*gap:\s*8px;/);
-  assert.match(styles, /\.organization-feed__file-separator\s*\{/);
+  assert.match(styles, /\.organization-feed__photo-previews\s*\{[^}]*display:\s*grid;/);
+  assert.match(styles, /\.organization-feed__gallery--2\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/);
+  assert.match(styles, /\.organization-feed__gallery--3\s*\{[^}]*grid-template-columns:\s*minmax\(0, 2fr\) minmax\(0, 1fr\);/);
+  assert.match(styles, /\.organization-feed__gallery-more\s*\{/);
+  assert.match(styles, /\.organization-feed__photo-viewer\s*\{/);
   assert.match(styles, /\.organization-feed textarea\s*\{[^}]*resize:\s*none;/);
   assert.match(styles, /\.organization-feed__composer-actions\s*\{[^}]*flex-wrap:\s*wrap;/);
   assert.match(styles, /\.organization-feed__post-footer\s*\{[^}]*padding-top:\s*14px;[^}]*border-top:/);
@@ -1266,5 +1869,25 @@ test('feed migration defines immediate posts, soft deletion, scoped years and un
     assert.match(schema, /CREATE TABLE IF NOT EXISTS `organization_posts`/);
     assert.match(schema, /CREATE TABLE IF NOT EXISTS `organization_post_likes`/);
     assert.match(schema, /VALUES \('063_organization_posts_feed'\)/);
+  }
+});
+
+test('multi-photo migration orders images and backfills existing single-image posts safely', () => {
+  const migration = require('node:fs').readFileSync(
+    path.join(root, 'database', 'migrations', '064_organization_post_images.sql'),
+    'utf8'
+  );
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS `organization_post_images`/);
+  assert.match(migration, /`sort_order` SMALLINT UNSIGNED NOT NULL/);
+  assert.match(migration, /UNIQUE KEY `uq_organization_post_images_order` \(`post_id`, `sort_order`\)/);
+  assert.match(migration, /INSERT IGNORE INTO `organization_post_images`[\s\S]*SELECT `id`, `image_path`, 0/);
+  assert.match(migration, /`image_path` IS NOT NULL/);
+  assert.match(migration, /`deleted_at` IS NULL/);
+  assert.match(migration, /VALUES \('064_organization_post_images'\)/);
+  assert.doesNotMatch(migration, /DROP COLUMN|DELETE FROM `organization_posts`/i);
+  for (const relativePath of ['database/schema.sql', 'database/hostinger-schema.sql']) {
+    const schema = require('node:fs').readFileSync(path.join(root, relativePath), 'utf8');
+    assert.match(schema, /CREATE TABLE IF NOT EXISTS `organization_post_images`/);
+    assert.match(schema, /VALUES \('064_organization_post_images'\)/);
   }
 });

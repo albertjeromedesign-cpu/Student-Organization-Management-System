@@ -14,6 +14,7 @@
 <% const feedPageUrl = function(page) { const params = new URLSearchParams({ [profileMode ? 'postsPage' : 'page']: String(page) }); if (profileMode && feedProfileYearId) params.set('academicYearId', String(feedProfileYearId)); return `${profileMode ? profilePostsUrl : workspacePostsUrl}?${params.toString()}${profileMode ? '#posts' : ''}`; }; %>
 <% const feedRedirectYearId = feedIsSystemAdmin && !feedCurrentYearId ? null : feedCurrentYearId; %>
 <% const formatPostTimestamp = function(post) { const date = new Date(post.created_at); return Number.isNaN(date.getTime()) ? { iso: '', label: '' } : { iso: date.toISOString(), label: date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) }; }; %>
+<% const getPostImages = function(post) { return Array.isArray(post.images) && post.images.length ? post.images : (post.image_path ? [post.image_path] : []); }; %>
 <section class="organization-feed<%= profileMode ? ' organization-profile-panel' : '' %>"<% if (profileMode) { %> id="organization-profile-panel-posts" role="tabpanel" aria-labelledby="organization-profile-tab-posts" tabindex="0" data-organization-profile-panel="posts"<% } %>>
   <% if (feedCanManage) { %>
     <form class="organization-feed__composer" action="<%= workspacePostsUrl %>" method="POST" enctype="multipart/form-data" data-post-busy-form>
@@ -30,17 +31,15 @@
         </select>
       <% } %>
       <textarea id="workspace-organization-post-content" name="content" maxlength="5000" rows="1" required aria-label="Share an update" placeholder="Write an update for your organization..." data-post-autoresize></textarea>
+      <div class="organization-feed__photo-previews" data-post-photo-preview hidden></div>
+      <div class="organization-feed__photo-selection">
+        <span class="organization-feed__photo-count" data-post-image-count aria-live="polite">0/5 photos</span>
+        <p class="organization-feed__photo-error" role="alert" data-post-image-error hidden></p>
+      </div>
       <div class="organization-feed__composer-actions">
-        <label class="organization-feed__file-control" for="workspace-organization-post-image"><%- include('../../partials/nav-icon', { name: 'camera' }) %><span>Add photo</span></label>
-        <input class="organization-feed__file-input" id="workspace-organization-post-image" type="file" name="image" accept="image/jpeg,image/png,image/webp" data-post-image-input>
-        <div class="organization-feed__file-meta">
-          <span class="organization-feed__file-name" data-post-image-name aria-live="polite">No photo selected</span>
-          <button class="organization-feed__file-remove" type="button" data-post-image-remove hidden>Remove</button>
-          <span class="organization-feed__file-format">
-            <span class="organization-feed__file-separator" aria-hidden="true">&bull;</span>
-            <span class="organization-feed__file-help">JPG, PNG, or WebP up to 5 MB</span>
-          </span>
-        </div>
+        <label class="organization-feed__file-control" for="workspace-organization-post-images" data-post-add-photos><%- include('../../partials/nav-icon', { name: 'image' }) %><span>Photo/Video</span></label>
+        <input class="organization-feed__file-input" id="workspace-organization-post-images" type="file" name="images" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple data-post-image-input>
+        <span class="organization-feed__file-help">JPG, JPEG, PNG, or WebP &middot; up to 5 MB each</span>
         <button class="button button--primary" type="submit" data-busy-label="Publishing...">Publish</button>
       </div>
     </form>
@@ -51,6 +50,7 @@
       <% feedPosts.forEach(function(post) { %>
         <% const postTimestamp = formatPostTimestamp(post); %>
         <% const canManageThisPost = feedCanManage && (feedCanManageHistoricalPosts || Number(post.academic_year_id) === feedCurrentYearId); %>
+        <% const postImages = getPostImages(post); %>
         <article class="organization-feed__post" data-post-id="<%= post.id %>">
           <header class="organization-feed__post-header">
             <span class="organization-feed__publisher-avatar">
@@ -82,8 +82,19 @@
           </header>
 
           <div class="organization-feed__content"><%= post.content %></div>
-          <% if (post.image_path) { %>
-            <img class="organization-feed__image" src="<%= post.image_path %>" alt="Photo shared by <%= organization.name %>" loading="lazy">
+          <% if (postImages.length) { %>
+            <div class="organization-feed__gallery organization-feed__gallery--<%= Math.min(postImages.length, 5) %>" data-post-gallery aria-label="<%= postImages.length %> photos shared by <%= organization.name %>">
+              <% postImages.forEach(function(imagePath, imageIndex) { %>
+                <div class="organization-feed__gallery-item"<% if (postImages.length === 5 && imageIndex === 4) { %> hidden<% } %>>
+                  <button class="organization-feed__gallery-image" type="button" data-post-gallery-image data-post-image-path="<%= imagePath %>" data-post-gallery-index="<%= imageIndex %>" aria-label="View photo <%= imageIndex + 1 %> of <%= postImages.length %>">
+                    <img src="<%= imagePath %>" alt="<%= organization.name %> post photo <%= imageIndex + 1 %> of <%= postImages.length %>" loading="lazy">
+                  </button>
+                  <% if (postImages.length === 5 && imageIndex === 3) { %>
+                    <button class="organization-feed__gallery-more" type="button" data-post-gallery-open-index="4" aria-label="View the fifth photo">+1</button>
+                  <% } %>
+                </div>
+              <% }); %>
+            </div>
           <% } %>
 
           <footer class="organization-feed__post-footer">
@@ -130,21 +141,19 @@
             </div>
             <%- include('../../partials/nav-icon', { name: 'pencil' }) %>
           </header>
-          <div class="organization-feed__edit-preview" data-post-edit-preview hidden>
-            <img src="" alt="Current post photo" data-post-edit-preview-image>
+          <div class="organization-feed__photo-previews organization-feed__edit-gallery" data-post-edit-existing-gallery aria-label="Current post photos"></div>
+          <div class="organization-feed__photo-previews" data-post-photo-preview hidden></div>
+          <div class="organization-feed__photo-selection">
+            <span class="organization-feed__photo-count" data-post-image-count aria-live="polite">0/5 photos</span>
+            <p class="organization-feed__photo-error" role="alert" data-post-image-error hidden></p>
           </div>
           <label for="organization-post-edit-content">Post text</label>
           <textarea id="organization-post-edit-content" name="content" maxlength="5000" rows="4" data-post-edit-content data-post-autoresize></textarea>
-          <label class="organization-feed__remove-image" data-post-remove-current-image-label hidden>
-            <input type="checkbox" name="removeImage" value="1" data-post-remove-current-image>
-            Remove the current photo
-          </label>
-          <label class="organization-feed__file-control" for="organization-post-edit-image"><%- include('../../partials/nav-icon', { name: 'camera' }) %><span>Replace or add a photo</span></label>
-          <input class="organization-feed__file-input" id="organization-post-edit-image" type="file" name="image" accept="image/jpeg,image/png,image/webp" data-post-image-input>
-          <div class="organization-feed__modal-file-row">
-            <span class="organization-feed__file-name" data-post-image-name aria-live="polite">No photo selected</span>
-            <button class="organization-feed__file-remove" type="button" data-post-image-remove hidden>Remove selected photo</button>
-          </div>
+          <input type="hidden" name="imageListSubmitted" value="1">
+          <div class="organization-feed__edit-existing-inputs" data-post-edit-existing-inputs></div>
+          <label class="organization-feed__file-control" for="organization-post-edit-images" data-post-add-photos><%- include('../../partials/nav-icon', { name: 'image' }) %><span>Photo/Video</span></label>
+          <input class="organization-feed__file-input" id="organization-post-edit-images" type="file" name="images" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple data-post-image-input>
+          <span class="organization-feed__file-help">JPG, JPEG, PNG, or WebP &middot; up to 5 MB each</span>
           <p class="organization-feed__modal-error" role="alert" data-post-edit-error hidden></p>
           <footer class="organization-feed__modal-actions">
             <button class="button button--secondary" type="button" data-post-modal-cancel>Cancel</button>
@@ -191,4 +200,13 @@
       <p>Share announcements, updates, and highlights with your organization.</p>
     </div>
   <% } %>
+  <dialog class="organization-feed__photo-viewer" data-post-photo-viewer aria-label="Post photo viewer">
+    <button class="organization-feed__photo-viewer-close" type="button" data-post-photo-viewer-close aria-label="Close photo viewer"><%- include('../../partials/nav-icon', { name: 'x' }) %></button>
+    <button class="organization-feed__photo-viewer-previous" type="button" data-post-photo-viewer-previous aria-label="Previous photo"><%- include('../../partials/nav-icon', { name: 'chevron-left' }) %></button>
+    <figure class="organization-feed__photo-viewer-figure">
+      <img src="" alt="" data-post-photo-viewer-image>
+      <figcaption data-post-photo-viewer-position aria-live="polite"></figcaption>
+    </figure>
+    <button class="organization-feed__photo-viewer-next" type="button" data-post-photo-viewer-next aria-label="Next photo"><%- include('../../partials/nav-icon', { name: 'chevron-right' }) %></button>
+  </dialog>
 </section>

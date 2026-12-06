@@ -21,12 +21,12 @@ async function validateOrganizationImage(file) {
 
   const imageType = IMAGE_TYPES[path.extname(file.originalname).toLowerCase()];
   if (!imageType || imageType.mimeType !== file.mimetype) {
-    throw Object.assign(new Error('Choose a JPG, PNG, or WebP image.'), { status: 400 });
+    throw Object.assign(new Error('Choose a JPG, JPEG, PNG, or WebP image.'), { status: 400 });
   }
 
   const image = readImageInfo(await fs.readFile(file.path));
   if (!image || image.mimeType !== imageType.mimeType) {
-    throw Object.assign(new Error('The selected file is not a valid JPG, PNG, or WebP image.'), { status: 400 });
+    throw Object.assign(new Error('The selected file is not a valid JPG, JPEG, PNG, or WebP image.'), { status: 400 });
   }
   if (
     !Number.isSafeInteger(image.width) ||

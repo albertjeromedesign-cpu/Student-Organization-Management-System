@@ -61,7 +61,7 @@ test('organization image validation accepts supported formats without forcing a 
         mimetype: 'image/jpeg',
         size: 24,
       }),
-      /Choose a JPG, PNG, or WebP/
+      /Choose a JPG, JPEG, PNG, or WebP/
     );
     await assert.rejects(
       validateOrganizationImage({

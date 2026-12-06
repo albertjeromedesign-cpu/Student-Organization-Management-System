@@ -6,6 +6,7 @@ const auditService = require('./audit.service');
 
 const ORGANIZATION_POST_PAGE_SIZE = 10;
 const MAX_POST_CONTENT_LENGTH = 5000;
+const MAX_ORGANIZATION_POST_IMAGES = 5;
 const ORGANIZATION_IMAGE_PATH_PATTERN = /^\/uploads\/organizations\/[0-9a-f-]{36}\.(?:jpg|png|webp)$/i;
 
 class OrganizationFeedError extends Error {
@@ -42,6 +43,37 @@ function validateImagePath(imagePath) {
     throw new OrganizationFeedError('The uploaded image is invalid.');
   }
   return imagePath;
+}
+
+function normalizePostImagePaths(value) {
+  const paths = value === undefined || value === null
+    ? []
+    : Array.isArray(value)
+      ? value
+      : [value];
+  if (paths.length > MAX_ORGANIZATION_POST_IMAGES) {
+    throw new OrganizationFeedError(`Posts can have up to ${MAX_ORGANIZATION_POST_IMAGES} photos.`);
+  }
+  const validatedPaths = paths.map((imagePath) => {
+    const validated = validateImagePath(imagePath);
+    if (!validated) throw new OrganizationFeedError('The uploaded image is invalid.');
+    return validated;
+  });
+  if (new Set(validatedPaths).size !== validatedPaths.length) {
+    throw new OrganizationFeedError('A photo cannot be attached more than once.');
+  }
+  return validatedPaths;
+}
+
+async function insertPostImages(connection, postId, imagePaths) {
+  if (!imagePaths.length) return;
+  const values = imagePaths.map(() => '(?, ?, ?)').join(', ');
+  const parameters = imagePaths.flatMap((imagePath, sortOrder) => [postId, imagePath, sortOrder]);
+  await connection.execute(
+    `INSERT INTO organization_post_images (post_id, image_path, sort_order)
+     VALUES ${values}`,
+    parameters
+  );
 }
 
 async function assertActiveOrganization(connection, organizationId) {
@@ -142,17 +174,39 @@ async function listPublishedOrganizationPosts(organizationIdValue, {
     [userId, userId, organizationId, ORGANIZATION_POST_PAGE_SIZE, offset]
   );
 
+  let imagesByPost = new Map();
+  if (rows.length) {
+    const postIds = rows.map((row) => Number(row.id));
+    const placeholders = postIds.map(() => '?').join(', ');
+    const [imageRows] = await executor.execute(
+      `SELECT post_id, image_path, sort_order
+       FROM organization_post_images
+       WHERE post_id IN (${placeholders})
+       ORDER BY post_id, sort_order, id`,
+      postIds
+    );
+    imagesByPost = new Map(postIds.map((postId) => [postId, []]));
+    imageRows.forEach((imageRow) => {
+      imagesByPost.get(Number(imageRow.post_id))?.push(imageRow.image_path);
+    });
+  }
+
   return {
-    posts: rows.map((row) => ({
-      id: Number(row.id),
-      academic_year_id: Number(row.academic_year_id),
-      content: row.content,
-      image_path: row.image_path,
-      created_at: row.created_at,
-      updated_at: row.updated_at,
-      like_count: Number(row.like_count || 0),
-      liked_by_current_user: Number(row.liked_by_current_user) === 1,
-    })),
+    posts: rows.map((row) => {
+      const images = imagesByPost.get(Number(row.id)) || [];
+      if (!images.length && row.image_path) images.push(row.image_path);
+      return {
+        id: Number(row.id),
+        academic_year_id: Number(row.academic_year_id),
+        content: row.content,
+        image_path: images[0] || null,
+        images,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        like_count: Number(row.like_count || 0),
+        liked_by_current_user: Number(row.liked_by_current_user) === 1,
+      };
+    }),
     totalCount,
     page,
     totalPages,
@@ -164,6 +218,7 @@ async function createOrganizationPost({
   organizationId: organizationIdValue,
   actorId: actorIdValue,
   content: contentValue,
+  imagePaths: imagePathsValue,
   imagePath: imagePathValue = null,
   requestedAcademicYearId = null,
   ipAddress = null,
@@ -171,7 +226,11 @@ async function createOrganizationPost({
   const organizationId = positiveId(organizationIdValue, 'organization');
   const actorId = positiveId(actorIdValue, 'user');
   const content = normalizePostContent(contentValue);
-  const imagePath = validateImagePath(imagePathValue);
+  const imagePaths = normalizePostImagePaths(
+    imagePathsValue === undefined
+      ? (imagePathValue ? [imagePathValue] : [])
+      : imagePathsValue
+  );
 
   return withTransaction(async (connection) => {
     await assertActiveOrganization(connection, organizationId);
@@ -186,14 +245,15 @@ async function createOrganizationPost({
       `INSERT INTO organization_posts
        (organization_id, academic_year_id, author_user_id, content, image_path)
        VALUES (?, ?, ?, ?, ?)`,
-      [organizationId, academicYearId, actorId, content, imagePath]
+      [organizationId, academicYearId, actorId, content, imagePaths[0] || null]
     );
+    await insertPostImages(connection, result.insertId, imagePaths);
     await auditService.logAuditEvent({
       actorUserId: actorId,
       action: 'organization.feed.post_published',
       targetType: 'organization_post',
       targetId: result.insertId,
-      details: { organizationId, academicYearId },
+      details: { organizationId, academicYearId, imageCount: imagePaths.length },
       ipAddress,
       connection,
     });
@@ -206,6 +266,10 @@ async function updateOrganizationPost({
   postId: postIdValue,
   actorId: actorIdValue,
   content: contentValue,
+  imageListSubmitted = false,
+  existingImagePaths: existingImagePathsValue,
+  newImagePaths: newImagePathsValue = [],
+  imagePaths: imagePathsValue,
   imagePath: imagePathValue,
   removeImage = false,
   ipAddress = null,
@@ -236,28 +300,65 @@ async function updateOrganizationPost({
       });
     }
 
-    let updatedImagePath = post.image_path;
-    if (imagePath !== undefined) updatedImagePath = imagePath;
-    else if (removeImage) updatedImagePath = null;
+    const [currentImageRows] = await connection.execute(
+      `SELECT image_path FROM organization_post_images
+       WHERE post_id = ?
+       ORDER BY sort_order, id
+       FOR UPDATE`,
+      [postId]
+    );
+    const previousImagePaths = currentImageRows.map((row) => row.image_path);
+    if (!previousImagePaths.length && post.image_path) previousImagePaths.push(post.image_path);
+
+    let updatedImagePaths = previousImagePaths;
+    if (imageListSubmitted) {
+      const existingImagePaths = normalizePostImagePaths(existingImagePathsValue);
+      const newImagePaths = normalizePostImagePaths(newImagePathsValue);
+      const currentImages = new Set(previousImagePaths);
+      if (existingImagePaths.some((pathValue) => !currentImages.has(pathValue))) {
+        throw new OrganizationFeedError('One or more selected photos do not belong to this post.');
+      }
+      updatedImagePaths = normalizePostImagePaths([...existingImagePaths, ...newImagePaths]);
+    } else if (imagePathsValue !== undefined) {
+      updatedImagePaths = normalizePostImagePaths(imagePathsValue);
+    } else if (imagePathValue !== undefined) {
+      updatedImagePaths = imagePath === null
+        ? []
+        : normalizePostImagePaths([imagePath]);
+    } else if (removeImage) {
+      updatedImagePaths = [];
+    }
 
     await connection.execute(
       `UPDATE organization_posts
        SET content = ?, image_path = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND organization_id = ? AND deleted_at IS NULL`,
-      [content, updatedImagePath, postId, organizationId]
+      [content, updatedImagePaths[0] || null, postId, organizationId]
     );
+    await connection.execute(
+      'DELETE FROM organization_post_images WHERE post_id = ?',
+      [postId]
+    );
+    await insertPostImages(connection, postId, updatedImagePaths);
     await auditService.logAuditEvent({
       actorUserId: actorId,
       action: 'organization.feed.post_updated',
       targetType: 'organization_post',
       targetId: postId,
-      details: { organizationId, academicYearId: Number(post.academic_year_id) },
+      details: {
+        organizationId,
+        academicYearId: Number(post.academic_year_id),
+        imageCount: updatedImagePaths.length,
+      },
       ipAddress,
       connection,
     });
     return {
       previousImagePath: post.image_path,
-      imagePath: updatedImagePath,
+      previousImagePaths,
+      removedImagePaths: previousImagePaths.filter((pathValue) => !updatedImagePaths.includes(pathValue)),
+      imagePath: updatedImagePaths[0] || null,
+      imagePaths: updatedImagePaths,
       academicYearId: Number(post.academic_year_id),
       content,
     };
@@ -294,11 +395,25 @@ async function deleteOrganizationPost({
       });
     }
 
+    const [imageRows] = await connection.execute(
+      `SELECT image_path FROM organization_post_images
+       WHERE post_id = ?
+       ORDER BY sort_order, id
+       FOR UPDATE`,
+      [postId]
+    );
+    const imagePaths = imageRows.map((row) => row.image_path);
+    if (!imagePaths.length && post.image_path) imagePaths.push(post.image_path);
+
     await connection.execute(
       `UPDATE organization_posts
        SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND organization_id = ? AND deleted_at IS NULL`,
       [postId, organizationId]
+    );
+    await connection.execute(
+      'DELETE FROM organization_post_images WHERE post_id = ?',
+      [postId]
     );
     await auditService.logAuditEvent({
       actorUserId: actorId,
@@ -309,8 +424,27 @@ async function deleteOrganizationPost({
       ipAddress,
       connection,
     });
-    return { imagePath: post.image_path };
+    return { imagePath: post.image_path, imagePaths };
   });
+}
+
+async function isOrganizationPostImageReferenced(imagePathValue) {
+  const imagePath = validateImagePath(imagePathValue);
+  if (!imagePath) return false;
+  const [imageRows] = await pool.execute(
+    `SELECT 1 FROM organization_post_images
+     WHERE image_path = ?
+     LIMIT 1`,
+    [imagePath]
+  );
+  if (imageRows.length) return true;
+  const [postRows] = await pool.execute(
+    `SELECT 1 FROM organization_posts
+     WHERE image_path = ? AND deleted_at IS NULL
+     LIMIT 1`,
+    [imagePath]
+  );
+  return postRows.length > 0;
 }
 
 async function toggleOrganizationPostLike({
@@ -378,12 +512,15 @@ async function toggleOrganizationPostLike({
 
 module.exports = {
   MAX_POST_CONTENT_LENGTH,
+  MAX_ORGANIZATION_POST_IMAGES,
   ORGANIZATION_POST_PAGE_SIZE,
   OrganizationFeedError,
   createOrganizationPost,
   deleteOrganizationPost,
   listPublishedOrganizationPosts,
   normalizePostContent,
+  normalizePostImagePaths,
+  isOrganizationPostImageReferenced,
   toggleOrganizationPostLike,
   updateOrganizationPost,
 };
