@@ -766,3 +766,28 @@ html[data-theme="dark"] .governance-table tbody tr:hover {
     box-shadow: none;
   }
 }
+
+@media (min-width: 1025px) {
+  html[data-theme="dark"] .site-header.site-header--landing[data-landing-guest-navbar].is-scrolled {
+    border-color: transparent;
+    border-bottom-color: color-mix(in srgb, var(--color-border) 70%, transparent);
+    background-color: color-mix(in srgb, var(--color-header-surface) 90%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  html[data-theme="dark"] .site-header.site-header--landing[data-landing-guest-navbar]:not(.is-scrolled) {
+    box-shadow: none;
+  }
+
+}
+
+@media (min-width: 1025px) and (prefers-color-scheme: dark) {
+  html:not([data-theme]) .site-header.site-header--landing[data-landing-guest-navbar].is-scrolled {
+    border-color: transparent;
+    border-bottom-color: color-mix(in srgb, var(--color-border) 70%, transparent);
+    background-color: color-mix(in srgb, var(--color-header-surface) 90%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+}

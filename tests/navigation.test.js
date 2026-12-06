@@ -447,13 +447,14 @@ test('primary navigation exposes role-appropriate destinations and route state',
     csrfToken: 'test-token',
   });
 
-  assert.match(guestHtml, /<header class="site-header site-header--landing">/);
+  assert.match(guestHtml, /<header class="site-header site-header--landing" data-landing-guest-navbar>/);
   assert.match(guestHtml, /<span class="brand__subtitle">Student Organization Management System<\/span>/);
   assert.doesNotMatch(guestHtml, /site-nav__organization-link|<span class="site-nav__workspace-label">Workspaces/);
   assert.match(guestHtml, /<nav id="site-nav" class="site-nav site-nav--landing-guest"/);
   assert.match(guestHtml, /data-guest-navigation/);
-  assert.match(guestHtml, /class="site-nav__primary site-nav__primary--guest"[\s\S]*?class="site-nav__list site-nav__list--landing site-nav__list--guest-primary"[\s\S]*?data-nav="organizations"[\s\S]*?data-nav="activities"[\s\S]*?data-nav="about"/);
-  assert.match(guestHtml, /class="site-nav__actions site-nav__actions--guest"[\s\S]*?class="site-nav__list site-nav__list--landing site-nav__list--guest-actions"[\s\S]*?data-nav="signin"[\s\S]*?data-nav="register"[\s\S]*?class="site-nav__theme-item"/);
+  assert.match(guestHtml, /class="site-nav__primary site-nav__primary--guest"[\s\S]*?class="site-nav__list site-nav__list--landing site-nav__list--guest-primary"[\s\S]*?data-nav="organizations"[\s\S]*?data-nav="activities"[\s\S]*?<\/ul>/);
+  assert.match(guestHtml, /class="site-nav__actions site-nav__actions--guest"[\s\S]*?class="site-nav__list site-nav__list--landing site-nav__list--guest-actions"[\s\S]*?data-nav="signin"[\s\S]*?data-nav="register"[\s\S]*?Join now[\s\S]*?Get started[\s\S]*?class="site-nav__theme-item"/);
+  assert.match(guestHtml, /href="\/register"[^>]*data-nav="register"[^>]*>[\s\S]*?<span class="site-nav__landing-label--desktop">Join now<\/span>[\s\S]*?<span class="site-nav__landing-label--mobile">Get started<\/span><\/a>/);
   assert.match(guestHtml, /data-nav="organizations">Organizations<\/a>/);
   assert.match(guestHtml, /data-nav="activities">Events &amp; Activities<\/a>/);
   assertMainNavigationItemsAreIconless(guestHtml);
@@ -461,8 +462,8 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(guestOrganizationsHtml, /data-nav="organizations" aria-current="page">Organizations<\/a>/);
   assert.match(guestOrganizationsHtml, /data-nav="activities">Events &amp; Activities<\/a>/);
   assertMainNavigationItemsAreIconless(guestOrganizationsHtml);
-  assert.match(guestHtml, /class="site-nav__guest-about"/);
-  assert.match(guestOrganizationsHtml, /class="site-nav__guest-about"/);
+  assert.doesNotMatch(guestHtml, /data-nav="about"|site-nav__guest-about|href="\/#about"|>\s*About\s*<\/a>/i);
+  assert.doesNotMatch(guestOrganizationsHtml, /data-nav="about"|site-nav__guest-about|href="\/#about"|>\s*About\s*<\/a>/i);
   const authenticatedHomeHtml = await ejs.renderFile(file, {
     currentUser: {
       accountStatus: 'active',
@@ -539,6 +540,8 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(multiWorkspaceHomeHtml, /href="\/organizations\/12\/workspace"/);
   assert.match(multiWorkspaceHomeHtml, /class="site-nav__switcher-option"[\s\S]*?href="\/organizations\/9\/workspace"/);
   for (const html of [
+    guestHtml,
+    guestOrganizationsHtml,
     authenticatedHomeHtml,
     adminHomeHtml,
     adminHtml,
@@ -549,6 +552,12 @@ test('primary navigation exposes role-appropriate destinations and route state',
     multiWorkspaceHomeHtml,
   ]) {
     assertMainNavigationItemsAreIconless(html);
+    const primaryNavigation = html.match(/<nav id="site-nav"[\s\S]*?<\/nav>/)?.[0];
+    assert.ok(primaryNavigation, 'expected the primary navigation to render');
+    assert.doesNotMatch(
+      primaryNavigation,
+      /data-nav="about"|site-nav__guest-about|href="\/#about"|>\s*About\s*<\/a>/i
+    );
   }
   const navigationCss = [
     fs.readFileSync(path.join(root, 'public', 'css', 'components.css'), 'utf8'),
@@ -566,11 +575,17 @@ test('primary navigation exposes role-appropriate destinations and route state',
     layoutCss,
     /\.site-header--landing \.site-nav\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*flex-end;/
   );
-  assert.match(layoutCss, /\.site-header--landing \.site-nav--landing-guest\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+max-content\s+minmax\(0,\s*1fr\);/);
-  assert.match(layoutCss, /\.site-header--landing \.site-nav__primary--guest\s*\{[^}]*grid-column:\s*2;[^}]*justify-self:\s*center;/);
-  assert.match(layoutCss, /\.site-header--landing \.site-nav__actions--guest\s*\{[^}]*grid-column:\s*3;[^}]*justify-self:\s*end;/);
+  assert.match(layoutCss, /\.site-header\[data-landing-guest-navbar\] \.site-nav--landing-guest\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*flex-end;/);
+  assert.match(layoutCss, /\.site-header\[data-landing-guest-navbar\] \.site-nav__primary--guest,[\s\S]*?\.site-nav__actions--guest\s*\{[^}]*display:\s*flex;[^}]*grid-column:\s*auto;[^}]*justify-self:\s*auto;/);
   assert.match(layoutCss, /\.site-header--landing \.site-nav__list--landing\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*gap:\s*4px;/);
   assert.match(layoutCss, /\.site-header--landing \.site-nav__list--landing \.site-nav__link\s*\{[^}]*white-space:\s*nowrap;[^}]*overflow-wrap:\s*normal;/);
+  assert.match(layoutCss, /@media \(min-width:\s*1025px\)\s*\{[\s\S]*?\.site-header\[data-landing-guest-navbar\] > \.container\s*\{[^}]*max-width:\s*none;[^}]*padding-inline:\s*var\(--gutter\);/);
+  assert.match(layoutCss, /\.site-header\[data-landing-guest-navbar\]:not\(\.is-scrolled\)\s*\{[^}]*border-color:\s*transparent;[^}]*border-bottom-color:\s*transparent;[^}]*background-color:\s*transparent;[^}]*box-shadow:\s*none;[^}]*backdrop-filter:\s*none;[^}]*-webkit-backdrop-filter:\s*none;/);
+  assert.match(layoutCss, /\.site-header\[data-landing-guest-navbar\] \.site-nav \[data-nav="signin"\] > \.nav-icon,[\s\S]*?\[data-nav="register"\] > \.nav-icon\s*\{\s*display:\s*none;/);
+  assert.match(layoutCss, /\.site-header\[data-landing-guest-navbar\] \.site-nav__theme-item \.theme-selector__option > span\s*\{\s*display:\s*none;/);
+  assert.match(layoutCss, /\.site-header\[data-landing-guest-navbar\] \.site-nav__landing-label--desktop\s*\{\s*display:\s*inline;/);
+  assert.match(layoutCss, /\.site-header\[data-landing-guest-navbar\] \.site-nav__landing-label--mobile\s*\{\s*display:\s*none;/);
+  assert.match(layoutCss, /\.site-header\[data-landing-guest-navbar\] \.brand__subtitle\s*\{\s*color:\s*var\(--color-text\);/);
   assert.doesNotMatch(layoutCss, /\.site-header--landing \.site-nav__(?:primary|actions)\s*\{/);
   assert.match(layoutCss, /\.site-header--landing\s*~\s*main\s+\.page-home\s*\{\s*padding-top:\s*0;/);
   assert.match(layoutCss, /\.site-header--landing\s*\{[^}]*--landing-header-width:\s*1300px;/);
@@ -580,6 +595,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(themeCss, /html\[data-theme="dark"\] \.site-header--landing:not\(\.is-scrolled\)\s*\{[^}]*border-color:\s*transparent;[^}]*background:\s*transparent;[^}]*backdrop-filter:\s*none;/);
   assert.match(themeCss, /html\[data-theme="dark"\] \.site-header--landing\.is-scrolled\s*\{[^}]*background-color:\s*color-mix\(in srgb,\s*#18181b 72%, transparent\);[^}]*box-shadow:\s*0 1px 3px rgb\(0 0 0 \/ 26%\);/);
   assert.match(themeCss, /@media \(prefers-color-scheme: dark\)\s*\{\s*html:not\(\[data-theme\]\) \.site-header--landing\.is-scrolled\s*\{[^}]*background-color:\s*color-mix\(in srgb,\s*#18181b 72%, transparent\);/);
+  assert.match(themeCss, /html\[data-theme="dark"\] \.site-header\.site-header--landing\[data-landing-guest-navbar\]\.is-scrolled\s*\{[^}]*background-color:\s*color-mix\(in srgb, var\(--color-header-surface\) 90%, transparent\);/);
   assert.match(themeCss, /html\[data-theme="dark"\] \.site-header:not\(\.site-header--landing\)\s*\{[^}]*background-color:\s*color-mix/);
   assert.doesNotMatch(themeCss, /@media \(max-width: 1024px\)\s*\{[^}]*\.site-header--landing:not\(\.is-scrolled\)[\s\S]*?background-color:/);
   assert.match(layoutCss, /\.site-header--landing\.is-scrolled\s*>\s*\.container\s*\{[^}]*width:\s*100%;/);
@@ -686,7 +702,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(responsiveCss, /\.site-header--landing \.site-nav__theme-item \.theme-selector__options\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
   assert.doesNotMatch(responsiveCss, /\.site-header__bar \.brand__subtitle\s*\{\s*display:\s*none;/);
   assert.match(responsiveCss, /\.site-nav\[data-guest-navigation\] \.site-nav__list > li > \.site-nav__link\s*\{[^}]*width:\s*100%;[^}]*min-height:\s*44px;[^}]*justify-content:\s*flex-start;/);
-  assert.match(responsiveCss, /\.site-nav\[data-guest-navigation\] \.site-nav__guest-about\s*\{\s*display:\s*none;/);
+  assert.doesNotMatch(responsiveCss, /\.site-nav__guest-about/);
   assert.match(responsiveCss, /\.site-nav\[data-guest-navigation\] \.site-nav__link--cta\s*\{[^}]*background:\s*var\(--color-action-primary\) !important;[^}]*color:\s*var\(--color-text-on-primary\) !important;/);
   assert.match(responsiveCss, /\.site-nav\[data-guest-navigation\] \.site-nav__theme-item \.theme-selector__options\s*\{[^}]*display:\s*grid;[^}]*width:\s*100%;[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
   assert.match(responsiveCss, /max-height:\s*min\([\s\S]{0,160}?env\(safe-area-inset-top\)[\s\S]{0,100}?env\(safe-area-inset-bottom\)[\s\S]{0,100}?overflow-y:\s*auto;/);
@@ -736,7 +752,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(guestHtml, /href="\/register"[^>]*data-nav="register"/);
   assert.doesNotMatch(guestHtml, /data-nav="dashboard"|data-nav="profile"|data-nav="notifications"|\/organizations\/\d+\/workspace/);
   assert.doesNotMatch(adminHtml, /href="\/student\/dashboard"[^>]*data-nav="dashboard"/);
-  assert.ok(guestHtml.indexOf('data-nav="signin"') > guestHtml.indexOf('data-nav="about"'));
+  assert.ok(guestHtml.indexOf('data-nav="signin"') > guestHtml.indexOf('data-nav="activities"'));
   assert.ok(guestHtml.indexOf('data-nav="register"') > guestHtml.indexOf('data-nav="signin"'));
   assert.match(governorHtml, /data-unread-count-url="\/notifications\/unread-count"/);
   assert.match(governorHtml, /href="\/organizations\/9\/workspace"/);

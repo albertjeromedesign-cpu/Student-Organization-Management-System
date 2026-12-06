@@ -356,13 +356,12 @@
   if (!header || !toggle || !nav) return;
   var homeLink = nav.querySelector('[data-nav="home"]');
   var sectionLinks = {
-    about: nav.querySelector('[data-nav="about"]'),
     'how-it-works': nav.querySelector('[data-nav="how-it-works"]'),
   };
   var onHome = window.location.pathname === '/';
   if (!onHome || !('IntersectionObserver' in window)) return;
 
-  var sections = ['about', 'how-it-works']
+  var sections = ['how-it-works']
     .map(function (id) { return document.getElementById(id); })
     .filter(Boolean);
 

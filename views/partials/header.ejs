@@ -32,7 +32,7 @@
 <% const hasNavigationPermission = function(permission) { return navigationPermissions.includes(permission); }; %>
 <% const canViewUserAdministration = hasNavigationPermission('system.user_manage') || hasNavigationPermission('system.permission_manage'); %>
 <% const canManageOrganizations = hasNavigationPermission('system.organization_manage'); %>
-<header class="site-header<% if (isHomepage) { %> site-header--landing<% } %>">
+<header class="site-header<% if (isHomepage) { %> site-header--landing<% } %>"<% if (isHomepage && !navigationUser) { %> data-landing-guest-navbar<% } %>>
   <div class="container">
     <div class="site-header__bar">
       <a class="brand" href="/" aria-label="CSPC ORBIT home">
@@ -52,13 +52,12 @@
               <ul class="site-nav__list site-nav__list--landing site-nav__list--guest-primary">
                 <li><a class="site-nav__link" href="/student/organizations" data-nav="organizations">Organizations</a></li>
                 <li><a class="site-nav__link" href="/student/activities" data-nav="activities">Events &amp; Activities</a></li>
-                <li class="site-nav__guest-about"><a class="site-nav__link" href="/#about" data-nav="about"><%- include('nav-icon', { name: 'info' }) %>About</a></li>
               </ul>
             </div>
             <div class="site-nav__actions site-nav__actions--guest">
               <ul class="site-nav__list site-nav__list--landing site-nav__list--guest-actions">
                 <li class="site-nav__account-start"><a class="site-nav__link" href="/login" data-nav="signin"<% if (activeNav === 'signin') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'login' }) %>Sign in</a></li>
-                <li class="site-nav__account-item"><a class="site-nav__link site-nav__link--cta" href="/register" data-nav="register"<% if (activeNav === 'register') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'user-plus' }) %>Get started</a></li>
+                <li class="site-nav__account-item"><a class="site-nav__link site-nav__link--cta" href="/register" data-nav="register"<% if (activeNav === 'register') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'user-plus' }) %><span class="site-nav__landing-label--desktop">Join now</span><span class="site-nav__landing-label--mobile">Get started</span></a></li>
                 <%- include('theme-selector') %>
               </ul>
             </div>
@@ -146,7 +145,6 @@
             <% } %>
             <%- include('theme-selector') %>
           <% } else { %>
-            <li class="site-nav__guest-about"><a class="site-nav__link" href="/#about" data-nav="about"><%- include('nav-icon', { name: 'info' }) %>About</a></li>
             <li class="site-nav__account-start"><a class="site-nav__link" href="/login" data-nav="signin"<% if (activeNav === 'signin') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'login' }) %>Sign in</a></li>
             <li class="site-nav__account-item"><a class="site-nav__link site-nav__link--cta" href="/register" data-nav="register"<% if (activeNav === 'register') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'user-plus' }) %>Get started</a></li>
             <%- include('theme-selector') %>

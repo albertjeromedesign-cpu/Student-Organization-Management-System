@@ -475,10 +475,6 @@
     justify-content: flex-start;
   }
 
-  .site-nav[data-guest-navigation] .site-nav__guest-about {
-    display: none;
-  }
-
   .site-nav[data-guest-navigation] .site-nav__list > li > .site-nav__link[aria-current="page"] {
     border-color: transparent;
     box-shadow: none;

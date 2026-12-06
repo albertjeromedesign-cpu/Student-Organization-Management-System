@@ -17,7 +17,7 @@ test('Application public endpoints (Degraded Mode & Public Routes)', async (t) =
     assert.match(res.text, /Discover student organizations, connect with their officers, explore campus events, and access official organizational resources/);
     assert.match(res.text, /href="\/student\/organizations">Explore Organizations<\/a>/);
     assert.match(res.text, /href="\/student\/activities">/);
-    assert.match(res.text, /<header class="site-header site-header--landing">/);
+    assert.match(res.text, /<header class="site-header site-header--landing" data-landing-guest-navbar>/);
     assert.match(res.text, /<section class="hero-section"/);
     assert.match(res.text, /href="\/css\/hero-showcase\.css"/);
     assert.match(res.text, /src="\/js\/hero-gradient-ascii\.js"/);
@@ -29,7 +29,7 @@ test('Application public endpoints (Degraded Mode & Public Routes)', async (t) =
     assert.doesNotMatch(res.text, /class="section landing-community"|class="section landing-about"|Transparency and community|Stay informed\. Take part\. Find your community\.|About CSPC ORBIT|One connected community at Camarines Sur Polytechnic Colleges\./);
     assert.match(res.text, /href="\/student\/organizations"[^>]*data-nav="organizations"/);
     assert.match(res.text, /href="\/student\/activities"[^>]*data-nav="activities"/);
-    assert.match(res.text, /href="\/#about"[^>]*data-nav="about"/);
+    assert.doesNotMatch(res.text, /href="\/#about"[^>]*data-nav="about"|class="site-nav__guest-about"/);
     assert.match(res.text, /href="\/login"[^>]*data-nav="signin"/);
     assert.match(res.text, /data-theme-choice="dark"/);
     assert.match(res.text, /name="description" content="Discover student organizations, meet their officers, explore campus events/);
