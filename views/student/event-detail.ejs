@@ -86,6 +86,9 @@
         </div>
 
         <div class="public-event-detail__registration-status">
+          <% if (locals.readOnly) { %>
+            <p>System Administrators can view published activity details but cannot register.</p>
+          <% } else { %>
           <% if (!registrationRequired) { %>
             <p class="public-event-detail__no-registration" role="status">No Registration Required</p>
             <% if (locals.currentUser && event.user_registration_status === 'registered') { %>
@@ -125,9 +128,10 @@
           <% } else { %>
             <p>Registration is not available for this activity.</p>
           <% } %>
+          <% } %>
           </div>
 
-        <% if (!registrationRequired) { %>
+        <% if (!registrationRequired && !locals.readOnly) { %>
           <% if (!locals.currentUser) { %>
             <a class="button button--secondary button--full public-event-detail__interest-button" href="/login?returnTo=<%= encodeURIComponent(`/student/activities/${event.id}`) %>">Sign in to mark as Interested</a>
           <% } else { %>

@@ -27,19 +27,68 @@ test('system administrators can view the unified public landing page', async () 
   assert.equal(renderedView, 'pages/home');
 });
 
-test('system administrators remain redirected from student and notification routes', async (t) => {
+test('system administrators can view public activities but remain redirected from student actions and notifications', async (t) => {
   t.mock.method(auditService, 'logAuditEvent', async () => {});
+  const publishedEvent = {
+    id: 12,
+    organization_id: 9,
+    title: 'Public Campus Forum',
+    slug: 'public-campus-forum',
+    description: 'A published event visible to the public.',
+    poster_path: null,
+    location: 'Main Hall',
+    category: 'Academic',
+    start_at: '2099-03-10 09:00:00',
+    end_at: '2099-03-10 10:00:00',
+    registration_opens_at: null,
+    registration_closes_at: null,
+    capacity: null,
+    registration_required: 0,
+    status: 'published',
+    published_at: '2099-03-01 09:00:00',
+    organization_name: 'Student Council',
+    organization_logo_path: null,
+    organization_description: 'Organization description',
+    registered_count: 0,
+    user_registration_status: null,
+    user_registered_at: null,
+    user_is_interested: 0,
+  };
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('COUNT(*) AS total')) return [[{ total: 0 }]];
+    if (sql.includes('WHERE e.id = ?')) return [[publishedEvent]];
+    if (sql.includes('SELECT DISTINCT e.category')) return [[]];
+    if (sql.includes('SELECT o.id, o.name')) return [[]];
+    return [[]];
+  });
+
   const app = express();
   app.use((req, res, next) => {
     req.currentUser = { id: 42, roles: ['system_admin'], accountStatus: 'active' };
+    res.renderPage = (view, locals) => res.status(200).json({ view, locals });
     next();
   });
   app.use('/student', studentRoutes);
   app.use('/notifications', notificationRoutes);
 
-  await request(app).get('/student/activities').expect(302).expect('Location', '/admin');
+  const activities = await request(app)
+    .get('/student/activities')
+    .set('Accept', 'application/json')
+    .expect(200);
+  assert.equal(activities.body.view, 'student/activities');
+  assert.equal(activities.body.locals.pageTitle, 'Campus Activities & Events');
+
+  const activityDetail = await request(app)
+    .get('/student/activities/12')
+    .set('Accept', 'application/json')
+    .expect(200);
+  assert.equal(activityDetail.body.view, 'student/event-detail');
+  assert.equal(activityDetail.body.locals.event.title, publishedEvent.title);
+  assert.equal(activityDetail.body.locals.readOnly, true);
+
+  await request(app).post('/student/activities/12/register').expect(302).expect('Location', '/admin');
+  await request(app).get('/student/dashboard').expect(302).expect('Location', '/admin');
   await request(app).get('/notifications').expect(302).expect('Location', '/admin');
-  await request(app).get('/student/activities').set('Accept', 'application/json').expect(403);
 });
 
 test('System Admin enters an organization workspace and opens a historical event without membership or year assignment', async (t) => {

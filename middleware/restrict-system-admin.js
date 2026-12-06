@@ -5,6 +5,10 @@ function restrictSystemAdmin(req, res, next) {
     return next();
   }
 
+  if (req.method === 'GET' && /^\/activities(?:\/\d+)?\/?$/.test(req.path)) {
+    return next();
+  }
+
   logAuditEvent({
     actorUserId: req.currentUser.id,
     action: 'auth.access_denied',

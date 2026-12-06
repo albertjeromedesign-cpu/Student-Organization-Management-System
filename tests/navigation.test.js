@@ -265,6 +265,16 @@ test('primary navigation exposes role-appropriate destinations and route state',
     currentPath: '/admin/organization-academic-years',
     csrfToken: 'test-token',
   });
+  const adminActivitiesHtml = await ejs.renderFile(file, {
+    currentUser: {
+      roles: ['system_admin'],
+      permissions: ['system.organization_manage'],
+      memberships: [],
+    },
+    activeNav: resolveActiveNav('/student/activities'),
+    currentPath: '/student/activities',
+    csrfToken: 'test-token',
+  });
   const dashboardHtml = await ejs.renderFile(path.join(root, 'views', 'admin', 'dashboard.ejs'), {
     stats: { userCount: 10, orgCount: 7, eventCount: 12 },
     departments: [],
@@ -619,22 +629,33 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(mainScript, /if \(firstMenuControl\) firstMenuControl\.focus\(\)/);
   assert.match(adminHtml, /href="\/admin"[^>]*data-nav="admin-dashboard"/);
   assert.match(adminHomeHtml, /<header class="site-header site-header--landing">/);
-  assert.doesNotMatch(adminHomeHtml, /data-nav="organizations"|data-nav="activities"|data-nav="dashboard"/);
+  assert.doesNotMatch(adminHomeHtml, /data-nav="dashboard"/);
+  assert.match(adminHomeHtml, /href="\/student\/activities"[^>]*data-nav="activities">Events &amp; Activities<\/a>/);
   assert.match(adminHomeHtml, /href="\/admin"[^>]*data-nav="admin-dashboard"/);
   assert.match(adminHomeHtml, /href="\/admin" data-nav="admin-dashboard">[\s\S]*?Admin Dashboard<\/a>/);
   assert.match(adminHomeHtml, /Admin Dashboard/);
   assert.match(adminHomeHtml, /<ul class="site-nav__list site-nav__list--landing">[\s\S]*?href="\/admin"[^>]*data-nav="admin-dashboard"/);
+  const adminHomeNavigation = adminHomeHtml.match(/<nav id="site-nav"[\s\S]*?<\/nav>/)?.[0];
+  assert.ok(adminHomeNavigation);
+  assert.ok(adminHomeNavigation.indexOf('data-nav="activities"') < adminHomeNavigation.indexOf('data-nav="admin-dashboard"'));
+  assert.ok(adminHomeNavigation.indexOf('data-nav="admin-dashboard"') < adminHomeNavigation.indexOf('data-site-profile-placeholder'));
+  assert.ok(adminHomeNavigation.indexOf('data-site-profile-placeholder') < adminHomeNavigation.indexOf('class="site-nav__theme-item"'));
+  assert.doesNotMatch(adminHomeNavigation, /<li><a class="site-nav__link" href="\/admin\/organizations"[^>]*data-nav="admin-organizations"/);
+  assert.match(adminHomeNavigation, /aria-label="Administration"[\s\S]*?href="\/admin\/organizations"[^>]*data-nav="admin-organizations"[^>]*>[\s\S]*?Organizations<\/a>/);
   assert.match(layoutCss, /\.site-header--landing \.site-nav__list--landing\s*\{[^}]*pointer-events:\s*auto;/);
   assert.match(adminHomeHtml, /href="\/admin\/organizations"/);
   assert.doesNotMatch(adminHomeHtml, /href="\/admin\/organization-academic-years"/);
   assert.match(adminHomeHtml, /href="\/admin\/users"/);
   assert.match(adminHomeHtml, /href="\/account\/profile"[^>]*data-nav="profile"/);
   assert.match(adminHomeHtml, /action="\/logout" method="POST"/);
+  assert.match(organizationAdminHtml, /href="\/admin\/organizations" data-nav="admin-organizations" aria-current="page">[\s\S]*?data-lucide="[^"]+"[\s\S]*?Organizations<\/a>/);
+  assert.match(adminActivitiesHtml, /href="\/student\/activities" data-nav="activities" aria-current="page">Events &amp; Activities<\/a>/);
   assert.doesNotMatch(adminHtml, /Proposal Workflows|Proposal Reviewer Assignments/);
   assert.match(adminHtml, /class="brand" href="\/"[^>]*aria-label="CSPC ORBIT home"/);
   assert.match(adminHtml, /<span class="brand__subtitle">Student Organization Management System<\/span>/);
   assert.match(adminHomeHtml, /<span class="brand__subtitle">Student Organization Management System<\/span>/);
-  assert.doesNotMatch(adminHtml, /data-nav="organizations"|data-nav="activities"|data-nav="transparency"|data-nav="notifications"/);
+  assert.doesNotMatch(adminHtml, /data-nav="organizations"|data-nav="transparency"|data-nav="notifications"/);
+  assert.match(adminHtml, /href="\/student\/activities"[^>]*data-nav="activities"/);
   assert.match(adminHtml, /href="\/account\/profile"[^>]*data-nav="profile"/);
   assert.match(adminHtml, /action="\/logout" method="POST"/);
   assert.match(adminHtml, /href="\/admin\/users"/);

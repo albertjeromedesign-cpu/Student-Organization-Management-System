@@ -328,6 +328,14 @@ test('student portal views render their populated and empty states', async () =>
       assert.doesNotMatch(authenticatedHtml, /Waitlist|waitlisted|Join waitlist/);
       assert.doesNotMatch(authenticatedHtml, /action="\/student\/activities\/10\/interest"/);
 
+      const adminReadOnlyHtml = await ejs.renderFile(file, {
+        ...locals,
+        currentUser: { id: 42, roles: ['system_admin'] },
+        readOnly: true,
+      });
+      assert.match(adminReadOnlyHtml, /System Administrators can view published activity details but cannot register/);
+      assert.doesNotMatch(adminReadOnlyHtml, /action="\/student\/activities\/10\/(?:register|cancel-registration|interest)"/);
+
       const legacyRegistrationHtml = await ejs.renderFile(file, {
         ...locals,
         currentUser: { id: 27, roles: ['student'] },
@@ -1274,7 +1282,7 @@ test('SSC users no longer receive overview navigation links', async () => {
   assert.doesNotMatch(studentHtml, /SSC Dashboard/);
   assert.match(administratorHtml, /User Accounts &amp; Roles/);
   assert.doesNotMatch(administratorHtml.replace(/<svg\b[\s\S]*?<\/svg>/g, ''), /SSC Dashboard|Activity Approvals/);
-  assert.doesNotMatch(administratorHtml, /href="\/student\/activities"[^>]*data-nav="activities"/);
+  assert.match(administratorHtml, /href="\/student\/activities"[^>]*data-nav="activities"/);
 
   const headerSource = fs.readFileSync(file, 'utf8');
   const primaryNavigationSource = headerSource.match(/<nav id="site-nav"[\s\S]*?<\/nav>/)[0];

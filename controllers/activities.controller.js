@@ -50,6 +50,7 @@ function resolveActivityReturnTo(req) {
 async function listActivities(req, res, next) {
   try {
     const { keyword, orgId, category, availability, sort, page } = req.query;
+    const readOnly = req.currentUser?.roles?.includes('system_admin') === true;
 
     const data = await getPublishedActivities({
       keyword,
@@ -58,7 +59,7 @@ async function listActivities(req, res, next) {
       availability,
       sort,
       page,
-      currentUserId: req.currentUser?.id || null,
+      currentUserId: readOnly ? null : req.currentUser?.id || null,
     });
 
     res.renderPage('student/activities', {
@@ -87,8 +88,9 @@ async function listActivities(req, res, next) {
 
 async function showActivityDetail(req, res, next) {
   try {
+    const readOnly = req.currentUser?.roles?.includes('system_admin') === true;
     const event = await getActivityById(req.params.id, {
-      currentUserId: req.currentUser?.id || null,
+      currentUserId: readOnly ? null : req.currentUser?.id || null,
     });
 
     if (!event) {
@@ -105,6 +107,7 @@ async function showActivityDetail(req, res, next) {
       extraStyles: ['/css/event-detail.css'],
       event,
       returnTo: resolveActivityReturnTo(req),
+      readOnly,
     });
   } catch (error) {
     next(error);

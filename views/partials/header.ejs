@@ -100,7 +100,7 @@
           <% } %>
           <% if (locals.currentUser) { %>
             <% if (isSystemAdmin) { %>
-              <li class="site-nav__settings-placeholder" data-site-profile-placeholder hidden aria-hidden="true"></li>
+              <li><a class="site-nav__link" href="/student/activities" data-nav="activities"<% if (activeNav === 'activities') { %> aria-current="page"<% } %>>Events &amp; Activities</a></li>
               <li><a class="site-nav__link" href="/admin" data-nav="admin-dashboard"<% if (activeNav === 'admin-dashboard') { %> aria-current="page"<% } %>>Admin Dashboard</a></li>
               <% if (canViewUserAdministration || canManageOrganizations) { %>
               <li class="site-nav__group">
@@ -141,6 +141,9 @@
                   hidden>
                 </li>
               <% } %>
+              <li class="site-nav__settings-placeholder" data-site-profile-placeholder hidden aria-hidden="true"></li>
+            <% } %>
+            <% if (isSystemAdmin) { %>
               <li class="site-nav__settings-placeholder" data-site-profile-placeholder hidden aria-hidden="true"></li>
             <% } %>
             <%- include('theme-selector') %>
