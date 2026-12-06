@@ -119,10 +119,16 @@ async function getPublishedActivities({
   orgId = null,
   category = '',
   availability = '',
+  includeOngoingEvents = false,
   sort = 'soonest',
   page = 1,
+  pageSize = ACTIVITY_PAGE_SIZE,
+  includeFilterOptions = true,
   currentUserId = null,
 } = {}) {
+  const safePageSize = Number.isSafeInteger(pageSize) && pageSize > 0
+    ? Math.min(pageSize, 100)
+    : ACTIVITY_PAGE_SIZE;
   const pageValue = typeof page === 'number' ? String(page) : page;
   const parsedPage = typeof pageValue === 'string' && /^[1-9]\d*$/.test(pageValue)
     ? Number(pageValue)
@@ -163,7 +169,9 @@ async function getPublishedActivities({
 
   // Availability / timing filter
   if (availability === 'upcoming') {
-    conditions.push('e.start_at >= CURRENT_TIMESTAMP');
+    conditions.push(includeOngoingEvents
+      ? 'e.end_at >= CURRENT_TIMESTAMP'
+      : 'e.start_at >= CURRENT_TIMESTAMP');
   } else if (availability === 'past') {
     conditions.push('e.end_at < CURRENT_TIMESTAMP');
   } else if (availability === 'open') {
@@ -182,11 +190,11 @@ async function getPublishedActivities({
   `;
   const [countRows] = await pool.execute(countSql, params);
   const totalCount = Number(countRows[0]?.total || 0);
-  const totalPages = Math.ceil(totalCount / ACTIVITY_PAGE_SIZE);
+  const totalPages = Math.ceil(totalCount / safePageSize);
   const safePage = totalPages > 0 ? Math.min(requestedPage, totalPages) : 1;
-  const offset = (safePage - 1) * ACTIVITY_PAGE_SIZE;
+  const offset = (safePage - 1) * safePageSize;
   const rangeStart = totalCount > 0 ? offset + 1 : 0;
-  const rangeEnd = Math.min(offset + ACTIVITY_PAGE_SIZE, totalCount);
+  const rangeEnd = Math.min(offset + safePageSize, totalCount);
 
   const requestedSort = sort === 'title' ? 'title_asc' : sort;
   const normalizedSort = ['soonest', 'latest', 'title_asc', 'title_desc'].includes(requestedSort)
@@ -229,7 +237,7 @@ async function getPublishedActivities({
     LIMIT ? OFFSET ?
   `;
 
-  queryParams.push(ACTIVITY_PAGE_SIZE, offset);
+  queryParams.push(safePageSize, offset);
   const [rows] = await pool.execute(dataSql, queryParams);
 
   // Compute availability badge for each event
@@ -240,20 +248,25 @@ async function getPublishedActivities({
   }));
 
   // Fetch distinct categories for filter dropdown
-  const [catRows] = await pool.execute(
-    `SELECT DISTINCT e.category FROM events e
-     WHERE e.status = 'published' AND e.deleted_at IS NULL
-       AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
-     ORDER BY e.category ASC`
-  );
-  const categories = catRows.map((c) => c.category);
+  let categories = [];
+  let organizations = [];
+  if (includeFilterOptions) {
+    const [catRows] = await pool.execute(
+      `SELECT DISTINCT e.category FROM events e
+       WHERE e.status = 'published' AND e.deleted_at IS NULL
+         AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
+       ORDER BY e.category ASC`
+    );
+    categories = catRows.map((c) => c.category);
 
-  // Keep the organization filter available even when an organization has no published events.
-  const [orgOptions] = await pool.execute(
-    `SELECT o.id, o.name
-     FROM organizations o
-     ORDER BY o.name ASC, o.id ASC`
-  );
+    // Keep the organization filter available even when an organization has no published events.
+    const [orgOptions] = await pool.execute(
+      `SELECT o.id, o.name
+       FROM organizations o
+       ORDER BY o.name ASC, o.id ASC`
+    );
+    organizations = orgOptions;
+  }
 
   return {
     events,
@@ -263,7 +276,7 @@ async function getPublishedActivities({
     rangeStart,
     rangeEnd,
     categories,
-    organizations: orgOptions,
+    organizations,
     sort: normalizedSort,
   };
 }

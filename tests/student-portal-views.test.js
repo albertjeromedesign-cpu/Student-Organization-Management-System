@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const ejs = require('ejs');
+const vm = require('node:vm');
 const request = require('supertest');
 const app = require('../app');
 
@@ -109,7 +110,22 @@ test('student portal views render their populated and empty states', async () =>
         { value: 'secretary_files', label: 'Secretary Files' },
       ],
       documents: [],
-      organization: { id: 4, name: 'Test Organization', description: 'A student group.', join_eligibility: 'all_students', join_department_id: null, membership_applications_open: 1, active_members_count: 5, upcomingEvents: [event] },
+      academicYears: [
+        { id: 3, name: '2025-2026', start_year: 2025, end_year: 2026 },
+        { id: 2, name: '2024-2025', start_year: 2024, end_year: 2025 },
+      ],
+      selectedAcademicYear: { id: 3, name: '2025-2026' },
+      members: [{
+        first_name: 'Jordan',
+        middle_name: 'Lee',
+        last_name: 'Jones',
+        position_title: 'Chairperson',
+        profile_image_path: null,
+      }],
+      organization: { id: 4, name: 'Test Organization', description: 'A student group.', join_eligibility: 'all_students', join_department_id: null, membership_applications_open: 1, active_members_count: 5, upcomingEvents: [] },
+      organizationEvents: [event],
+      organizationEventsPage: 1,
+      organizationEventsTotalPages: 1,
     }],
     ['organization-members', {
       ...common,
@@ -183,17 +199,29 @@ test('student portal views render their populated and empty states', async () =>
       assert.match(html, /Sign in to apply/);
       assert.doesNotMatch(html, /action="\/student\/organizations\/4\/apply"/);
       assert.match(html, /<h2 id="member-directory-heading">Officers<\/h2>/);
-      assert.match(html, /View Officers/);
+      assert.match(html, /View full Officers Directory/);
       assert.match(html, /href="\/student\/organizations\/4\/members"/);
-      assert.match(html, /class="bento-card workspace-panel member-directory"/);
+      assert.match(html, /class="bento-card workspace-panel member-directory organization-profile-panel"/);
       assert.match(html, /member-directory__profile-heading/);
-      assert.doesNotMatch(html, /Jordan Lee Jones/);
+      assert.match(html, /About Organization[\s\S]*Events[\s\S]*Officers[\s\S]*Organization Documents/);
+      assert.match(html, /id="organization-profile-panel-about" role="tabpanel"[^>]*data-organization-profile-panel="about"/);
+      assert.match(html, /data-organization-profile-panel="events"[^>]*hidden/);
+      assert.match(html, /data-organization-profile-panel="officers"[^>]*hidden/);
+      assert.match(html, /data-organization-profile-panel="documents"[^>]*hidden/);
+      assert.match(html, /Jordan Lee Jones/);
+      assert.match(html, /Chairperson/);
+      assert.match(html, /academicYearId=3#officers/);
+      assert.doesNotMatch(html, /academicYearId=2[^>]*aria-current="page"/);
       const authenticatedHtml = await ejs.renderFile(file, {
         ...locals,
         currentUser: { roles: ['student'] },
       });
       assert.match(authenticatedHtml, /Join Organization/);
       assert.match(authenticatedHtml, /action="\/student\/organizations\/4\/apply"/);
+      assert.match(authenticatedHtml, /data-join-organization-open aria-haspopup="dialog"/);
+      assert.match(authenticatedHtml, /<dialog[\s\S]*?action="\/student\/organizations\/4\/apply"[\s\S]*?name="message"/);
+      assert.match(authenticatedHtml, /name="_csrf" value="test-token"/);
+      assert.match(authenticatedHtml, /data-join-organization-close/);
       assert.match(authenticatedHtml, /action="\/student\/organizations\/4\/follow"/);
       const followingHtml = await ejs.renderFile(file, {
         ...locals,
@@ -686,13 +714,15 @@ test('all public organization profiles use the shared dynamic identity layout', 
     assert.match(html, new RegExp(`src="${organization.logo_path}"`));
     assert.doesNotMatch(html, /data-organization-code|organization_code/i);
     assert.match(html, /class="organization-profile-summary"/);
-    assert.match(html, /class="workspace-grid"/);
+    assert.match(html, /class="organization-profile-tabs"/);
+    assert.equal((html.match(/data-organization-profile-tab="/g) || []).length, 4);
+    assert.equal((html.match(/data-organization-profile-panel="/g) || []).length, 4);
     assert.match(html, /About the organization/);
-    assert.match(html, /Upcoming activities/);
+    assert.match(html, /Upcoming events/);
   }
 
   const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
-  assert.match(styles, /\.organization-profile-page \.organization-branding__cover\s*\{[^}]*width:\s*100%;[^}]*height:\s*clamp\(150px,\s*24vw,\s*280px\);/);
+  assert.match(styles, /\.organization-profile-page \.organization-branding__cover\s*\{[^}]*width:\s*100%;[^}]*height:\s*clamp\(150px,\s*24vw,\s*330px\);/);
   assert.match(styles, /\.organization-profile-page \.organization-branding__cover img\s*\{[^}]*object-position:\s*center;/);
   assert.match(styles, /\.organization-branding__cover\s*\{\s*height:\s*clamp\(150px,\s*24vw,\s*280px\);/);
   assert.match(styles, /\.organization-profile-page \.organization-branding__identity\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto;[^}]*align-items:\s*center;/);
@@ -703,11 +733,13 @@ test('all public organization profiles use the shared dynamic identity layout', 
   assert.match(styles, /\.organization-profile-heading__copy p\s*\{[^}]*font-size:\s*var\(--text-body\);/);
   assert.match(styles, /\.organization-profile-heading__actions\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*flex-wrap:\s*nowrap;[^}]*gap:\s*10px;/);
   assert.match(styles, /\.organization-profile-heading__actions \.button\s*\{[^}]*min-height:\s*42px;[^}]*white-space:\s*nowrap;/);
-  assert.match(styles, /\.organization-profile-page \.workspace-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
-  assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.organization-profile-page \.workspace-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+  assert.match(styles, /\.organization-profile-tabs\s*\{[^}]*display:\s*flex;[^}]*overflow-x:\s*auto;[^}]*border-bottom:\s*1px solid var\(--color-border\);/);
+  assert.match(styles, /\.organization-profile-tabs__tab\[aria-selected="true"\]\s*\{[^}]*border-bottom-color:\s*var\(--color-brand\);[^}]*color:\s*var\(--color-brand\);/);
+  assert.match(styles, /\.organization-profile-panel\[hidden\]\s*\{[^}]*display:\s*none\s*!important;/);
   assert.match(styles, /@media \(max-width: 1000px\) and \(min-width: 761px\) \{[\s\S]*?\.organization-profile-summary\s*\{[^}]*gap:\s*16px;/);
-  assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.organization-profile-page \.organization-branding__identity\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
-  assert.match(styles, /@media \(max-width: 380px\) \{[\s\S]*?\.organization-profile-heading__actions \.button\s*\{[^}]*padding-inline:\s*8px;/);
+  assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.organization-profile-page \.organization-branding__identity\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto;/);
+  assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.organization-profile-heading__actions\s*\{[^}]*width:\s*112px;[^}]*flex-direction:\s*column;/);
+  assert.match(styles, /@media \(max-width: 380px\) \{[\s\S]*?\.organization-profile-heading__actions \.button\s*\{[^}]*padding-inline:\s*5px;/);
 });
 
 test('list action rows reserve a right-side column and remain responsive', async () => {
@@ -771,7 +803,7 @@ test('list action rows reserve a right-side column and remain responsive', async
   assert.match(responsiveCss, /@media \(max-width:\s*640px\)\s*\{[\s\S]*?\.list-action-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
 });
 
-test('public organization profile keeps upcoming activity cards bounded and limited to three', async () => {
+test('public organization profile renders three upcoming event cards per page with boundary controls', async () => {
   const file = path.join(root, 'views', 'student', 'organization-detail.ejs');
   const organization = {
     id: 4,
@@ -781,7 +813,6 @@ test('public organization profile keeps upcoming activity cards bounded and limi
     join_department_id: null,
     membership_applications_open: 1,
     active_members_count: 5,
-    upcomingEvents: [],
   };
   const locals = {
     pageTitle: 'Organization test',
@@ -791,8 +822,7 @@ test('public organization profile keeps upcoming activity cards bounded and limi
     organization,
   };
 
-  for (const availableCount of [0, 1, 2, 3, 5]) {
-    organization.upcomingEvents = Array.from({ length: availableCount }, (_, index) => ({
+  const allEvents = Array.from({ length: 5 }, (_, index) => ({
       id: index + 1,
       title: index === 0 ? 'A long activity title that should wrap naturally' : `Activity ${index + 1}`,
       description: index === 0 ? 'Description with an unusuallylongunbrokenwordthatmustnotoverflow the activity card.' : `Description ${index + 1}`,
@@ -801,27 +831,161 @@ test('public organization profile keeps upcoming activity cards bounded and limi
       location: 'Academic Hall',
       start_at: new Date('2026-12-02T09:00:00.000Z'),
     }));
+  const renderPage = async (events, page, totalPages) => ejs.renderFile(file, {
+    ...locals,
+    organizationEvents: events,
+    organizationEventsPage: page,
+    organizationEventsTotalPages: totalPages,
+    selectedAcademicYear: { id: 11, name: '2025-2026' },
+  });
 
-    const html = await ejs.renderFile(file, locals);
-    const renderedRows = html.match(/class="organization-profile-upcoming__item"/g) || [];
-    assert.equal(renderedRows.length, Math.min(availableCount, 3));
-    if (availableCount === 0) {
-      assert.match(html, /No events available yet\./);
-    } else {
-      assert.match(html, /organization-profile-upcoming__image/);
-      assert.match(html, /event-poster-placeholder\.svg/);
-      assert.match(html, /A long activity title that should wrap naturally/);
-      assert.match(html, /unusuallylongunbrokenwordthatmustnotoverflow/);
-    }
+  const emptyHtml = await renderPage([], 1, 0);
+  assert.equal((emptyHtml.match(/class="published-event-card"/g) || []).length, 0);
+  assert.match(emptyHtml, /No events available yet\./);
+  assert.match(emptyHtml, /Page 1 of 1/);
+  assert.match(emptyHtml, /Previous[\s\S]*disabled/);
+  assert.match(emptyHtml, /Next[\s\S]*disabled/);
+
+  for (const availableCount of [1, 2, 3]) {
+    const html = await renderPage(allEvents.slice(0, availableCount), 1, 1);
+    assert.equal((html.match(/class="published-event-card"/g) || []).length, availableCount);
+    assert.match(html, /Page 1 of 1/);
+    assert.match(html, /href="\/student\/activities\/1"/);
+    assert.match(html, /event-poster-placeholder\.svg/);
+    assert.match(html, /A long activity title that should wrap naturally/);
+    assert.match(html, /unusuallylongunbrokenwordthatmustnotoverflow/);
+    assert.match(html, /Previous[\s\S]*disabled/);
+    assert.match(html, /Next[\s\S]*disabled/);
   }
 
+  const firstPage = await renderPage(allEvents.slice(0, 3), 1, 2);
+  assert.equal((firstPage.match(/class="published-event-card"/g) || []).length, 3);
+  assert.match(firstPage, /Page 1 of 2/);
+  assert.match(firstPage, /href="\/student\/organizations\/4\?eventsPage=2&amp;academicYearId=11#events"/);
+  assert.match(firstPage, /Previous[\s\S]*disabled/);
+
+  const lastPage = await renderPage(allEvents.slice(3), 2, 2);
+  assert.equal((lastPage.match(/class="published-event-card"/g) || []).length, 2);
+  assert.match(lastPage, /Page 2 of 2/);
+  assert.match(lastPage, /href="\/student\/organizations\/4\?eventsPage=1&amp;academicYearId=11#events"/);
+  assert.match(lastPage, /Next[\s\S]*disabled/);
+
   const styles = fs.readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
-  assert.match(styles, /\.organization-profile-page \.workspace-grid\s*\{[^}]*align-items:\s*start;/);
-  assert.match(styles, /\.organization-profile-page \.organization-profile-upcoming__item\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*120px\)\s+minmax\(0,\s*1fr\);/);
-  assert.match(styles, /\.organization-profile-page \.organization-profile-upcoming__image\s*\{[^}]*width:\s*120px;[^}]*height:\s*80px;[^}]*object-fit:\s*cover;/);
-  assert.match(styles, /\.organization-profile-page \.organization-profile-upcoming__content\s*\{[^}]*min-width:\s*0;/);
-  assert.match(styles, /\.organization-profile-upcoming__description[\s\S]*?overflow-wrap:\s*anywhere;/);
-  assert.match(styles, /@media \(max-width:\s*420px\)\s*\{[\s\S]*?\.organization-profile-page \.organization-profile-upcoming__item\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+  assert.match(styles, /\.published-event-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(styles, /\.published-event-card\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/);
+});
+
+test('public organization profile tabs switch panels without navigating away', () => {
+  const source = fs.readFileSync(path.join(root, 'public', 'js', 'public-organization-profile.js'), 'utf8');
+  const listeners = {};
+  const joinOpenListeners = [];
+  const joinCloseListeners = [];
+  const historyUpdates = [];
+  let focusedTab = null;
+  const dialog = {
+    open: false,
+    showModal() {
+      this.open = true;
+    },
+    close() {
+      this.open = false;
+    },
+    querySelectorAll(selector) {
+      return selector === '[data-join-organization-close]'
+        ? [{ addEventListener: (name, callback) => joinCloseListeners.push(callback) }]
+        : [];
+    },
+  };
+  const joinButton = {
+    addEventListener(name, callback) {
+      joinOpenListeners.push(callback);
+    },
+  };
+  const tabs = ['about', 'events', 'officers', 'documents'].map((name) => {
+    const attributes = {};
+    const classes = new Set();
+    return {
+      dataset: { organizationProfileTab: name },
+      attributes,
+      classList: {
+        toggle(className, enabled) {
+          if (enabled) classes.add(className);
+          else classes.delete(className);
+        },
+        contains(className) {
+          return classes.has(className);
+        },
+      },
+      setAttribute(key, value) {
+        attributes[key] = value;
+      },
+      focus() {
+        focusedTab = name;
+      },
+      tabIndex: -1,
+    };
+  });
+  const panels = ['about', 'events', 'officers', 'documents'].map((name) => ({
+    dataset: { organizationProfilePanel: name },
+    hidden: true,
+  }));
+  const tablist = {
+    addEventListener(name, callback) {
+      listeners[name] = callback;
+    },
+  };
+  const document = {
+    readyState: 'complete',
+    querySelector(selector) {
+      if (selector === '[data-organization-profile-tabs]') return tablist;
+      if (selector === '[data-join-organization-dialog]') return dialog;
+      return null;
+    },
+    querySelectorAll(selector) {
+      if (selector === '[data-organization-profile-tab]') return tabs;
+      if (selector === '[data-organization-profile-panel]') return panels;
+      if (selector === '[data-join-organization-open]') return [joinButton];
+      return [];
+    },
+  };
+  const window = {
+    location: { hash: '#officers', pathname: '/student/organizations/4', search: '' },
+    history: {
+      replaceState(...args) {
+        historyUpdates.push(args);
+      },
+    },
+  };
+
+  vm.runInNewContext(source, { document, window });
+  assert.equal(tabs[2].attributes['aria-selected'], 'true');
+  assert.equal(panels[2].hidden, false);
+  assert.deepEqual(panels.map((panel) => panel.hidden), [true, true, false, true]);
+
+  listeners.click({
+    target: { closest: () => tabs[1] },
+  });
+  assert.equal(tabs[1].attributes['aria-selected'], 'true');
+  assert.deepEqual(panels.map((panel) => panel.hidden), [true, false, true, true]);
+  assert.equal(historyUpdates.at(-1)[2], '/student/organizations/4#events');
+
+  let preventedDefault = false;
+  listeners.keydown({
+    target: { closest: () => tabs[1] },
+    key: 'ArrowRight',
+    preventDefault() {
+      preventedDefault = true;
+    },
+  });
+  assert.equal(preventedDefault, true);
+  assert.equal(focusedTab, 'officers');
+  assert.equal(tabs[2].attributes['aria-selected'], 'true');
+  assert.deepEqual(panels.map((panel) => panel.hidden), [true, true, false, true]);
+
+  joinOpenListeners[0]();
+  assert.equal(dialog.open, true);
+  joinCloseListeners[0]();
+  assert.equal(dialog.open, false);
 });
 
 test('student organization views show the disabled membership state when applications are closed', async () => {

@@ -1754,6 +1754,65 @@ test('public directory year links switch the selected year and its organization-
   assert.match(current.text, /href="\/student\/organizations\/7\/members\/12"[\s\S]*?aria-current="page"/);
 });
 
+test('public organization profile selects only its officers from the requested organization year', async (t) => {
+  const organization = {
+    id: 7,
+    name: 'Supreme Student Council',
+    description: 'Student council',
+    organization_status: 'active',
+    membership_applications_open: 0,
+    active_members_count: 0,
+    upcomingEvents: [],
+  };
+  const years = [
+    { id: 12, name: '2026-2027', start_year: 2026, end_year: 2027 },
+    { id: 11, name: '2025-2026', start_year: 2025, end_year: 2026 },
+  ];
+  const rosterQueries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.includes('FROM organizations o') && sql.includes('WHERE o.id = ?')) return [[organization]];
+    if (sql.includes('FROM events e')) return [[]];
+    if (sql.includes('FROM organization_year_catalog oy')) return [years];
+    if (sql.includes('FROM organization_documents d')) return [[]];
+    if (sql.includes('FROM organization_year_members m')) {
+      rosterQueries.push(params);
+      assert.deepEqual(params, [7, Number(params[1])]);
+      return [[{
+        first_name: Number(params[1]) === 11 ? 'Jordan' : 'Avery',
+        middle_name: '',
+        last_name: Number(params[1]) === 11 ? 'Historic' : 'Current',
+        position_title: 'Chairperson',
+        profile_image_path: null,
+        google_profile_photo_url: null,
+      }]];
+    }
+    throw new Error(`Unexpected public profile query: ${sql}`);
+  });
+  const app = express();
+  app.set('view engine', 'ejs');
+  app.set('views', path.join(__dirname, '..', 'views'));
+  app.use((req, res, next) => {
+    res.locals.csrfToken = 'test-token';
+    next();
+  });
+  app.use(renderPage);
+  app.get('/student/organizations/:id', organizationsController.showOrganizationDetail);
+  app.use((error, req, res, next) => res.status(error.status || 500).send(error.stack));
+
+  const historical = await request(app).get('/student/organizations/7?academicYearId=11').expect(200);
+  assert.match(historical.text, /Jordan Historic/);
+  assert.doesNotMatch(historical.text, /Avery Current/);
+  assert.match(historical.text, /academicYearId=11#officers[\s\S]*?aria-current="page"/);
+  assert.deepEqual(rosterQueries, [[7, 11]]);
+
+  const current = await request(app).get('/student/organizations/7').expect(200);
+  assert.match(current.text, /Avery Current/);
+  assert.doesNotMatch(current.text, /Jordan Historic/);
+  assert.deepEqual(rosterQueries[1], [7, 12]);
+  await request(app).get('/student/organizations/7?academicYearId=99').expect(404);
+  assert.equal(rosterQueries.length, 2);
+});
+
 test('administrator directory page exposes scoped positions and inline member assignment controls', async () => {
   const html = await ejs.renderFile(
     path.join(__dirname, '..', 'views', 'admin', 'organization-academic-year-detail.ejs'),

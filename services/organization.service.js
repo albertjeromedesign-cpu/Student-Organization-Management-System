@@ -150,7 +150,10 @@ async function getOrganizationsDirectory({
  * Retrieves detailed information for an organization including its active events
  * and the current user's membership and application states.
  */
-async function getOrganizationDetailsById(orgId, { currentUserId = null } = {}) {
+async function getOrganizationDetailsById(orgId, {
+  currentUserId = null,
+  includeUpcomingEvents = true,
+} = {}) {
   const safeId = parseInt(orgId, 10);
   if (!Number.isInteger(safeId) || safeId <= 0) return null;
 
@@ -188,6 +191,10 @@ async function getOrganizationDetailsById(orgId, { currentUserId = null } = {}) 
   if (rows.length === 0) return null;
 
   const organization = rows[0];
+  if (!includeUpcomingEvents) {
+    organization.upcomingEvents = [];
+    return organization;
+  }
 
   // Fetch upcoming published activities hosted by this organization
   const [eventRows] = await pool.execute(

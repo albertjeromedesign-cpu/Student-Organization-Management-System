@@ -651,7 +651,10 @@ test("student organization page uses workspace document browsing patterns for pu
     path.join(root, "controllers", "organizations.controller.js"),
     "utf8",
   );
-  assert.match(controller, /extraScripts: \['\/js\/organization-document-search\.js'\]/);
+  assert.match(
+    controller,
+    /extraScripts: \[[\s\S]*?'\/js\/organization-document-search\.js'[\s\S]*?'\/js\/organization-members-directory\.js'[\s\S]*?'\/js\/public-organization-profile\.js'[\s\S]*?\]/,
+  );
   assert.doesNotMatch(controller, /student-organization-documents|public-organization-documents\.js/);
   const stylesheet = await fs.readFile(
     path.join(root, "public", "css", "organization.css"),

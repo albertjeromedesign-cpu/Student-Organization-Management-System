@@ -1253,6 +1253,59 @@ test('public event listings include collaborative events in organization filters
   assert.deepEqual(listing.params, [9, 9, 6, 0]);
 });
 
+test('organization profile events use scoped upcoming pagination with a three-event page size', async (t) => {
+  const queries = [];
+  const startAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('COUNT(*) AS total')) return [[{ total: 8 }]];
+    if (sql.includes('FROM events e') && sql.includes('LIMIT ? OFFSET ?')) {
+      return [[1, 2, 3].map((id) => ({
+        id,
+        organization_id: 9,
+        title: `Event ${id}`,
+        status: 'published',
+        start_at: startAt,
+        end_at: new Date(startAt.getTime() + 60 * 60 * 1000),
+        registration_opens_at: null,
+        registration_closes_at: null,
+        capacity: null,
+        registered_count: 0,
+      }))];
+    }
+    return [[]];
+  });
+
+  const result = await getPublishedActivities({
+    orgId: 9,
+    availability: 'upcoming',
+    includeOngoingEvents: true,
+    sort: 'soonest',
+    page: 2,
+    pageSize: 3,
+    includeFilterOptions: false,
+  });
+  const count = queries.find(({ sql }) => sql.includes('COUNT(*) AS total'));
+  const listing = queries.find(({ sql }) => sql.includes('LIMIT ? OFFSET ?'));
+  assert.ok(count);
+  assert.ok(listing);
+  for (const { sql } of [count, listing]) {
+    assert.match(sql, /e\.organization_id = \?[\s\S]*event_collaborators/);
+    assert.match(sql, /e\.end_at >= CURRENT_TIMESTAMP/);
+    assert.match(sql, /e\.status = 'published'/);
+    assert.ok(sql.includes(EVENT_PUBLICATION_VISIBILITY_CONDITION));
+  }
+  assert.deepEqual(listing.params, [9, 9, 3, 3]);
+  assert.equal(result.events.length, 3);
+  assert.equal(result.page, 2);
+  assert.equal(result.totalPages, 3);
+  assert.equal(result.rangeStart, 4);
+  assert.equal(result.rangeEnd, 6);
+  assert.deepEqual(result.categories, []);
+  assert.deepEqual(result.organizations, []);
+  assert.equal(queries.length, 3);
+});
+
 test('public organization profiles include events where that organization is a collaborator', async (t) => {
   let eventsQuery;
   t.mock.method(pool, 'execute', async (sql, params = []) => {

@@ -6255,13 +6255,85 @@ button.president-authority-control:focus-visible {
   white-space: nowrap;
 }
 
-.organization-profile-page .organization-branding__controls {
-  grid-column: 1 / -1;
+.organization-profile-heading__actions .organization-profile-join-action {
+  margin: 0;
 }
 
-.organization-profile-page .workspace-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
+.organization-profile-tabs {
+  display: flex;
+  min-width: 0;
+  margin: 0 0 20px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-border);
+  scrollbar-width: thin;
+}
+
+.organization-profile-tabs__tab {
+  flex: 0 0 auto;
+  appearance: none;
+  min-height: 52px;
+  padding: 14px 18px 12px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-weight: 650;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.organization-profile-tabs__tab:hover,
+.organization-profile-tabs__tab:focus-visible {
+  color: var(--color-text);
+}
+
+.organization-profile-tabs__tab:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -3px;
+}
+
+.organization-profile-tabs__tab[aria-selected="true"] {
+  border-bottom-color: var(--color-brand);
+  color: var(--color-brand);
+}
+
+.organization-profile-panel[hidden] {
+  display: none !important;
+}
+
+.organization-profile-join-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(90vh, 720px);
+  padding: 24px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.organization-profile-join-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.48);
+}
+
+.organization-profile-join-dialog h2 {
+  margin-top: 0;
+}
+
+.organization-profile-join-dialog .workspace-actions {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.organization-profile-join-dialog .workspace-actions .button {
+  margin: 0;
+}
+
+.organization-profile-page .organization-branding__controls {
+  grid-column: 1 / -1;
 }
 
 .organization-profile-page .organization-profile-upcoming {
@@ -6350,31 +6422,63 @@ button.president-authority-control:focus-visible {
 
 @media (max-width: 760px) {
   .organization-profile-page .organization-branding__identity {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-    padding: 16px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 14px 16px;
   }
 
   .organization-profile-summary {
-    gap: 12px;
-  }
-
-  .organization-profile-page .workspace-grid {
-    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
   }
 
   .organization-profile-page .organization-branding__logo {
-    width: 96px;
-    height: 96px;
+    width: 72px;
+    height: 72px;
+  }
+
+  .organization-profile-heading__copy h1 {
+    font-size: clamp(1.5rem, 5vw, 2rem);
   }
 
   .organization-profile-heading__actions {
-    width: 100%;
-    justify-content: flex-end;
+    width: 112px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .organization-profile-heading__actions .button {
+    min-height: 38px;
+    padding-inline: 8px;
+    font-size: var(--text-small);
+    white-space: normal;
+    text-align: center;
+  }
+
+  .organization-profile-tabs__tab {
+    padding-inline: 14px;
   }
 }
 
 @media (max-width: 420px) {
+  .organization-profile-page .organization-branding__identity {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .organization-profile-summary {
+    gap: 8px;
+  }
+
+  .organization-profile-page .organization-branding__logo {
+    width: 56px;
+    height: 56px;
+  }
+
+  .organization-profile-heading__actions {
+    width: 104px;
+  }
+
   .organization-profile-page .organization-profile-upcoming__item {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
@@ -6389,12 +6493,19 @@ button.president-authority-control:focus-visible {
 }
 
 @media (max-width: 380px) {
-  .organization-profile-heading__actions {
+  .organization-profile-page .organization-branding__identity {
+    grid-template-columns: minmax(0, 1fr) 96px;
     gap: 6px;
+    padding-inline: 10px;
+  }
+
+  .organization-profile-heading__actions {
+    width: 96px;
   }
 
   .organization-profile-heading__actions .button {
-    padding-inline: 8px;
+    padding-inline: 5px;
+    font-size: 0.75rem;
   }
 }
 

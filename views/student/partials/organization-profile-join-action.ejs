@@ -1,0 +1,38 @@
+<% const joinButtonClass = 'button button--primary organization-profile-join-action'; %>
+<% const applicationsOpen = Number(organization.membership_applications_open) === 1; %>
+<% if (!currentUser) { %>
+  <% if (applicationsOpen) { %>
+    <a class="<%= joinButtonClass %>" href="/login?returnTo=<%= encodeURIComponent(`/student/organizations/${organization.id}`) %>">Join Organization</a>
+  <% } else { %>
+    <button class="<%= joinButtonClass %>" type="button" disabled>Membership Closed</button>
+  <% } %>
+<% } else if (organization.user_membership_status === 'active' && canAccessOrganizationWorkspace) { %>
+  <a class="button button--primary organization-profile-join-action" href="/organizations/<%= organization.id %>/workspace">Open organization workspace</a>
+<% } else if (organization.user_has_pending_app) { %>
+  <button class="<%= joinButtonClass %>" type="button" disabled>Application Pending</button>
+<% } else if (joinEligibilityConfigured && canApplyToOrganization) { %>
+  <% if (applicationsOpen) { %>
+    <button class="<%= joinButtonClass %>" type="button" data-join-organization-open aria-haspopup="dialog" aria-controls="organization-join-dialog-<%= organization.id %>">Join Organization</button>
+    <dialog
+      class="organization-profile-join-dialog"
+      id="organization-join-dialog-<%= organization.id %>"
+      aria-labelledby="organization-join-dialog-title-<%= organization.id %>"
+      aria-describedby="organization-join-dialog-description-<%= organization.id %>"
+      data-join-organization-dialog
+    >
+      <form class="workspace-form" action="/student/organizations/<%= organization.id %>/apply" method="POST">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <h2 id="organization-join-dialog-title-<%= organization.id %>">Join <%= organization.name %></h2>
+        <p id="organization-join-dialog-description-<%= organization.id %>">Submit a membership application to this organization.</p>
+        <label for="application-message-<%= organization.id %>">Introduction (optional)</label>
+        <textarea id="application-message-<%= organization.id %>" name="message" rows="4" maxlength="1000" placeholder="Tell the organization why you would like to join."></textarea>
+        <div class="workspace-actions">
+          <button class="button button--secondary" type="button" data-join-organization-close>Cancel</button>
+          <button class="button button--primary" type="submit">Submit application</button>
+        </div>
+      </form>
+    </dialog>
+  <% } else { %>
+    <button class="<%= joinButtonClass %>" type="button" disabled>Membership Closed</button>
+  <% } %>
+<% } %>

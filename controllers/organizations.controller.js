@@ -2,6 +2,7 @@ const {
   getOrganizationsDirectory,
   getOrganizationDetailsById,
 } = require('../services/organization.service');
+const { getPublishedActivities } = require('../services/activity.service');
 const fs = require('fs/promises');
 
 const {
@@ -67,6 +68,7 @@ async function showOrganizationDetail(req, res, next) {
   try {
     const organization = await getOrganizationDetailsById(req.params.id, {
       currentUserId: req.currentUser?.id || null,
+      includeUpcomingEvents: false,
     });
 
     if (!organization) {
@@ -76,6 +78,27 @@ async function showOrganizationDetail(req, res, next) {
         pageDescription: 'The requested student organization does not exist or is currently inactive.',
       });
     }
+    const academicYears = await directoryService.listOrganizationDirectoryYears(organization.id);
+    const requestedYearId = req.query.academicYearId;
+    const selectedAcademicYear = requestedYearId
+      ? academicYears.find((year) => Number(year.id) === Number(requestedYearId))
+      : academicYears[0] || null;
+    if (requestedYearId && !selectedAcademicYear) {
+      return res.status(404).renderPage('pages/404', { pageTitle: 'School Year Not Found' });
+    }
+    const members = selectedAcademicYear
+      ? await directoryService.getPublicOrganizationYearMembers(organization.id, selectedAcademicYear.id)
+      : [];
+    const eventData = await getPublishedActivities({
+      orgId: organization.id,
+      availability: 'upcoming',
+      includeOngoingEvents: true,
+      sort: 'soonest',
+      page: req.query.eventsPage,
+      pageSize: 3,
+      includeFilterOptions: false,
+      currentUserId: req.currentUser?.id || null,
+    });
     const documents = await listPublicOrganizationDocuments(organization.id);
     const isFollowingOrganization = req.currentUser
       ? await isOrganizationFollowedByUser(organization.id, req.currentUser.id)
@@ -94,9 +117,19 @@ async function showOrganizationDetail(req, res, next) {
       workspaceReturnId: organization.user_membership_status === 'active' ? organization.id : null,
       canAccessOrganizationWorkspace: Boolean(currentYearAssignment),
       extraStyles: ['/css/organization.css'],
-      extraScripts: ['/js/organization-document-search.js'],
+      extraScripts: [
+        '/js/organization-document-search.js',
+        '/js/organization-members-directory.js',
+        '/js/public-organization-profile.js',
+      ],
       organization,
       directoryUrl: `/student/organizations/${organization.id}/members`,
+      academicYears,
+      selectedAcademicYear: selectedAcademicYear || null,
+      members,
+      organizationEvents: eventData.events,
+      organizationEventsPage: eventData.page,
+      organizationEventsTotalPages: eventData.totalPages,
       isFollowingOrganization,
       documentCategories: DOCUMENT_CATEGORIES.map(({ value, label }) => ({ value, label })),
       documents,

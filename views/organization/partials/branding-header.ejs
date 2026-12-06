@@ -46,7 +46,9 @@
         </div>
       </div>
       <div class="workspace-actions organization-profile-heading__actions">
-        <a class="button button--secondary" href="<%= directoryUrl %>">Organization directory</a>
+        <% if (typeof showDirectoryLink === 'undefined' || showDirectoryLink) { %>
+          <a class="button button--secondary" href="<%= directoryUrl %>">Organization directory</a>
+        <% } %>
         <% if (!locals.currentUser) { %>
           <a class="button button--primary" href="/login?returnTo=<%= encodeURIComponent(`/student/organizations/${organization.id}`) %>">Follow</a>
         <% } else if (isFollowingOrganization) { %>
@@ -59,6 +61,16 @@
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <button class="button button--primary" type="submit" aria-pressed="false">Follow</button>
           </form>
+        <% } %>
+        <% if (typeof showProfileJoinAction !== 'undefined' && showProfileJoinAction) { %>
+          <%- include('../../student/partials/organization-profile-join-action', {
+            organization,
+            currentUser: locals.currentUser || null,
+            csrfToken: locals.csrfToken,
+            canAccessOrganizationWorkspace: Boolean(locals.canAccessOrganizationWorkspace),
+            joinEligibilityConfigured,
+            canApplyToOrganization,
+          }) %>
         <% } %>
       </div>
     <% } else { %>
