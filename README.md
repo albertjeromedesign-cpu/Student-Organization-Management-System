@@ -155,6 +155,33 @@ Existing databases with organization posts should be backed up and upgraded with
 
 Existing databases should be backed up and upgraded with `database/migrations/065_event_attendance_system.sql` before deploying Event Attendance. The migration adds event attendance settings and the session/token/record tables, then copies legacy `event_attendance` records into a closed read-only session without deleting the original rows. Fresh installs use the schema above. Assign `Manage event attendance` (`organization.event_attendance_manage`) to authorized organization members; the permission also requires `View organization events`.
 
+Existing databases must apply `database/migrations/057_member_permission_overrides.sql` before using Manage Permissions. This repeatable migration creates the member-level permission override table, its expiry index and foreign keys, and records `057_member_permission_overrides` in `schema_migrations`; it does not delete or rewrite permission assignments. The table and migration marker are already included in both fresh-install schemas. This project has no automatic migration runner: apply the migration explicitly to the selected production database, after `055_organization_permission_grants.sql` has been applied.
+
+On Hostinger, back up the production database first, then run this from the deployed project root over SSH. Replace the placeholders with the existing application database settings; `-p` prompts for the password without putting it in the command:
+
+```bash
+mysql --host=DB_HOST --user=DB_USER -p DB_NAME < database/migrations/057_member_permission_overrides.sql
+```
+
+If the configured database port is not MySQL's default, add `--port=DB_PORT`.
+
+Verify the result while connected to that same database:
+
+```sql
+SELECT COUNT(*) AS table_exists
+FROM information_schema.tables
+WHERE table_schema = DATABASE()
+  AND table_name = 'organization_member_permission_overrides';
+
+SELECT migration_key
+FROM schema_migrations
+WHERE migration_key = '057_member_permission_overrides';
+
+SHOW CREATE TABLE organization_member_permission_overrides;
+```
+
+Both `table_exists` and the migration-marker query should return one row. Creating the table does not require restarting Node.js; restart or redeploy only if application code also changed.
+
 ### 5. Seed Initial Data (Roles & Development Accounts)
 
 Seed the three system roles, organization records, and the optional bootstrap administrator:

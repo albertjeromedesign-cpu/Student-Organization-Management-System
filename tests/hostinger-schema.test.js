@@ -49,6 +49,7 @@ test('Hostinger fresh schema targets the selected database and seeds only canoni
     'organization_year_member_assignment_history',
     'user_permissions',
     'organization_permission_grants',
+    'organization_member_permission_overrides',
     'event_interests',
     'audit_logs',
     'sessions',
@@ -58,6 +59,34 @@ test('Hostinger fresh schema targets the selected database and seeds only canoni
       new RegExp(`CREATE TABLE IF NOT EXISTS \`${requiredTable}\``),
       `${requiredTable} must be present in the fresh schema`,
     );
+  }
+});
+
+test('member permission override migration is repeatable and matches both canonical schemas', () => {
+  const migration = fs.readFileSync(
+    path.join(root, 'database', 'migrations', '057_member_permission_overrides.sql'),
+    'utf8',
+  );
+  const tablePattern = /CREATE TABLE IF NOT EXISTS `organization_member_permission_overrides` \([\s\S]*?\) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;/;
+  const migrationTable = migration.match(tablePattern);
+  assert.ok(migrationTable, 'migration should create the member permission override table');
+  assert.match(migration, /UNIQUE KEY `uq_member_permission_override` \(`membership_id`, `permission_key`\)/);
+  assert.match(migration, /INDEX `idx_member_permission_override_expiry` \(`membership_id`, `permission_key`, `expires_at`\)/);
+  assert.match(migration, /FOREIGN KEY \(`membership_id`\) REFERENCES `organization_members` \(`id`\) ON DELETE CASCADE/);
+  assert.match(migration, /FOREIGN KEY \(`granted_by`\) REFERENCES `users` \(`id`\) ON DELETE SET NULL/);
+  assert.match(migration, /FOREIGN KEY \(`updated_by`\) REFERENCES `users` \(`id`\) ON DELETE SET NULL/);
+  assert.match(migration, /INSERT IGNORE INTO `schema_migrations`[\s\S]*?057_member_permission_overrides/);
+  assert.doesNotMatch(
+    migration,
+    /^\s*(?:DROP\s+TABLE|DELETE\s+FROM|TRUNCATE(?:\s|;)|UPDATE\s+\w)/im,
+  );
+
+  for (const relativePath of ['database/schema.sql', 'database/hostinger-schema.sql']) {
+    const schema = fs.readFileSync(path.join(root, relativePath), 'utf8');
+    const schemaTable = schema.match(tablePattern);
+    assert.ok(schemaTable, `${relativePath} should create the member permission override table`);
+    assert.equal(schemaTable[0], migrationTable[0], `${relativePath} table definition should match the migration`);
+    assert.match(schema, /VALUES \('057_member_permission_overrides'\)/);
   }
 });
 
