@@ -645,7 +645,7 @@ test('deleting an unused academic year removes only its organization scope and u
       statements.push({ sql, params });
       if (sql.includes('FROM organizations WHERE id')) return [[{ id: 7 }]];
       if (sql.includes('FROM organization_year_catalog oy')) {
-        return [[{ organization_year_id: 71, name: '2024-2025' }]];
+        return [[{ organization_year_id: 71, name: '2024-2025', is_active: 0 }]];
       }
       if (sql.includes('FROM organization_year_positions') || sql.includes('FROM organization_year_members')) return [[]];
       if (sql.includes('FROM organization_year_catalog') && !sql.includes('INNER JOIN')) return [[]];
@@ -676,6 +676,39 @@ test('deleting an unused academic year removes only its organization scope and u
   assert.ok(statements.includes('COMMIT'));
 });
 
+test('academic-year deletion refuses to delete an active year', async (t) => {
+  const statements = [];
+  const connection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() { statements.push('ROLLBACK'); },
+    release() {},
+    async execute(sql) {
+      statements.push(sql);
+      if (sql.includes('FROM organizations WHERE id')) return [[{ id: 7 }]];
+      if (sql.includes('FROM organization_year_catalog oy')) {
+        return [[{ organization_year_id: 71, name: '2024-2025', is_active: 1 }]];
+      }
+      return [[]];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(pool, 'execute', async () => [[]]);
+
+  await assert.rejects(
+    directoryService.deleteOrganizationAcademicYear({
+      organizationId: 7,
+      academicYearId: 12,
+      actorId: 5,
+    }),
+    (error) => error instanceof directoryService.DirectoryError
+      && error.status === 409
+      && /2024-2025 is active and cannot be deleted/.test(error.message)
+  );
+  assert.ok(statements.includes('ROLLBACK'));
+  assert.equal(statements.some((sql) => sql.startsWith('DELETE FROM')), false);
+});
+
 test('academic-year deletion refuses years with position definitions or assignments', async (t) => {
   const statements = [];
   const connection = {
@@ -687,7 +720,7 @@ test('academic-year deletion refuses years with position definitions or assignme
       statements.push({ sql, params });
       if (sql.includes('FROM organizations WHERE id')) return [[{ id: 7 }]];
       if (sql.includes('FROM organization_year_catalog oy')) {
-        return [[{ organization_year_id: 71, name: '2024-2025' }]];
+        return [[{ organization_year_id: 71, name: '2024-2025', is_active: 0 }]];
       }
       if (sql.includes('FROM organization_year_positions') && sql.includes('organization_id = ?')) {
         return [[{ id: 9 }]];
@@ -725,7 +758,7 @@ test('academic-year deletion refuses to discard historical officer assignment sn
       statements.push({ sql, params });
       if (sql.includes('FROM organizations WHERE id')) return [[{ id: 7 }]];
       if (sql.includes('FROM organization_year_catalog oy')) {
-        return [[{ organization_year_id: 71, name: '2024-2025' }]];
+        return [[{ organization_year_id: 71, name: '2024-2025', is_active: 0 }]];
       }
       if (sql.includes('FROM organization_year_positions') || sql.includes('FROM organization_year_members')) return [[]];
       if (sql.includes('FROM organization_year_member_assignment_history')) return [[{ id: 90 }]];
@@ -761,7 +794,7 @@ test('deleting one organization scope preserves a shared academic year used by a
       statements.push({ sql, params });
       if (sql.includes('FROM organizations WHERE id')) return [[{ id: 7 }]];
       if (sql.includes('FROM organization_year_catalog oy')) {
-        return [[{ organization_year_id: 71, name: '2024-2025' }]];
+        return [[{ organization_year_id: 71, name: '2024-2025', is_active: 0 }]];
       }
       if (sql.includes('FROM organization_year_catalog') && !sql.includes('INNER JOIN')) return [[{ id: 88 }]];
       if (sql.includes('FROM organization_year_positions') || sql.includes('FROM organization_year_members')) return [[]];
@@ -2133,6 +2166,8 @@ test('academic-year deletion confirms its organization and leaves the record unt
     removeAttribute() {},
   };
   const document = {
+    addEventListener() {},
+    querySelector() { return null; },
     querySelectorAll(selector) {
       if (selector === '[data-position-assignment]') return [];
       if (selector === '[data-academic-year-delete]') return [button];
@@ -2141,6 +2176,7 @@ test('academic-year deletion confirms its organization and leaves the record unt
     },
   };
   const window = {
+    addEventListener() {},
     OrbitConfirm: {
       async confirm(options) {
         confirmationOptions = options;
@@ -2167,6 +2203,99 @@ test('academic-year deletion confirms its organization and leaves the record unt
   assert.match(confirmationOptions.message, /Supreme Student Council/);
   assert.equal(fetchCalls, 0);
   assert.equal(rowRemoved, false);
+});
+
+test('Manage Members academic-year deletion confirms and returns to the year list after success', async () => {
+  const script = await fs.readFile(
+    path.join(__dirname, '..', 'public', 'js', 'organization-year-admin.js'),
+    'utf8'
+  );
+  let clickHandler;
+  let confirmationOptions;
+  let fetchCalls = 0;
+  let returnUrl = '';
+  const status = {
+    hidden: true,
+    textContent: '',
+    classList: { toggle() {} },
+  };
+  const toolbar = {};
+  const details = {
+    removeAttribute(name) {
+      if (name === 'open') details.open = false;
+    },
+    open: true,
+  };
+  const button = {
+    dataset: {
+      academicYearName: '2027-2028',
+      organizationName: 'Supreme Student Council',
+      deleteUrl: '/admin/organizations/7/academic-years/12/delete',
+      deleteReturnUrl: '/admin/organizations/7/members',
+      csrfToken: 'test-token',
+    },
+    disabled: false,
+    addEventListener(name, handler) {
+      if (name === 'click') clickHandler = handler;
+    },
+    closest(selector) {
+      if (selector === '[data-member-year-toolbar]') return toolbar;
+      if (selector === 'details') return details;
+      return null;
+    },
+    setAttribute() {},
+    removeAttribute() {},
+  };
+  const document = {
+    addEventListener() {},
+    querySelector(selector) {
+      return selector === '[data-academic-year-delete-status]' ? status : null;
+    },
+    querySelectorAll(selector) {
+      if (selector === '[data-academic-year-delete]') return [button];
+      return [];
+    },
+  };
+  const window = {
+    addEventListener() {},
+    location: {
+      assign(url) { returnUrl = url; },
+    },
+    OrbitConfirm: {
+      async confirm(options) {
+        confirmationOptions = options;
+        return true;
+      },
+    },
+  };
+
+  vm.runInNewContext(script, {
+    document,
+    window,
+    console,
+    Array,
+    Map,
+    Math,
+    Promise,
+    async fetch() {
+      fetchCalls += 1;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get() { return 'application/json'; } },
+        async json() { return { success: true, message: 'Academic year deleted.' }; },
+      };
+    },
+  });
+
+  await clickHandler({ preventDefault() {} });
+  assert.equal(confirmationOptions.title, 'Delete 2027-2028?');
+  assert.match(confirmationOptions.message, /position definitions, member assignments, historical records/);
+  assert.equal(confirmationOptions.confirmLabel, 'Delete Academic Year');
+  assert.equal(fetchCalls, 1);
+  assert.equal(returnUrl, '/admin/organizations/7/members');
+  assert.equal(status.textContent, 'Academic year deleted.');
+  assert.equal(details.open, false);
 });
 
 test('academic-year deletion displays server refusal and keeps the row when related records exist', async () => {
@@ -2218,6 +2347,8 @@ test('academic-year deletion displays server refusal and keeps the row when rela
     removeAttribute() {},
   };
   const document = {
+    addEventListener() {},
+    querySelector() { return null; },
     querySelectorAll(selector) {
       if (selector === '[data-position-assignment]') return [];
       if (selector === '[data-academic-year-delete]') return [button];
@@ -2225,7 +2356,10 @@ test('academic-year deletion displays server refusal and keeps the row when rela
       return [];
     },
   };
-  const window = { OrbitConfirm: { async confirm() { return true; } } };
+  const window = {
+    addEventListener() {},
+    OrbitConfirm: { async confirm() { return true; } },
+  };
   vm.runInNewContext(script, {
     document,
     window,
@@ -2311,6 +2445,7 @@ test('canceling position deletion confirmation leaves the row and sends no reque
     },
   };
   const window = {
+    addEventListener() {},
     OrbitConfirm: { async confirm() { return false; } },
   };
   vm.runInNewContext(script, {
@@ -2384,7 +2519,7 @@ test('authorized administrator can delete an unused academic year through its sc
       statements.push({ sql, params });
       if (sql.includes('FROM organizations WHERE id')) return [[{ id: 7 }]];
       if (sql.includes('FROM organization_year_catalog oy')) {
-        return [[{ organization_year_id: 71, name: '2024-2025' }]];
+        return [[{ organization_year_id: 71, name: '2024-2025', is_active: 0 }]];
       }
       if (sql.includes('FROM organization_year_catalog WHERE academic_year_id')) return [[]];
       if (sql.includes('FROM organization_year_positions') || sql.includes('FROM organization_year_members')) return [[]];

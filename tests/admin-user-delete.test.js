@@ -13,7 +13,7 @@ function createAdminApp(user) {
   const app = express();
   app.use(express.urlencoded({ extended: false }));
   app.use((req, res, next) => {
-    req.currentUser = user;
+    req.currentUser = { accountStatus: 'active', ...user };
     req.session = {};
     app.locals.lastSession = req.session;
     res.renderPage = (view, locals) => res.status(res.statusCode || 200).json({ view, ...locals });
@@ -33,6 +33,7 @@ function mockDeleteConnection(t, {
   roles = ['student'],
   permissions = [],
   adminIds = [10, 11],
+  activeAdminIds = adminIds,
   failOnDelete = null,
   deleteAffectedRows = 1,
 } = {}) {
@@ -57,7 +58,10 @@ function mockDeleteConnection(t, {
       }
       if (sql.includes('INNER JOIN user_permissions up')) return [[]];
       if (sql.includes('FROM users u') && sql.includes("r.name = 'system_admin'")) {
-        return [adminIds.map((id) => ({ id }))];
+        const ids = sql.includes("u.account_status = 'active' AND u.id <> ?")
+          ? activeAdminIds.filter((id) => Number(id) !== Number(params[0]))
+          : adminIds;
+        return [ids.map((id) => ({ id }))];
       }
       if (sql.includes('DELETE FROM users') && failOnDelete) {
         const error = new Error('Foreign key restriction');
@@ -202,11 +206,11 @@ test('the last System Administrator cannot be deleted', async (t) => {
   assert.equal(fake.statements.some(({ sql }) => sql.includes('DELETE FROM users')), false);
 });
 
-test('the last active permission-managing administrator cannot be deleted', async (t) => {
+test('the last active System Administrator cannot be deleted even if inactive admins remain', async (t) => {
   const fake = mockDeleteConnection(t, {
     roles: ['system_admin'],
-    permissions: ['system.permission_manage'],
     adminIds: [42, 99],
+    activeAdminIds: [42],
   });
   const app = createAdminApp({
     id: 10,
@@ -219,18 +223,18 @@ test('the last active permission-managing administrator cannot be deleted', asyn
     .set('X-Requested-With', 'XMLHttpRequest');
 
   assert.equal(response.status, 409);
-  assert.match(response.body.message, /last active System Administrator with system.permission_manage/);
+  assert.match(response.body.message, /last active System Administrator/);
   assert.equal(fake.committed, false);
   assert.equal(fake.rolledBack, true);
   assert.equal(fake.statements.some(({ sql }) => sql.includes('DELETE FROM users')), false);
 });
 
-test('System Administrator without user-management permission cannot delete accounts', async (t) => {
+test('ordinary user with a stale user-management grant cannot delete accounts', async (t) => {
   const fake = mockDeleteConnection(t);
   const app = createAdminApp({
     id: 10,
-    roles: ['system_admin'],
-    permissions: [],
+    roles: ['student'],
+    permissions: ['system.user_manage'],
   });
   const response = await request(app)
     .post('/admin/users/42/delete')
@@ -454,7 +458,7 @@ test('user list explains when deletion is unavailable for self or missing permis
   assert.doesNotMatch(permissionHtml, /action="\/admin\/users\/42\/delete"/);
 });
 
-test('user detail view lays out account editing and permissions responsively', async () => {
+test('user detail view lays out account editing without a system-permission editor', async () => {
   const root = path.join(__dirname, '..');
   const html = await ejs.renderFile(path.join(root, 'views', 'admin', 'user-detail.ejs'), {
     user: {
@@ -471,13 +475,7 @@ test('user detail view lays out account editing and permissions responsively', a
     collegeDepartments: [],
     hasAmbiguousCollegeDepartment: false,
     allRoles: [],
-    allPermissions: ['system.user_manage'],
-    permissionDetails: {
-      'system.user_manage': { label: 'Manage users', description: 'Manage user accounts.' },
-    },
-    userPermissions: [],
     canManageUsers: true,
-    canManagePermissions: true,
     currentUser: { id: 10 },
     csrfToken: 'test-token',
   });
@@ -491,17 +489,13 @@ test('user detail view lays out account editing and permissions responsively', a
   assert.match(html, /Account Status/);
   assert.match(html, /System Roles/);
   assert.match(html, /College Department/);
-  assert.match(html, /Direct Permission Grants/);
+  assert.doesNotMatch(html, /System Permissions|System-level permissions|Direct Permission Grants|name="permissions"/);
   assert.match(html, /Danger Zone/);
-  assert.ok(html.indexOf('Account Status') < html.indexOf('Direct Permission Grants'));
-  assert.ok(html.indexOf('Direct Permission Grants') < html.indexOf('Danger Zone'));
+  assert.ok(html.indexOf('Account Status') < html.indexOf('Danger Zone'));
   assert.match(styles, /\.admin-user-detail-grid\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*minmax\(260px,\s*0\.78fr\)\s+minmax\(0,\s*1\.5fr\)/);
   assert.match(styles, /\.admin-user-detail-grid > \.bento-card--danger\s*\{\s*grid-column:\s*1\s*\/\s*-1;/);
   assert.match(styles, /@media \(max-width: 900px\)[\s\S]*?\.admin-user-detail-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-  assert.match(styles, /form\[data-permission-assignment-form\] \.admin-permission-list\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(styles, /form\[data-permission-assignment-form\] \.admin-permission-list > legend\s*\{\s*grid-column:\s*1\s*\/\s*-1;/);
   assert.match(styles, /\.page-admin-user-detail \.stack > \.button\s*\{\s*width:\s*100%;/);
-  assert.match(styles, /@media \(max-width: 640px\)[\s\S]*?\.page-admin-user-detail form\[data-permission-assignment-form\] \.admin-permission-list\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
 });
 
 test('confirmed deletion shows loading state and blocks duplicate submissions', async () => {

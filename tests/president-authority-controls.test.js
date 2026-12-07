@@ -13,14 +13,23 @@ function createControl({ membershipId, assignmentId, userId, userName }) {
   const listeners = {};
   const attributes = {};
   const classes = new Set();
+  const indicator = { hidden: true };
+  const row = {
+    querySelector(selector) {
+      return selector === '[data-president-authority-indicator]' ? indicator : null;
+    },
+  };
   return {
     dataset: {
       membershipId: String(membershipId),
       assignmentId: String(assignmentId),
       userId: String(userId),
       userName,
+      authorityAction: 'designate',
     },
     disabled: false,
+    textContent: 'Designate as President Authority',
+    indicator,
     listeners,
     classList: {
       add: (name) => classes.add(name),
@@ -43,6 +52,9 @@ function createControl({ membershipId, assignmentId, userId, userName }) {
       delete attributes[name];
     },
     focus() {},
+    closest(selector) {
+      return selector === '[data-position-row]' ? row : null;
+    },
   };
 }
 
@@ -77,6 +89,10 @@ function createHarness({
       userName: 'Blair Officer',
     }),
   ];
+  if (activeAuthorityId) {
+    controls[0].dataset.authorityAction = 'revoke';
+    controls[1].dataset.authorityAction = 'replace';
+  }
   const statusClasses = new Set();
   const status = {
     hidden: true,
@@ -163,7 +179,12 @@ test('designates an eligible officer and renders the server-returned assignment 
   assert.equal(harness.controls[0].classList.contains('president-authority-control--active'), false);
   assert.equal(harness.controls[1].classList.contains('president-authority-control--active'), true);
   assert.equal(harness.controls[1].attributes['aria-pressed'], 'true');
-  assert.equal(harness.controls[1].disabled, true);
+  assert.equal(harness.controls[1].disabled, false);
+  assert.equal(harness.controls[0].indicator.hidden, true);
+  assert.equal(harness.controls[1].indicator.hidden, false);
+  assert.equal(harness.controls[0].textContent, 'Replace President Authority');
+  assert.equal(harness.controls[1].textContent, 'Revoke President Authority');
+  assert.equal(harness.controls[1].dataset.authorityAction, 'revoke');
   assert.equal(harness.page.dataset.activeAuthorityId, '71');
   assert.equal(harness.status.textContent, 'Blair Officer is now President Authority for this academic year.');
 });
@@ -199,6 +220,41 @@ test('confirms replacement of an existing designation and uses the scoped replac
   assert.equal(harness.controls[0].classList.contains('president-authority-control--active'), false);
   assert.equal(harness.controls[1].classList.contains('president-authority-control--active'), true);
   assert.equal(harness.page.dataset.activeAuthorityId, '72');
+  assert.equal(harness.controls[0].indicator.hidden, true);
+  assert.equal(harness.controls[1].indicator.hidden, false);
+  assert.equal(harness.controls[0].textContent, 'Replace President Authority');
+  assert.equal(harness.controls[1].textContent, 'Revoke President Authority');
+  assert.equal(harness.controls[0].dataset.authorityAction, 'replace');
+  assert.equal(harness.controls[1].dataset.authorityAction, 'revoke');
+});
+
+test('revokes only the active holder through the existing scoped endpoint after confirmation', async () => {
+  const calls = [];
+  const harness = createHarness({
+    activeAuthorityId: '71',
+    activePresidentName: 'Alex Officer',
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      if (options.method === 'POST') return createResponse({ success: true, authorityId: 71 });
+      return createResponse({ success: true, designation: null });
+    },
+  });
+
+  await harness.controls[0].listeners.click({ preventDefault() {} });
+
+  assert.equal(harness.confirmationCalls.length, 1);
+  assert.equal(harness.confirmationCalls[0].context, 'Revoke President Authority');
+  assert.match(harness.confirmationCalls[0].message, /Alex Officer's President Authority/);
+  assert.equal(harness.confirmationCalls[0].variant, 'danger');
+  assert.equal(calls[0].url, '/admin/organizations/7/academic-years/12/president-authority/71/revoke');
+  assert.equal(calls[0].options.method, 'POST');
+  assert.equal(calls[0].options.headers['X-CSRF-Token'], 'csrf-token');
+  assert.equal(calls[1].options.method, 'GET');
+  assert.equal(harness.page.dataset.activeAuthorityId, '');
+  assert.equal(harness.controls[0].indicator.hidden, true);
+  assert.equal(harness.controls[0].textContent, 'Designate as President Authority');
+  assert.equal(harness.controls[1].textContent, 'Designate as President Authority');
+  assert.equal(harness.status.textContent, "Alex Officer's President Authority was revoked.");
 });
 
 test('cancelling replacement makes no request and duplicate clicks submit only once', async () => {

@@ -1,11 +1,8 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const vm = require('node:vm');
 const { pool } = require('../config/database');
 const {
-  GLOBAL_PERMISSION_KEYS,
   SYSTEM_PERMISSION_KEYS,
   ORGANIZATION_PERMISSION_KEYS,
   PERMISSION_DETAILS,
@@ -22,7 +19,7 @@ const {
   updateUserStatus,
 } = require('../controllers/admin.controller');
 
-test('user detail renders account status and supported direct permission grants', async (t) => {
+test('user detail omits the System Permissions editor while retaining roles and account controls', async (t) => {
   const roleQueries = [];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     if (sql.startsWith('SELECT * FROM users')) {
@@ -40,7 +37,6 @@ test('user detail renders account status and supported direct permission grants'
       return [[{ id: 2, name: 'student', description: 'Student' }], []];
     }
     if (sql.includes('FROM organization_members')) return [[], []];
-    if (sql.includes('FROM user_permissions')) return [[], []];
     if (sql.includes('SELECT name FROM organizations WHERE id = ?')) return [[{ name: 'College of Computer Studies' }], []];
     if (sql.includes('SELECT id, name FROM organizations WHERE id = ?')) return [[{ id: 6, name: 'CAS Council' }], []];
     if (sql.includes('SELECT id, name') && sql.includes('is_college_department = 1')) return [[{ id: 6, name: 'College of Computer Studies – Student Council' }], []];
@@ -57,7 +53,7 @@ test('user detail renders account status and supported direct permission grants'
   let renderedLocals;
   await showUser({
     params: { userId: '42' },
-    currentUser: { id: 1, permissions: ['system.user_manage'] },
+    currentUser: { id: 1, accountStatus: 'active', roles: ['system_admin'], permissions: [] },
   }, {
     renderPage(view, locals) {
       renderedView = view;
@@ -86,31 +82,20 @@ test('user detail renders account status and supported direct permission grants'
     ...renderedLocals,
     currentUser: { id: 1 },
     csrfToken: 'test-token',
-    allPermissions: GLOBAL_PERMISSION_KEYS,
     collegeDepartments: [{ id: 6, name: 'School of Education' }],
     hasAmbiguousCollegeDepartment: false,
-    permissionDetails: PERMISSION_DETAILS,
-    userPermissions: [],
     canManageUsers: true,
-    canManagePermissions: true,
   });
   assert.match(html, /<option value="active" >Active<\/option>/);
   assert.match(html, /<option value="pending" selected>Pending<\/option>/);
   assert.match(html, /<option value="suspended" >Suspended<\/option>/);
   assert.match(html, /action="\/admin\/users\/42\/status" method="POST"/);
 
-  const permissionList = html.match(/<fieldset class="admin-permission-list">\s*<legend class="section-heading">System-level permissions<\/legend>[\s\S]*?<\/fieldset>/)[0];
-  const displayedPermissions = [...permissionList.matchAll(/name="permissions" value="([^"]+)"/g)]
-    .map((match) => match[1]);
-  assert.deepEqual(renderedLocals.allPermissions, GLOBAL_PERMISSION_KEYS);
-  assert.deepEqual(GLOBAL_PERMISSION_KEYS, SYSTEM_PERMISSION_KEYS);
   assert.equal(ORGANIZATION_PERMISSION_KEYS.length, 15);
-  assert.deepEqual(displayedPermissions, SYSTEM_PERMISSION_KEYS);
-  for (const permission of SYSTEM_PERMISSION_KEYS) {
-    assert.ok(permissionList.includes(`<strong>${PERMISSION_DETAILS[permission].label}</strong>`));
-    assert.ok(permissionList.includes(`<small>${permission} · ${PERMISSION_DETAILS[permission].description}</small>`));
-  }
-  assert.doesNotMatch(permissionList, /organization\./);
+  assert.ok(SYSTEM_PERMISSION_KEYS.every((permission) => PERMISSION_DETAILS[permission]));
+  assert.doesNotMatch(html, /System Permissions|System-level permissions|name="permissions"|\/users\/42\/permissions/);
+  assert.doesNotMatch(renderedLocals.extraScripts.join(' '), /admin-user-permissions\.js/);
+  assert.equal(roleQueries.some(({ sql }) => sql.includes('FROM user_permissions')), false);
 });
 
 test('organization deletion is blocked with a clear message while assigned as a user department', async (t) => {
@@ -540,187 +525,39 @@ test('account status update commits when another active system administrator rem
   }
 });
 
-test('permission replacement rolls back if inserting the selected permissions fails', async () => {
-  const originalGetConnection = pool.getConnection;
-  const statements = [];
-  let committed = false;
-  let rolledBack = false;
-  let released = false;
-  const insertError = new Error('permission insert failed');
-  const connection = {
-    beginTransaction: async () => {},
-    execute: async (sql, params = []) => {
-      statements.push({ sql, params });
-      if (sql.includes('SELECT account_status')) return [[{ account_status: 'active' }], []];
-      if (sql.startsWith('SELECT r.name')) return [[{ name: 'system_admin' }], []];
-      if (sql.startsWith('SELECT permission_key')) return [[{ permission_key: 'system.permission_manage' }], []];
-      if (sql.includes('user_permissions up')) return [[{ id: 43 }], []];
-      if (sql.startsWith('INSERT INTO user_permissions')) throw insertError;
-      return [{ affectedRows: 1 }, []];
-    },
-    commit: async () => { committed = true; },
-    rollback: async () => { rolledBack = true; },
-    release: () => { released = true; },
-  };
-  pool.getConnection = async () => connection;
-
-  let forwardedError;
-  try {
-    await updateUserPermissions({
-      params: { userId: '42' },
-      body: {
-        permissions: [
-          'system.permission_manage',
-          'system.user_manage',
-          'system.audit_view',
-        ],
-      },
-      currentUser: { id: 1 },
-      session: {},
-    }, { redirect: () => assert.fail('failed permission save must not redirect as successful') }, (error) => {
-      forwardedError = error;
-    });
-
-    assert.equal(forwardedError, insertError);
-    const deletePermissions = statements.find(({ sql }) => sql.includes('DELETE FROM user_permissions'));
-    assert.ok(deletePermissions, JSON.stringify(statements));
-    assert.deepEqual(deletePermissions.params, [42, ...SYSTEM_PERMISSION_KEYS]);
-    assert.equal(committed, false);
-    assert.equal(rolledBack, true);
-    assert.equal(released, true);
-  } finally {
-    pool.getConnection = originalGetConnection;
-  }
-});
-
-test('permission editor rejects action grants without explicitly selected view dependencies', async () => {
+test('permission assignment endpoint rejects system permission grants without persistence', async (t) => {
   const originalGetConnection = pool.getConnection;
   let connectionRequested = false;
-  let redirect;
+  let statusCode;
+  let responseBody;
   pool.getConnection = async () => {
     connectionRequested = true;
-    throw new Error('incomplete permission selection must be rejected before persistence');
+    throw new Error('system permission grants must never be persisted');
   };
 
   try {
     await updateUserPermissions({
       params: { userId: '42' },
-      body: { permissions: ['organization.document_upload'] },
-      currentUser: { id: 1 },
-      session: {},
-    }, { redirect: (path) => { redirect = path; } }, (error) => {
+      body: { permissions: SYSTEM_PERMISSION_KEYS },
+      currentUser: { id: 1, accountStatus: 'active', roles: ['system_admin'], permissions: [] },
+      accepts: () => 'json',
+    }, {
+      status(code) {
+        statusCode = code;
+        return this;
+      },
+      json(body) {
+        responseBody = body;
+        return this;
+      },
+      redirect: () => assert.fail('a rejected permission request must not redirect as successful'),
+    }, (error) => {
       assert.ifError(error);
     });
 
+    assert.equal(statusCode, 403);
+    assert.match(responseBody.message, /determined by the System Admin role/);
     assert.equal(connectionRequested, false);
-    assert.equal(redirect, '/admin/users/42');
-  } finally {
-    pool.getConnection = originalGetConnection;
-  }
-});
-
-test('permission editor warns on missing dependencies without silently enabling them', () => {
-  const actionPermission = {
-    checked: true,
-    value: 'organization.document_upload',
-    dataset: { requiresPermissions: 'organization.document_view' },
-  };
-  const viewPermission = {
-    checked: false,
-    value: 'organization.document_view',
-    dataset: { requiresPermissions: '' },
-  };
-  const checkboxes = [actionPermission, viewPermission];
-  const listeners = {};
-  const errorText = { textContent: '' };
-  const errorMessage = {
-    hidden: true,
-    focus() {},
-    querySelector: () => errorText,
-  };
-  const form = {
-    querySelector: () => errorMessage,
-    querySelectorAll: () => checkboxes,
-    addEventListener: (name, listener) => { listeners[name] = listener; },
-  };
-  const script = fs.readFileSync(
-    path.join(__dirname, '..', 'public', 'js', 'admin-user-permissions.js'),
-    'utf8',
-  );
-  vm.runInNewContext(script, {
-    document: { querySelector: () => form },
-  });
-
-  let prevented = false;
-  listeners.submit({ preventDefault: () => { prevented = true; } });
-  assert.equal(prevented, true);
-  assert.equal(viewPermission.checked, false);
-  assert.match(errorText.textContent, /organization\.document_upload requires organization\.document_view/);
-
-  viewPermission.checked = true;
-  listeners.change();
-  prevented = false;
-  listeners.submit({ preventDefault: () => { prevented = true; } });
-  assert.equal(prevented, false);
-  assert.equal(errorMessage.hidden, true);
-});
-
-test('permission replacement commits its delete, inserts, baseline grants, and audit together', async () => {
-  const originalGetConnection = pool.getConnection;
-  const statements = [];
-  let committed = false;
-  let rolledBack = false;
-  const connection = {
-    beginTransaction: async () => {},
-    execute: async (sql, params = []) => {
-      statements.push({ sql, params });
-      if (sql.includes('SELECT account_status')) return [[{ account_status: 'active' }], []];
-      if (sql.startsWith('SELECT r.name')) return [[{ name: 'system_admin' }], []];
-      if (sql.startsWith('SELECT permission_key')) {
-        return [[{ permission_key: 'system.permission_manage' }], []];
-      }
-      if (sql.includes('user_permissions up')) return [[{ id: 43 }], []];
-      return [{ affectedRows: 1 }, []];
-    },
-    commit: async () => { committed = true; },
-    rollback: async () => { rolledBack = true; },
-    release: () => {},
-  };
-  pool.getConnection = async () => connection;
-
-  let redirect;
-  let forwardedError;
-  try {
-    await updateUserPermissions({
-      params: { userId: '42' },
-      body: {
-        permissions: [
-          'system.permission_manage',
-          'system.user_manage',
-          'system.audit_view',
-        ],
-      },
-      currentUser: { id: 1 },
-      session: {},
-    }, { redirect: (path) => { redirect = path; } }, (error) => {
-      forwardedError = error;
-    });
-
-    assert.equal(forwardedError, undefined);
-    assert.equal(redirect, '/admin/users/42');
-    const deletePermissions = statements.find(({ sql }) => sql.includes('DELETE FROM user_permissions'));
-    assert.ok(deletePermissions, JSON.stringify(statements));
-    assert.deepEqual(deletePermissions.params, [42, ...SYSTEM_PERMISSION_KEYS]);
-    const insert = statements.find(({ sql }) => sql.startsWith('INSERT INTO user_permissions'));
-    assert.ok(insert);
-    assert.deepEqual(
-      insert.params.filter((_, index) => index % 3 === 1),
-      ['system.permission_manage', 'system.user_manage', 'system.audit_view'],
-    );
-    assert.equal(statements.some(({ sql }) => sql.includes('system.user_manage') && sql.startsWith('INSERT INTO user_permissions')), false);
-    assert.ok(statements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')));
-    assert.equal(committed, true);
-    assert.equal(rolledBack, false);
   } finally {
     pool.getConnection = originalGetConnection;
   }

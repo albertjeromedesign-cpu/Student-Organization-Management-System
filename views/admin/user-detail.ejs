@@ -80,39 +80,6 @@
         <% } %>
       </div>
     </section>
-    <section class="bento-card">
-      <header class="bento-card__header">
-        <div>
-          <h2 class="bento-card__title">System Permissions</h2>
-          <p class="bento-card__subtitle">Manage permissions that apply to the ORBIT system. Organization permissions are managed separately and require selecting an organization.</p>
-        </div>
-      </header>
-      <% if (canManagePermissions) { %>
-        <form action="/admin/users/<%= user.id %>/permissions" method="POST" class="stack" data-permission-assignment-form>
-          <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
-          <p class="form-alert form-alert--danger" role="alert" data-permission-dependency-error data-dismissible-alert hidden>
-            <%- include('../partials/alert-icon', { severity: 'error' }) %>
-            <span class="form-alert__message" data-alert-message></span>
-          </p>
-          <fieldset class="admin-permission-list">
-            <legend class="section-heading">System-level permissions</legend>
-            <% allPermissions.forEach(function(permission) { %>
-              <% const dependencies = (locals.permissionDependencies || {})[permission] || []; %>
-              <label class="admin-permission-list__item">
-                <input type="checkbox" name="permissions" value="<%= permission %>" data-requires-permissions="<%= dependencies.join(',') %>" <%= userPermissions.includes(permission) ? 'checked' : '' %>>
-                <span>
-                  <strong><%= permissionDetails[permission].label %></strong>
-                  <small><%= permission %> · <%= permissionDetails[permission].description %></small>
-                </span>
-              </label>
-            <% }) %>
-          </fieldset>
-          <button class="button button--primary" type="submit">Save system permissions</button>
-        </form>
-      <% } else { %>
-        <p class="workspace-note">Viewing permission grants requires system.permission_manage.</p>
-      <% } %>
-    </section>
     <% if (canManageUsers && (!locals.currentUser || Number(user.id) !== Number(locals.currentUser.id))) { %>
       <section class="bento-card bento-card--danger">
         <header class="bento-card__header">

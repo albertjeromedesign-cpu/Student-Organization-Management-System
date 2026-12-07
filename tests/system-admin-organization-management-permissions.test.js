@@ -3,6 +3,7 @@ const express = require('express');
 const request = require('supertest');
 const test = require('node:test');
 const { pool } = require('../config/database');
+const { SYSTEM_PERMISSION_KEYS } = require('../config/permission-keys');
 const requireUserPermission = require('../middleware/require-user-permission');
 const { userHasPermission } = require('../utils/permissions');
 
@@ -20,36 +21,79 @@ function makeAdminApp(currentUser) {
   return app;
 }
 
-test('only active System Admins receive the implicit organization-management permission', () => {
-  assert.equal(userHasPermission({
-    accountStatus: 'active',
-    roles: ['system_admin'],
-    permissions: [],
-  }, 'system.organization_manage'), true);
+test('all system permissions are derived from the active System Admin role only', () => {
+  for (const permission of SYSTEM_PERMISSION_KEYS) {
+    assert.equal(userHasPermission({
+      accountStatus: 'active',
+      roles: ['system_admin'],
+      permissions: [],
+    }, permission), true);
 
-  assert.equal(userHasPermission({
-    accountStatus: 'suspended',
-    roles: ['system_admin'],
-    permissions: [],
-  }, 'system.organization_manage'), false);
+    assert.equal(userHasPermission({
+      accountStatus: 'active',
+      roles: ['student'],
+      permissions: [permission],
+    }, permission), false);
 
-  assert.equal(userHasPermission({
-    accountStatus: 'active',
-    roles: ['student'],
-    permissions: [],
-  }, 'system.organization_manage'), false);
-
-  assert.equal(userHasPermission({
-    accountStatus: 'active',
-    roles: ['system_admin'],
-    permissions: [],
-  }, 'system.user_manage'), false);
+    assert.equal(userHasPermission({
+      accountStatus: 'suspended',
+      roles: ['system_admin'],
+      permissions: [permission],
+    }, permission), false);
+  }
 
   assert.equal(userHasPermission({
     accountStatus: 'active',
     roles: ['student'],
     permissions: ['organization.event_view'],
   }, 'organization.event_view'), false);
+});
+
+test('ordinary users cannot use stale grants and the permission assignment route rejects direct grants', async (t) => {
+  const statements = [];
+  let connectionRequested = false;
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    statements.push({ sql, params });
+    return [[], []];
+  });
+  t.mock.method(pool, 'getConnection', async () => {
+    connectionRequested = true;
+    throw new Error('individual system permissions must not be persisted');
+  });
+
+  const ordinaryUser = makeAdminApp({
+    id: 8,
+    accountStatus: 'active',
+    roles: ['student'],
+    permissions: SYSTEM_PERMISSION_KEYS,
+  });
+  await request(ordinaryUser)
+    .get('/admin/organizations')
+    .set('Accept', 'application/json')
+    .expect(403);
+  await request(ordinaryUser)
+    .post('/admin/users/42/permissions')
+    .set('Accept', 'application/json')
+    .type('form')
+    .send({ permissions: SYSTEM_PERMISSION_KEYS })
+    .expect(403);
+
+  const systemAdmin = makeAdminApp({
+    id: 5,
+    accountStatus: 'active',
+    roles: ['system_admin'],
+    permissions: [],
+  });
+  const attemptedAssignment = await request(systemAdmin)
+    .post('/admin/users/42/permissions')
+    .set('Accept', 'application/json')
+    .type('form')
+    .send({ permissions: SYSTEM_PERMISSION_KEYS })
+    .expect(403);
+
+  assert.match(attemptedAssignment.body.message, /determined by the System Admin role/);
+  assert.equal(connectionRequested, false);
+  assert.equal(statements.some(({ sql }) => sql.includes('INSERT INTO user_permissions')), false);
 });
 
 test('active System Admin can create, edit, change status, and attempt a protected organization deletion without a direct grant', async (t) => {

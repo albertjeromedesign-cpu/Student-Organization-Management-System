@@ -1,4 +1,107 @@
 (function initializeOrganizationYearAdmin() {
+  const positionMenuEntries = Array.from(document.querySelectorAll('[data-position-menu-toggle]'))
+    .map((toggle) => ({
+      toggle,
+      menu: document.getElementById(toggle.getAttribute('aria-controls')),
+    }))
+    .filter(({ menu }) => Boolean(menu));
+  let openPositionMenu = null;
+
+  function positionActionMenu(entry) {
+    const { toggle, menu } = entry;
+    const anchor = toggle.getBoundingClientRect();
+    menu.style.left = '8px';
+    menu.style.top = '8px';
+    const bounds = menu.getBoundingClientRect();
+    const left = Math.max(8, Math.min(
+      anchor.right - bounds.width,
+      window.innerWidth - bounds.width - 8,
+    ));
+    const top = anchor.bottom + bounds.height + 8 <= window.innerHeight
+      ? anchor.bottom + 8
+      : Math.max(8, anchor.top - bounds.height - 8);
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+  }
+
+  function closePositionMenu(entry, restoreFocus = false) {
+    if (!entry || entry.menu.dataset.open !== 'true') return;
+    entry.menu.hidePopover();
+    delete entry.menu.dataset.open;
+    entry.toggle.setAttribute('aria-expanded', 'false');
+    if (openPositionMenu === entry) openPositionMenu = null;
+    if (restoreFocus) entry.toggle.focus();
+  }
+
+  function openPositionMenuFor(entry) {
+    if (openPositionMenu === entry) {
+      closePositionMenu(entry);
+      return;
+    }
+    if (openPositionMenu) closePositionMenu(openPositionMenu);
+    if (typeof entry.menu.showPopover !== 'function') {
+      console.error('[organization-directory] Position action menus require popover support.');
+      return;
+    }
+    try {
+      entry.menu.showPopover();
+      entry.menu.dataset.open = 'true';
+      entry.toggle.setAttribute('aria-expanded', 'true');
+      openPositionMenu = entry;
+      positionActionMenu(entry);
+      entry.menu.querySelector('[role="menuitem"]:not(:disabled)')?.focus();
+    } catch (error) {
+      console.error('[organization-directory] Could not open a position action menu.', error);
+    }
+  }
+
+  positionMenuEntries.forEach((entry) => {
+    entry.toggle.addEventListener('click', () => openPositionMenuFor(entry));
+    entry.toggle.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      openPositionMenuFor(entry);
+    });
+    entry.menu.addEventListener('click', (event) => {
+      if (event.target.closest('[data-position-menu-action]')) closePositionMenu(entry);
+    });
+    entry.menu.addEventListener('keydown', (event) => {
+      const items = Array.from(entry.menu.querySelectorAll('[role="menuitem"]:not(:disabled)'));
+      const index = items.indexOf(document.activeElement);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closePositionMenu(entry, true);
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const direction = event.key === 'ArrowDown' ? 1 : -1;
+        items[(index + direction + items.length) % items.length]?.focus();
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        items[0]?.focus();
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        items[items.length - 1]?.focus();
+      }
+    });
+  });
+
+  document.addEventListener('pointerdown', (event) => {
+    if (
+      openPositionMenu
+      && !openPositionMenu.menu.contains(event.target)
+      && !openPositionMenu.toggle.contains(event.target)
+    ) closePositionMenu(openPositionMenu);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && openPositionMenu) closePositionMenu(openPositionMenu, true);
+  });
+  window.addEventListener('resize', () => {
+    if (openPositionMenu) positionActionMenu(openPositionMenu);
+  });
+  document.addEventListener('scroll', () => {
+    if (openPositionMenu) positionActionMenu(openPositionMenu);
+  }, true);
+
   const addPositionButtons = document.querySelectorAll('[data-open-add-position-dialog]');
   addPositionButtons.forEach((button) => {
     const dialog = document.getElementById(button.dataset.openAddPositionDialog);
@@ -238,6 +341,65 @@
     });
   });
 
+  const createYearButtons = document.querySelectorAll('[data-open-create-year-dialog]');
+  createYearButtons.forEach((button) => {
+    const dialog = document.getElementById(button.dataset.openCreateYearDialog);
+    const actionsMenu = button.closest?.('details');
+    const form = dialog?.querySelector('[data-create-academic-year-form]');
+    const submitButton = form?.querySelector('[data-submit-create-year]');
+    const cancelButton = form?.querySelector('[data-cancel-create-year-dialog]');
+    const closeButtons = dialog?.querySelectorAll('[data-close-create-year-dialog]');
+    if (!dialog || typeof dialog.showModal !== 'function' || !form
+      || !submitButton || !cancelButton || !closeButtons?.length) {
+      console.error('[organization-directory] The Create Academic Year dialog controls are unavailable.');
+      return;
+    }
+
+    const closeDialog = () => {
+      if (form.dataset.submitting !== 'true') dialog.close();
+    };
+    dialog.addEventListener('close', () => {
+      if (form.dataset.submitting !== 'true') {
+        form.reset();
+        submitButton.disabled = false;
+        cancelButton.disabled = false;
+        closeButtons.forEach((closeButton) => {
+          closeButton.disabled = false;
+        });
+        submitButton.removeAttribute('aria-busy');
+      }
+      (actionsMenu?.querySelector('summary') || button).focus();
+    });
+    dialog.addEventListener('cancel', (event) => {
+      if (form.dataset.submitting === 'true') event.preventDefault();
+    });
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) closeDialog();
+    });
+    button.addEventListener('click', () => {
+      actionsMenu?.removeAttribute('open');
+      if (!dialog.open) dialog.showModal();
+      dialog.querySelector('input[name="startYear"]')?.focus();
+    });
+    cancelButton.addEventListener('click', closeDialog);
+    closeButtons.forEach((closeButton) => {
+      closeButton.addEventListener('click', closeDialog);
+    });
+    form.addEventListener('submit', (event) => {
+      if (form.dataset.submitting === 'true') {
+        event.preventDefault();
+        return;
+      }
+      form.dataset.submitting = 'true';
+      submitButton.disabled = true;
+      cancelButton.disabled = true;
+      closeButtons.forEach((closeButton) => {
+        closeButton.disabled = true;
+      });
+      submitButton.setAttribute('aria-busy', 'true');
+    });
+  });
+
   const academicYearDeleteButtons = document.querySelectorAll('[data-academic-year-delete]');
   academicYearDeleteButtons.forEach((button) => {
     button.addEventListener('click', async (event) => {
@@ -247,7 +409,9 @@
       const academicYearName = button.dataset.academicYearName || 'this academic year';
       const organizationName = button.dataset.organizationName || 'this organization';
       const panel = button.closest('.panel');
-      const status = panel?.querySelector('[data-academic-year-delete-status]');
+      const status = panel?.querySelector('[data-academic-year-delete-status]')
+        || document.querySelector?.('[data-academic-year-delete-status]');
+      const isMemberYear = Boolean(button.closest('[data-member-year-toolbar]'));
       const setDeleteStatus = (message, isError = false) => {
         if (!status) return;
         status.hidden = !message;
@@ -264,8 +428,8 @@
         confirmed = await window.OrbitConfirm.confirm({
           context: 'Delete academic year',
           title: `Delete ${academicYearName}?`,
-          message: `This will remove ${academicYearName} from ${organizationName}. Academic years with position definitions, member assignments, or other related records cannot be permanently deleted; archive them to preserve their history.`,
-          confirmLabel: 'Delete academic year',
+          message: `This will remove ${academicYearName} from ${organizationName}. Active academic years cannot be deleted. Years with position definitions, member assignments, historical records, or other dependent references cannot be deleted; archive them to preserve their history.`,
+          confirmLabel: 'Delete Academic Year',
           variant: 'danger',
         });
       } catch (error) {
@@ -275,8 +439,9 @@
       }
       if (!confirmed) return;
 
+      button.closest('details')?.removeAttribute('open');
       const row = button.closest('[data-academic-year-row]');
-      if (!row) return;
+      if (!row && !isMemberYear) return;
       const controls = panel?.querySelectorAll('[data-academic-year-delete]') || [button];
       controls.forEach((control) => {
         control.disabled = true;
@@ -299,15 +464,20 @@
           throw new Error(result.message || `Could not delete academic year (HTTP ${response.status}).`);
         }
 
-        row.remove();
-        const list = panel?.querySelector('[data-academic-year-list]');
-        if (list && !list.querySelector('[data-academic-year-row]')) {
-          const table = panel.querySelector('[data-academic-year-table]');
-          const emptyState = panel.querySelector('[data-academic-year-empty-state]');
-          if (table) table.hidden = true;
-          if (emptyState) emptyState.hidden = false;
+        if (row) {
+          row.remove();
+          const list = panel?.querySelector('[data-academic-year-list]');
+          if (list && !list.querySelector('[data-academic-year-row]')) {
+            const table = panel.querySelector('[data-academic-year-table]');
+            const emptyState = panel.querySelector('[data-academic-year-empty-state]');
+            if (table) table.hidden = true;
+            if (emptyState) emptyState.hidden = false;
+          }
         }
         setDeleteStatus(result.message || `School year ${academicYearName} was deleted from ${organizationName}.`);
+        if (isMemberYear && button.dataset.deleteReturnUrl) {
+          window.location.assign(button.dataset.deleteReturnUrl);
+        }
       } catch (error) {
         console.error('[organization-directory] Academic-year deletion failed:', error);
         setDeleteStatus(error.message || 'Could not delete academic year. Please try again.', true);
@@ -320,6 +490,37 @@
       }
     });
   });
+
+  const positionManagement = document.querySelector('[data-position-management]');
+  const positionSearch = positionManagement?.querySelector('[data-position-search]');
+  const searchEmptyRow = positionManagement?.querySelector('[data-position-search-empty]');
+  const getPositionRows = () => Array.from(
+    positionManagement?.querySelectorAll('[data-position-row]') || []
+  );
+
+  function applyPositionSearch() {
+    if (!positionSearch || !searchEmptyRow) return;
+    const query = positionSearch.value.trim().toLocaleLowerCase();
+    const rows = getPositionRows();
+    let visibleCount = 0;
+
+    rows.forEach((row) => {
+      const searchText = `${row.dataset.positionTitle || ''} ${row.dataset.officerName || ''}`
+        .toLocaleLowerCase();
+      const matches = searchText.includes(query);
+      row.hidden = !matches;
+      if (matches) visibleCount += 1;
+      if (!matches) {
+        const menuEntry = positionMenuEntries.find(({ toggle }) => toggle.closest('[data-position-row]') === row);
+        if (menuEntry && openPositionMenu === menuEntry) closePositionMenu(menuEntry);
+      }
+    });
+
+    searchEmptyRow.hidden = rows.length === 0 || visibleCount > 0;
+  }
+
+  positionSearch?.addEventListener('input', applyPositionSearch);
+  applyPositionSearch();
 
   const lists = document.querySelectorAll('[data-position-list]');
   if (!lists.length) return;
@@ -510,6 +711,7 @@
     }
     const emptyRow = document.createElement('tr');
     emptyRow.dataset.positionEmptyRow = '';
+    emptyRow.dataset.adaptivePaginationEmpty = '';
     const cell = document.createElement('td');
     cell.colSpan = Number(list.dataset.emptyColspan) || 4;
     cell.className = 'empty-cell';

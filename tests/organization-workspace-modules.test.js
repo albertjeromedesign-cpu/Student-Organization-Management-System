@@ -28,10 +28,9 @@ const {
 } = require('../services/organization-workspace-modules.service');
 const { loadConfig } = require('../config/env');
 const {
-  GLOBAL_PERMISSION_KEYS,
   ORGANIZATION_PERMISSION_KEYS,
   PERMISSION_DETAILS,
-  PERMISSION_DEPENDENCIES,
+  SYSTEM_PERMISSION_KEYS,
 } = require('../config/permission-keys');
 const root = path.join(__dirname, '..');
 const MINUTES_VIEW = 'organization.minutes_view';
@@ -209,29 +208,22 @@ test('calendar week helpers preserve Sunday-first dates and place items on exact
   assert.deepEqual(cells[4].items.map((item) => item.id), [8]);
 });
 
-test('System Admin user page shows system permissions separately from organization grants', async () => {
+test('Edit User has no system-permission editor and keeps role management separate', async () => {
   const html = await ejs.renderFile(path.join(root, 'views', 'admin', 'user-detail.ejs'), {
-    currentUser: { permissions: ['system.permission_manage'] },
+    currentUser: { roles: ['system_admin'] },
     user: { id: 54, fullName: 'Test User', email: 'user@example.test', username: 'test', account_status: 'active', roleNames: [] },
     accountStatuses: ['active', 'pending', 'suspended'],
     collegeDepartments: [],
     hasAmbiguousCollegeDepartment: false,
     allRoles: [{ id: 1, name: 'student', description: 'Standard student account.' }],
-    allPermissions: GLOBAL_PERMISSION_KEYS,
-    permissionDetails: PERMISSION_DETAILS,
-    permissionDependencies: PERMISSION_DEPENDENCIES,
-    userPermissions: ['organization.minutes_view'],
     csrfToken: 'test-csrf',
     canManageUsers: true,
-    canManagePermissions: true,
   });
   assert.match(html, /action="\/admin\/users\/54\/role"/);
   assert.match(html, /name="roles" value="student"/);
   assert.match(html, /name="_csrf" value="test-csrf"/);
   assert.match(html, /status-badge--active">Active/);
-  assert.match(html, /System-level permissions/);
-  assert.match(html, /name="permissions" value="system\.permission_manage"/);
-  assert.doesNotMatch(html, /name="permissions" value="organization\./);
+  assert.doesNotMatch(html, /System-level permissions|System Permissions|name="permissions"|\/users\/54\/permissions/);
   assert.doesNotMatch(html, /settings_manage|Organization Settings/);
 });
 
@@ -245,12 +237,8 @@ test('user detail renders active, pending, and suspended account states accurate
       collegeDepartments: [],
       hasAmbiguousCollegeDepartment: false,
       allRoles: [],
-      allPermissions: [],
-      permissionDetails: PERMISSION_DETAILS,
-      userPermissions: [],
       csrfToken: 'test-csrf',
       canManageUsers: false,
-      canManagePermissions: false,
     });
     assert.match(html, new RegExp(`status-badge--${status}">${label}`));
     assert.doesNotMatch(html, /action="\/admin\/users\/54\/status"/);
@@ -830,79 +818,50 @@ test('direct HTTP requests cannot bypass minutes or branding permission checks',
   const documentPermissionCannotManageBranding = await request(app).post('/organizations/7/branding/logo').type('form');
   assert.equal(documentPermissionCannotManageBranding.status, 403);
 
-  let adminPermissions = [];
   const adminApp = express();
   adminApp.use(express.urlencoded({ extended: false }));
   adminApp.use((req, res, next) => {
-    req.currentUser = { id: 1, accountStatus: 'active', roles: ['system_admin'], permissions: adminPermissions };
+    req.currentUser = { id: 1, accountStatus: 'active', roles: ['system_admin'], permissions: [] };
     req.session = {};
     res.renderPage = (view, locals) => res.status(res.statusCode).json({ view, locals });
     next();
   });
   adminApp.use('/admin', require('../routes/admin.routes'));
   adminApp.use((error, req, res, next) => res.status(error.status || 500).json({ message: error.message }));
-  const deniedPermissionAssignment = await request(adminApp)
+  const rejectedPermissionAssignment = await request(adminApp)
     .post('/admin/users/54/permissions')
     .set('Accept', 'application/json')
     .type('form')
-    .send({ permissions: 'organization.minutes_manage' });
-  const deniedUserList = await request(adminApp).get('/admin/users').set('Accept', 'application/json');
-  const deniedStatusUpdate = await request(adminApp).post('/admin/users/54/status').type('form').send({ status: 'active' });
-  const deniedRoleUpdate = await request(adminApp).post('/admin/users/54/role').type('form').send({ roles: 'system_admin' });
-  const deniedOrganizationList = await request(adminApp).get('/admin/organizations').set('Accept', 'application/json');
-  const invalidUserId = await request(adminApp).get('/admin/users/not-an-id').set('Accept', 'application/json');
-  assert.equal(deniedPermissionAssignment.status, 403);
-  assert.equal(deniedUserList.status, 403);
-  assert.equal(deniedStatusUpdate.status, 403);
-  assert.equal(deniedRoleUpdate.status, 403);
-  assert.equal(deniedOrganizationList.status, 200);
-  assert.equal(invalidUserId.status, 400);
+    .send({ permissions: SYSTEM_PERMISSION_KEYS });
+  assert.equal(rejectedPermissionAssignment.status, 403);
+  assert.match(rejectedPermissionAssignment.body.message, /managed by the System Admin role/);
 
-  adminPermissions = ['system.permission_manage'];
-  const permissionManagerUserList = await request(adminApp).get('/admin/users').set('Accept', 'application/json');
-  assert.equal(permissionManagerUserList.status, 200);
-  assert.equal(permissionManagerUserList.body.view, 'admin/users');
-  const globalOrganizationPermissionAssignment = await request(adminApp)
-    .post('/admin/users/54/permissions')
-    .type('form')
-    .send({ permissions: 'organization.minutes_manage' });
-  assert.equal(globalOrganizationPermissionAssignment.status, 302);
-  assert.equal(globalOrganizationPermissionAssignment.headers.location, '/admin/users/54');
-  const permissionManagerOrganizationList = await request(adminApp).get('/admin/organizations').set('Accept', 'application/json');
-  assert.equal(permissionManagerOrganizationList.status, 200);
-  assert.equal(permissionManagerOrganizationList.body.view, 'admin/organizations');
+  const adminUserList = await request(adminApp).get('/admin/users').set('Accept', 'application/json');
+  const adminOrganizationList = await request(adminApp).get('/admin/organizations').set('Accept', 'application/json');
+  assert.equal(adminUserList.status, 200);
+  assert.equal(adminOrganizationList.status, 200);
 
-  const permissionWrites = [];
-  const permissionConnection = {
-    beginTransaction: async () => {},
-    execute: async (sql, params = []) => {
-      permissionWrites.push({ sql, params });
-      if (sql.includes('SELECT account_status')) return [[{ account_status: 'active' }], []];
-      if (sql.startsWith('SELECT r.name')) return [[{ name: 'system_admin' }], []];
-      if (sql.startsWith('SELECT permission_key')) return [[{ permission_key: 'system.permission_manage' }], []];
-      return [{ affectedRows: 1 }, []];
-    },
-    commit: async () => {},
-    rollback: async () => {},
-    release: () => {},
-  };
-  t.mock.method(pool, 'getConnection', async () => permissionConnection);
-  const savedExplicitPermissions = await request(adminApp)
+  const forgedUserApp = express();
+  forgedUserApp.use(express.urlencoded({ extended: false }));
+  forgedUserApp.use((req, res, next) => {
+    req.currentUser = {
+      id: 9,
+      accountStatus: 'active',
+      roles: ['student'],
+      permissions: SYSTEM_PERMISSION_KEYS,
+    };
+    req.session = {};
+    res.renderPage = (view, locals) => res.status(res.statusCode).json({ view, locals });
+    next();
+  });
+  forgedUserApp.use('/admin', require('../routes/admin.routes'));
+  forgedUserApp.use((error, req, res, next) => res.status(error.status || 500).json({ message: error.message }));
+  const forgedPermissionGrant = await request(forgedUserApp)
     .post('/admin/users/1/permissions')
+    .set('Accept', 'application/json')
     .type('form')
-    .send({ permissions: ['system.permission_manage', 'system.user_manage', 'system.organization_manage'] });
-  assert.equal(savedExplicitPermissions.status, 302);
-  assert.equal(savedExplicitPermissions.headers.location, '/admin/users/1');
-  const insertedGrants = permissionWrites.find(({ sql }) => sql.startsWith('INSERT INTO user_permissions'));
-  assert.deepEqual(
-    insertedGrants.params.filter((value) => typeof value === 'string'),
-    ['system.permission_manage', 'system.user_manage', 'system.organization_manage']
-  );
-
-  adminPermissions = ['system.organization_manage'];
-  const organizationManagerList = await request(adminApp).get('/admin/organizations').set('Accept', 'application/json');
-  assert.equal(organizationManagerList.status, 200);
-  assert.equal(organizationManagerList.body.view, 'admin/organizations');
+    .send({ permissions: SYSTEM_PERMISSION_KEYS });
+  assert.equal(forgedPermissionGrant.status, 403);
   assert.ok(accessChecks.length >= 5);
 });
 

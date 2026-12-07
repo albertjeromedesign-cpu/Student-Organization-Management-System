@@ -28,8 +28,8 @@ function mockUserQueries(t, roleNames, assignedPermissions = []) {
   return statements;
 }
 
-test('system administrators receive all supported permissions without manual assignments', async (t) => {
-  const statements = mockUserQueries(t, ['system_admin'], ['system.permission_manage']);
+test('active System Admins receive all supported permissions without manual assignments', async (t) => {
+  const statements = mockUserQueries(t, ['system_admin'], []);
   const obsoleteActivityPermissions = [
     'organization.activity_view',
     'organization.activity_create',
@@ -46,17 +46,23 @@ test('system administrators receive all supported permissions without manual ass
   assert.equal(statements.some((sql) => sql.includes('FROM user_permissions')), false);
 });
 
-test('other roles receive only explicitly assigned system permissions in their global context', async (t) => {
-  const statements = mockUserQueries(t, ['student'], ['organization.event_view']);
+test('other roles cannot receive system permissions from legacy direct assignments', async (t) => {
+  const statements = mockUserQueries(t, ['student'], [
+    'system.user_manage',
+    'system.organization_manage',
+    'system.audit_view',
+    'system.permission_manage',
+    'organization.event_view',
+  ]);
 
   const user = await userService.getUserAuthContext(17);
 
   assert.deepEqual(user.permissions, []);
-  assert.equal(statements.some((sql) => sql.includes('FROM user_permissions')), true);
+  assert.equal(statements.some((sql) => sql.includes('FROM user_permissions')), false);
 });
 
-test('organization permissions are not returned as global permissions', async (t) => {
-  let assignedPermissions = ['organization.document_view'];
+test('organization permissions are not read or returned as global permissions', async (t) => {
+  const assignedPermissions = ['organization.document_view'];
   let permissionReads = 0;
   t.mock.method(pool, 'execute', async (sql) => {
     if (sql.startsWith('SELECT * FROM users WHERE id')) {
@@ -78,5 +84,5 @@ test('organization permissions are not returned as global permissions', async (t
 
   const context = await userService.getUserAuthContext(17);
   assert.deepEqual(context.permissions, []);
-  assert.equal(permissionReads, 1);
+  assert.equal(permissionReads, 0);
 });

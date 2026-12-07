@@ -88,7 +88,7 @@ test('organization list opens edit modal and preserves management, delete, and a
 
   const styles = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
   assert.match(styles, /\.organization-management__status-badge\s*\{\s*white-space:\s*nowrap;/);
-  assert.match(styles, /\.organization-management > \.adaptive-table-pagination\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\) max-content max-content;/);
+  assert.match(styles, /\.organization-management > \.adaptive-table-pagination,[\s\S]*?\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\) max-content max-content;/);
   assert.match(styles, /\.organization-actions__item--danger[^}]*color:\s*var\(--color-danger-text\);/);
 
   assert.match(html, /<dialog class="organization-edit-dialog" data-organization-edit-dialog/);

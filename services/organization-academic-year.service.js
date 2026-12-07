@@ -894,7 +894,7 @@ async function deleteOrganizationAcademicYear({ organizationId, academicYearId, 
     if (!organizations.length) throw new DirectoryError('Organization not found.', 404);
 
     const [years] = await connection.execute(
-      `SELECT oy.id AS organization_year_id, COALESCE(oy.display_name, y.name) AS name
+      `SELECT oy.id AS organization_year_id, COALESCE(oy.display_name, y.name) AS name, oy.is_active
        FROM organization_year_catalog oy
        INNER JOIN organization_academic_years y ON y.id = oy.academic_year_id
        WHERE oy.organization_id = ? AND oy.academic_year_id = ?
@@ -906,6 +906,9 @@ async function deleteOrganizationAcademicYear({ organizationId, academicYearId, 
     }
     organizationYearId = Number(years[0].organization_year_id);
     name = years[0].name;
+    if (Number(years[0].is_active) === 1) {
+      throw new DirectoryError(`Academic year ${name} is active and cannot be deleted. Archive it first.`, 409);
+    }
 
     const [positions] = await connection.execute(
       `SELECT id FROM organization_year_positions

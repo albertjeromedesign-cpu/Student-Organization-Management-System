@@ -240,6 +240,8 @@
       const firstIndex = (currentPage - 1) * pageSize;
       const lastIndex = Math.min(firstIndex + pageSize, matches.length);
       const visibleOnPage = new Set(matches.slice(firstIndex, lastIndex));
+      const itemLabel = String(table.dataset?.adaptivePaginationLabel || '').trim();
+      const itemSuffix = itemLabel ? ` ${itemLabel}` : '';
 
       rows.forEach((row) => {
         row.style.display = row.hidden || visibleOnPage.has(row)
@@ -248,8 +250,8 @@
       });
 
       status.textContent = matches.length
-        ? `Showing ${firstIndex + 1}-${lastIndex} of ${matches.length}`
-        : 'Showing 0-0 of 0';
+        ? `Showing ${firstIndex + 1}-${lastIndex} of ${matches.length}${itemSuffix}`
+        : `Showing 0-0 of 0${itemSuffix}`;
       pager.hidden = false;
       previous.disabled = currentPage <= 1;
       next.disabled = currentPage >= totalPages;
@@ -382,7 +384,7 @@
     tables.forEach((table) => {
       if (initializedTables.has(table)) return;
       const reorderTable = table.querySelector('tbody[data-position-list], tbody[data-academic-year-list]');
-      if (reorderTable) return;
+      if (reorderTable && table.dataset?.adaptivePagination !== 'on') return;
       initializedTables.add(table);
       const serverWrapper = table.closest('[data-adaptive-pagination="server"]');
       const resultsRegion = table.closest('[data-live-search-results]');

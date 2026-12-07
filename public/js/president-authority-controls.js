@@ -25,15 +25,24 @@
         && String(designation.membership_id) === control.dataset.membershipId
         && String(designation.assignment_id) === control.dataset.assignmentId
         && String(designation.user_id) === control.dataset.userId;
+      const row = control.closest('[data-position-row]');
+      const indicator = row?.querySelector('[data-president-authority-indicator]');
       control.classList.toggle('president-authority-control--active', active);
       control.setAttribute('aria-pressed', active ? 'true' : 'false');
       control.setAttribute(
         'aria-label',
         active
-          ? `${control.dataset.userName} is President Authority for ${page.dataset.academicYearName}`
-          : `Designate ${control.dataset.userName} as President Authority for ${page.dataset.academicYearName}`
+          ? `Revoke President Authority from ${control.dataset.userName} for ${page.dataset.academicYearName}`
+          : `${designation ? 'Replace' : 'Designate'} President Authority with ${control.dataset.userName} for ${page.dataset.academicYearName}`
       );
-      control.disabled = active || submitting;
+      control.textContent = active
+        ? 'Revoke President Authority'
+        : (designation ? 'Replace President Authority' : 'Designate as President Authority');
+      control.dataset.authorityAction = active
+        ? 'revoke'
+        : (designation ? 'replace' : 'designate');
+      control.disabled = submitting;
+      if (indicator) indicator.hidden = !active;
     });
   }
 
@@ -66,7 +75,8 @@
       if (submitting || control.disabled) return;
 
       const currentAuthorityId = page.dataset.activeAuthorityId;
-      if (currentAuthorityId) {
+      const action = control.dataset.authorityAction;
+      if (action === 'replace' || action === 'revoke') {
         if (!window.OrbitConfirm || typeof window.OrbitConfirm.confirm !== 'function') {
           setStatus('Could not open the confirmation dialog. Please refresh the page and try again.', true);
           return;
@@ -75,11 +85,17 @@
         let confirmed;
         try {
           const currentName = page.dataset.activePresidentName || 'the currently designated officer';
+          const isRevoking = action === 'revoke';
           confirmed = await window.OrbitConfirm.confirm({
-            context: 'Replace President Authority',
-            title: `Designate ${control.dataset.userName} instead?`,
-            message: `This will replace ${currentName} as President Authority for this organization and academic year.`,
-            confirmLabel: 'Replace designation',
+            context: isRevoking ? 'Revoke President Authority' : 'Replace President Authority',
+            title: isRevoking
+              ? `Revoke President Authority from ${control.dataset.userName}?`
+              : `Designate ${control.dataset.userName} instead?`,
+            message: isRevoking
+              ? `This will revoke ${currentName}'s President Authority for ${page.dataset.academicYearName}.`
+              : `This will replace ${currentName} as President Authority for this organization and academic year.`,
+            confirmLabel: isRevoking ? 'Revoke authority' : 'Replace designation',
+            variant: isRevoking ? 'danger' : undefined,
           });
         } catch (error) {
           console.error('[president-authority] Could not open replacement confirmation:', error);
@@ -98,14 +114,19 @@
       setStatus('');
 
       try {
-        const body = new URLSearchParams({
-          membershipId: control.dataset.membershipId,
-          assignmentId: control.dataset.assignmentId,
-          userId: control.dataset.userId,
-        });
-        const url = currentAuthorityId
-          ? `${page.dataset.presidentAuthorityUrl}/${encodeURIComponent(currentAuthorityId)}/replace`
-          : page.dataset.presidentAuthorityUrl;
+        const isRevoking = action === 'revoke';
+        const isReplacing = action === 'replace' && Boolean(currentAuthorityId);
+        const body = new URLSearchParams();
+        if (!isRevoking) {
+          body.set('membershipId', control.dataset.membershipId);
+          body.set('assignmentId', control.dataset.assignmentId);
+          body.set('userId', control.dataset.userId);
+        }
+        const url = isRevoking
+          ? `${page.dataset.presidentAuthorityUrl}/${encodeURIComponent(currentAuthorityId)}/revoke`
+          : isReplacing
+            ? `${page.dataset.presidentAuthorityUrl}/${encodeURIComponent(currentAuthorityId)}/replace`
+            : page.dataset.presidentAuthorityUrl;
         const response = await fetch(url, {
           method: 'POST',
           credentials: 'same-origin',
@@ -116,20 +137,29 @@
           },
           body,
         });
-        await readJson(response, 'save President Authority');
+        await readJson(response, isRevoking ? 'revoke President Authority' : 'save President Authority');
         const designation = await refreshDesignation();
-        if (!designation) {
+        if (isRevoking && designation) {
+          throw new Error('The server still reports an active President Authority after revoking.');
+        }
+        if (!isRevoking && !designation) {
           throw new Error('The server did not return an active President Authority after saving.');
         }
-        setStatus(`${page.dataset.activePresidentName} is now President Authority for this academic year.`);
+        setStatus(isRevoking
+          ? `${control.dataset.userName}'s President Authority was revoked.`
+          : `${page.dataset.activePresidentName} is now President Authority for this academic year.`);
       } catch (error) {
-        console.error('[president-authority] Could not save President Authority:', error);
+        console.error(`[president-authority] Could not ${action} President Authority:`, error);
         try {
           const designation = await refreshDesignation();
           const selectedOfficerIsActive = designation
             && String(designation.membership_id) === control.dataset.membershipId
             && String(designation.assignment_id) === control.dataset.assignmentId
             && String(designation.user_id) === control.dataset.userId;
+          if (action === 'revoke' && !designation) {
+            setStatus(`${control.dataset.userName}'s President Authority was revoked.`);
+            return;
+          }
           if (selectedOfficerIsActive) {
             setStatus(`${control.dataset.userName} is now President Authority for this academic year.`);
             return;
@@ -142,7 +172,7 @@
         submitting = false;
         page.removeAttribute('aria-busy');
         controls.forEach((item) => {
-          item.disabled = item.classList.contains('president-authority-control--active');
+          item.disabled = false;
           item.removeAttribute('aria-busy');
         });
         control.focus();

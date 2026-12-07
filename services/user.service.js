@@ -411,16 +411,6 @@ async function getUserMemberships(userId) {
   return rows;
 }
 
-async function getUserPermissions(userId) {
-  const [rows] = await pool.execute(
-    'SELECT permission_key FROM user_permissions WHERE user_id = ? ORDER BY permission_key',
-    [userId]
-  );
-  return rows
-    .map((row) => row.permission_key)
-    .filter((permissionKey) => SYSTEM_PERMISSION_KEYS.includes(permissionKey));
-}
-
 /**
  * Loads a full safe user authentication context (user, roles, memberships).
  * Sensitive fields (password_hash) are omitted.
@@ -433,7 +423,7 @@ async function getUserAuthContext(userId) {
   const memberships = await getUserMemberships(userId);
   const permissions = roles.some((role) => role.name === 'system_admin')
     ? [...SYSTEM_PERMISSION_KEYS]
-    : await getUserPermissions(userId);
+    : [];
 
   return {
     id: user.id,
@@ -481,6 +471,5 @@ module.exports = {
   updateLastLogin,
   getUserRoles,
   getUserMemberships,
-  getUserPermissions,
   getUserAuthContext,
 };

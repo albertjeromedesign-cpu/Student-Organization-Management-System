@@ -56,7 +56,7 @@ test('action grants require explicit module-view grants in the permission catalo
 test('global permission middleware only authorizes system-level keys', async () => {
   let passed = false;
   await requireUserPermission('system.audit_view')({
-    currentUser: { id: 42, permissions: ['system.audit_view'] },
+    currentUser: { id: 42, accountStatus: 'active', roles: ['system_admin'], permissions: [] },
   }, {}, (error) => {
     assert.equal(error, undefined);
     passed = true;
@@ -68,7 +68,12 @@ test('global permission middleware only authorizes system-level keys', async () 
   try {
     let denied;
     await requireUserPermission('system.user_manage')({
-      currentUser: { id: 42, permissions: ['system.audit_view'] },
+      currentUser: {
+        id: 42,
+        accountStatus: 'active',
+        roles: ['student'],
+        permissions: ['system.user_manage', 'system.audit_view'],
+      },
       originalUrl: '/admin/users',
       ip: '127.0.0.1',
     }, {}, (error) => {

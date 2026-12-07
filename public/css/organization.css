@@ -623,16 +623,30 @@
 
 .organization-year-admin__member-year-toolbar {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
 }
 
 .organization-year-admin__year-tabs {
+  flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: thin;
+}
+
+.organization-year-admin__member-header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.organization-year-admin__member-header-actions > form {
+  margin: 0;
 }
 
 .organization-year-admin__year-tabs > div {
@@ -703,13 +717,13 @@
   margin: 0;
 }
 
-.organization-year-admin__create-year,
+.organization-year-admin__academic-year-actions,
 .organization-year-admin__add-position {
   position: relative;
   flex: 0 0 auto;
 }
 
-.organization-year-admin__create-year > summary,
+.organization-year-admin__academic-year-actions > summary,
 .organization-year-admin__add-position > summary {
   display: inline-flex;
   align-items: center;
@@ -717,29 +731,135 @@
   cursor: pointer;
 }
 
-.organization-year-admin__create-year > summary::-webkit-details-marker,
+.organization-year-admin__academic-year-actions > summary::-webkit-details-marker,
 .organization-year-admin__add-position > summary::-webkit-details-marker {
   display: none;
 }
 
-.organization-year-admin__create-year-form {
+.organization-year-admin__academic-year-actions > summary {
+  gap: 7px;
+}
+
+.organization-year-admin__academic-year-actions > summary .nav-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.organization-year-admin__academic-year-actions-menu {
   position: absolute;
   z-index: 20;
   top: calc(100% + 8px);
   right: 0;
-  display: grid;
-  width: min(440px, calc(100vw - 32px));
-  gap: 12px;
-  padding: 16px;
+  display: none;
+  width: max-content;
+  min-width: 220px;
+  padding: 6px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-inner);
   background: var(--color-surface);
   box-shadow: var(--shadow-card);
 }
 
-.organization-year-admin__create-year-form .inline-form-grid {
+.organization-year-admin__academic-year-actions[open]
+  .organization-year-admin__academic-year-actions-menu {
+  display: grid;
+}
+
+.organization-year-admin__academic-year-action {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.organization-year-admin__academic-year-action:hover:not(:disabled),
+.organization-year-admin__academic-year-action:focus-visible {
+  background: var(--color-surface-secondary);
+}
+
+.organization-year-admin__academic-year-action .nav-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.organization-year-admin__academic-year-action--danger {
+  color: var(--color-danger-text, var(--color-danger));
+}
+
+.organization-year-admin__academic-year-action--danger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.organization-year-admin__academic-year-delete-status:not([hidden]) {
+  margin: 0;
+}
+
+.organization-year-admin__create-year-dialog {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: min(90vh, 760px);
+  max-height: min(90dvh, 760px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-dialog);
+}
+
+.organization-year-admin__create-year-dialog::backdrop {
+  background: rgb(16 24 40 / 48%);
+}
+
+.organization-year-admin__create-year-dialog-form {
+  position: relative;
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 22px;
+}
+
+.organization-year-admin__create-year-dialog-form > h2 {
+  margin: 0;
+  padding-right: 40px;
+}
+
+.organization-year-admin__create-year-dialog-form .inline-form-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+
+.organization-year-admin__create-year-dialog-form .field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+
+.organization-year-admin__create-year-dialog-form .field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.organization-year-admin__create-year-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .organization-year-admin__selected-year {
@@ -748,56 +868,266 @@
 
 .organization-year-admin__member-positions {
   max-width: 100%;
-  overflow-x: auto;
+  overflow: visible;
   overscroll-behavior-x: contain;
-  scrollbar-width: thin;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .organization-year-admin__member-positions
   .organization-year-admin__positions-table {
-  min-width: 1120px;
+  width: 100%;
+  min-width: 0;
   table-layout: fixed;
 }
 
 .organization-year-admin__member-positions .data-table th:first-child {
-  width: 24%;
-}
-
-.organization-year-admin__member-positions .data-table th:nth-child(2) {
   width: 34%;
 }
 
-.organization-year-admin__member-positions .data-table th:last-child {
-  width: 42%;
+.organization-year-admin__member-positions .data-table th:nth-child(2) {
+  width: 49%;
 }
 
-.organization-year-admin__member-positions .data-table {
-  min-width: 1080px;
+.organization-year-admin__member-positions .data-table th:last-child {
+  width: 17%;
+}
+
+.page-admin-organization-members .organization-year-admin__positions-card {
+  min-width: 0;
+  overflow: visible;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.organization-year-admin__positions-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.organization-year-admin__position-search {
+  display: flex;
+  min-width: 0;
+  min-height: 40px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 11px;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-control-surface);
+  color: var(--color-text-muted);
+}
+
+.organization-year-admin__position-search > .nav-icon {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+}
+
+.organization-year-admin__position-search > input {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+}
+
+.organization-year-admin__position-search:focus-within {
+  border-color: var(--color-brand);
+  outline: 3px solid var(--color-brand-focus);
+  outline-offset: 1px;
+}
+
+.organization-year-admin__member-positions .data-table th,
+.organization-year-admin__member-positions .data-table td {
+  overflow-wrap: anywhere;
+}
+
+.organization-year-admin__member-positions .data-table th {
+  padding-block: 11px;
+}
+
+.organization-year-admin__member-positions .data-table th:last-child {
+  overflow-wrap: normal;
+  white-space: nowrap;
 }
 
 .organization-year-admin__member-positions .data-table td {
   vertical-align: middle;
 }
 
-.organization-year-admin__member-positions .pill {
-  margin-left: 8px;
+.organization-year-admin__member-positions .data-table th:last-child,
+.organization-year-admin__member-positions .data-table td:last-child {
+  text-align: right;
 }
 
-.organization-year-admin__member-positions
-  .organization-year-admin__assignment-form {
+.organization-year-admin__member-positions .organization-year-admin__actions-cell {
+  padding-inline: 8px;
+}
+
+.organization-year-admin__assigned-officer {
   display: flex;
+  min-width: 0;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
 }
 
-.organization-year-admin__member-positions
-  .organization-year-admin__member-picker {
-  flex: 1 1 180px;
+.organization-year-admin__assigned-officer > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.organization-year-admin__member-row-actions {
+.organization-year-admin__position-status {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-secondary);
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.organization-year-admin__position-status {
+  margin-left: 8px;
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-surface);
+  color: var(--color-warning-text);
+}
+
+.organization-year-admin__president-indicator {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  place-items: center;
+  color: var(--color-warning);
+  font-size: var(--text-caption);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.organization-year-admin__president-indicator[hidden] {
+  display: none;
+}
+
+.organization-year-admin__president-indicator svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  fill: currentColor;
+}
+
+.organization-year-admin__actions-cell {
+  position: relative;
+}
+
+.organization-year-admin__actions-trigger {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.organization-year-admin__actions-trigger:hover,
+.organization-year-admin__actions-trigger:focus-visible,
+.organization-year-admin__actions-trigger[aria-expanded="true"] {
+  border-color: var(--color-border);
+  background: var(--color-surface-secondary);
+  color: var(--color-text);
+}
+
+.organization-year-admin__actions-trigger:focus-visible,
+.organization-year-admin__actions-item:focus-visible {
+  outline: 2px solid var(--color-brand-focus);
+  outline-offset: 2px;
+}
+
+.organization-year-admin__actions-trigger svg {
+  width: 19px;
+  height: 19px;
+}
+
+.organization-year-admin__actions-menu {
+  position: fixed;
+  z-index: 100;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(250px, calc(100vw - 16px));
+  max-height: min(70vh, 360px);
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-inner);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-card);
+}
+
+.organization-year-admin__actions-menu:popover-open {
+  display: grid;
+  gap: 2px;
+}
+
+.organization-year-admin__actions-item {
   display: flex;
+  width: 100%;
+  min-height: 38px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.organization-year-admin__actions-item:hover:not(:disabled) {
+  background: var(--color-surface-secondary);
+}
+
+.organization-year-admin__actions-item:disabled {
+  color: var(--color-text-subtle);
+  cursor: not-allowed;
+}
+
+.organization-year-admin__actions-item--danger,
+.organization-year-admin__actions-item--danger:hover {
+  color: var(--color-danger-text);
+}
+
+.organization-year-admin__actions-divider {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--color-border);
   align-items: center;
   flex-wrap: nowrap;
   gap: 6px;
@@ -3868,29 +4198,50 @@ button.president-authority-control:focus-visible {
   }
 
   .organization-year-admin__member-year-toolbar {
-    flex-wrap: wrap;
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .organization-year-admin__year-tabs {
     width: 100%;
   }
 
+  .organization-year-admin__member-header-actions {
+    justify-content: flex-end;
+  }
+
   .organization-year-admin__active-year-controls {
     align-items: flex-start;
   }
 
-  .organization-year-admin__create-year {
-    margin-left: auto;
+  .organization-year-admin__positions-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
   }
 
-  .organization-year-admin__create-year-form {
-    right: 0;
+  .organization-year-admin__position-search {
+    grid-column: 1;
   }
 
-  .organization-year-admin__member-positions
-    .organization-year-admin__assignment-form {
-    align-items: stretch;
-    flex-direction: column;
+  .organization-year-admin__member-positions .data-table th,
+  .organization-year-admin__member-positions .data-table td {
+    padding: 10px 8px;
+  }
+
+  .organization-year-admin__member-positions .data-table th:first-child {
+    width: 32%;
+  }
+
+  .organization-year-admin__member-positions .data-table th:nth-child(2) {
+    width: 48%;
+  }
+
+  .organization-year-admin__member-positions .data-table th:last-child {
+    width: 20%;
+  }
+
+  .organization-year-admin__member-positions .organization-year-admin__actions-cell {
+    padding-inline: 4px;
   }
 
   .organization-year-admin__member-row-actions {
@@ -3927,6 +4278,10 @@ button.president-authority-control:focus-visible {
   .organization-year-admin__add-position-form > h2,
   .organization-year-admin__add-position-actions {
     grid-column: 1;
+  }
+
+  .organization-year-admin__create-year-dialog-form .inline-form-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

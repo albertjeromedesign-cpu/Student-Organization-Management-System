@@ -2204,7 +2204,8 @@ main > [class^="page-admin-"] {
   background: var(--color-danger-surface);
 }
 
-.page-admin-organizations .organization-management > .adaptive-table-pagination {
+.page-admin-organizations .organization-management > .adaptive-table-pagination,
+.page-admin-organization-members .organization-year-admin__member-positions + .adaptive-table-pagination {
   grid-template-columns: minmax(0, 1fr) max-content max-content;
   gap: 16px;
   margin: 0;
@@ -2212,17 +2213,20 @@ main > [class^="page-admin-"] {
   border-top: 1px solid var(--color-border);
 }
 
-.page-admin-organizations .organization-management > .adaptive-table-pagination > .adaptive-table-pagination__status {
+.page-admin-organizations .organization-management > .adaptive-table-pagination > .adaptive-table-pagination__status,
+.page-admin-organization-members .organization-year-admin__member-positions + .adaptive-table-pagination > .adaptive-table-pagination__status {
   justify-self: start;
   text-align: left;
 }
 
-.page-admin-organizations .organization-management > .adaptive-table-pagination > .adaptive-table-pagination__page-size {
+.page-admin-organizations .organization-management > .adaptive-table-pagination > .adaptive-table-pagination__page-size,
+.page-admin-organization-members .organization-year-admin__member-positions + .adaptive-table-pagination > .adaptive-table-pagination__page-size {
   grid-column: 2;
   justify-self: end;
 }
 
-.page-admin-organizations .organization-management > .adaptive-table-pagination .table-pagination__controls {
+.page-admin-organizations .organization-management > .adaptive-table-pagination .table-pagination__controls,
+.page-admin-organization-members .organization-year-admin__member-positions + .adaptive-table-pagination .table-pagination__controls {
   grid-column: 3;
 }
 
@@ -2648,19 +2652,6 @@ main > [class^="page-admin-"] {
   font-weight: 650;
 }
 
-.page-admin-user-detail
-  form[data-permission-assignment-form]
-  .admin-permission-list {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.page-admin-user-detail
-  form[data-permission-assignment-form]
-  .admin-permission-list
-  > legend {
-  grid-column: 1 / -1;
-}
-
 .page-admin-user-detail .admin-permission-list__item {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -3018,18 +3009,6 @@ main > [class^="page-admin-"] {
     justify-self: start;
   }
 
-  .page-admin-user-detail
-    form[data-permission-assignment-form]
-    .admin-permission-list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .page-admin-user-detail
-    form[data-permission-assignment-form]
-    .admin-permission-list
-    > legend {
-    grid-column: auto;
-  }
 }
 
 .table-scroll,
@@ -3248,7 +3227,8 @@ main > [class^="page-admin-"] {
     justify-content: flex-start;
   }
 
-  .page-admin-organizations .organization-management > .adaptive-table-pagination {
+  .page-admin-organizations .organization-management > .adaptive-table-pagination,
+  .page-admin-organization-members .organization-year-admin__member-positions + .adaptive-table-pagination {
     grid-template-columns: minmax(0, 1fr);
     justify-items: stretch;
     gap: 10px;
@@ -3256,12 +3236,16 @@ main > [class^="page-admin-"] {
 
   .page-admin-organizations .organization-management > .adaptive-table-pagination > .adaptive-table-pagination__status,
   .page-admin-organizations .organization-management > .adaptive-table-pagination > .adaptive-table-pagination__page-size,
-  .page-admin-organizations .organization-management > .adaptive-table-pagination .table-pagination__controls {
+  .page-admin-organizations .organization-management > .adaptive-table-pagination .table-pagination__controls,
+  .page-admin-organization-members .organization-year-admin__member-positions + .adaptive-table-pagination > .adaptive-table-pagination__status,
+  .page-admin-organization-members .organization-year-admin__member-positions + .adaptive-table-pagination > .adaptive-table-pagination__page-size,
+  .page-admin-organization-members .organization-year-admin__member-positions + .adaptive-table-pagination .table-pagination__controls {
     grid-column: 1;
     justify-self: start;
   }
 
-  .page-admin-organizations .organization-management > .adaptive-table-pagination .table-pagination__controls {
+  .page-admin-organizations .organization-management > .adaptive-table-pagination .table-pagination__controls,
+  .page-admin-organization-members .organization-year-admin__member-positions + .adaptive-table-pagination .table-pagination__controls {
     justify-content: flex-start;
     flex-wrap: wrap;
   }

@@ -87,9 +87,9 @@ function makeSearchApp(user) {
   const app = express();
   app.use(express.urlencoded({ extended: false }));
   app.use((req, res, next) => {
-    req.currentUser = user;
+    req.currentUser = { accountStatus: 'active', ...user };
     req.session = {};
-    res.renderPage = (view, data) => res.status(200).json({ view, data });
+    res.renderPage = (view, data) => res.status(res.statusCode || 200).json({ view, data });
     next();
   });
   app.use('/admin', adminRoutes);
@@ -256,16 +256,37 @@ test('President Authority crowns require an active assignment and active members
   assert.equal(controlHtml.length, 2);
   const designatedControl = controlHtml.find((control) => control.includes('data-user-id="44"'));
   const outlineControl = controlHtml.find((control) => control.includes('data-user-id="47"'));
-  assert.match(designatedControl, /president-authority-control--active/);
-  assert.match(designatedControl, /aria-pressed="true"[\s\S]*?disabled>/);
-  assert.doesNotMatch(outlineControl, /president-authority-control--active/);
-  assert.match(outlineControl, /aria-pressed="false"/);
+  assert.match(designatedControl, /aria-pressed="true"[\s\S]*?Revoke President Authority/);
+  assert.doesNotMatch(designatedControl, /disabled/);
+  assert.match(outlineControl, /aria-pressed="false"[\s\S]*?Replace President Authority/);
+  assert.match(designatedControl, /data-authority-action="revoke"/);
+  assert.match(outlineControl, /data-authority-action="replace"/);
   assert.doesNotMatch(adminHtml, /data-user-id="45"[\s\S]*?data-president-authority-control/);
   assert.doesNotMatch(adminHtml, /data-user-id="46"[\s\S]*?data-president-authority-control/);
+  const adminIndicators = Array.from(
+    adminHtml.matchAll(/<span\b[^>]*data-president-authority-indicator[^>]*>/g),
+    (match) => match[0]
+  );
+  assert.equal(adminIndicators.length, 2);
+  assert.equal(adminIndicators.filter((indicator) => !/\shidden\b/.test(indicator)).length, 1);
+
+  const undesignatedHtml = await render(true);
+  const undesignatedControls = Array.from(
+    undesignatedHtml.matchAll(/<button\b[^>]*data-president-authority-control[^>]*>[\s\S]*?<\/button>/g),
+    (match) => match[0]
+  );
+  assert.equal(undesignatedControls.length, 2);
+  assert.equal(undesignatedControls.filter((control) => /data-authority-action="designate"/.test(control)).length, 2);
+  assert.doesNotMatch(undesignatedHtml, /Replace President Authority|Revoke President Authority/);
 
   const nonAdminHtml = await render(false);
   assert.doesNotMatch(nonAdminHtml, /<button[^>]*data-president-authority-control/);
-  assert.match(nonAdminHtml, /<span class="president-authority-control"/);
+  const nonAdminIndicators = Array.from(
+    nonAdminHtml.matchAll(/<span\b[^>]*data-president-authority-indicator[^>]*>/g),
+    (match) => match[0]
+  );
+  assert.equal(nonAdminIndicators.length, 2);
+  assert.equal(nonAdminIndicators.filter((indicator) => !/\shidden\b/.test(indicator)).length, 0);
 });
 
 test('Manage Members does not choose an academic year automatically when multiple are marked active', async (t) => {
@@ -294,8 +315,8 @@ test('Manage Members does not choose an academic year automatically when multipl
   assert.equal(response.body.data.activeAcademicYearCount, 2);
 });
 
-test('Manage Members view uses layered edit dialogs and a non-wrapping actions column', async () => {
-  const [html, organizationCss, responsiveCss, yearAdminScript] = await Promise.all([
+test('Manage Members view uses the unified responsive positions card and row action menus', async () => {
+  const [html, organizationCss, responsiveCss, pagesCss, yearAdminScript, presidentAuthorityScript] = await Promise.all([
     ejs.renderFile(path.join(root, 'views', 'admin', 'organization-members.ejs'), {
       organization: { id: 7, name: 'CSPC Council' },
       academicYears: [
@@ -343,18 +364,44 @@ test('Manage Members view uses layered edit dialogs and a non-wrapping actions c
     }),
     fs.readFile(path.join(root, 'public', 'css', 'organization.css'), 'utf8'),
     fs.readFile(path.join(root, 'public', 'css', 'responsive.css'), 'utf8'),
+    fs.readFile(path.join(root, 'public', 'css', 'pages.css'), 'utf8'),
     fs.readFile(path.join(root, 'public', 'js', 'organization-year-admin.js'), 'utf8'),
+    fs.readFile(path.join(root, 'public', 'js', 'president-authority-controls.js'), 'utf8'),
   ]);
 
   assert.match(html, /<h1 class="page-title">Manage Members<\/h1>[\s\S]*?CSPC Council/);
   assert.match(html, /href="\/admin\/organizations\/7">[\s\S]*?data-lucide="arrow-left"[\s\S]*?Back to Organization Overview<\/a>/);
-  assert.match(html, /role="tab"[\s\S]*?2026-2027[\s\S]*?\+ Create AY/);
+  assert.match(html, /role="tab"[\s\S]*?2026-2027[\s\S]*?data-open-add-position-dialog="add-position-dialog"[\s\S]*?Add Position[\s\S]*?AY Actions[\s\S]*?Create Academic Year[\s\S]*?Delete Academic Year/);
+  assert.match(html, /data-lucide="settings-2"[\s\S]*?AY Actions[\s\S]*?data-lucide="chevron-down"/);
+  assert.match(html, /data-academic-year-delete[\s\S]*?data-academic-year-name="2026-2027"[\s\S]*?Delete Academic Year/);
+  assert.match(html, /<dialog id="create-academic-year-dialog"[\s\S]*?action="\/admin\/organizations\/7\/members\/academic-years"[\s\S]*?name="startYear"[\s\S]*?name="endYear"/);
+  assert.match(html, /data-academic-year-delete-status/);
   assert.match(html, /aria-label="Active Academic Year">ACTIVE/);
-  assert.match(html, /Selected Academic Year: <strong>2026-2027<\/strong>/);
+  assert.doesNotMatch(html, /Selected Academic Year:/);
   assert.match(html, /data-confirm-title="Set 2026-2027 as active\?"/);
   assert.match(html, /Set as Active/);
+  assert.doesNotMatch(html, /organization-year-admin__active-year-controls/);
+  assert.doesNotMatch(html, /organization-year-admin__add-position-trigger/);
+  assert.equal((html.match(/data-open-add-position-dialog="add-position-dialog"/g) || []).length, 1);
+  assert.match(html, /data-position-management[\s\S]*?role="search" aria-label="Search positions"[\s\S]*?placeholder="Search position or officer\.\.\."[^>]*data-position-search[\s\S]*?<table/);
+  assert.doesNotMatch(html, /Assignment|All Assignments|data-position-assignment-filter|data-assignment-state/);
+  assert.doesNotMatch(html, /data-position-role-filter|data-position-status-filter|data-position-role=|data-position-status=/);
+  assert.doesNotMatch(html, /organization-year-admin__role-badge|Executive Head|Executive Officer/);
+  assert.match(html, /<span class="muted-text">Not assigned<\/span>/);
+  assert.match(html, /class="system-search-input organization-year-admin__position-search"/);
   assert.match(html, /<th scope="col">POSITION<\/th><th scope="col">ASSIGNED OFFICER<\/th><th scope="col">ACTIONS<\/th>/);
-  assert.equal((html.match(/<td\b/g) || []).length, 6);
+  assert.match(html, /data-adaptive-min-page-size="5" data-adaptive-pagination-label="positions"[\s\S]*?data-adaptive-pagination="on" aria-label="Manage Members"/);
+  assert.equal((html.match(/data-position-menu-toggle/g) || []).length, 2);
+  assert.equal((html.match(/data-position-menu-action/g) || []).length >= 6, true);
+  assert.match(html, /data-lucide="more-horizontal"/);
+  assert.doesNotMatch(html, /organization-year-admin__member-row-actions/);
+  assert.match(html, /data-position-delete[\s\S]*?data-position-name="President"[\s\S]*?>Remove Position/);
+  assert.match(html, /data-position-menu-action data-president-authority-control[\s\S]*?data-authority-action="revoke"[\s\S]*?Revoke President Authority/);
+  assert.match(html, /data-authority-action="revoke"/);
+  assert.doesNotMatch(html, />Designate as President Authority</);
+  assert.equal((html.match(/data-president-authority-indicator/g) || []).length, 1);
+  assert.equal((html.match(/data-lucide="crown"/g) || []).length, 1);
+  assert.equal((html.match(/<td\b/g) || []).length, 7);
   assert.match(html, /data-open-position-dialog="position-edit-45"[^>]*>[\s\S]*?Edit Position/);
   assert.match(html, /<dialog id="position-edit-45"[^>]*>[\s\S]*?name="title"[\s\S]*?Save[\s\S]*?Cancel/);
   assert.doesNotMatch(html, /name="membershipRole"|Membership role/);
@@ -363,21 +410,23 @@ test('Manage Members view uses layered edit dialogs and a non-wrapping actions c
   assert.match(html, /data-open-officer-dialog="officer-assignment-46"[^>]*>[\s\S]*?Change Officer/);
   assert.match(html, /<dialog id="officer-assignment-46"[^>]*>[\s\S]*?Unassign Officer/);
   assert.match(html, /Demo Chief Ethical Standards Officer/);
-  assert.match(html, /data-lucide="crown"/);
-  assert.match(html, /president-authority-control--active/);
+  assert.match(html, /aria-label="President Authority" title="President Authority"/);
   assert.match(html, /aria-pressed="true"/);
   assert.match(html, /data-president-authority-url="\/admin\/organizations\/7\/academic-years\/12\/president-authority"/);
   assert.doesNotMatch(html, /<dialog id="officer-assignment-45"[^>]* open/);
-  assert.match(html, /data-open-add-position-dialog="add-position-dialog"[^>]*aria-haspopup="dialog"[\s\S]*?data-lucide="plus"[\s\S]*?Add Position/);
   assert.match(html, /<dialog id="add-position-dialog"[^>]*aria-labelledby="add-position-dialog-title">[\s\S]*?data-add-position-form[\s\S]*?id="add-position-dialog-title"[^>]*>Add New Position[\s\S]*?Position Name[\s\S]*?data-cancel-add-position[^>]*>Cancel[\s\S]*?data-save-add-position[^>]*>Save Position/);
   assert.match(html, /aria-label="Close Add New Position dialog"[^>]*data-close-add-position-dialog>[\s\S]*?data-lucide="x"[\s\S]*?<\/button>/);
   assert.equal((html.match(/<table\b/g) || []).length, 1);
   assert.doesNotMatch(html, /Member name|Account information|Current position/);
   assert.doesNotMatch(html, /href="\/admin\/organizations\/7\/members\/501\/permissions"/);
-  assert.match(html, /disabled title="Manage Permission is available only in the active academic year."[\s\S]*?Manage Permission/);
-  assert.doesNotMatch(html, /<button[^>]*>\s*Archive\s*<\/button>/);
-  assert.match(organizationCss, /\.organization-year-admin__member-positions\s+\.organization-year-admin__positions-table\s*\{[^}]*min-width:\s*1120px;[^}]*table-layout:\s*fixed/);
-  assert.match(organizationCss, /\.organization-year-admin__member-row-actions\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*white-space:\s*nowrap/);
+  assert.match(html, /disabled\s+title="Manage Permissions is available only in the active academic year."[\s\S]*?Manage Permissions/);
+  assert.match(organizationCss, /\.organization-year-admin__member-positions\s+\.organization-year-admin__positions-table\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*table-layout:\s*fixed/);
+  assert.match(organizationCss, /\.page-admin-organization-members \.organization-year-admin__positions-card\s*\{[^}]*overflow:\s*visible;[^}]*border-radius:\s*var\(--radius-card\);[^}]*background:\s*var\(--color-surface\)/);
+  assert.match(organizationCss, /\.organization-year-admin__positions-toolbar\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(organizationCss, /\.organization-year-admin__actions-menu\s*\{[^}]*position:\s*fixed;[^}]*z-index:\s*100/);
+  assert.match(pagesCss, /\.page-admin-organization-members \.organization-year-admin__member-positions \+ \.adaptive-table-pagination\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) max-content max-content;[^}]*gap:\s*16px;[^}]*margin:\s*0;[^}]*padding:\s*12px 18px;[^}]*border-top:\s*1px solid var\(--color-border\);/);
+  assert.match(pagesCss, /\.page-admin-organization-members \.organization-year-admin__member-positions \+ \.adaptive-table-pagination > \.adaptive-table-pagination__status\s*\{\s*justify-self:\s*start;\s*text-align:\s*left;/);
+  assert.match(pagesCss, /@media \(max-width: 640px\)[\s\S]*?\.page-admin-organization-members \.organization-year-admin__member-positions \+ \.adaptive-table-pagination\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);\s*justify-items:\s*stretch;\s*gap:\s*10px;/);
   assert.match(organizationCss, /\.organization-year-admin__position-dialog\s*\{[^}]*max-height:\s*min\(90vh, 760px\)/);
   assert.match(organizationCss, /\.organization-year-admin__add-position-dialog\s*\{[^}]*max-height:\s*min\(90vh, 760px\)/);
   assert.match(organizationCss, /\.organization-year-admin__add-position-dialog::backdrop\s*\{/);
@@ -388,6 +437,10 @@ test('Manage Members view uses layered edit dialogs and a non-wrapping actions c
   assert.match(organizationCss, /\.organization-year-admin__officer-dialog[\s\S]*?\.organization-year-admin__member-picker\s+>\s+input\[type="text"\]\s*\{[^}]*width:\s*100%/);
   assert.match(yearAdminScript, /event\.target === dialog\) dialog\.close\(\)/);
   assert.match(yearAdminScript, /form\.dataset\.submitting === 'true'/);
+  assert.match(yearAdminScript, /data-position-menu-toggle/);
+  assert.doesNotMatch(yearAdminScript, /data-position-assignment-filter|positionAssignmentFilter|selectedAssignment/);
+  assert.doesNotMatch(yearAdminScript, /data-position-role-filter|data-position-status-filter/);
+  assert.match(presidentAuthorityScript, /data-president-authority-indicator/);
   assert.match(responsiveCss, /@media \(max-width: 1024px\) \{[\s\S]*?\.is-enhanced \.nav-toggle/);
   assert.doesNotMatch(responsiveCss, /@media \(max-width: 1280px\) \{[\s\S]*?\.is-enhanced \.nav-toggle/);
 });
@@ -414,17 +467,17 @@ test('Manage Permission requires an assigned active member, active position, and
   };
 
   const unassignedHtml = await renderRow(activeYear, {});
-  assert.match(unassignedHtml, /disabled title="Assign an active organization member before managing permissions."[\s\S]*?Manage Permission/);
+  assert.match(unassignedHtml, /disabled\s+title="Assign an active organization member before managing permissions."[\s\S]*?Manage Permissions/);
 
   const assignedHtml = await renderRow(activeYear, assignedPosition);
-  assert.match(assignedHtml, /href="\/admin\/organizations\/7\/members\/501\/permissions"[\s\S]*?Manage Permission/);
+  assert.match(assignedHtml, /href="\/admin\/organizations\/7\/members\/501\/permissions"[\s\S]*?Manage Permissions/);
 
   const historicalHtml = await renderRow({ ...activeYear, is_active: 0 }, assignedPosition);
-  assert.match(historicalHtml, /disabled title="Manage Permission is available only in the active academic year."[\s\S]*?Manage Permission/);
+  assert.match(historicalHtml, /disabled\s+title="Manage Permissions is available only in the active academic year."[\s\S]*?Manage Permissions/);
   assert.doesNotMatch(historicalHtml, /href="\/admin\/organizations\/7\/members\/501\/permissions"/);
 
   const archivedHtml = await renderRow(activeYear, { ...assignedPosition, is_active: 0 });
-  assert.match(archivedHtml, /disabled title="Archived positions cannot manage permissions."[\s\S]*?Manage Permission/);
+  assert.match(archivedHtml, /disabled\s+title="Archived positions cannot manage permissions."[\s\S]*?Manage Permissions/);
   assert.doesNotMatch(archivedHtml, /href="\/admin\/organizations\/7\/members\/501\/permissions"/);
 });
 
@@ -491,13 +544,15 @@ test('Add Position modal opens, closes without saving, and blocks repeated submi
     },
   };
   const document = {
+    addEventListener() {},
+    querySelector() { return null; },
     querySelectorAll(selector) {
       return selector === '[data-open-add-position-dialog]' ? [openButton] : [];
     },
     getElementById(id) { return id === 'add-position-dialog' ? dialog : null; },
   };
 
-  vm.runInNewContext(script, { document, console });
+  vm.runInNewContext(script, { document, window: { addEventListener() {} }, console });
 
   handlers['opener:click']();
   assert.equal(dialog.open, true);
@@ -532,6 +587,147 @@ test('Add Position modal opens, closes without saving, and blocks repeated submi
   assert.equal(closeButton.disabled, true);
   assert.equal(submitButton.attributes['aria-busy'], 'true');
   assert.equal(preventedCount, 2);
+});
+
+test('Create Academic Year opens its form dialog from the AY Actions menu', async () => {
+  const script = await fs.readFile(
+    path.join(root, 'public', 'js', 'organization-year-admin.js'),
+    'utf8'
+  );
+  const handlers = {};
+  let showCount = 0;
+  let inputFocusCount = 0;
+  let resetCount = 0;
+  const input = { focus() { inputFocusCount += 1; } };
+  const button = {
+    dataset: { openCreateYearDialog: 'create-academic-year-dialog' },
+    focus() {},
+    addEventListener(name, handler) { handlers[`button:${name}`] = handler; },
+  };
+  const cancel = {
+    disabled: false,
+    addEventListener(name, handler) { handlers[`cancel:${name}`] = handler; },
+  };
+  const close = {
+    disabled: false,
+    addEventListener(name, handler) { handlers[`close:${name}`] = handler; },
+  };
+  const submit = {
+    disabled: false,
+    attributes: {},
+    setAttribute(name, value) { this.attributes[name] = value; },
+    removeAttribute(name) { delete this.attributes[name]; },
+  };
+  const form = {
+    dataset: {},
+    reset() { resetCount += 1; },
+    addEventListener(name, handler) { handlers[`form:${name}`] = handler; },
+    querySelector(selector) {
+      return {
+        '[data-submit-create-year]': submit,
+        '[data-cancel-create-year-dialog]': cancel,
+      }[selector] || null;
+    },
+  };
+  const dialog = {
+    open: false,
+    showModal() { this.open = true; showCount += 1; },
+    close() {
+      this.open = false;
+      handlers['dialog:close']();
+    },
+    addEventListener(name, handler) { handlers[`dialog:${name}`] = handler; },
+    querySelector(selector) {
+      return {
+        '[data-create-academic-year-form]': form,
+        'input[name="startYear"]': input,
+      }[selector] || null;
+    },
+    querySelectorAll(selector) {
+      return selector === '[data-close-create-year-dialog]' ? [close] : [];
+    },
+  };
+  const document = {
+    addEventListener() {},
+    querySelector() { return null; },
+    querySelectorAll(selector) {
+      return selector === '[data-open-create-year-dialog]' ? [button] : [];
+    },
+    getElementById(id) { return id === 'create-academic-year-dialog' ? dialog : null; },
+  };
+
+  vm.runInNewContext(script, { document, window: { addEventListener() {} }, console });
+
+  handlers['button:click']();
+  assert.equal(showCount, 1);
+  assert.equal(inputFocusCount, 1);
+  handlers['cancel:click']();
+  assert.equal(dialog.open, false);
+  assert.equal(resetCount, 1);
+  handlers['button:click']();
+  handlers['form:submit']({ preventDefault() {} });
+  assert.equal(form.dataset.submitting, 'true');
+  assert.equal(submit.disabled, true);
+  assert.equal(cancel.disabled, true);
+  assert.equal(close.disabled, true);
+});
+
+test('Manage Members search still filters positions and shows its empty state', async () => {
+  const script = await fs.readFile(
+    path.join(root, 'public', 'js', 'organization-year-admin.js'),
+    'utf8'
+  );
+  let inputHandler;
+  const search = {
+    value: '',
+    addEventListener(name, handler) {
+      if (name === 'input') inputHandler = handler;
+    },
+  };
+  const rows = [
+    { dataset: { positionTitle: 'Governor', officerName: 'Alex' }, hidden: false },
+    { dataset: { positionTitle: 'Vice Governor', officerName: 'Jordan' }, hidden: false },
+  ];
+  const emptyRow = { hidden: true };
+  const management = {
+    querySelector(selector) {
+      return {
+        '[data-position-search]': search,
+        '[data-position-search-empty]': emptyRow,
+      }[selector] || null;
+    },
+    querySelectorAll(selector) {
+      return selector === '[data-position-row]' ? rows : [];
+    },
+  };
+  const document = {
+    addEventListener() {},
+    querySelector(selector) {
+      return selector === '[data-position-management]' ? management : null;
+    },
+    querySelectorAll() { return []; },
+  };
+
+  vm.runInNewContext(script, {
+    document,
+    window: { addEventListener() {} },
+    console,
+    Array,
+    Map,
+    Math,
+    Promise,
+  });
+
+  search.value = 'vice';
+  inputHandler();
+  assert.equal(rows[0].hidden, true);
+  assert.equal(rows[1].hidden, false);
+  assert.equal(emptyRow.hidden, true);
+
+  search.value = 'no match';
+  inputHandler();
+  assert.equal(rows.every((row) => row.hidden), true);
+  assert.equal(emptyRow.hidden, false);
 });
 
 test('Create AY saves without copying officers and opens the new year tab', async (t) => {
@@ -587,7 +783,7 @@ test('active AY activation requires organization-management permission and recor
 
   const unauthorizedApp = makeSearchApp({
     id: 8,
-    roles: ['system_admin'],
+    roles: ['student'],
     permissions: [],
   });
   await request(unauthorizedApp)
@@ -621,7 +817,7 @@ test('Create AY remains restricted to authorized System Administrators', async (
   });
   const app = makeSearchApp({
     id: 2,
-    roles: ['system_admin'],
+    roles: ['student'],
     permissions: [],
   });
 
@@ -812,12 +1008,15 @@ test('account search is protected by the organization-management permission', as
   t.mock.method(pool, 'execute', async () => [{ insertId: 1 }, []]);
   const response = await request(makeSearchApp({
     id: 1,
-    roles: ['system_admin'],
+    roles: ['student'],
     permissions: [],
-  })).get('/admin/organizations/7/member-account-search?q=Avery');
+  })).get('/admin/organizations/7/member-account-search?q=Avery').set('Accept', 'application/json');
 
   assert.equal(response.status, 403);
-  assert.match(response.body.message, /permission/i);
+  assert.match(
+    response.body.message,
+    /(?:permission|required role)/i
+  );
 });
 
 test('authorized account-search route returns only selector data without caching', async (t) => {

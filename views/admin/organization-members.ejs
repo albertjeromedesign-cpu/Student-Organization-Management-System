@@ -20,7 +20,7 @@
     </div>
   </header>
 
-  <div class="organization-year-admin__member-year-toolbar">
+  <div class="organization-year-admin__member-year-toolbar" data-member-year-toolbar>
     <nav class="organization-year-admin__year-tabs" aria-label="Academic Years">
       <div role="tablist" aria-label="Select academic year">
         <% academicYears.forEach(function(year) { %>
@@ -37,132 +37,181 @@
       </div>
     </nav>
 
-    <details class="organization-year-admin__create-year">
-      <summary class="button button--primary">+ Create AY</summary>
-      <form class="organization-year-admin__create-year-form" method="POST" action="/admin/organizations/<%= organization.id %>/members/academic-years">
-        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-        <div class="inline-form-grid">
-          <label class="field">
-            <span>Starting Year</span>
-            <input type="number" name="startYear" min="1900" max="2200" step="1" required>
-          </label>
-          <label class="field">
-            <span>Ending Year</span>
-            <input type="number" name="endYear" min="1901" max="2201" step="1" required>
-          </label>
+    <div class="organization-year-admin__member-header-actions">
+      <% if (academicYear) { %>
+        <button class="button button--primary" type="button"
+          data-open-add-position-dialog="add-position-dialog" aria-haspopup="dialog">
+          <%- include('../partials/nav-icon', { name: 'plus' }) %> Add Position
+        </button>
+      <% } else { %>
+        <button class="button button--primary" type="button" disabled title="Create or select an academic year first.">
+          <%- include('../partials/nav-icon', { name: 'plus' }) %> Add Position
+        </button>
+      <% } %>
+      <details class="organization-year-admin__academic-year-actions">
+        <summary class="button button--secondary" aria-label="AY Actions">
+          <%- include('../partials/nav-icon', { name: 'settings-2' }) %>
+          <span>AY Actions</span>
+          <%- include('../partials/nav-icon', { name: 'chevron-down' }) %>
+        </summary>
+        <div class="organization-year-admin__academic-year-actions-menu" role="group" aria-label="Academic year actions">
+          <button class="organization-year-admin__academic-year-action" type="button"
+            data-open-create-year-dialog="create-academic-year-dialog">
+            <%- include('../partials/nav-icon', { name: 'plus' }) %> Create Academic Year
+          </button>
+          <button class="organization-year-admin__academic-year-action organization-year-admin__academic-year-action--danger"
+            type="button" data-academic-year-delete
+            <% if (academicYear) { %>
+              data-delete-url="/admin/organizations/<%= organization.id %>/academic-years/<%= academicYear.id %>/delete"
+              data-academic-year-name="<%= academicYear.name %>"
+              data-delete-return-url="/admin/organizations/<%= organization.id %>/members"
+            <% } %>
+            data-organization-name="<%= organization.name %>"
+            data-csrf-token="<%= csrfToken %>"
+            <% if (!academicYear || Number(academicYear.is_active) === 1) { %>
+              disabled title="<%= academicYear ? 'The active Academic Year cannot be deleted.' : 'Select an Academic Year to delete.' %>"
+            <% } %>>
+            <%- include('../partials/nav-icon', { name: 'trash-2' }) %> Delete Academic Year
+          </button>
         </div>
-        <button class="button button--primary" type="submit">Create AY</button>
-      </form>
-    </details>
+      </details>
+      <% if (academicYear && (Number(academicYear.is_active) !== 1 || markedActiveYearCount !== 1)) { %>
+        <form method="POST" action="/admin/organizations/<%= organization.id %>/members/academic-years/<%= academicYear.id %>/activate">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button class="button button--secondary" type="submit"
+            data-confirm-context="Activate Academic Year"
+            data-confirm-title="Set <%= academicYear.name %> as active?"
+            data-confirm-message="Activating <%= academicYear.name %> for <%= organization.name %> will make it the only active Academic Year. Workspace access eligibility will transfer to officers assigned in this year; officers assigned only to other years will lose access."
+            data-confirm-label="Set as Active">Set as Active</button>
+        </form>
+      <% } %>
+    </div>
   </div>
+
+  <p class="organization-year-admin__reorder-status organization-year-admin__academic-year-delete-status"
+    role="status" aria-live="polite" data-academic-year-delete-status hidden></p>
 
   <% if (markedActiveYearCount > 1) { %>
     <p class="organization-year-admin__active-year-warning" role="alert">
       Multiple Academic Years are marked active. Select the intended year tab, then set it as the only active year. No year has been chosen automatically.
     </p>
   <% } %>
-  <div class="organization-year-admin__active-year-controls">
-    <p class="organization-year-admin__selected-year">
-      Selected Academic Year: <strong><%= academicYear ? academicYear.name : (academicYears.length ? 'Select a year tab' : 'None created') %></strong>
-    </p>
-    <% if (academicYear && (Number(academicYear.is_active) !== 1 || markedActiveYearCount !== 1)) { %>
-      <form method="POST" action="/admin/organizations/<%= organization.id %>/members/academic-years/<%= academicYear.id %>/activate">
-        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-        <button class="button button--primary button--small" type="submit"
-          data-confirm-context="Activate Academic Year"
-          data-confirm-title="Set <%= academicYear.name %> as active?"
-          data-confirm-message="Activating <%= academicYear.name %> for <%= organization.name %> will make it the only active Academic Year. Workspace access eligibility will transfer to officers assigned in this year; officers assigned only to other years will lose access."
-          data-confirm-label="Set as Active">
-          Set as Active
-        </button>
-      </form>
-    <% } %>
-  </div>
-
-  <div class="table-scroll organization-year-admin__member-positions">
-    <table class="data-table organization-year-admin__positions-table">
-      <thead>
-        <tr><th scope="col">POSITION</th><th scope="col">ASSIGNED OFFICER</th><th scope="col">ACTIONS</th></tr>
-      </thead>
-      <tbody data-position-list
-             data-csrf-token="<%= csrfToken %>"
-             data-empty-message="No positions have been configured for this academic year."
-             data-empty-colspan="3">
-        <% positions.forEach(function(position) { %>
-          <tr data-position-row data-position-id="<%= position.id %>">
-            <td>
-              <strong><%= position.title %></strong>
-              <% if (Number(position.is_active) !== 1) { %><span class="pill">Archived</span><% } %>
-              <% const canManagePermissions = academicYear
-                && Number(academicYear.is_active) === 1
-                && Number(position.is_active) === 1
-                && position.assignment_id
-                && position.assigned_membership_id; %>
-            </td>
-            <td>
-              <% if (position.assignment_id) { %>
-                <% const assignedName = [position.assigned_first_name, position.assigned_middle_name, position.assigned_last_name].filter(Boolean).join(' '); %>
-                <div class="organization-year-admin__assigned-officer">
-                  <strong><%= assignedName %></strong>
-                  <% if (Number(position.is_active) === 1 && position.assignment_id
-                    && position.assigned_membership_id && position.assigned_user_id) {
-                    const isPresidentAuthority = activePresidentAuthority
-                      && String(activePresidentAuthority.membership_id) === String(position.assigned_membership_id)
-                      && String(activePresidentAuthority.assignment_id) === String(position.assignment_id)
-                      && String(activePresidentAuthority.user_id) === String(position.assigned_user_id);
-                    const presidentControlLabel = isPresidentAuthority
-                      ? `${assignedName} is President Authority for ${academicYear.name}`
-                      : `Designate ${assignedName} as President Authority for ${academicYear.name}`;
-                  %>
-                    <% if (canManagePresidentAuthority) { %>
-                      <button class="president-authority-control<%= isPresidentAuthority ? ' president-authority-control--active' : '' %>"
-                        type="button"
-                        data-president-authority-control
-                        data-membership-id="<%= position.assigned_membership_id %>"
-                        data-assignment-id="<%= position.assignment_id %>"
-                        data-user-id="<%= position.assigned_user_id %>"
-                        data-user-name="<%= assignedName %>"
-                        aria-label="<%= presidentControlLabel %>"
-                        aria-pressed="<%= isPresidentAuthority ? 'true' : 'false' %>"
-                        <%= isPresidentAuthority ? 'disabled' : '' %>>
+  <section class="organization-year-admin__positions-card" data-position-management>
+    <div class="organization-year-admin__positions-toolbar" role="search" aria-label="Search positions">
+      <label class="system-search-input organization-year-admin__position-search" for="position-search">
+        <%- include('../partials/nav-icon', { name: 'search' }) %>
+        <span class="visually-hidden">Search positions or officers</span>
+        <input id="position-search" type="search" placeholder="Search position or officer..." autocomplete="off" data-position-search>
+      </label>
+    </div>
+    <div class="table-scroll organization-year-admin__member-positions">
+      <table class="data-table organization-year-admin__positions-table"
+        data-adaptive-min-page-size="5" data-adaptive-pagination-label="positions"
+        data-adaptive-pagination="on" aria-label="Manage Members">
+        <thead>
+          <tr><th scope="col">POSITION</th><th scope="col">ASSIGNED OFFICER</th><th scope="col">ACTIONS</th></tr>
+        </thead>
+        <tbody data-position-list
+               data-csrf-token="<%= csrfToken %>"
+               data-empty-message="No positions have been configured for this academic year."
+               data-empty-colspan="3">
+          <% positions.forEach(function(position) {
+            const assignedName = position.assignment_id
+              ? [position.assigned_first_name, position.assigned_middle_name, position.assigned_last_name].filter(Boolean).join(' ')
+              : '';
+            const canManagePermissions = academicYear
+              && Number(academicYear.is_active) === 1
+              && Number(position.is_active) === 1
+              && position.assignment_id
+              && position.assigned_membership_id;
+            const canChangeOfficer = Number(position.is_active) === 1
+              && (candidates.length || position.assignment_id);
+            const canShowAuthorityAction = canManagePresidentAuthority
+              && Number(position.is_active) === 1
+              && position.assignment_id
+              && position.assigned_membership_id
+              && position.assigned_user_id;
+            const isPresidentAuthority = Boolean(activePresidentAuthority)
+              && String(activePresidentAuthority.membership_id) === String(position.assigned_membership_id)
+              && String(activePresidentAuthority.assignment_id) === String(position.assignment_id)
+              && String(activePresidentAuthority.user_id) === String(position.assigned_user_id);
+          %>
+            <tr data-position-row data-position-id="<%= position.id %>"
+              data-position-title="<%= position.title %>" data-officer-name="<%= assignedName %>">
+              <td>
+                <strong><%= position.title %></strong>
+                <% if (Number(position.is_active) !== 1) { %><span class="organization-year-admin__position-status">Inactive</span><% } %>
+              </td>
+              <td>
+                <% if (position.assignment_id) { %>
+                  <div class="organization-year-admin__assigned-officer">
+                    <strong><%= assignedName %></strong>
+                    <% if (Number(position.is_active) === 1 && position.assignment_id
+                      && position.assigned_membership_id && position.assigned_user_id) { %>
+                      <span class="organization-year-admin__president-indicator" data-president-authority-indicator
+                        aria-label="President Authority" title="President Authority"
+                        <%= isPresidentAuthority ? '' : 'hidden' %>>
                         <i data-lucide="crown" aria-hidden="true"></i>
-                      </button>
-                    <% } else { %>
-                      <span class="president-authority-control<%= isPresidentAuthority ? ' president-authority-control--active' : '' %>"
-                        aria-label="<%= presidentControlLabel %>">
-                        <i data-lucide="crown" aria-hidden="true"></i>
+                        <span>President Authority</span>
                       </span>
                     <% } %>
+                  </div>
+                <% } else { %>
+                  <span class="muted-text">Not assigned</span>
+                <% } %>
+              </td>
+              <td class="organization-year-admin__actions-cell">
+                <button class="organization-year-admin__actions-trigger" type="button"
+                  aria-label="Actions for <%= position.title %>" aria-haspopup="menu" aria-expanded="false"
+                  aria-controls="position-actions-<%= position.id %>" data-position-menu-toggle>
+                  <i data-lucide="more-horizontal" aria-hidden="true"></i>
+                </button>
+                <div id="position-actions-<%= position.id %>" class="organization-year-admin__actions-menu"
+                  role="menu" aria-label="Actions for <%= position.title %>" popover="manual" data-position-menu>
+                  <button class="organization-year-admin__actions-item" type="button" role="menuitem"
+                    data-position-menu-action data-open-position-dialog="position-edit-<%= position.id %>" aria-haspopup="dialog">
+                    Edit Position
+                  </button>
+                  <% if (canChangeOfficer) { %>
+                    <button class="organization-year-admin__actions-item" type="button" role="menuitem"
+                      data-position-menu-action data-open-officer-dialog="officer-assignment-<%= position.id %>" aria-haspopup="dialog">
+                      Change Officer
+                    </button>
+                  <% } else { %>
+                    <button class="organization-year-admin__actions-item" type="button" role="menuitem" disabled
+                      title="<%= Number(position.is_active) === 1 ? 'No eligible organization members are available to assign.' : 'Archived positions cannot be reassigned.' %>">
+                      Change Officer
+                    </button>
+                  <% } %>
+                  <% if (canManagePermissions) { %>
+                    <a class="organization-year-admin__actions-item" role="menuitem"
+                      href="/admin/organizations/<%= organization.id %>/members/<%= position.assigned_membership_id %>/permissions"
+                      data-position-menu-action>Manage Permissions</a>
+                  <% } else { %>
+                    <button class="organization-year-admin__actions-item" type="button" role="menuitem" disabled
+                      title="<%= Number(position.is_active) !== 1 ? 'Archived positions cannot manage permissions.' : (!academicYear || Number(academicYear.is_active) !== 1) ? 'Manage Permissions is available only in the active academic year.' : 'Assign an active organization member before managing permissions.' %>">
+                      Manage Permissions
+                    </button>
+                  <% } %>
+                  <hr class="organization-year-admin__actions-divider" role="separator">
+                  <% if (!position.assignment_id) { %>
+                    <button class="organization-year-admin__actions-item organization-year-admin__actions-item--danger"
+                      type="button" role="menuitem" data-position-menu-action data-position-delete
+                      data-delete-url="<%= directoryPath %>/positions/<%= position.id %>/delete"
+                      data-position-name="<%= position.title %>" data-delete-kind="academic-year">Remove Position</button>
+                  <% } %>
+                  <% if (canShowAuthorityAction) { %>
+                    <button class="organization-year-admin__actions-item<%= isPresidentAuthority ? ' organization-year-admin__actions-item--danger' : '' %>" type="button" role="menuitem"
+                      data-position-menu-action data-president-authority-control
+                      data-authority-action="<%= isPresidentAuthority ? 'revoke' : (activePresidentAuthority ? 'replace' : 'designate') %>"
+                      data-membership-id="<%= position.assigned_membership_id %>"
+                      data-assignment-id="<%= position.assignment_id %>"
+                      data-user-id="<%= position.assigned_user_id %>" data-user-name="<%= assignedName %>"
+                      aria-pressed="<%= isPresidentAuthority ? 'true' : 'false' %>">
+                      <%= isPresidentAuthority ? 'Revoke President Authority' : (activePresidentAuthority ? 'Replace President Authority' : 'Designate as President Authority') %>
+                    </button>
                   <% } %>
                 </div>
-              <% } else { %>
-                <span class="muted-text">Unassigned</span>
-              <% } %>
-            </td>
-            <td>
-              <div class="organization-year-admin__member-row-actions">
-                <button class="button button--secondary button--small" type="button" data-open-position-dialog="position-edit-<%= position.id %>" aria-haspopup="dialog">
-                  Edit Position
-                </button>
-                <% if (Number(position.is_active) === 1 && (candidates.length || position.assignment_id)) { %>
-                  <button class="button button--secondary button--small" type="button" data-open-officer-dialog="officer-assignment-<%= position.id %>" aria-haspopup="dialog">
-                    Change Officer
-                  </button>
-                <% } else { %>
-                  <button class="button button--secondary button--small" type="button" disabled title="<%= Number(position.is_active) === 1 ? 'No eligible organization members are available to assign.' : 'Archived positions cannot be reassigned.' %>">
-                    Change Officer
-                  </button>
-                <% } %>
-                <% if (canManagePermissions) { %>
-                  <a class="button button--secondary button--small" href="/admin/organizations/<%= organization.id %>/members/<%= position.assigned_membership_id %>/permissions">
-                    Manage Permission
-                  </a>
-                <% } else { %>
-                  <button class="button button--secondary button--small" type="button" disabled title="<%= Number(position.is_active) !== 1 ? 'Archived positions cannot manage permissions.' : (!academicYear || Number(academicYear.is_active) !== 1) ? 'Manage Permission is available only in the active academic year.' : 'Assign an active organization member before managing permissions.' %>">
-                    Manage Permission
-                  </button>
-                <% } %>
-              </div>
               <dialog id="position-edit-<%= position.id %>" class="organization-year-admin__position-dialog" aria-labelledby="position-edit-title-<%= position.id %>">
                 <form class="organization-year-admin__position-edit-form" method="POST" action="<%= directoryPath %>/positions/<%= position.id %>">
                   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -215,25 +264,25 @@
                   <% } %>
                 </dialog>
               <% } %>
-            </td>
+              </td>
+            </tr>
+          <% }); %>
+          <% if (!positions.length) { %>
+            <tr data-position-empty-row data-adaptive-pagination-empty><td colspan="3" class="empty-cell"><%= academicYear
+              ? 'No positions have been configured for this academic year.'
+              : (academicYears.length ? 'Select an academic year tab to manage its positions and officers.' : 'Create an academic year to manage positions and officers.') %></td></tr>
+          <% } %>
+          <tr data-position-search-empty data-adaptive-pagination-empty hidden>
+            <td colspan="3" class="empty-cell">No positions match your search.</td>
           </tr>
-        <% }); %>
-        <% if (!positions.length) { %>
-          <tr data-position-empty-row><td colspan="3" class="empty-cell"><%= academicYear
-            ? 'No positions have been configured for this academic year.'
-            : (academicYears.length ? 'Select an academic year tab to manage its positions and officers.' : 'Create an academic year to manage positions and officers.') %></td></tr>
-        <% } %>
-      </tbody>
-    </table>
-  </div>
+        </tbody>
+      </table>
+    </div>
+  </section>
   <p class="organization-year-admin__reorder-status" role="status" aria-live="polite" data-position-reorder-status hidden></p>
   <p class="organization-year-admin__reorder-status" role="status" aria-live="polite" data-president-authority-status hidden></p>
 
   <% if (academicYear) { %>
-    <button class="button button--primary organization-year-admin__add-position-trigger" type="button"
-      data-open-add-position-dialog="add-position-dialog" aria-haspopup="dialog">
-      <%- include('../partials/nav-icon', { name: 'plus' }) %> Add Position
-    </button>
     <dialog id="add-position-dialog" class="organization-year-admin__add-position-dialog" aria-labelledby="add-position-dialog-title">
       <form class="organization-year-admin__add-position-form" method="POST" action="<%= directoryPath %>/positions" data-add-position-form>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -251,7 +300,31 @@
         </div>
       </form>
     </dialog>
-  <% } else { %>
-    <button class="button button--primary" type="button" disabled>+ Add Position</button>
   <% } %>
+  <dialog id="create-academic-year-dialog" class="organization-year-admin__create-year-dialog"
+    aria-labelledby="create-academic-year-dialog-title">
+    <form class="organization-year-admin__create-year-dialog-form" method="POST"
+      action="/admin/organizations/<%= organization.id %>/members/academic-years" data-create-academic-year-form>
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button class="organization-year-admin__add-position-close" type="button"
+        aria-label="Close Create Academic Year dialog" data-close-create-year-dialog>
+        <%- include('../partials/nav-icon', { name: 'x' }) %>
+      </button>
+      <h2 id="create-academic-year-dialog-title" class="card-title">Create Academic Year</h2>
+      <div class="inline-form-grid">
+        <label class="field">
+          <span>Starting Year</span>
+          <input type="number" name="startYear" min="1900" max="2200" step="1" required>
+        </label>
+        <label class="field">
+          <span>Ending Year</span>
+          <input type="number" name="endYear" min="1901" max="2201" step="1" required>
+        </label>
+      </div>
+      <div class="organization-year-admin__create-year-dialog-actions">
+        <button class="button button--secondary" type="button" data-cancel-create-year-dialog>Cancel</button>
+        <button class="button button--primary" type="submit" data-submit-create-year>Create Academic Year</button>
+      </div>
+    </form>
+  </dialog>
 </div>

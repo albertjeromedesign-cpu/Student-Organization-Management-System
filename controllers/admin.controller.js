@@ -2,12 +2,6 @@
 const { pool } = require('../config/database');
 const { logAuditEvent } = require('../services/audit.service');
 const { createNotification } = require('../services/notification.service');
-const {
-  SYSTEM_PERMISSION_KEYS,
-  PERMISSION_DETAILS,
-  PERMISSION_DEPENDENCIES,
-  findPermissionDependencyViolations,
-} = require('../config/permission-keys');
 const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
 const { userHasPermission } = require('../utils/permissions');
 const { removeProfilePhoto } = require('../utils/profile-photo');
@@ -31,7 +25,6 @@ const {
 const VALID_ACCOUNT_STATUSES = ['active', 'pending', 'suspended'];
 const VALID_ORGANIZATION_STATUSES = ['active', 'pending', 'inactive'];
 const VALID_ORGANIZATION_JOIN_ELIGIBILITY = ['all_students', 'department_only'];
-const SYSTEM_ADMIN_PERMISSION = 'system.permission_manage';
 
 function parsePositiveInteger(value) {
   if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
@@ -114,47 +107,22 @@ function respondToUserDeletion(req, res, { status = 200, type = 'success', messa
   return res.redirect(redirectUrl);
 }
 
-async function fetchUserPermissionKeys(userId, executor = pool) {
-  const [rows] = await executor.execute(
-    `SELECT permission_key FROM user_permissions
-     WHERE user_id = ? AND permission_key IN (${SYSTEM_PERMISSION_KEYS.map(() => '?').join(', ')})
-     ORDER BY permission_key`,
-    [userId, ...SYSTEM_PERMISSION_KEYS]
-  );
-  return rows.map((row) => row.permission_key);
-}
-
 function hasPermission(req, permissionKey) {
   return userHasPermission(req.currentUser, permissionKey);
 }
 
-async function hasOtherActivePermissionManagingAdministrator(executor, userId) {
+async function hasOtherActiveSystemAdministrator(executor, userId) {
   const [rows] = await executor.execute(
     `SELECT u.id
      FROM users u
      INNER JOIN user_roles ur ON ur.user_id = u.id
      INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'system_admin'
-     INNER JOIN user_permissions up ON up.user_id = u.id AND up.permission_key = ?
      WHERE u.account_status = 'active' AND u.id <> ?
      LIMIT 1
      FOR UPDATE`,
-    [SYSTEM_ADMIN_PERMISSION, userId]
+    [userId]
   );
   return rows.length > 0;
-}
-
-async function preservesActiveAdministratorAccess(executor, {
-  userId,
-  wasAccessManager,
-  accountStatus,
-  roleNames,
-  permissionKeys,
-}) {
-  if (!wasAccessManager) return true;
-  const retainsAccess = accountStatus === 'active' &&
-    roleNames.includes('system_admin') &&
-    permissionKeys.includes(SYSTEM_ADMIN_PERMISSION);
-  return retainsAccess || hasOtherActivePermissionManagingAdministrator(executor, userId);
 }
 
 async function getUserFull(userId) {
@@ -189,7 +157,6 @@ async function getUserFull(userId) {
     [userId]
   );
 
-  const currentPermissions = await fetchUserPermissionKeys(userId);
   const [departmentRows] = await pool.execute(
     `SELECT name FROM organizations WHERE id = ?`,
     [user.college_department_id]
@@ -203,7 +170,6 @@ async function getUserFull(userId) {
     roles: roleRows,
     roleNames: roleRows.map((row) => row.name),
     memberships: membershipRows,
-    permissions: currentPermissions,
   };
 }
 
@@ -335,28 +301,16 @@ async function showUser(req, res, next) {
       [userId]
     );
     const roles = await getRoleList();
-    const [permissionRows] = await pool.execute(
-      `SELECT permission_key FROM user_permissions
-       WHERE user_id = ? AND permission_key IN (${SYSTEM_PERMISSION_KEYS.map(() => '?').join(', ')})
-       ORDER BY permission_key`,
-      [userId, ...SYSTEM_PERMISSION_KEYS]
-    );
-
     res.renderPage('admin/user-detail', {
       pageTitle: `${user.email} | User Detail`,
-      extraScripts: ['/js/admin-user-delete.js', '/js/admin-user-permissions.js'],
+      extraScripts: ['/js/admin-user-delete.js'],
       user,
       accountStatuses: VALID_ACCOUNT_STATUSES,
       collegeDepartments: collegeDepartmentRows,
       hasAmbiguousCollegeDepartment: councilAffiliations.length > 1,
       allRoles: roles,
       allOrganizations: orgRows,
-      allPermissions: SYSTEM_PERMISSION_KEYS,
-      permissionDetails: PERMISSION_DETAILS,
-      permissionDependencies: PERMISSION_DEPENDENCIES,
-      userPermissions: permissionRows.map((row) => row.permission_key),
       canManageUsers: hasPermission(req, 'system.user_manage'),
-      canManagePermissions: hasPermission(req, 'system.permission_manage'),
     });
   } catch (err) {
     next(err);
@@ -479,7 +433,6 @@ async function deleteUser(req, res, next) {
        WHERE ur.user_id = ? FOR UPDATE`,
       [userId]
     );
-    const permissionKeys = await fetchUserPermissionKeys(userId, connection);
     const roleNames = targetRoleRows.map((row) => row.name);
     const account = lockedRows[0];
     const bootstrapAdminEmail = (process.env.SEED_ADMIN_EMAIL || '').trim().toLowerCase();
@@ -519,16 +472,14 @@ async function deleteUser(req, res, next) {
       }
     }
 
-    const wasAccessManager = account.account_status === 'active' &&
-      hasSystemAdminRole &&
-      permissionKeys.includes(SYSTEM_ADMIN_PERMISSION);
-    if (wasAccessManager && !(await hasOtherActivePermissionManagingAdministrator(connection, userId))) {
+    const wasActiveSystemAdministrator = account.account_status === 'active' && hasSystemAdminRole;
+    if (wasActiveSystemAdministrator && !(await hasOtherActiveSystemAdministrator(connection, userId))) {
       await connection.rollback();
       transactionStarted = false;
       return respondToUserDeletion(req, res, {
         status: 409,
         type: 'error',
-        message: 'You cannot delete the last active System Administrator with system.permission_manage.',
+        message: 'You cannot delete the last active System Administrator.',
         redirectUrl: `/admin/users/${userId}`,
       });
     }
@@ -679,8 +630,6 @@ async function updateUserStatus(req, res, next) {
       [userId]
     );
     const roleNames = roleRows.map((row) => row.name);
-    const permissionKeys = await fetchUserPermissionKeys(userId, connection);
-
     const [activeAdminRows] = await connection.execute(
       `SELECT u.id
        FROM users u
@@ -699,23 +648,6 @@ async function updateUserStatus(req, res, next) {
       await connection.rollback();
       transactionStarted = false;
       setFlash(req, 'error', 'You cannot deactivate the last active system administrator.');
-      return res.redirect(`/admin/users/${userId}`);
-    }
-
-    const wasAccessManager = targetRows[0].account_status === 'active' &&
-      roleNames.includes('system_admin') &&
-      permissionKeys.includes(SYSTEM_ADMIN_PERMISSION);
-    const retainsAccess = await preservesActiveAdministratorAccess(connection, {
-      userId,
-      wasAccessManager,
-      accountStatus: status,
-      roleNames,
-      permissionKeys,
-    });
-    if (!retainsAccess) {
-      await connection.rollback();
-      transactionStarted = false;
-      setFlash(req, 'error', 'Keep at least one active System Administrator with system.permission_manage.');
       return res.redirect(`/admin/users/${userId}`);
     }
 
@@ -814,7 +746,6 @@ async function updateUserRole(req, res, next) {
       [userId]
     );
     const currentRoleNames = currentRoleRows.map((row) => row.name);
-    const permissionKeys = await fetchUserPermissionKeys(userId, connection);
     const [activeAdminRows] = await connection.execute(
       `SELECT u.id
        FROM users u
@@ -833,23 +764,6 @@ async function updateUserRole(req, res, next) {
       await connection.rollback();
       transactionStarted = false;
       setFlash(req, 'error', 'You cannot remove the last system administrator.');
-      return res.redirect(`/admin/users/${userId}`);
-    }
-
-    const wasAccessManager = targetRows[0].account_status === 'active' &&
-      currentRoleNames.includes('system_admin') &&
-      permissionKeys.includes(SYSTEM_ADMIN_PERMISSION);
-    const retainsAccess = await preservesActiveAdministratorAccess(connection, {
-      userId,
-      wasAccessManager,
-      accountStatus: targetRows[0].account_status,
-      roleNames: selectedRoleNames,
-      permissionKeys,
-    });
-    if (!retainsAccess) {
-      await connection.rollback();
-      transactionStarted = false;
-      setFlash(req, 'error', 'Keep at least one active System Administrator with system.permission_manage.');
       return res.redirect(`/admin/users/${userId}`);
     }
 
@@ -894,99 +808,14 @@ async function updateUserRole(req, res, next) {
   }
 }
 
-async function updateUserPermissions(req, res, next) {
-  let connection;
-  let transactionStarted = false;
-  try {
-    const userId = Number(req.params.userId);
-    const selectedPermissions = Array.isArray(req.body.permissions) ? req.body.permissions : (req.body.permissions ? [req.body.permissions] : []);
-    if (selectedPermissions.some((permissionName) =>
-      typeof permissionName !== 'string' || !SYSTEM_PERMISSION_KEYS.includes(permissionName)
-    )) {
-      setFlash(req, 'error', 'One or more selected permissions are not supported.');
-      return res.redirect(`/admin/users/${userId}`);
-    }
-    const valid = [...new Set(selectedPermissions)];
-    const dependencyViolations = findPermissionDependencyViolations(valid);
-    if (dependencyViolations.length) {
-      const { permission, dependency } = dependencyViolations[0];
-      setFlash(req, 'error', `${permission} requires ${dependency}. Select both permissions explicitly.`);
-      return res.redirect(`/admin/users/${userId}`);
-    }
-
-    connection = await pool.getConnection();
-    await connection.beginTransaction();
-    transactionStarted = true;
-
-    const [targetRows] = await connection.execute(
-      'SELECT account_status FROM users WHERE id = ? FOR UPDATE',
-      [userId]
-    );
-    if (!targetRows.length) {
-      await connection.rollback();
-      transactionStarted = false;
-      setFlash(req, 'error', 'User not found.');
-      return res.redirect('/admin/users');
-    }
-    const [currentRoles] = await connection.execute(
-      `SELECT r.name FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ?`,
-      [userId]
-    );
-    const roleNames = currentRoles.map((row) => row.name);
-    const currentPermissions = await fetchUserPermissionKeys(userId, connection);
-    const wasAccessManager = targetRows[0].account_status === 'active' &&
-      roleNames.includes('system_admin') &&
-      currentPermissions.includes(SYSTEM_ADMIN_PERMISSION);
-    const retainsAccess = await preservesActiveAdministratorAccess(connection, {
-      userId,
-      wasAccessManager,
-      accountStatus: targetRows[0].account_status,
-      roleNames,
-      permissionKeys: valid,
-    });
-    if (!retainsAccess) {
-      await connection.rollback();
-      transactionStarted = false;
-      setFlash(req, 'error', 'Keep system.permission_manage assigned to at least one active System Administrator.');
-      return res.redirect(`/admin/users/${userId}`);
-    }
-
-    await connection.execute(
-      `DELETE FROM user_permissions
-       WHERE user_id = ? AND permission_key IN (${SYSTEM_PERMISSION_KEYS.map(() => '?').join(', ')})`,
-      [userId, ...SYSTEM_PERMISSION_KEYS]
-    );
-    if (valid.length) {
-      const values = valid.map(() => '(?, ?, ?, CURRENT_TIMESTAMP)').join(', ');
-      const params = valid.flatMap((permissionName) => [userId, permissionName, req.currentUser.id]);
-      await connection.execute(`INSERT INTO user_permissions (user_id, permission_key, granted_by, granted_at) VALUES ${values}`, params);
-    }
-
-    await logAuditEvent({
-      actorUserId: req.currentUser.id,
-      action: 'admin.user.permissions_updated',
-      targetType: 'user',
-      targetId: userId,
-      details: { permissions: valid },
-      connection,
-    });
-    await connection.commit();
-    transactionStarted = false;
-
-    setFlash(req, 'success', 'User permissions updated.');
-    return res.redirect(`/admin/users/${userId}`);
-  } catch (err) {
-    if (connection && transactionStarted) {
-      try {
-        await connection.rollback();
-      } catch (rollbackError) {
-        return next(new AggregateError([err, rollbackError], 'Permission update failed and its transaction could not be rolled back.'));
-      }
-    }
-    return next(err);
-  } finally {
-    if (connection) connection.release();
+function updateUserPermissions(req, res) {
+  const userId = req.params.userId;
+  const message = 'System permissions are determined by the System Admin role and cannot be assigned individually.';
+  if (!hasPermission(req, 'system.permission_manage') || req.accepts?.('json')) {
+    return res.status(403).json({ success: false, message });
   }
+  setFlash(req, 'error', message);
+  return res.redirect(`/admin/users/${userId}`);
 }
 
 async function addUserMembership(req, res, next) {

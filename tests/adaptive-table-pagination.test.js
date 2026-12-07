@@ -82,6 +82,7 @@ function initializeClientPagination({
   rowCount,
   viewportHeight,
   tableLabel,
+  paginationLabel,
   adaptivePaginationOff = false,
   tableConfigs,
 }) {
@@ -93,6 +94,7 @@ function initializeClientPagination({
     minPageSize,
     rowCount,
     tableLabel,
+    paginationLabel,
     adaptivePaginationOff,
   }];
   const rowsByTable = configs.map(({ rowCount: configuredRowCount }) => (
@@ -112,7 +114,10 @@ function initializeClientPagination({
     },
   }));
   const tables = configs.map((config, index) => ({
-    dataset: { adaptiveMinPageSize: String(config.minPageSize || 1) },
+    dataset: {
+      adaptiveMinPageSize: String(config.minPageSize || 1),
+      adaptivePaginationLabel: config.paginationLabel || '',
+    },
     getAttribute(name) {
       if (name === 'data-adaptive-pagination' && config.adaptivePaginationOff) return 'off';
       return name === 'aria-label' ? config.tableLabel : null;
@@ -244,6 +249,18 @@ test('adaptive pagination recalculates after client-side filters hide organizati
   assert.equal(status.textContent, 'Showing 1-3 of 3');
   assert.equal(pageNumbers.children.length, 1);
   assert.equal(next.disabled, true);
+});
+
+test('adaptive pagination can label its counter without changing other tables', () => {
+  const { pager } = initializeClientPagination({
+    minPageSize: 5,
+    rowCount: 7,
+    viewportHeight: 360,
+    tableLabel: 'Manage Members',
+    paginationLabel: 'positions',
+  });
+
+  assert.equal(pager.children[0].textContent, 'Showing 1-5 of 7 positions');
 });
 
 test('admin user table displays at least ten rows on a short viewport and all rows when fewer exist', () => {
@@ -481,6 +498,7 @@ test('shared page shell loads adaptive pagination after live search and includes
   assert.match(adminOrganizations, /<table class="data-table"[^>]*data-adaptive-min-page-size="5"/);
   assert.match(adminUsers, /<table class="data-table" data-adaptive-min-page-size="10">/);
   assert.match(adaptivePagination, /minPageSize:\s*table\.dataset\?\.adaptiveMinPageSize/);
+  assert.match(adaptivePagination, /if \(reorderTable && table\.dataset\?\.adaptivePagination !== 'on'\) return;/);
   assert.match(adaptivePagination, /if \(sizeInput\.value === nextSize\) return;/);
   assert.match(adaptivePagination, /tableState\.layoutSignature === layoutSignature/);
   assert.match(adaptivePagination, /form\.dataset\.adaptivePaginationUrl = pageUrl\.toString\(\);[\s\S]*?form\.requestSubmit\(\)/);
