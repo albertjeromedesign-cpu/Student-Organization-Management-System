@@ -8,6 +8,7 @@ const auditService = require('../services/audit.service');
 const auditLogsController = require('../controllers/audit-logs.controller');
 const {
   AuditLogQueryError,
+  PAGE_SIZES,
   normalizeAuditFilters,
   listAuditLogPage,
   listAuditLogActions,
@@ -19,6 +20,8 @@ const { ORGANIZATION_PERMISSION_KEYS } = require('../config/permission-keys');
 const { resolveActiveNav } = require('../utils/navigation');
 
 test('audit filters validate date ranges, page sizes, and organization IDs', () => {
+  assert.equal(normalizeAuditFilters({}).pageSize, 10);
+  assert.deepEqual(PAGE_SIZES, [10, 25, 50, 100]);
   const filters = normalizeAuditFilters({
     scope: 'organization',
     organizationId: '9',
@@ -236,13 +239,14 @@ test('audit log page template renders filters, pagination, and before/after reco
     extraStyles: [],
     extraScripts: [],
     auditLogs: [{
+      id: 9,
       actor_name: 'Admin Example',
-      actor_email: 'admin@example.test',
+      actor_email: 'admin.with.a.long.account.name@example.cspc.edu.ph',
       timestampIso: '2025-01-01T10:00:00.000Z',
       timestampLabel: 'Jan 1, 2025, 10:00 AM',
-      action: 'organization.updated',
+      action: 'organization.membership.permission.updated',
       organization_name: 'Student Council',
-      target_type: 'organization',
+      target_type: 'organization_membership_assignment_identifier',
       target_id: '9',
       detailsFormatted: '{\n  "before": {"name": "Old"},\n  "after": {"name": "New"}\n}',
       beforeAvailable: true,
@@ -250,18 +254,18 @@ test('audit log page template renders filters, pagination, and before/after reco
       afterAvailable: true,
       afterFormatted: '{\n  "name": "New"\n}',
     }],
-    auditActions: ['organization.updated'],
+    auditActions: ['organization.membership.permission.updated'],
     organizations: [{ id: 9, name: 'Student Council' }],
     filters: {
       scope: 'organization',
       organizationId: 9,
-      action: 'organization.updated',
+      action: 'organization.membership.permission.updated',
       from: '',
       to: '',
       search: '',
-      pageSize: 25,
+      pageSize: 10,
     },
-    pageSizes: [25, 50, 100],
+    pageSizes: [10, 25, 50, 100],
     pagination: {
       currentPage: 1,
       totalPages: 1,
@@ -270,7 +274,7 @@ test('audit log page template renders filters, pagination, and before/after reco
       hasNext: false,
       previousHref: null,
       nextHref: null,
-      pageSizeHref: '/admin/audit-logs',
+      pageHref: (page) => `/admin/audit-logs?page=${page}`,
     },
     filterAction: '/admin/audit-logs',
     exportHref: '/admin/audit-logs/export.csv',
@@ -284,15 +288,46 @@ test('audit log page template renders filters, pagination, and before/after reco
 
   assert.match(html, /Activity type/);
   assert.match(html, /Organization/);
-  assert.match(html, /Page 1 of 1/);
+  assert.match(html, /Showing 1–1 of 1/);
+  assert.match(html, /placeholder="Actor, action, organization, etc\."/);
   assert.match(html, /href="\/admin\/audit-logs\/export\.csv"/);
+  assert.match(html, /href="\/admin">Back to dashboard/);
+  assert.match(html, /class="page-admin-audit-logs page-audit-logs"/);
+  assert.match(html, /Review recorded system activities and monitor important changes\./);
+  assert.match(html, /class="form-actions audit-logs__header-actions"/);
+  assert.match(html, /data-lucide="download"/);
+  assert.equal((html.match(/Export CSV/g) || []).length, 1);
+  assert.match(html, /<section class="panel audit-logs__module"/);
+  assert.doesNotMatch(html, /<section class="panel audit-logs__filters"/);
+  assert.equal((html.match(/class="panel audit-logs__module"/g) || []).length, 1);
+  assert.match(html, /audit-log-filter-form__primary/);
+  assert.match(html, /audit-log-filter-form__search-row[\s\S]*Apply filters/);
+  assert.equal((html.match(/data-audit-dropdown>/g) || []).length, 2);
+  assert.match(html, /role="listbox" aria-label="Activity type options"/);
+  assert.match(html, /data-lucide="circle-check"/);
+  assert.match(html, /value="10" selected/);
+  assert.equal((html.match(/name="pageSize"/g) || []).length, 1);
+  assert.equal((html.match(/class="audit-logs__pagination"/g) || []).length, 1);
+  assert.equal((html.match(/class="table-pagination__controls"/g) || []).length, 1);
+  assert.match(html, /data-adaptive-pagination="off"/);
+  assert.match(html, /aria-label="Previous page" disabled/);
+  assert.match(html, /aria-label="Next page" disabled/);
+  assert.match(html, /href="\/admin\/audit-logs\?page=1"[\s\S]*?aria-current="page"/);
+  assert.match(html, /data-audit-details-toggle/);
+  assert.doesNotMatch(html, /<details|<summary/);
+  assert.match(html, /class="audit-log-value-badge" title="organization\.membership\.permission\.updated"/);
+  assert.match(html, /title="admin\.with\.a\.long\.account\.name@example\.cspc\.edu\.ph"/);
+  assert.match(html, /title="organization_membership_assignment_identifier #9"/);
+  assert.match(html, /Audit metadata/);
+  assert.match(html, /organization_membership_assignment_identifier #9<\/dd>/);
   assert.match(html, /<h3>Before<\/h3>/);
   assert.match(html, /<h3>After<\/h3>/);
   assert.match(html, /Recorded details/);
 });
 
 test('system audit log controller builds a complete filtered page model', async (t) => {
-  t.mock.method(pool, 'execute', async (sql) => {
+  let pageQueryParams;
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
     if (sql.includes('SELECT id, name FROM organizations')) {
       return [[{ id: 9, name: 'Student Council' }]];
     }
@@ -301,6 +336,7 @@ test('system audit log controller builds a complete filtered page model', async 
     }
     if (sql.includes('SELECT COUNT(*) AS total')) return [[{ total: 1 }]];
     if (sql.includes('FROM audit_logs a')) {
+      if (sql.includes('LIMIT ? OFFSET ?')) pageQueryParams = params.slice(-2);
       return [[{
         id: 2,
         actor_name: 'Admin Example',
@@ -328,6 +364,9 @@ test('system audit log controller builds a complete filtered page model', async 
   assert.equal(renderedView, 'audit-logs/list');
   assert.equal(renderedLocals.pagination.totalRecords, 1);
   assert.equal(renderedLocals.pagination.currentPage, 1);
+  assert.deepEqual(pageQueryParams, [10, 0]);
+  assert.equal(renderedLocals.filters.pageSize, 10);
+  assert.equal(renderedLocals.pagination.pageHref(2), '/admin/audit-logs?scope=system&page=2');
   assert.deepEqual(renderedLocals.auditActions, ['organization.updated']);
   assert.equal(renderedLocals.organizations[0].id, 9);
   assert.equal(renderedLocals.auditLogs[0].beforeFormatted, '"Old"');

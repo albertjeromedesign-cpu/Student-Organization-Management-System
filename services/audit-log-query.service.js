@@ -1,7 +1,7 @@
 const { pool } = require('../config/database');
 
-const PAGE_SIZES = Object.freeze([25, 50, 100]);
-const DEFAULT_PAGE_SIZE = 25;
+const PAGE_SIZES = Object.freeze([10, 25, 50, 100]);
+const DEFAULT_PAGE_SIZE = 10;
 
 class AuditLogQueryError extends Error {
   constructor(message) {

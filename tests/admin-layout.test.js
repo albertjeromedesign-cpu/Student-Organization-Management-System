@@ -94,18 +94,73 @@ test('User Management layout prioritizes readable columns and keeps controls res
 
   assert.match(users, /<h1 class="page-title">User Management<\/h1>[\s\S]*?Manage system users, their roles, and access permissions\./);
   assert.match(users, /data-adaptive-min-page-size="10"/);
-  assert.match(css, /\.page-admin-users \.data-table\s*\{\s*min-width:\s*1080px;\s*table-layout:\s*fixed;/);
-  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(1\),\s*\.page-admin-users \.data-table td:nth-child\(1\)\s*\{\s*width:\s*24%;/);
-  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(2\),\s*\.page-admin-users \.data-table td:nth-child\(2\)\s*\{\s*width:\s*25%;/);
-  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(3\),\s*\.page-admin-users \.data-table td:nth-child\(3\)\s*\{\s*width:\s*15%;/);
-  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(4\),\s*\.page-admin-users \.data-table td:nth-child\(4\)\s*\{\s*width:\s*8%;\s*white-space:\s*nowrap;/);
-  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(5\),\s*\.page-admin-users \.data-table td:nth-child\(5\)\s*\{\s*width:\s*11%;\s*white-space:\s*nowrap;/);
-  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(6\),\s*\.page-admin-users \.data-table td:nth-child\(6\)\s*\{\s*width:\s*17%;/);
-  assert.match(css, /\.page-admin-users \.data-table td:last-child \.inline-actions\s*\{\s*display:\s*flex;[\s\S]*?gap:\s*8px;/);
-  assert.match(css, /\.page-admin-users \.table-scroll,[\s\S]*?overflow-x:\s*auto;/);
-  assert.match(css, /\.page-admin-users \.adaptive-table-pagination\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*minmax\(0,\s*1fr\) auto minmax\(0,\s*1fr\);/);
-  assert.match(css, /\.page-admin-users \.adaptive-table-pagination__status\s*\{\s*justify-self:\s*center;/);
+  assert.match(users, /class="users-management"/);
+  assert.match(users, /class="button button--secondary page-admin-users__dashboard-link" href="\/admin">Back to dashboard/);
+  assert.match(users, /data-live-search-target="#admin-users-results"/);
+  assert.match(users, /searchPlaceholder:\s*'Name, email, or student ID'/);
+  assert.match(users, /name: 'more-horizontal'/);
+  assert.match(users, /users-management__role-badge/);
+  assert.match(users, /Org Member/);
+  assert.match(users, /Student/);
+  assert.match(css, /\.page-admin-users \.data-table\s*\{\s*min-width:\s*960px;\s*table-layout:\s*fixed;/);
+  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(1\),\s*\.page-admin-users \.data-table td:nth-child\(1\)\s*\{\s*width:\s*25%;/);
+  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(2\),\s*\.page-admin-users \.data-table td:nth-child\(2\)\s*\{\s*width:\s*24%;/);
+  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(3\),\s*\.page-admin-users \.data-table td:nth-child\(3\)\s*\{\s*width:\s*16%;/);
+  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(4\),\s*\.page-admin-users \.data-table td:nth-child\(4\)\s*\{\s*width:\s*10%;\s*white-space:\s*nowrap;/);
+  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(5\),\s*\.page-admin-users \.data-table td:nth-child\(5\)\s*\{\s*width:\s*14%;\s*white-space:\s*nowrap;/);
+  assert.match(css, /\.page-admin-users \.data-table th:nth-child\(6\),\s*\.page-admin-users \.data-table td:nth-child\(6\)\s*\{\s*width:\s*11%;/);
+  assert.match(css, /\.page-admin-users \.users-management__results > \.table-scroll\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent;/);
+  assert.match(css, /\.page-admin-users \.user-actions__menu\s*\{/);
+  assert.match(css, /\.page-admin-users \.users-management__results > \.adaptive-table-pagination\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\) max-content max-content;/);
+  assert.match(css, /\.page-admin-users \.users-management__results > \.adaptive-table-pagination > \.adaptive-table-pagination__status\s*\{\s*justify-self:\s*start;/);
   assert.match(css, /@media \(max-width: 640px\)[\s\S]*?\.page-admin-users \.system-search-controls__row\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+});
+
+test('Users Management opens the selected user in a protected edit modal and contains its filter panel', async () => {
+  const ejs = require('ejs');
+  const template = path.join(root, 'views', 'admin', 'users.ejs');
+  const html = await ejs.renderFile(template, {
+    users: [{
+      id: 42,
+      first_name: 'Taylor',
+      last_name: 'Student',
+      username: 'taylor',
+      student_id: 'S-42',
+      email: 'taylor@example.test',
+      role_names: 'student',
+      account_status: 'active',
+      created_at: new Date('2025-01-01T00:00:00Z'),
+    }],
+    filters: { search: '', role: '', status: '' },
+    roleOptions: [{ name: 'student' }],
+    accountStatuses: ['active', 'pending', 'suspended'],
+    csrfToken: 'test-token',
+    canViewUserAdministration: true,
+    canManageUsers: true,
+    currentUser: { id: 1 },
+  });
+  const css = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
+  const script = fs.readFileSync(path.join(root, 'public', 'js', 'admin-user-edit-modal.js'), 'utf8');
+
+  assert.match(html, /data-user-edit-trigger/);
+  assert.match(html, /data-user-edit-url="\/admin\/users\/42\/edit-data"/);
+  assert.match(html, /<dialog[\s\S]*?data-user-edit-dialog/);
+  assert.match(html, /Manage account details and settings/);
+  assert.match(html, /data-user-edit-update="status"/);
+  assert.match(html, /data-user-edit-update="department"/);
+  assert.match(html, /data-admin-user-delete/);
+  assert.match(html, /Delete User Account/);
+  assert.doesNotMatch(html, /Current status:|Current assigned college department/);
+  assert.doesNotMatch(html, /System Roles|Assign system roles|name="roles"/);
+  assert.match(script, /X-Requested-With/);
+  assert.match(script, /Discard unsaved changes/);
+  assert.match(css, /\.page-admin-users \.system-search-filter__panel\s*\{[^}]*right:\s*0;[^}]*left:\s*auto;/);
+  assert.match(css, /@media \(max-width: 640px\)[\s\S]*?\.page-admin-users \.system-search-filter__panel\s*\{[^}]*width:\s*min\(320px,\s*calc\(100vw - 48px\)\)/);
+  assert.match(css, /\.admin-user-edit-dialog__body\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(css, /\.page-admin-users \.admin-user-edit-dialog\s*\{[^}]*width:\s*min\(672px,/);
+  assert.match(css, /\.page-admin-users \.admin-user-edit-section \+ \.admin-user-edit-section\s*\{\s*border-top:\s*1px solid var\(--color-border\);/);
+  assert.match(css, /\.page-admin-users \.admin-user-edit-section--danger\s*\{[^}]*display:\s*flex;[\s\S]*?justify-content:\s*space-between/);
+  assert.match(css, /\.page-admin-users \.admin-user-edit-dialog__body\s*\{[^}]*text-align:\s*left;/);
 });
 
 test('organization year management forms, tables, and action groups stay aligned responsively', () => {

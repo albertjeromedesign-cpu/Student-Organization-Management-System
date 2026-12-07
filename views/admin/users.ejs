@@ -5,11 +5,11 @@
       <h1 class="page-title">User Management</h1>
       <p>Manage system users, their roles, and access permissions.</p>
     </div>
-    <a class="button button--primary" href="/admin">Return to dashboard</a>
+    <a class="button button--secondary page-admin-users__dashboard-link" href="/admin">Back to dashboard</a>
   </header>
 
-  <section class="panel admin-filter-panel">
-    <form method="GET" action="/admin/users" class="admin-filters" data-live-search-form data-live-search-target="#admin-users-results">
+  <section class="users-management" aria-label="User accounts">
+    <form method="GET" action="/admin/users" class="users-management__search" data-live-search-form data-live-search-target="#admin-users-results">
       <%- include('../partials/live-search-controls', {
         searchId: 'admin-user-search',
         searchName: 'search',
@@ -17,76 +17,185 @@
         searchPlaceholder: 'Name, email, or student ID',
         searchValue: filters.search,
         searchFilters: [
-          { id: 'admin-user-role-filter', name: 'role', label: 'Role', value: filters.role, options: [{ value: '', label: 'All roles' }, ...(Array.isArray(roleOptions) ? roleOptions : []).map(function(role) { return { value: role.name, label: role.name }; })] },
+          { id: 'admin-user-role-filter', name: 'role', label: 'Role', value: filters.role, options: [{ value: '', label: 'All roles' }, ...(Array.isArray(roleOptions) ? roleOptions : []).map(function(role) { return { value: role.name, label: ({ system_admin: 'System Admin', organization_member: 'Org Member', student: 'Student' })[role.name] || 'Other role' }; })] },
           { id: 'admin-user-status-filter', name: 'status', label: 'Account status', value: filters.status, options: [{ value: '', label: 'All statuses' }, ...(Array.isArray(accountStatuses) ? accountStatuses : []).map(function(status) { return { value: status, label: status }; })] },
         ],
       }) %>
     </form>
-  </section>
 
-  <section class="panel" id="admin-users-results" data-live-search-results>
-    <div class="table-scroll" role="region" aria-label="User accounts" tabindex="0">
-      <table class="data-table" data-adaptive-min-page-size="10">
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Email</th>
-            <th>Roles</th>
-            <th>Status</th>
-            <th>Created</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          <% if (Array.isArray(users) && users.length) { %>
-            <% users.forEach(function(user) { %>
-              <tr>
-                <td>
-                  <strong><%= user.first_name %> <%= user.last_name %></strong>
-                  <% if (user.username) { %><div class="muted-text">@<%= user.username %></div><% } %>
-                  <% if (user.position_titles) { %><div class="muted-text"><%= user.position_titles %></div><% } %>
-                  <% if (user.student_id) { %><div class="muted-text"><%= user.student_id %></div><% } %>
-                </td>
-                <td><%= user.email %></td>
-                <td><%= user.role_names || 'No system role' %></td>
-                <td>
-                  <span class="status-badge status-badge--<%= user.account_status %>"><%= user.account_status %></span>
-                </td>
-                <td><%= new Date(user.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) %></td>
-                <td>
-                  <div class="inline-actions">
-                    <% if (canViewUserAdministration) { %>
-                      <a class="button button--secondary button--small" href="/admin/users/<%= user.id %>">View / Edit</a>
-                    <% } %>
-                    <% if (canManageUsers && locals.currentUser && Number(user.id) !== Number(locals.currentUser.id)) { %>
-                      <form method="POST" action="/admin/users/<%= user.id %>/delete" class="inline-form" data-admin-user-delete data-user-name="<%= `${user.first_name} ${user.last_name}`.trim() %>" data-confirm-context="Delete user" data-confirm-title="Delete this user account?" data-confirm-message="Delete <%= `${user.first_name} ${user.last_name}`.trim() %>? Historical records may be retained without the user's identity." data-confirm-label="Delete user" data-confirm-variant="danger">
-                        <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
-                        <span class="admin-user-delete-feedback" role="status" hidden></span>
-                        <button type="submit" class="button button--danger button--small">Delete</button>
-                      </form>
+    <div id="admin-users-results" class="users-management__results" data-live-search-results>
+      <div class="table-scroll" role="region" aria-label="User accounts table" tabindex="0">
+        <table class="data-table" data-adaptive-min-page-size="10">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Email</th>
+              <th scope="col">Roles</th>
+              <th scope="col">Status</th>
+              <th scope="col">Created</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% if (Array.isArray(users) && users.length) { %>
+              <% users.forEach(function(user) { %>
+                <%
+                  const roleLabels = { system_admin: 'System Admin', organization_member: 'Org Member', student: 'Student' };
+                  const displayedRoles = (user.role_names || '').split(',').map(function(role) { return roleLabels[role.trim()]; }).filter(Boolean);
+                  const userName = `${user.first_name} ${user.last_name}`.trim();
+                  const secondaryDetails = [user.username ? `@${user.username}` : '', user.student_id ? `ID: ${user.student_id}` : '', user.position_titles || ''].filter(Boolean).join(' · ');
+                %>
+                <tr>
+                  <td class="users-management__name-cell">
+                    <strong class="users-management__name" title="<%= userName %>"><%= userName %></strong>
+                    <% if (secondaryDetails) { %><div class="users-management__secondary" title="<%= secondaryDetails %>"><%= secondaryDetails %></div><% } %>
+                  </td>
+                  <td class="users-management__email-cell">
+                    <span class="users-management__email" title="<%= user.email %>"><%= user.email %></span>
+                  </td>
+                  <td>
+                    <% if (displayedRoles.length) { %>
+                      <div class="users-management__role-list">
+                        <% displayedRoles.forEach(function(roleLabel) { %><span class="users-management__role-badge"><%= roleLabel %></span><% }); %>
+                      </div>
                     <% } else { %>
-                      <div class="admin-user-delete-unavailable">
-                        <button type="button" class="button button--danger button--small" disabled>Delete</button>
-                        <% if (!canManageUsers) { %>
-                          <span>You need user-management permission to delete accounts.</span>
-                        <% } else if (!locals.currentUser) { %>
-                          <span>Deletion is unavailable until your account is verified.</span>
+                      <span class="muted-text">No system role</span>
+                    <% } %>
+                  </td>
+                  <td>
+                    <span class="status-badge status-badge--<%= user.account_status %>"><%= user.account_status %></span>
+                  </td>
+                  <td><%= new Date(user.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) %></td>
+                  <td class="users-management__actions-cell">
+                    <details class="user-actions">
+                      <summary class="user-actions__trigger" aria-label="More actions for <%= userName %>" title="More actions">
+                        <%- include('../partials/nav-icon', { name: 'more-horizontal' }) %>
+                      </summary>
+                      <div class="user-actions__menu">
+                        <% if (canViewUserAdministration) { %>
+                          <button
+                            class="user-actions__item"
+                            type="button"
+                            data-user-edit-trigger
+                            data-user-edit-url="/admin/users/<%= user.id %>/edit-data"
+                            data-user-edit-name="<%= userName %>"
+                          >View / Edit</button>
+                        <% } %>
+                        <hr class="user-actions__divider" />
+                        <% if (canManageUsers && locals.currentUser && Number(user.id) !== Number(locals.currentUser.id)) { %>
+                          <form method="POST" action="/admin/users/<%= user.id %>/delete" class="inline-form" data-admin-user-delete data-user-name="<%= userName %>" data-confirm-context="Delete user" data-confirm-title="Delete this user account?" data-confirm-message="Delete <%= userName %>? Historical records may be retained without the user's identity." data-confirm-label="Delete user" data-confirm-variant="danger">
+                            <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                            <span class="admin-user-delete-feedback" role="status" hidden></span>
+                            <button type="submit" class="user-actions__item user-actions__item--danger">
+                              <%- include('../partials/nav-icon', { name: 'trash-2' }) %>
+                              Delete
+                            </button>
+                          </form>
                         <% } else { %>
-                          <span>You cannot delete your own account.</span>
+                          <%
+                            const deleteUnavailableReason = !canManageUsers
+                              ? 'You need user-management permission to delete accounts.'
+                              : !locals.currentUser
+                                ? 'Deletion is unavailable until your account is verified.'
+                                : 'You cannot delete your own account.';
+                          %>
+                          <button type="button" class="user-actions__item user-actions__item--danger" disabled title="<%= deleteUnavailableReason %>" aria-label="Delete unavailable. <%= deleteUnavailableReason %>">
+                            <%- include('../partials/nav-icon', { name: 'trash-2' }) %>
+                            Delete
+                          </button>
                         <% } %>
                       </div>
-                    <% } %>
-                  </div>
-                </td>
+                    </details>
+                  </td>
+                </tr>
+              <% }); %>
+            <% } else { %>
+              <tr>
+                <td colspan="6" class="empty-cell">No users match the current filters.</td>
               </tr>
-            <% }); %>
-          <% } else { %>
-            <tr>
-              <td colspan="6" class="empty-cell">No users match the current filters.</td>
-            </tr>
-          <% } %>
-        </tbody>
-      </table>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
     </div>
   </section>
+
+  <dialog
+    class="admin-user-edit-dialog"
+    data-user-edit-dialog
+    data-csrf-token="<%= locals.csrfToken || '' %>"
+    data-current-user-id="<%= locals.currentUser ? locals.currentUser.id : '' %>"
+    aria-labelledby="admin-user-edit-title"
+  >
+    <div class="admin-user-edit-dialog__shell">
+      <header class="admin-user-edit-dialog__header">
+        <div class="admin-user-edit-dialog__heading">
+          <p class="eyebrow">User Management</p>
+          <h2 id="admin-user-edit-title">Edit User</h2>
+          <p>Manage account details and settings</p>
+        </div>
+        <span class="status-badge" data-user-edit-header-status hidden></span>
+        <button class="admin-user-edit-dialog__close" type="button" aria-label="Close Edit User modal" data-user-edit-close>
+          <%- include('../partials/nav-icon', { name: 'x' }) %>
+        </button>
+      </header>
+      <div class="admin-user-edit-dialog__body">
+        <p class="admin-user-edit-dialog__loading" role="status" data-user-edit-loading>Loading user details...</p>
+        <p class="admin-user-edit-dialog__error" role="alert" data-user-edit-error hidden></p>
+        <div data-user-edit-content hidden></div>
+      </div>
+    </div>
+  </dialog>
+
+  <template data-user-edit-sections-template>
+    <div class="admin-user-edit-sections">
+      <section class="admin-user-edit-section">
+        <h3>User Information</h3>
+        <dl class="admin-user-edit-information">
+          <div><dt>Full name</dt><dd data-user-field="fullName"></dd></div>
+          <div><dt>Email address</dt><dd data-user-field="email"></dd></div>
+          <div><dt>User ID</dt><dd data-user-field="id"></dd></div>
+        </dl>
+      </section>
+
+      <section class="admin-user-edit-section">
+        <h3>Account Status</h3>
+        <form class="admin-user-edit-form" data-user-edit-update="status" method="POST">
+          <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+          <label class="visually-hidden" for="admin-user-edit-status">Account status</label>
+          <select class="form-control" id="admin-user-edit-status" name="status" required></select>
+          <button class="button button--secondary" type="submit">Update Status</button>
+          <p class="admin-user-edit-form__feedback" role="status" aria-live="polite" hidden></p>
+        </form>
+      </section>
+
+      <section class="admin-user-edit-section">
+        <h3>College Department</h3>
+        <p class="form-hint" data-user-edit-department-warning hidden>This account has active memberships in multiple College Councils. Review its department assignment.</p>
+        <form class="admin-user-edit-form" data-user-edit-update="department" method="POST">
+          <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+          <label class="visually-hidden" for="admin-user-edit-department">College department</label>
+          <select class="form-control" id="admin-user-edit-department" name="collegeDepartmentId" required></select>
+          <button class="button button--secondary" type="submit">Update Department</button>
+          <p class="admin-user-edit-form__feedback" role="status" aria-live="polite" hidden></p>
+        </form>
+        <p class="form-hint" data-user-edit-no-departments hidden>No active College Departments are configured.</p>
+      </section>
+
+      <section class="admin-user-edit-section admin-user-edit-section--danger" data-user-edit-danger-zone>
+        <div class="admin-user-edit-danger-copy">
+          <h3>Delete User Account</h3>
+          <p>Permanently delete this user account. This action cannot be undone.</p>
+        </div>
+        <form method="POST" data-admin-user-delete>
+          <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+          <span class="admin-user-delete-feedback" role="status" hidden></span>
+          <button class="button button--danger-outline" type="submit">
+            <%- include('../partials/nav-icon', { name: 'trash-2' }) %>
+            Delete User
+          </button>
+        </form>
+      </section>
+    </div>
+  </template>
 </div>

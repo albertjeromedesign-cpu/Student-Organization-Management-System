@@ -66,7 +66,7 @@ function filterQuery(filters, page = filters.page) {
   if (filters.from) params.set('from', filters.from);
   if (filters.to) params.set('to', filters.to);
   if (filters.search) params.set('search', filters.search);
-  if (filters.pageSize !== 25) params.set('pageSize', String(filters.pageSize));
+  if (filters.pageSize !== 10) params.set('pageSize', String(filters.pageSize));
   if (page > 1) params.set('page', String(page));
   return params.toString();
 }
@@ -156,6 +156,7 @@ async function renderAuditLogs(req, res, next, options) {
         hasNext: currentPage < totalPages,
         previousHref: currentPage > 1 ? buildUrl(basePath, filters, currentPage - 1) : null,
         nextHref: currentPage < totalPages ? buildUrl(basePath, filters, currentPage + 1) : null,
+        pageHref: (page) => buildUrl(basePath, filters, page),
       },
       filterAction: basePath,
       exportHref,

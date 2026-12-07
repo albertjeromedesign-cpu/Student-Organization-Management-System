@@ -33,29 +33,6 @@
         <% } %>
       </div>
       <div class="stack stack--tight">
-        <h2 class="section-heading">System Roles</h2>
-        <p><%= user.roleNames.length ? user.roleNames.join(', ') : 'No system roles assigned.' %></p>
-        <% if (canManageUsers) { %>
-          <form action="/admin/users/<%= user.id %>/role" method="POST" class="stack">
-            <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
-            <fieldset class="admin-permission-list">
-              <legend class="section-heading">Assign system roles</legend>
-              <p class="form-hint">Organization Member is available only while the user has an active organization membership.</p>
-              <% allRoles.forEach(function(role) { %>
-                <label class="admin-permission-list__item">
-                  <input type="checkbox" name="roles" value="<%= role.name %>" <%= user.roleNames.includes(role.name) ? 'checked' : '' %>>
-                  <span>
-                    <strong><%= role.name %></strong>
-                    <% if (role.description) { %><small><%= role.description %></small><% } %>
-                  </span>
-                </label>
-              <% }) %>
-            </fieldset>
-            <button type="submit" class="button button--secondary">Save roles</button>
-          </form>
-        <% } %>
-      </div>
-      <div class="stack stack--tight">
         <h2 class="section-heading">College Department</h2>
         <p><%= user.college_department_name || 'No College Department assigned.' %></p>
         <% if (hasAmbiguousCollegeDepartment) { %>
@@ -85,13 +62,13 @@
         <header class="bento-card__header">
           <div>
             <h2 class="bento-card__title">Danger Zone</h2>
-            <p class="bento-card__subtitle">Permanently delete this user account.</p>
+            <p class="bento-card__subtitle">Permanently delete this user account. This action cannot be undone.</p>
           </div>
         </header>
         <form action="/admin/users/<%= user.id %>/delete" method="POST" data-admin-user-delete data-user-name="<%= `${user.first_name} ${user.last_name}`.trim() %>" data-confirm-context="Delete user" data-confirm-title="Delete this user account?" data-confirm-message="Delete <%= `${user.first_name} ${user.last_name}`.trim() %>? Historical records may be retained without the user's identity." data-confirm-label="Delete user" data-confirm-variant="danger">
           <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
           <span class="admin-user-delete-feedback" role="status" hidden></span>
-          <button type="submit" class="button button--danger">Delete User</button>
+          <button type="submit" class="button button--danger-outline"><%- include('../partials/nav-icon', { name: 'trash-2' }) %> Delete User</button>
         </form>
       </section>
     <% } %>

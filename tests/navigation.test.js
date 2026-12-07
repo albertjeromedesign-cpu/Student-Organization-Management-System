@@ -255,6 +255,26 @@ test('primary navigation exposes role-appropriate destinations and route state',
     currentPath: '/',
     csrfToken: 'test-token',
   });
+  const adminAuditHtml = await ejs.renderFile(file, {
+    currentUser: {
+      roles: ['system_admin'],
+      permissions: ['system.audit_view'],
+      memberships: [],
+    },
+    activeNav: resolveActiveNav('/admin/audit-logs'),
+    currentPath: '/admin/audit-logs',
+    csrfToken: 'test-token',
+  });
+  const nonAdminAuditHtml = await ejs.renderFile(file, {
+    currentUser: {
+      roles: ['organization_member'],
+      permissions: ['system.audit_view'],
+      memberships: [],
+    },
+    activeNav: null,
+    currentPath: '/',
+    csrfToken: 'test-token',
+  });
   const organizationAdminHtml = await ejs.renderFile(file, {
     currentUser: {
       roles: ['system_admin'],
@@ -642,6 +662,12 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.ok(adminHomeNavigation.indexOf('data-site-profile-placeholder') < adminHomeNavigation.indexOf('class="site-nav__theme-item"'));
   assert.doesNotMatch(adminHomeNavigation, /<li><a class="site-nav__link" href="\/admin\/organizations"[^>]*data-nav="admin-organizations"/);
   assert.match(adminHomeNavigation, /aria-label="Administration"[\s\S]*?href="\/admin\/organizations"[^>]*data-nav="admin-organizations"[^>]*>[\s\S]*?Organizations<\/a>/);
+  assert.match(adminHomeNavigation, /data-nav="admin-audit-logs"[\s\S]*?data-lucide="clipboard-list"[\s\S]*?Audit Logs<\/a>/);
+  assert.doesNotMatch(adminHtml, /href="\/admin\/audit-logs"/);
+  assert.match(adminAuditHtml, /<details class="site-nav__group-details" open>[\s\S]*?<summary class="site-nav__link site-nav__workspace-trigger is-active">Administration/);
+  assert.match(adminAuditHtml, /href="\/admin\/audit-logs" data-nav="admin-audit-logs" aria-current="page">[\s\S]*?data-lucide="clipboard-list"[\s\S]*?Audit Logs<\/a>/);
+  assert.doesNotMatch(adminAuditHtml, /settings-2/);
+  assert.doesNotMatch(nonAdminAuditHtml, /href="\/admin\/audit-logs"/);
   assert.match(layoutCss, /\.site-header--landing \.site-nav__list--landing\s*\{[^}]*pointer-events:\s*auto;/);
   assert.match(adminHomeHtml, /href="\/admin\/organizations"/);
   assert.doesNotMatch(adminHomeHtml, /href="\/admin\/organization-academic-years"/);
@@ -808,6 +834,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
     currentPath: '/organizations/12/workspace',
     csrfToken: 'test-token',
   });
+
   const noActiveWorkspaceHtml = await ejs.renderFile(file, {
     currentUser: {
       accountStatus: 'active',
@@ -890,6 +917,17 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(singleMembershipHtml, /aria-label="Open Only Council workspace dashboard"/);
   assert.doesNotMatch(unauthorizedWorkspaceHtml, /site-nav__organization-link|First Council/);
   assert.match(sasoHtml, /data-unread-count-url="\/notifications\/unread-count"/);
+});
+
+test('main navbar dropdown interactions close native and workspace dropdowns consistently', () => {
+  const mainScript = fs.readFileSync(path.join(root, 'public', 'js', 'main.js'), 'utf8');
+
+  assert.match(mainScript, /function closeDropdowns\(except\)[\s\S]*?querySelectorAll\('details\[open\]'\)[\s\S]*?querySelectorAll\('\[data-workspace-switcher\]'\)/);
+  assert.match(mainScript, /if \(!open\) closeDropdowns\(\);/);
+  assert.match(mainScript, /if \(event\.target\.closest\('a'\)\) setMenu\(false\);/);
+  assert.match(mainScript, /if \(!event\.target\.closest\('\.site-header details'\)\) closeDropdowns\(\);/);
+  assert.match(mainScript, /if \(event\.key === 'Escape'\)[\s\S]*?closeDropdowns\(\)/);
+  assert.match(mainScript, /if \(workspaceSwitcher\) closeDropdowns\(workspaceSwitcher\);/);
 });
 
 test('student dashboard uses the same global navigation markup as other student pages', async () => {

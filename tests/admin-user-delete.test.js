@@ -333,7 +333,9 @@ test('delete confirmation names the selected user and cancellation sends no requ
       first_name: 'Taylor',
       last_name: 'Student',
       email: 'taylor@example.test',
-      role_names: 'student',
+      username: 'taylor',
+      student_id: 'CSPC-123',
+      role_names: 'student,organization_member',
       account_status: 'active',
       created_at: new Date('2026-01-01T00:00:00Z'),
     }],
@@ -348,13 +350,27 @@ test('delete confirmation names the selected user and cancellation sends no requ
   assert.match(html, /action="\/admin\/users\/42\/delete" class="inline-form" data-admin-user-delete/);
   assert.match(html, /data-confirm-title="Delete this user account\?"/);
   assert.match(html, /data-confirm-message="Delete Taylor Student\?/);
-  assert.match(html, /role="region" aria-label="User accounts" tabindex="0"/);
+  assert.match(html, /role="region" aria-label="User accounts table" tabindex="0"/);
   assert.match(html, /View \/ Edit/);
+  assert.match(html, /class="users-management"/);
+  assert.match(html, /class="users-management__search"/);
+  assert.match(html, /class="users-management__results" data-live-search-results/);
+  assert.match(html, /class="users-management__role-badge">Student<\/span>/);
+  assert.match(html, /class="users-management__role-badge">Org Member<\/span>/);
+  assert.match(html, /class="users-management__email" title="taylor@example\.test">taylor@example\.test<\/span>/);
+  assert.match(html, /class="users-management__secondary" title="@taylor · ID: CSPC-123"/);
+  assert.equal((html.match(/<details class="user-actions">/g) || []).length, 1);
+  assert.equal((html.match(/data-lucide="more-horizontal"/g) || []).length, 1);
+  assert.doesNotMatch(html, /button--danger button--small|class="inline-actions"|>organization_member</);
+  assert.match(html, /Back to dashboard/);
 
   const styles = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
-  assert.match(styles, /\.page-admin-users \.admin-filters\s*\{\s*display:\s*grid;/);
-  assert.match(styles, /\.page-admin-users \.data-table th,\s*\.page-admin-users \.data-table td\s*\{[^}]*overflow-wrap:\s*anywhere;/);
-  assert.match(styles, /@media \(max-width: 760px\)[\s\S]*?\.page-admin-users \.admin-filters\s*\{\s*grid-template-columns:/);
+  assert.match(styles, /\.page-admin-users \.users-management\s*\{[^}]*border:\s*1px solid var\(--color-border\);/);
+  assert.match(styles, /\.page-admin-users \.users-management__email\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/);
+  assert.match(styles, /\.page-admin-users \.users-management__role-badge\s*\{[^}]*white-space:\s*nowrap;/);
+  assert.match(styles, /\.page-admin-users \.page-admin-users__dashboard-link\s*\{\s*border-radius:\s*999px;/);
+  const actionScript = fs.readFileSync(path.join(root, 'public', 'js', 'admin-user-actions.js'), 'utf8');
+  assert.match(actionScript, /function positionMenu/);
   const sharedStyles = fs.readFileSync(path.join(root, 'public', 'css', 'components.css'), 'utf8');
   assert.match(sharedStyles, /\.confirmation-dialog::backdrop/);
 
@@ -445,8 +461,8 @@ test('user list explains when deletion is unavailable for self or missing permis
     canManageUsers: true,
     currentUser: { id: 42 },
   });
-  assert.match(selfHtml, /<button type="button" class="button button--danger button--small" disabled>Delete<\/button>/);
-  assert.match(selfHtml, /You cannot delete your own account\./);
+  assert.match(selfHtml, /class="user-actions__item user-actions__item--danger" disabled title="You cannot delete your own account\."/);
+  assert.match(selfHtml, /aria-label="Delete unavailable\. You cannot delete your own account\."/);
   assert.doesNotMatch(selfHtml, /action="\/admin\/users\/42\/delete"/);
 
   const permissionHtml = await ejs.renderFile(path.join(root, 'views', 'admin', 'users.ejs'), {
@@ -454,7 +470,7 @@ test('user list explains when deletion is unavailable for self or missing permis
     canManageUsers: false,
     currentUser: { id: 10 },
   });
-  assert.match(permissionHtml, /You need user-management permission to delete accounts\./);
+  assert.match(permissionHtml, /title="You need user-management permission to delete accounts\."/);
   assert.doesNotMatch(permissionHtml, /action="\/admin\/users\/42\/delete"/);
 });
 
@@ -487,7 +503,7 @@ test('user detail view lays out account editing without a system-permission edit
   assert.match(html, /href="\/admin\/users">Back to User Management/);
   assert.match(html, /class="admin-user-detail-grid"/);
   assert.match(html, /Account Status/);
-  assert.match(html, /System Roles/);
+  assert.doesNotMatch(html, /System Roles|Assign system roles|name="roles"/);
   assert.match(html, /College Department/);
   assert.doesNotMatch(html, /System Permissions|System-level permissions|Direct Permission Grants|name="permissions"/);
   assert.match(html, /Danger Zone/);

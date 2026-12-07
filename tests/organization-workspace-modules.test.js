@@ -208,7 +208,7 @@ test('calendar week helpers preserve Sunday-first dates and place items on exact
   assert.deepEqual(cells[4].items.map((item) => item.id), [8]);
 });
 
-test('Edit User has no system-permission editor and keeps role management separate', async () => {
+test('Edit User has no manual system-role or system-permission editor', async () => {
   const html = await ejs.renderFile(path.join(root, 'views', 'admin', 'user-detail.ejs'), {
     currentUser: { roles: ['system_admin'] },
     user: { id: 54, fullName: 'Test User', email: 'user@example.test', username: 'test', account_status: 'active', roleNames: [] },
@@ -219,10 +219,9 @@ test('Edit User has no system-permission editor and keeps role management separa
     csrfToken: 'test-csrf',
     canManageUsers: true,
   });
-  assert.match(html, /action="\/admin\/users\/54\/role"/);
-  assert.match(html, /name="roles" value="student"/);
   assert.match(html, /name="_csrf" value="test-csrf"/);
   assert.match(html, /status-badge--active">Active/);
+  assert.doesNotMatch(html, /System Roles|Assign system roles|name="roles"|\/users\/54\/role/);
   assert.doesNotMatch(html, /System-level permissions|System Permissions|name="permissions"|\/users\/54\/permissions/);
   assert.doesNotMatch(html, /settings_manage|Organization Settings/);
 });

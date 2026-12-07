@@ -55,6 +55,7 @@ router.get('/', controller.showDashboard);
 router.get('/audit-logs/export.csv', canViewAuditLogs, auditLogsController.exportSystemAuditLogs);
 router.get('/audit-logs', canViewAuditLogs, auditLogsController.showSystemAuditLogs);
 router.get('/users', canViewUsers, controller.listUsers);
+router.get('/users/:userId/edit-data', canViewUsers, controller.getUserEditData);
 router.get('/users/:userId', canViewUsers, controller.showUser);
 router.post('/users/:userId/delete', canManageUsers, controller.deleteUser);
 router.post('/users/:userId/status', canManageUsers, controller.updateUserStatus);

@@ -145,6 +145,7 @@
 
     /* ---------- Mobile menu ---------- */
     function setMenu(open) {
+      if (!open) closeDropdowns();
       nav.classList.toggle('is-open', open);
       toggle.setAttribute('aria-expanded', String(open));
       header.classList.toggle('is-menu-open', open);
@@ -170,6 +171,17 @@
     function closeDropdowns(except) {
       header.querySelectorAll('details[open]').forEach(function (menu) {
         if (menu !== except) menu.open = false;
+      });
+      header.querySelectorAll('[data-workspace-switcher]').forEach(function (switcher) {
+        if (switcher === except) return;
+        var switcherMenu = switcher.querySelector('[data-workspace-switcher-menu]');
+        var switcherToggle = switcher.querySelector('[data-workspace-switcher-toggle]');
+        if (!switcherMenu || !switcherToggle) return;
+
+        switcherMenu.hidden = true;
+        switcherMenu.style.left = '';
+        switcherMenu.style.top = '';
+        switcherToggle.setAttribute('aria-expanded', 'false');
       });
     }
 
@@ -202,10 +214,16 @@
           }
         }
       }
-    });
-
-    nav.addEventListener('click', function (event) {
       if (event.target.closest('a')) setMenu(false);
+      var dropdownOption = event.target.closest('button, input[type="submit"], [role="menuitem"]');
+      if (dropdownOption && dropdownOption.closest('.site-header details, [data-workspace-switcher-menu]')) {
+        setMenu(false);
+      }
+      var workspaceToggle = event.target.closest('[data-workspace-switcher-toggle]');
+      if (workspaceToggle) {
+        var workspaceSwitcher = workspaceToggle.closest('[data-workspace-switcher]');
+        if (workspaceSwitcher) closeDropdowns(workspaceSwitcher);
+      }
     });
 
     document.addEventListener('click', function (event) {

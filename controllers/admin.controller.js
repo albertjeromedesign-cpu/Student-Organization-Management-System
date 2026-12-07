@@ -107,6 +107,25 @@ function respondToUserDeletion(req, res, { status = 200, type = 'success', messa
   return res.redirect(redirectUrl);
 }
 
+function respondToUserSettings(req, res, {
+  status = 200,
+  type = 'success',
+  message,
+  redirectUrl = `/admin/users/${req.params.userId}`,
+  data = {},
+}) {
+  if (isAjaxRequest(req)) {
+    return res.status(status).json({
+      success: status < 400,
+      message,
+      ...data,
+      ...(status < 400 && redirectUrl ? { redirectUrl } : {}),
+    });
+  }
+  setFlash(req, type, message);
+  return res.redirect(redirectUrl);
+}
+
 function hasPermission(req, permissionKey) {
   return userHasPermission(req.currentUser, permissionKey);
 }
@@ -125,37 +144,15 @@ async function hasOtherActiveSystemAdministrator(executor, userId) {
   return rows.length > 0;
 }
 
-async function getUserFull(userId) {
-  const [userRows] = await pool.execute('SELECT * FROM users WHERE id = ? LIMIT 1', [userId]);
-  const user = userRows[0];
-  if (!user) return null;
-
-  const roleNamePlaceholders = SYSTEM_ROLE_NAMES.map(() => '?').join(', ');
-  const [roleRows] = await pool.execute(
-    `SELECT r.id, r.name, r.description
-     FROM roles r INNER JOIN user_roles ur ON ur.role_id = r.id
-     WHERE ur.user_id = ? AND r.name IN (${roleNamePlaceholders})
-       AND (
-         r.name <> 'organization_member'
-         OR EXISTS (
-           SELECT 1 FROM organization_members om
-           INNER JOIN organizations o ON o.id = om.organization_id
-           WHERE om.user_id = ur.user_id
-             AND om.membership_status = 'active'
-             AND o.organization_status = 'active'
-         )
-       )
-     ORDER BY r.name`,
-    [userId, ...SYSTEM_ROLE_NAMES]
-  );
-
-  const [membershipRows] = await pool.execute(
-    `SELECT om.id AS membership_id, om.organization_id, o.name AS organization_name, om.position_title, om.membership_status, om.joined_at
-     FROM organization_members om
-     INNER JOIN organizations o ON o.id = om.organization_id
-     WHERE om.user_id = ? ORDER BY o.name`,
+async function getUserDetail(userId) {
+  const [userRows] = await pool.execute(
+    `SELECT id, first_name, middle_name, last_name, username, email,
+            account_status, college_department_id
+     FROM users WHERE id = ? LIMIT 1`,
     [userId]
   );
+  const user = userRows[0];
+  if (!user) return null;
 
   const [departmentRows] = await pool.execute(
     `SELECT name FROM organizations WHERE id = ?`,
@@ -164,22 +161,35 @@ async function getUserFull(userId) {
 
   return {
     ...user,
+    fullName: [user.first_name, user.middle_name, user.last_name].filter(Boolean).join(' '),
     college_department_name: getCollegeDepartmentName({
       name: departmentRows[0]?.name,
     }),
-    roles: roleRows,
-    roleNames: roleRows.map((row) => row.name),
-    memberships: membershipRows,
   };
 }
 
-async function getRoleList() {
-  const roleNamePlaceholders = SYSTEM_ROLE_NAMES.map(() => '?').join(', ');
-  const [rows] = await pool.execute(
-    `SELECT id, name, description FROM roles WHERE name IN (${roleNamePlaceholders}) ORDER BY name`,
-    [...SYSTEM_ROLE_NAMES]
-  );
-  return rows;
+async function loadUserEditData(userId) {
+  const user = await getUserDetail(userId);
+  if (!user) return null;
+
+  const [collegeDepartments, councilAffiliations] = await Promise.all([
+    listCollegeDepartments(),
+    pool.execute(
+      `SELECT DISTINCT o.id
+       FROM organization_members om
+       INNER JOIN organizations o ON o.id = om.organization_id
+       WHERE om.user_id = ?
+         AND om.membership_status = 'active'
+         AND o.organization_status = 'active'
+         AND o.is_college_department = 1`,
+      [userId]
+    ),
+  ]);
+  return {
+    user,
+    collegeDepartments,
+    hasAmbiguousCollegeDepartment: councilAffiliations[0].length > 1,
+  };
 }
 
 async function showDashboard(req, res, next) {
@@ -267,7 +277,7 @@ async function listUsers(req, res, next) {
     res.renderPage('admin/users', {
       pageTitle: 'User Management',
       extraStyles: ['/css/organization.css'],
-      extraScripts: ['/js/admin-user-delete.js'],
+      extraScripts: ['/js/admin-user-delete.js', '/js/admin-user-actions.js', '/js/admin-user-edit-modal.js'],
       users: rows,
       roleOptions: roleRows,
       filters: { search, role: roleFilter, status: statusFilter },
@@ -283,37 +293,53 @@ async function listUsers(req, res, next) {
 async function showUser(req, res, next) {
   try {
     const userId = Number(req.params.userId);
-    const user = await getUserFull(userId);
-    if (!user) {
+    const userEditData = await loadUserEditData(userId);
+    if (!userEditData) {
       return res.status(404).renderPage('pages/404', { pageTitle: 'User Not Found' });
     }
-
-    const [orgRows] = await pool.execute('SELECT id, name FROM organizations ORDER BY name');
-    const collegeDepartmentRows = await listCollegeDepartments();
-    const [councilAffiliations] = await pool.execute(
-      `SELECT DISTINCT o.id
-       FROM organization_members om
-       INNER JOIN organizations o ON o.id = om.organization_id
-       WHERE om.user_id = ?
-         AND om.membership_status = 'active'
-         AND o.organization_status = 'active'
-         AND o.is_college_department = 1`,
-      [userId]
-    );
-    const roles = await getRoleList();
     res.renderPage('admin/user-detail', {
-      pageTitle: `${user.email} | User Detail`,
+      pageTitle: `${userEditData.user.email} | User Detail`,
       extraScripts: ['/js/admin-user-delete.js'],
-      user,
+      ...userEditData,
       accountStatuses: VALID_ACCOUNT_STATUSES,
-      collegeDepartments: collegeDepartmentRows,
-      hasAmbiguousCollegeDepartment: councilAffiliations.length > 1,
-      allRoles: roles,
-      allOrganizations: orgRows,
       canManageUsers: hasPermission(req, 'system.user_manage'),
     });
   } catch (err) {
     next(err);
+  }
+}
+
+async function getUserEditData(req, res, next) {
+  try {
+    const userId = Number(req.params.userId);
+    const userEditData = await loadUserEditData(userId);
+    if (!userEditData) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+
+    res.set('Cache-Control', 'no-store');
+    return res.json({
+      success: true,
+      user: {
+        id: userEditData.user.id,
+        firstName: userEditData.user.first_name,
+        middleName: userEditData.user.middle_name,
+        lastName: userEditData.user.last_name,
+        fullName: [userEditData.user.first_name, userEditData.user.middle_name, userEditData.user.last_name]
+          .filter(Boolean)
+          .join(' '),
+        email: userEditData.user.email,
+        accountStatus: userEditData.user.account_status,
+        collegeDepartmentId: userEditData.user.college_department_id,
+        collegeDepartmentName: userEditData.user.college_department_name,
+      },
+      collegeDepartments: userEditData.collegeDepartments,
+      hasAmbiguousCollegeDepartment: userEditData.hasAmbiguousCollegeDepartment,
+      accountStatuses: VALID_ACCOUNT_STATUSES,
+      canManageUsers: hasPermission(req, 'system.user_manage'),
+    });
+  } catch (error) {
+    return next(error);
   }
 }
 
@@ -324,8 +350,11 @@ async function updateUserCollegeDepartment(req, res, next) {
     const userId = parsePositiveInteger(req.params.userId);
     const collegeDepartmentId = parsePositiveInteger(req.body.collegeDepartmentId);
     if (!userId || !collegeDepartmentId) {
-      setFlash(req, 'error', 'Select a valid College Department.');
-      return res.redirect(`/admin/users/${req.params.userId}`);
+      return respondToUserSettings(req, res, {
+        status: 400,
+        type: 'error',
+        message: 'Select a valid College Department.',
+      });
     }
 
     connection = await pool.getConnection();
@@ -333,7 +362,7 @@ async function updateUserCollegeDepartment(req, res, next) {
     transactionStarted = true;
 
     const [departmentRows] = await connection.execute(
-      `SELECT id, is_college_department FROM organizations
+      `SELECT id, name, is_college_department FROM organizations
        WHERE id = ? AND organization_status = 'active'
        FOR UPDATE`,
       [collegeDepartmentId]
@@ -341,8 +370,11 @@ async function updateUserCollegeDepartment(req, res, next) {
     if (!departmentRows.length || !isCollegeDepartmentOrganization(departmentRows[0])) {
       await connection.rollback();
       transactionStarted = false;
-      setFlash(req, 'error', 'The selected College Department does not exist or is inactive.');
-      return res.redirect(`/admin/users/${userId}`);
+      return respondToUserSettings(req, res, {
+        status: 400,
+        type: 'error',
+        message: 'The selected College Department does not exist or is inactive.',
+      });
     }
 
     const [userRows] = await connection.execute(
@@ -352,8 +384,12 @@ async function updateUserCollegeDepartment(req, res, next) {
     if (!userRows.length) {
       await connection.rollback();
       transactionStarted = false;
-      setFlash(req, 'error', 'User not found.');
-      return res.redirect('/admin/users');
+      return respondToUserSettings(req, res, {
+        status: 404,
+        type: 'error',
+        message: 'User not found.',
+        redirectUrl: '/admin/users',
+      });
     }
 
     await connection.execute(
@@ -375,8 +411,13 @@ async function updateUserCollegeDepartment(req, res, next) {
 
     await connection.commit();
     transactionStarted = false;
-    setFlash(req, 'success', 'College Department updated successfully.');
-    return res.redirect(`/admin/users/${userId}`);
+    return respondToUserSettings(req, res, {
+      message: 'College Department updated successfully.',
+      data: {
+        collegeDepartmentId,
+        collegeDepartmentName: getCollegeDepartmentName(departmentRows[0]),
+      },
+    });
   } catch (error) {
     if (transactionStarted && connection) {
       await connection.rollback();
@@ -607,8 +648,11 @@ async function updateUserStatus(req, res, next) {
     const userId = Number(req.params.userId);
     const { status } = req.body;
     if (!VALID_ACCOUNT_STATUSES.includes(status)) {
-      setFlash(req, 'error', 'Invalid account status.');
-      return res.redirect(`/admin/users/${userId}`);
+      return respondToUserSettings(req, res, {
+        status: 400,
+        type: 'error',
+        message: 'Invalid account status.',
+      });
     }
 
     connection = await pool.getConnection();
@@ -622,8 +666,12 @@ async function updateUserStatus(req, res, next) {
     if (!targetRows.length) {
       await connection.rollback();
       transactionStarted = false;
-      setFlash(req, 'error', 'User not found.');
-      return res.redirect('/admin/users');
+      return respondToUserSettings(req, res, {
+        status: 404,
+        type: 'error',
+        message: 'User not found.',
+        redirectUrl: '/admin/users',
+      });
     }
     const [roleRows] = await connection.execute(
       `SELECT r.name FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ?`,
@@ -647,8 +695,11 @@ async function updateUserStatus(req, res, next) {
     ) {
       await connection.rollback();
       transactionStarted = false;
-      setFlash(req, 'error', 'You cannot deactivate the last active system administrator.');
-      return res.redirect(`/admin/users/${userId}`);
+      return respondToUserSettings(req, res, {
+        status: 409,
+        type: 'error',
+        message: 'You cannot deactivate the last active system administrator.',
+      });
     }
 
     await connection.execute('UPDATE users SET account_status = ? WHERE id = ?', [status, userId]);
@@ -664,12 +715,20 @@ async function updateUserStatus(req, res, next) {
     transactionStarted = false;
 
     if (Number(req.currentUser.id) === userId && status !== 'active') {
-      req.session.destroy(() => res.redirect(`/login?account=${encodeURIComponent(status)}`));
-      return;
+      return req.session.destroy((sessionError) => {
+        if (sessionError) return next(sessionError);
+        const redirectUrl = `/login?account=${encodeURIComponent(status)}`;
+        if (isAjaxRequest(req)) {
+          return res.json({ success: true, redirectUrl });
+        }
+        return res.redirect(redirectUrl);
+      });
     }
 
-    setFlash(req, 'success', `Account status updated to ${status}.`);
-    return res.redirect(`/admin/users/${userId}`);
+    return respondToUserSettings(req, res, {
+      message: `Account status updated to ${status}.`,
+      data: { accountStatus: status },
+    });
   } catch (err) {
     if (connection && transactionStarted) {
       try {
@@ -690,6 +749,10 @@ async function updateUserRole(req, res, next) {
   try {
     const userId = Number(req.params.userId);
     const incoming = Array.isArray(req.body.roles) ? req.body.roles : (req.body.role ? [req.body.role] : []);
+    if (incoming.includes('system_admin')) {
+      setFlash(req, 'error', 'System Admin access is managed by the existing system-role model and cannot be assigned manually.');
+      return res.redirect(`/admin/users/${userId}`);
+    }
     if (!incoming.length || incoming.some((role) => typeof role !== 'string' || !SYSTEM_ROLE_NAMES.includes(role)) ||
         new Set(incoming).size !== incoming.length) {
       setFlash(req, 'error', 'Select valid system roles without duplicates.');
@@ -1443,6 +1506,7 @@ module.exports = {
   showDashboard,
   listUsers,
   showUser,
+  getUserEditData,
   updateUserCollegeDepartment,
   deleteUser,
   updateUserStatus,

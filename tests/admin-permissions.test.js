@@ -7,11 +7,11 @@ const {
   ORGANIZATION_PERMISSION_KEYS,
   PERMISSION_DETAILS,
 } = require('../config/permission-keys');
-const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
 const {
   deleteUser,
   deleteOrganization,
   showUser,
+  getUserEditData,
   removeMembership,
   updateUserCollegeDepartment,
   updateUserRole,
@@ -19,10 +19,9 @@ const {
   updateUserStatus,
 } = require('../controllers/admin.controller');
 
-test('user detail omits the System Permissions editor while retaining roles and account controls', async (t) => {
-  const roleQueries = [];
+test('user detail omits manual role and permission editors while retaining account controls', async (t) => {
   t.mock.method(pool, 'execute', async (sql, params = []) => {
-    if (sql.startsWith('SELECT * FROM users')) {
+    if (sql.includes('FROM users WHERE id = ?')) {
       return [[{
         id: 42,
         first_name: 'Taylor',
@@ -30,22 +29,12 @@ test('user detail omits the System Permissions editor while retaining roles and 
         fullName: 'Taylor Student',
         email: 'taylor@example.test',
         account_status: 'pending',
+        college_department_id: 6,
       }], []];
     }
-    if (sql.includes('FROM roles r INNER JOIN user_roles')) {
-      roleQueries.push({ sql, params: [...params] });
-      return [[{ id: 2, name: 'student', description: 'Student' }], []];
-    }
-    if (sql.includes('FROM organization_members')) return [[], []];
-    if (sql.includes('SELECT name FROM organizations WHERE id = ?')) return [[{ name: 'College of Computer Studies' }], []];
-    if (sql.includes('SELECT id, name FROM organizations WHERE id = ?')) return [[{ id: 6, name: 'CAS Council' }], []];
+    if (sql.includes('SELECT name FROM organizations WHERE id = ?')) return [[{ name: 'School of Education' }], []];
     if (sql.includes('SELECT id, name') && sql.includes('is_college_department = 1')) return [[{ id: 6, name: 'College of Computer Studies – Student Council' }], []];
     if (sql.includes('SELECT DISTINCT o.id')) return [[], []];
-    if (sql === 'SELECT id, name FROM organizations ORDER BY name') return [[], []];
-    if (sql.startsWith('SELECT id, name, description FROM roles WHERE name IN')) {
-      roleQueries.push({ sql, params: [...params] });
-      return [[{ id: 2, name: 'student', description: 'Student' }], []];
-    }
     throw new Error(`Unexpected user-detail query: ${sql}`);
   });
 
@@ -60,18 +49,6 @@ test('user detail omits the System Permissions editor while retaining roles and 
       renderedLocals = locals;
     },
   }, (error) => { throw error; });
-
-  const rolePlaceholders = SYSTEM_ROLE_NAMES.map(() => '?').join(', ');
-  const userRoleQuery = roleQueries.find(({ sql }) => sql.includes('INNER JOIN user_roles'));
-  const roleListQuery = roleQueries.find(({ sql }) => sql.startsWith('SELECT id, name, description'));
-  assert.ok(userRoleQuery.sql.includes(`r.name IN (${rolePlaceholders})`));
-  assert.deepEqual(userRoleQuery.params, [42, ...SYSTEM_ROLE_NAMES]);
-  assert.match(userRoleQuery.sql, /r\.name <> 'organization_member'[\s\S]*membership_status = 'active'[\s\S]*organization_status = 'active'/);
-  assert.equal(
-    roleListQuery.sql,
-    `SELECT id, name, description FROM roles WHERE name IN (${rolePlaceholders}) ORDER BY name`,
-  );
-  assert.deepEqual(roleListQuery.params, [...SYSTEM_ROLE_NAMES]);
 
   assert.equal(renderedView, 'admin/user-detail');
   assert.deepEqual(renderedLocals.accountStatuses, ['active', 'pending', 'suspended']);
@@ -90,12 +67,65 @@ test('user detail omits the System Permissions editor while retaining roles and 
   assert.match(html, /<option value="pending" selected>Pending<\/option>/);
   assert.match(html, /<option value="suspended" >Suspended<\/option>/);
   assert.match(html, /action="\/admin\/users\/42\/status" method="POST"/);
+  assert.doesNotMatch(html, /System Roles|Assign system roles|name="roles"/);
 
   assert.equal(ORGANIZATION_PERMISSION_KEYS.length, 15);
   assert.ok(SYSTEM_PERMISSION_KEYS.every((permission) => PERMISSION_DETAILS[permission]));
   assert.doesNotMatch(html, /System Permissions|System-level permissions|name="permissions"|\/users\/42\/permissions/);
   assert.doesNotMatch(renderedLocals.extraScripts.join(' '), /admin-user-permissions\.js/);
-  assert.equal(roleQueries.some(({ sql }) => sql.includes('FROM user_permissions')), false);
+});
+
+test('authorized user edit-data loader returns modal-safe user and department data', async (t) => {
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('FROM users WHERE id = ?')) {
+      return [[{
+        id: 42,
+        first_name: 'Taylor',
+        middle_name: 'A.',
+        last_name: 'Student',
+        email: 'taylor@example.test',
+        account_status: 'pending',
+        college_department_id: 6,
+      }], []];
+    }
+    if (sql.includes('SELECT name FROM organizations WHERE id = ?')) return [[{ name: 'School of Education' }], []];
+    if (sql.includes('WHERE is_college_department = 1')) {
+      return [[{ id: 6, name: 'School of Education' }], []];
+    }
+    if (sql.includes('SELECT DISTINCT o.id')) return [[{ id: 6 }, { id: 7 }], []];
+    throw new Error(`Unexpected edit-data query: ${sql}`);
+  });
+
+  let responseBody;
+  let responseStatus;
+  const headers = {};
+  await getUserEditData({
+    params: { userId: '42' },
+    currentUser: { id: 1, accountStatus: 'active', roles: ['system_admin'], permissions: [] },
+  }, {
+    set(name, value) { headers[name] = value; return this; },
+    json(body) { responseBody = body; return this; },
+    status(code) { responseStatus = code; return this; },
+  }, (error) => { throw error; });
+
+  assert.equal(responseStatus, undefined);
+  assert.equal(headers['Cache-Control'], 'no-store');
+  assert.equal(responseBody.success, true);
+  assert.deepEqual(responseBody.user, {
+    id: 42,
+    firstName: 'Taylor',
+    middleName: 'A.',
+    lastName: 'Student',
+    fullName: 'Taylor A. Student',
+    email: 'taylor@example.test',
+    accountStatus: 'pending',
+    collegeDepartmentId: 6,
+    collegeDepartmentName: 'School of Education',
+  });
+  assert.equal(responseBody.hasAmbiguousCollegeDepartment, true);
+  assert.equal(responseBody.canManageUsers, true);
+  assert.equal(Object.prototype.hasOwnProperty.call(responseBody.user, 'roleNames'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(responseBody.user, 'password_hash'), false);
 });
 
 test('organization deletion is blocked with a clear message while assigned as a user department', async (t) => {
@@ -135,7 +165,7 @@ test('admin can update a user department only to an active College Council', asy
     beginTransaction: async () => {},
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
-      if (sql.includes('SELECT id, is_college_department FROM organizations')) return [[{ id: 6, is_college_department: 1 }], []];
+      if (sql.includes('SELECT id, name, is_college_department FROM organizations')) return [[{ id: 6, name: 'School of Education', is_college_department: 1 }], []];
       if (sql.includes('SELECT id, college_department_id FROM users')) {
         return [[{ id: 42, college_department_id: null }], []];
       }
@@ -171,6 +201,52 @@ test('admin can update a user department only to an active College Council', asy
   }
 });
 
+test('AJAX department update returns the refreshed department label', async () => {
+  const originalGetConnection = pool.getConnection;
+  const connection = {
+    beginTransaction: async () => {},
+    execute: async (sql) => {
+      if (sql.includes('SELECT id, name, is_college_department FROM organizations')) {
+        return [[{ id: 6, name: 'School of Education — Student Council', is_college_department: 1 }], []];
+      }
+      if (sql.includes('SELECT id, college_department_id FROM users')) {
+        return [[{ id: 42, college_department_id: null }], []];
+      }
+      return [{ affectedRows: 1 }, []];
+    },
+    commit: async () => {},
+    rollback: async () => assert.fail('valid department update should commit'),
+    release: () => {},
+  };
+  pool.getConnection = async () => connection;
+  const req = {
+    params: { userId: '42' },
+    body: { collegeDepartmentId: '6', _csrf: 'test-token' },
+    currentUser: { id: 1 },
+    ip: '127.0.0.1',
+    get(name) { return name === 'X-Requested-With' ? 'XMLHttpRequest' : undefined; },
+  };
+  let responseStatus;
+  let responseBody;
+  try {
+    await updateUserCollegeDepartment(req, {
+      status(code) { responseStatus = code; return this; },
+      json(body) { responseBody = body; return this; },
+      redirect: () => assert.fail('AJAX department updates must not redirect'),
+    }, (error) => { throw error; });
+    assert.equal(responseStatus, 200);
+    assert.deepEqual(responseBody, {
+      success: true,
+      message: 'College Department updated successfully.',
+      collegeDepartmentId: 6,
+      collegeDepartmentName: 'School of Education',
+      redirectUrl: '/admin/users/42',
+    });
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
 test('admin department update rejects inactive or non-council organizations without changing the user', async () => {
   const originalGetConnection = pool.getConnection;
   let userUpdated = false;
@@ -178,7 +254,7 @@ test('admin department update rejects inactive or non-council organizations with
   const connection = {
     beginTransaction: async () => {},
     execute: async (sql) => {
-      if (sql.includes('SELECT id, is_college_department FROM organizations')) return [[], []];
+      if (sql.includes('SELECT id, name, is_college_department FROM organizations')) return [[], []];
       if (sql.startsWith('UPDATE users SET college_department_id')) userUpdated = true;
       return [{ affectedRows: 1 }, []];
     },
@@ -272,7 +348,7 @@ test('organization_member cannot be assigned without an active organization memb
   }
 });
 
-test('role assignment is transactional and never inserts implicit permissions', async () => {
+test('ordinary role assignment is transactional and never inserts implicit permissions', async () => {
   const originalGetConnection = pool.getConnection;
   const statements = [];
   let committed = false;
@@ -282,7 +358,7 @@ test('role assignment is transactional and never inserts implicit permissions', 
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
       if (sql.includes('SELECT account_status')) return [[{ account_status: 'active' }], []];
-      if (sql.startsWith('SELECT id, name FROM roles')) return [[{ id: 4, name: 'system_admin' }], []];
+      if (sql.startsWith('SELECT id, name FROM roles')) return [[{ id: 4, name: 'student' }], []];
       if (sql.includes('FROM organization_members om')) return [[], []];
       if (sql.startsWith('SELECT r.name')) return [[], []];
       if (sql.startsWith('SELECT permission_key')) return [[], []];
@@ -300,7 +376,7 @@ test('role assignment is transactional and never inserts implicit permissions', 
     let forwardedError;
     await updateUserRole({
       params: { userId: '42' },
-      body: { roles: ['system_admin'] },
+      body: { roles: ['student'] },
       currentUser: { id: 1 },
       session: {},
     }, { redirect: (path) => { redirect = path; } }, (error) => { forwardedError = error; });
@@ -313,6 +389,30 @@ test('role assignment is transactional and never inserts implicit permissions', 
     assert.ok(statements.some(({ sql }) => sql.startsWith('INSERT INTO user_roles')));
     assert.equal(statements.some(({ sql }) => sql.startsWith('INSERT INTO user_permissions')), false);
     assert.ok(statements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')));
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
+test('manual System Admin role assignment is rejected before opening a transaction', async () => {
+  const originalGetConnection = pool.getConnection;
+  let connectionAttempts = 0;
+  pool.getConnection = async () => {
+    connectionAttempts += 1;
+    throw new Error('System Admin must not be assigned manually.');
+  };
+  const req = {
+    params: { userId: '42' },
+    body: { roles: ['system_admin'] },
+    currentUser: { id: 1 },
+    session: {},
+  };
+  let redirect;
+  try {
+    await updateUserRole(req, { redirect: (path) => { redirect = path; } }, (error) => { throw error; });
+    assert.equal(redirect, '/admin/users/42');
+    assert.match(req.session.flash.message, /cannot be assigned manually/);
+    assert.equal(connectionAttempts, 0);
   } finally {
     pool.getConnection = originalGetConnection;
   }
@@ -520,6 +620,50 @@ test('account status update commits when another active system administrator rem
     assert.ok(statements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')));
     assert.equal(committed, true);
     assert.equal(rolledBack, false);
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
+test('AJAX account status update returns the refreshed status without a redirect', async () => {
+  const originalGetConnection = pool.getConnection;
+  let committed = false;
+  const connection = {
+    beginTransaction: async () => {},
+    execute: async (sql) => {
+      if (sql.includes('SELECT account_status')) return [[{ account_status: 'active' }], []];
+      if (sql.startsWith('SELECT r.name')) return [[], []];
+      if (sql.includes("r.name = 'system_admin'")) return [[], []];
+      return [{ affectedRows: 1 }, []];
+    },
+    commit: async () => { committed = true; },
+    rollback: async () => assert.fail('valid status updates should commit'),
+    release: () => {},
+  };
+  pool.getConnection = async () => connection;
+
+  const req = {
+    params: { userId: '42' },
+    body: { status: 'pending' },
+    currentUser: { id: 1 },
+    get(name) { return name === 'X-Requested-With' ? 'XMLHttpRequest' : undefined; },
+  };
+  let statusCode;
+  let responseBody;
+  try {
+    await updateUserStatus(req, {
+      status(code) { statusCode = code; return this; },
+      json(body) { responseBody = body; return this; },
+      redirect: () => assert.fail('AJAX status updates must not redirect'),
+    }, (error) => { throw error; });
+    assert.equal(statusCode, 200);
+    assert.deepEqual(responseBody, {
+      success: true,
+      message: 'Account status updated to pending.',
+      accountStatus: 'pending',
+      redirectUrl: '/admin/users/42',
+    });
+    assert.equal(committed, true);
   } finally {
     pool.getConnection = originalGetConnection;
   }
