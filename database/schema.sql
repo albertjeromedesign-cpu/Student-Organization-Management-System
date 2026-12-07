@@ -567,6 +567,8 @@ CREATE TABLE IF NOT EXISTS `events` (
   `capacity` INT NULL DEFAULT NULL,
   `waitlist_enabled` TINYINT(1) NOT NULL DEFAULT 1,
   `registration_required` TINYINT(1) NOT NULL DEFAULT 1,
+  `attendance_enabled` TINYINT(1) NOT NULL DEFAULT 0,
+  `attendance_frequency` ENUM('once_per_event', 'once_per_day', 'multiple_per_day') NOT NULL DEFAULT 'once_per_event',
   `status` ENUM('draft', 'published', 'cancelled', 'completed') NOT NULL DEFAULT 'draft',
   `published_at` TIMESTAMP NULL DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -700,6 +702,71 @@ CREATE TABLE IF NOT EXISTS `event_attendance` (
   CONSTRAINT `fk_attendance_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_attendance_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_attendance_verifier` FOREIGN KEY (`verified_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `event_attendance_sessions` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `event_id` BIGINT NOT NULL,
+  `session_key` VARCHAR(40) NOT NULL,
+  `session_type` ENUM('event', 'day', 'am', 'pm') NOT NULL,
+  `session_date` DATE NULL,
+  `scheduled_start_at` DATETIME NOT NULL,
+  `scheduled_end_at` DATETIME NOT NULL,
+  `status` ENUM('not_started', 'open', 'closed') NOT NULL DEFAULT 'not_started',
+  `is_legacy_import` TINYINT(1) NOT NULL DEFAULT 0,
+  `opened_at` DATETIME NULL,
+  `opened_by_user_id` BIGINT NULL,
+  `closed_at` DATETIME NULL,
+  `closed_by_user_id` BIGINT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_event_attendance_session_key` (`event_id`, `session_key`),
+  INDEX `idx_event_attendance_sessions_date` (`event_id`, `session_date`, `status`),
+  CONSTRAINT `fk_event_attendance_sessions_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_event_attendance_sessions_opened_by` FOREIGN KEY (`opened_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_event_attendance_sessions_closed_by` FOREIGN KEY (`closed_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `event_attendance_qr_tokens` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `session_id` BIGINT NOT NULL,
+  `token_hash` CHAR(64) NOT NULL,
+  `created_by_user_id` BIGINT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `expires_at` DATETIME NULL,
+  `revoked_at` DATETIME NULL,
+  `revoked_by_user_id` BIGINT NULL,
+  UNIQUE KEY `uq_event_attendance_qr_token_hash` (`token_hash`),
+  INDEX `idx_event_attendance_qr_tokens_session` (`session_id`, `revoked_at`, `expires_at`),
+  CONSTRAINT `fk_event_attendance_qr_tokens_session` FOREIGN KEY (`session_id`) REFERENCES `event_attendance_sessions` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_event_attendance_qr_tokens_created_by` FOREIGN KEY (`created_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_event_attendance_qr_tokens_revoked_by` FOREIGN KEY (`revoked_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `event_attendance_records` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `session_id` BIGINT NOT NULL,
+  `user_id` BIGINT NULL,
+  `legacy_attendance_id` BIGINT NULL,
+  `attendance_status` ENUM('present', 'absent', 'excused') NOT NULL DEFAULT 'present',
+  `checked_in_at` DATETIME NULL,
+  `checked_in_by_user_id` BIGINT NULL,
+  `check_in_method` ENUM('self_qr', 'staff_scanner', 'legacy') NOT NULL DEFAULT 'self_qr',
+  `student_id_snapshot` VARCHAR(50) NULL,
+  `first_name_snapshot` VARCHAR(100) NULL,
+  `middle_name_snapshot` VARCHAR(100) NULL,
+  `last_name_snapshot` VARCHAR(100) NULL,
+  `email_snapshot` VARCHAR(255) NULL,
+  `department_name_snapshot` VARCHAR(255) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_event_attendance_record_session_user` (`session_id`, `user_id`),
+  UNIQUE KEY `uq_event_attendance_record_legacy` (`legacy_attendance_id`),
+  INDEX `idx_event_attendance_records_status` (`session_id`, `attendance_status`, `checked_in_at`),
+  INDEX `idx_event_attendance_records_user` (`user_id`, `checked_in_at`),
+  CONSTRAINT `fk_event_attendance_records_session` FOREIGN KEY (`session_id`) REFERENCES `event_attendance_sessions` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_event_attendance_records_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_event_attendance_records_checked_in_by` FOREIGN KEY (`checked_in_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
@@ -875,3 +942,6 @@ VALUES ('063_organization_posts_feed');
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('064_organization_post_images');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('065_event_attendance_system');

@@ -7,6 +7,12 @@
     </div>
     <a class="button button--secondary" href="/organizations/<%= organization.id %>/calendar">Back to calendar</a>
   </header>
+  <% if (errors.form) { %>
+    <div class="flash flash--error" role="alert">
+      <%- include('../partials/alert-icon', { severity: 'error' }) %>
+      <span class="flash__message"><%= errors.form %></span>
+    </div>
+  <% } %>
   <% if (!event) { %>
     <div class="flash flash--error" role="alert" data-create-event-draft-error hidden>
       <%- include('../partials/alert-icon', { severity: 'error' }) %>
@@ -17,16 +23,24 @@
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <%- include('partials/event-form-fields', { organization, event, values, errors, maxPosterBytes, eligibleEventDocuments: typeof eligibleEventDocuments === 'undefined' ? [] : eligibleEventDocuments }) %>
     <div class="workspace-actions">
-      <% if (!event || event.status === 'draft') { %><button class="button button--secondary" type="submit" name="eventAction" value="draft">Save as Draft</button><% } %>
+      <% if (!event || event.status === 'draft') { %><button class="button button--secondary" type="submit" name="eventAction" value="draft" data-save-event-draft-submit>Save as Draft</button><% } %>
       <button class="button button--primary" type="submit" name="eventAction" value="publish"
-        data-confirm-context="Publish event"
-        data-confirm-title="Publish this event?"
-        data-confirm-message="Publish “<%= values.title || (event && event.title) || 'Untitled event' %>”? An active Approved Document from this organization's Organization Documents is required."
-        data-confirm-label="Publish event"><%= event ? 'Save and publish changes' : 'Publish event' %></button>
+        data-publish-event-submit><%= event ? 'Save and publish changes' : 'Publish event' %></button>
       <a class="button button--secondary" href="/organizations/<%= organization.id %>/calendar">Cancel</a>
     </div>
   </form>
   <% if (!event) { %>
+    <dialog class="confirmation-dialog" data-publish-event-dialog aria-labelledby="publish-event-title" aria-describedby="publish-event-message">
+      <section class="confirmation-dialog__panel">
+        <p class="eyebrow">Publish event</p>
+        <h2 id="publish-event-title">Publish this event?</h2>
+        <p id="publish-event-message">Confirming publishes the event immediately. It becomes available to students according to the existing publication requirements, including an active Approved Event Document.</p>
+        <div class="confirmation-dialog__actions">
+          <button class="button button--secondary" type="button" data-publish-event-cancel>Cancel</button>
+          <button class="button button--primary" type="button" data-publish-event-confirm>Publish Event</button>
+        </div>
+      </section>
+    </dialog>
     <dialog class="confirmation-dialog" data-unsaved-event-dialog aria-labelledby="unsaved-event-title" aria-describedby="unsaved-event-message">
       <section class="confirmation-dialog__panel">
         <p class="eyebrow">Unsaved changes</p>

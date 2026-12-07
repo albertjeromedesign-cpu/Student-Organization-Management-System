@@ -101,10 +101,17 @@ async function showActivityDetail(req, res, next) {
       });
     }
 
+    const canScanAttendance = !readOnly
+      && req.currentUser?.accountStatus === 'active'
+      && req.currentUser?.roles?.includes('student') === true
+      && event.status === 'published'
+      && Number(event.attendance_enabled) === 1;
     res.renderPage('student/event-detail', {
       pageTitle: `${event.title}`,
       activeNav: 'activities',
-      extraStyles: ['/css/event-detail.css'],
+      extraStyles: ['/css/event-detail.css', '/css/event-attendance.css'],
+      extraScripts: canScanAttendance ? ['/js/event-attendance-scanner.js'] : [],
+      canScanAttendance,
       event,
       returnTo: resolveActivityReturnTo(req),
       readOnly,

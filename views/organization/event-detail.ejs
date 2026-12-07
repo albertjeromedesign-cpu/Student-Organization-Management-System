@@ -98,6 +98,9 @@
             data-document-url="<%= isCollaboratorEditor ? '' : `/organizations/${event.organization_id}/documents/${event.approved_proposal_document_id || ''}/download` %>"
             data-poster-path="<%= event.poster_path || '' %>">Edit Event</button>
         <% } %>
+        <% if (locals.canManageAttendance && isPrimaryOrganization && event.status === 'published' && Number(event.attendance_enabled) === 1) { %>
+          <a class="button button--secondary" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance">Manage Attendance</a>
+        <% } %>
         <% if (canManageEvent && isPrimaryOrganization && canSubmitEvent && event.status === 'draft' && event.approved_proposal_document_id) { %>
             <form action="/organizations/<%= organization.id %>/events/<%= event.id %>/submit" method="POST">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">

@@ -191,6 +191,9 @@
             <% if (eventMatchesCurrentAcademicYear(event) && Number(event.organization_id) === Number(organization.id) && canManageRegistrations) { %>
               <a class="button button--secondary button--small organization-event-card__action" href="/organizations/<%= organization.id %>/events/<%= event.id %>/registrations">Manage Registrations</a>
             <% } %>
+            <% if (eventMatchesCurrentAcademicYear(event) && Number(event.organization_id) === Number(organization.id) && locals.canManageAttendance && event.status === 'published' && Number(event.attendance_enabled) === 1) { %>
+              <a class="button button--secondary button--small organization-event-card__action" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance">Manage Attendance</a>
+            <% } %>
             <% if (eventMatchesCurrentAcademicYear(event) && Number(event.organization_id) === Number(organization.id) && canCancelEvent && event.status === 'published') { %>
               <form class="organization-event-card__action-form" action="/organizations/<%= organization.id %>/events/<%= event.id %>/cancel" method="POST" data-confirm-context="Cancel event" data-confirm-title="Cancel this event?" data-confirm-message="Cancel “<%= event.title || 'Untitled event' %>”? Registered students will be notified." data-confirm-label="Cancel event" data-confirm-variant="danger">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">

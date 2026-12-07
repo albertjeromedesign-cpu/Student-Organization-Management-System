@@ -20,6 +20,7 @@ const ORGANIZATION_PERMISSION_KEYS = Object.freeze([
   'organization.event_delete',
   'organization.event_submit',
   'organization.event_cancel',
+  'organization.event_attendance_manage',
   'organization.audit_view',
 ]);
 
@@ -44,6 +45,7 @@ const PERMISSION_DETAILS = Object.freeze({
   'organization.event_delete': { label: 'Delete event drafts', description: 'Delete eligible event drafts. Also requires View organization events.' },
   'organization.event_submit': { label: 'Publish events', description: 'Publish eligible organization events directly. Also requires View organization events and active organization membership.' },
   'organization.event_cancel': { label: 'Cancel events', description: 'Cancel eligible pending or published events. Also requires View organization events.' },
+  'organization.event_attendance_manage': { label: 'Manage event attendance', description: 'Open attendance sessions, manage QR check-in, and view or export attendance records. Also requires View organization events.' },
   'organization.audit_view': { label: 'View organization audit logs', description: 'Read activity and audit records for this organization.' },
 });
 
@@ -57,6 +59,7 @@ const PERMISSION_DEPENDENCIES = Object.freeze({
   'organization.event_delete': Object.freeze(['organization.event_view']),
   'organization.event_submit': Object.freeze(['organization.event_view']),
   'organization.event_cancel': Object.freeze(['organization.event_view']),
+  'organization.event_attendance_manage': Object.freeze(['organization.event_view']),
 });
 
 function findPermissionDependencyViolations(permissionKeys) {

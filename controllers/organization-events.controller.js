@@ -11,6 +11,11 @@ const {
   normalizeEventCategory,
 } = require('../utils/organization-validation');
 const { isRegistrationRequired } = require('../utils/event-registration-policy');
+const {
+  ATTENDANCE_FREQUENCIES,
+  EventAttendanceScheduleError,
+  buildEventAttendanceSessionSchedule,
+} = require('../utils/event-attendance-schedule');
 const { canEditEvent } = require('../utils/event-workflow');
 const {
   MAX_EVENT_POSTER_BYTES,
@@ -102,10 +107,11 @@ function baseLocals(req) {
     organizationId: req.currentOrganization.id,
     isSystemAdmin,
     activeNav: resolveActiveNav(req.originalUrl),
-    extraStyles: ['/css/organization.css'],
+    extraStyles: ['/css/organization.css', '/css/event-attendance.css'],
     canManageMembers: permissions.has('organization.membership_manage'),
     canViewEvents,
     canManageRegistrations: permissions.has('organization.event_view'),
+    canManageAttendance: canViewEvents && permissions.has('organization.event_attendance_manage'),
     canViewDocuments,
     canViewMinutes,
     canManageMinutes: canViewMinutes && permissions.has('organization.minutes_manage'),
@@ -143,7 +149,14 @@ function toLocalInput(value) {
 }
 
 function eventFormValues(event) {
-  if (!event) return { category: '', academicYearId: '' };
+  if (!event) {
+    return {
+      category: '',
+      academicYearId: '',
+      attendanceEnabled: false,
+      attendanceFrequency: 'once_per_event',
+    };
+  }
   return {
     title: event.title,
     description: event.description,
@@ -154,6 +167,8 @@ function eventFormValues(event) {
     registrationOpensAt: toLocalInput(event.registration_opens_at),
     registrationClosesAt: toLocalInput(event.registration_closes_at),
     capacity: event.capacity === null ? '' : event.capacity,
+    attendanceEnabled: Boolean(Number(event.attendance_enabled)),
+    attendanceFrequency: event.attendance_frequency || 'once_per_event',
     academicYearId: event.academic_year_id || '',
     approvedEventDocumentId: event.approved_proposal_document_id || '',
     collaboratorOrganizationIds: (Array.isArray(event.collaborators) ? event.collaborators : [])
@@ -163,6 +178,34 @@ function eventFormValues(event) {
 
 function validatedEvent(input) {
   const result = validateEvent(input);
+  const attendanceFrequency = typeof input.attendanceFrequency === 'string'
+    ? input.attendanceFrequency
+    : 'once_per_event';
+  if (!ATTENDANCE_FREQUENCIES.includes(attendanceFrequency)) {
+    result.errors.attendanceFrequency = 'Select a valid attendance frequency.';
+  }
+  const attendanceEnabled = input.attendanceEnabled === '1'
+    || input.attendanceEnabled === 'true'
+    || input.attendanceEnabled === 'on';
+  if (
+    attendanceEnabled
+    && ATTENDANCE_FREQUENCIES.includes(attendanceFrequency)
+    && result.values.proposedStartAt
+    && result.values.proposedEndAt
+    && !result.errors.proposedStartAt
+    && !result.errors.proposedEndAt
+  ) {
+    try {
+      buildEventAttendanceSessionSchedule({
+        startAt: result.values.proposedStartAt,
+        endAt: result.values.proposedEndAt,
+        frequency: attendanceFrequency,
+      });
+    } catch (error) {
+      if (!(error instanceof EventAttendanceScheduleError)) throw error;
+      result.errors.attendanceFrequency = error.message;
+    }
+  }
   const selectedCategory = typeof input.category === 'string' ? input.category.trim() : '';
   if (!selectedCategory) {
     result.errors.category = 'Select an event category.';
@@ -182,6 +225,8 @@ function validatedEvent(input) {
       registrationClosesAt: result.values.registrationClosesAt,
       capacity: result.values.capacity,
       registrationRequired: Boolean(result.values.registrationOpensAt && result.values.registrationClosesAt),
+      attendanceEnabled,
+      attendanceFrequency,
       academicYearId: input.academicYearId,
     },
   };
@@ -223,7 +268,11 @@ function hasCreateEventInput(values) {
     'approvedEventDocumentId',
     'collaboratorOrganizationIds',
   ];
-  return contentFields.some((field) => hasValue(values[field]));
+  const attendanceSettingChanged = values.attendanceEnabled === true
+    || values.attendanceEnabled === '1'
+    || values.attendanceEnabled === 'on'
+    || (values.attendanceFrequency && values.attendanceFrequency !== 'once_per_event');
+  return contentFields.some((field) => hasValue(values[field])) || attendanceSettingChanged;
 }
 
 async function renderEventForm(req, res, status, values, errors, event) {
@@ -785,8 +834,22 @@ async function persistEvent(req, res, next, eventId = null) {
       }
     }
     await Promise.all(Object.values(uploads).filter(Boolean).map((file) => removeTemporaryUpload(file.path)));
-    if ([400, 413].includes(error.status)) {
+    if ([400, 413].includes(error.status) && uploads.poster && !newPosterPath) {
       return renderEventUploadError(req, res, error, next);
+    }
+    if (
+      !eventId
+      && (error instanceof EventManagementError || error instanceof OrganizationResourceYearError)
+      && [400, 403, 404, 409].includes(error.status)
+    ) {
+      return await renderEventForm(
+        req,
+        res,
+        error.status,
+        { ...eventFormValues(null), ...(req.body || {}) },
+        { form: error.message },
+        null
+      );
     }
     return renderEventError(req, res, next, error);
   } finally {
@@ -869,4 +932,8 @@ module.exports = {
   processDeleteEvent,
   processSubmitEvent,
   processCancelEvent,
+  validatedDraftEvent,
+  validatedEvent,
+  hasCreateEventInput,
+  persistEvent,
 };

@@ -1,0 +1,335 @@
+<div class="workspace-page workspace-page--with-nav event-attendance-page">
+  <header class="workspace-page__heading">
+    <div>
+      <p class="eyebrow"><%= organization.name %></p>
+      <h1>Manage Attendance</h1>
+      <p><%= event.title || 'Untitled event' %> · <%= event.start_at ? new Date(event.start_at).toLocaleDateString() : 'Date unavailable' %></p>
+    </div>
+    <a class="button button--secondary" href="/organizations/<%= organization.id %>/events/<%= event.id %>">Back to event</a>
+  </header>
+
+  <section class="event-attendance-overview" aria-label="Event attendance overview">
+    <article class="bento-card event-attendance-stat">
+      <span>Unique attendees</span>
+      <strong><%= eventSummary.uniqueAttendees %></strong>
+    </article>
+    <article class="bento-card event-attendance-stat">
+      <span>Total check-ins</span>
+      <strong><%= eventSummary.totalCheckins %></strong>
+    </article>
+    <% if (registrationRequired) { %>
+      <article class="bento-card event-attendance-stat">
+        <span>Registered students</span>
+        <strong><%= eventSummary.registeredCount %></strong>
+      </article>
+      <% if (eventSummary.historicalUniqueAttendees) { %>
+        <article class="bento-card event-attendance-stat">
+          <span>Historical check-ins (not currently eligible)</span>
+          <strong><%= eventSummary.historicalUniqueAttendees %></strong>
+        </article>
+      <% } %>
+    <% } else { %>
+      <article class="bento-card event-attendance-stat">
+        <span>Attendance mode</span>
+        <strong>Check-in only</strong>
+      </article>
+    <% } %>
+    <article class="bento-card event-attendance-stat">
+      <span>Attendance schedule</span>
+      <strong><%= event.attendance_frequency === 'once_per_event' ? 'Once per event' : event.attendance_frequency === 'once_per_day' ? 'Daily' : 'AM / PM' %></strong>
+    </article>
+  </section>
+
+  <% if (sessions.length) { %>
+    <form class="event-attendance-session-picker bento-card" method="GET" action="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance">
+      <label for="attendance-session">Attendance session</label>
+      <select id="attendance-session" name="sessionId" data-attendance-session-picker>
+        <% sessions.forEach(function(session) { %>
+          <%
+            const sessionDateLabel = session.session_date
+              ? new Date(`${session.session_date}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+              : 'Full event';
+            const sessionLabel = session.session_type === 'event'
+              ? (session.is_legacy_import ? 'Imported legacy session' : 'Full event')
+              : `${sessionDateLabel} · ${session.session_type === 'am' ? 'AM' : session.session_type === 'pm' ? 'PM' : 'Daily'}`;
+          %>
+          <option value="<%= session.id %>" <%= selectedSession && selectedSession.id === session.id ? 'selected' : '' %>><%= sessionLabel %><%= session.is_legacy_import ? ' · Read-only' : '' %></option>
+        <% }) %>
+      </select>
+      <button class="button button--secondary button--small" type="submit">View session</button>
+    </form>
+
+    <% if (selectedSession) { %>
+      <section class="event-attendance-control-grid" aria-label="Session controls and live check-ins">
+        <article class="bento-card event-attendance-panel">
+          <div class="workspace-panel__heading">
+            <div>
+              <p class="eyebrow">Session controls</p>
+              <h2><%= selectedSession.session_type === 'event' ? 'Full event' : `${selectedSession.session_date} · ${selectedSession.session_type.toUpperCase() === 'DAY' ? 'Daily' : selectedSession.session_type.toUpperCase()}` %></h2>
+            </div>
+            <span class="pill <%= selectedSession.status === 'open' ? 'pill--success' : selectedSession.status === 'closed' ? 'pill--danger' : '' %>"><%= selectedSession.is_legacy_import ? 'Imported records' : selectedSession.status.replace('_', ' ') %></span>
+          </div>
+
+          <dl class="event-attendance-session-stats">
+            <% if (registrationRequired) { %>
+              <div><dt>Registered</dt><dd><%= summary.registeredCount %></dd></div>
+              <div><dt>Present</dt><dd><%= summary.presentCount %></dd></div>
+              <div><dt>Excused</dt><dd><%= summary.excusedCount %></dd></div>
+              <div><dt>Absent</dt><dd><%= summary.absentCount %></dd></div>
+              <div><dt>Attendance</dt><dd><%= summary.attendanceRate === null ? '—' : `${summary.attendanceRate}%` %></dd></div>
+              <% if (summary.historicalCheckInCount) { %>
+                <div><dt>Historical check-ins</dt><dd><%= summary.historicalCheckInCount %></dd></div>
+              <% } %>
+            <% } else { %>
+              <div><dt>Unique attendees</dt><dd><%= summary.presentCount %></dd></div>
+              <div><dt>Absences</dt><dd>Not tracked without registration</dd></div>
+            <% } %>
+          </dl>
+
+          <% if (selectedSession.is_legacy_import) { %>
+            <p class="workspace-note">These historical records were imported from the previous event attendance table. Their original session times and QR status were not stored.</p>
+          <% } else if (event.status !== 'published') { %>
+            <p class="workspace-note">This event is no longer published. Historical attendance is available, but session controls are disabled.</p>
+          <% } else if (selectedSession.status === 'not_started') { %>
+            <form method="POST" action="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/sessions/<%= selectedSession.id %>/open" data-attendance-session-action>
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button class="button button--primary" type="submit">Open attendance session</button>
+            </form>
+          <% } else if (selectedSession.status === 'open') { %>
+            <% if (locals.qrDataUrl) { %>
+              <figure class="event-attendance-qr">
+                <img src="<%= qrDataUrl %>" alt="QR code for <%= event.title %> attendance check-in">
+                <figcaption>Students can scan this code with their phone camera or the built-in scanner.</figcaption>
+              </figure>
+            <% } else if (locals.qrActive) { %>
+              <p class="workspace-note">A QR code is active. It remains valid until this session ends or you generate a replacement. Regenerating displays a fresh code and invalidates the previous one.</p>
+            <% } else { %>
+              <p class="workspace-note">Generate a QR code for this open session. Check-ins are recorded only when an authenticated student opens the code.</p>
+            <% } %>
+            <form method="POST" action="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/sessions/<%= selectedSession.id %>/qr" data-attendance-qr-form>
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button class="button button--secondary" type="submit"><%= locals.qrDataUrl || locals.qrActive ? 'Regenerate QR code' : 'Generate QR code' %></button>
+            </form>
+            <form method="POST" action="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/sessions/<%= selectedSession.id %>/close" data-attendance-session-action>
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button class="button button--danger" type="submit">End session</button>
+            </form>
+          <% } else { %>
+            <p class="workspace-note">This session is closed. No further check-ins can be accepted.</p>
+          <% } %>
+        </article>
+
+        <article class="bento-card event-attendance-panel">
+          <div class="workspace-panel__heading">
+            <div>
+              <p class="eyebrow">Live activity</p>
+              <h2>Recent check-ins</h2>
+            </div>
+            <% if (selectedSession.status === 'open') { %><span class="event-attendance-live-indicator"><span aria-hidden="true"></span> Live</span><% } %>
+          </div>
+          <ol class="event-attendance-live-log" aria-live="polite" aria-relevant="additions" data-attendance-live-log
+            data-last-id="<%= sessionLogs.length ? sessionLogs[sessionLogs.length - 1].id : '0' %>"
+            <% if (selectedSession.status === 'open' && !selectedSession.is_legacy_import) { %>
+              data-live-logs-url="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/sessions/<%= selectedSession.id %>/logs"
+            <% } %>>
+            <% if (sessionLogs.length) { %>
+              <% sessionLogs.forEach(function(log) { %>
+                <li data-attendance-log-id="<%= log.id %>">
+                  <div><strong><%= log.studentName || 'Former account' %></strong><span><%= log.studentId || 'No student ID' %></span></div>
+                  <span><%= log.department || 'Department not provided' %></span>
+                  <time><%= log.checkedInAt ? new Date(log.checkedInAt).toLocaleTimeString() : 'Time unavailable' %></time>
+                </li>
+              <% }) %>
+            <% } else { %>
+              <li class="event-attendance-live-log__empty" data-attendance-log-empty>No check-ins recorded yet.</li>
+            <% } %>
+          </ol>
+          <p class="caption">Student email addresses are available in authorized attendance reports, not the live log.</p>
+        </article>
+      </section>
+    <% } %>
+  <% } else { %>
+    <section class="bento-card workspace-empty">
+      <h2>No attendance sessions available</h2>
+      <p>Verify the event schedule and attendance configuration. Session history is not changed automatically.</p>
+    </section>
+  <% } %>
+
+  <% if (dailyBreakdown.length) { %>
+    <section class="bento-card event-attendance-panel" aria-labelledby="attendance-breakdown-title">
+      <div class="workspace-panel__heading">
+        <div>
+          <p class="eyebrow">Event-wide view</p>
+          <h2 id="attendance-breakdown-title"><%= event.attendance_frequency === 'multiple_per_day' ? 'Daily AM / PM breakdown' : 'Daily attendance breakdown' %></h2>
+        </div>
+        <div class="event-attendance-export-actions">
+          <% if (event.attendance_frequency === 'multiple_per_day') { %>
+            <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/export.csv?report=day&amp;sessionId=<%= selectedSession ? selectedSession.id : '' %>">Export selected day CSV</a>
+          <% } else if (event.attendance_frequency === 'once_per_day') { %>
+            <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/export.csv?report=overall">Export all days CSV</a>
+          <% } %>
+        </div>
+      </div>
+      <div class="event-attendance-table-wrap">
+        <table class="event-attendance-table">
+          <thead>
+            <tr>
+              <th scope="col">Event day</th>
+              <% if (event.attendance_frequency === 'multiple_per_day') { %>
+                <th scope="col">AM</th><th scope="col">PM</th><th scope="col">Both</th><th scope="col">AM only</th><th scope="col">PM only</th>
+                <% if (registrationRequired) { %><th scope="col">Historical check-ins</th><th scope="col">Absent</th><% } %>
+              <% } else { %>
+                <th scope="col">Unique attendees</th>
+                <% if (registrationRequired) { %><th scope="col">Registered</th><th scope="col">Historical check-ins</th><th scope="col">Absent</th><% } %>
+              <% } %>
+            </tr>
+          </thead>
+          <tbody>
+            <% dailyBreakdown.forEach(function(day) { %>
+              <tr>
+                <th scope="row"><%= new Date(`${day.date}T00:00:00`).toLocaleDateString() %></th>
+                <% if (event.attendance_frequency === 'multiple_per_day') { %>
+                  <td><%= day.morningCount %></td><td><%= day.afternoonCount %></td><td><%= day.bothCount %></td><td><%= day.morningOnlyCount %></td><td><%= day.afternoonOnlyCount %></td>
+                  <% if (registrationRequired) { %><td><%= day.historicalUniqueCount %></td><td><%= day.absentCount %></td><% } %>
+                <% } else { %>
+                  <td><%= day.dailyUniqueCount %></td>
+                  <% if (registrationRequired) { %><td><%= day.registeredCount %></td><td><%= day.historicalUniqueCount %></td><td><%= day.absentCount %></td><% } %>
+                <% } %>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  <% } %>
+
+  <section class="bento-card event-attendance-panel" aria-labelledby="attendance-records-title">
+    <div class="workspace-panel__heading">
+      <div>
+        <p class="eyebrow">Attendance records</p>
+        <h2 id="attendance-records-title">Student details</h2>
+        <p class="caption"><%= totalRows %> matching record<%= totalRows === 1 ? '' : 's' %></p>
+      </div>
+      <div class="event-attendance-export-actions">
+        <% if (event.attendance_frequency === 'multiple_per_day') { %>
+          <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/export.csv?report=session&amp;sessionId=<%= selectedSession ? selectedSession.id : '' %>">Session CSV</a>
+          <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/export.xlsx?report=session&amp;sessionId=<%= selectedSession ? selectedSession.id : '' %>">Session XLSX</a>
+          <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/export.csv?report=day&amp;sessionId=<%= selectedSession ? selectedSession.id : '' %>">Selected day CSV</a>
+          <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/export.xlsx?report=day&amp;sessionId=<%= selectedSession ? selectedSession.id : '' %>">Selected day XLSX</a>
+          <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/export.csv?report=overall">Overall CSV</a>
+          <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/export.xlsx?report=overall">Overall XLSX</a>
+        <% } else if (event.attendance_frequency === 'once_per_day') { %>
+          <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/export.csv?report=day&amp;sessionId=<%= selectedSession ? selectedSession.id : '' %>">Selected day CSV</a>
+          <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/export.xlsx?report=day&amp;sessionId=<%= selectedSession ? selectedSession.id : '' %>">Selected day XLSX</a>
+          <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/export.xlsx?report=overall">Overall XLSX</a>
+        <% } else { %>
+          <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/export.csv?report=event">Export CSV</a>
+          <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance/export.xlsx?report=event">Export XLSX</a>
+        <% } %>
+      </div>
+    </div>
+
+    <form class="event-attendance-filters" method="GET" action="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance" role="search">
+      <input type="hidden" name="sessionId" value="<%= selectedSession ? selectedSession.id : '' %>">
+      <input type="hidden" name="page" value="1">
+      <% if (event.attendance_frequency !== 'once_per_event') { %>
+        <label for="attendance-table-day">Show records for</label>
+        <select id="attendance-table-day" name="tableDay">
+          <option value="<%= selectedSession ? selectedSession.session_date : '' %>" <%= tableDay !== 'all' ? 'selected' : '' %>>Selected day</option>
+          <option value="all" <%= tableDay === 'all' ? 'selected' : '' %>>All event days</option>
+        </select>
+      <% } %>
+      <label class="sr-only" for="attendance-search">Search attendance records</label>
+      <input id="attendance-search" type="search" name="search" value="<%= search %>" placeholder="Search name, student ID, email, or department">
+      <label class="sr-only" for="attendance-status">Attendance status</label>
+      <select id="attendance-status" name="status">
+        <option value="" <%= !status ? 'selected' : '' %>>All statuses</option>
+        <% if (event.attendance_frequency === 'multiple_per_day') { %>
+          <option value="both" <%= status === 'both' ? 'selected' : '' %>>Both AM and PM</option>
+          <option value="am_only" <%= status === 'am_only' ? 'selected' : '' %>>AM only</option>
+          <option value="pm_only" <%= status === 'pm_only' ? 'selected' : '' %>>PM only</option>
+          <% if (registrationRequired) { %><option value="absent" <%= status === 'absent' ? 'selected' : '' %>>Absent</option><% } %>
+        <% } else { %>
+          <option value="present" <%= status === 'present' ? 'selected' : '' %>>Present</option>
+          <% if (registrationRequired) { %><option value="absent" <%= status === 'absent' ? 'selected' : '' %>>Absent</option><% } %>
+        <% } %>
+        <option value="excused" <%= status === 'excused' ? 'selected' : '' %>>Excused</option>
+      </select>
+      <label for="attendance-page-size">Rows per page</label>
+      <select id="attendance-page-size" name="pageSize">
+        <% pageSizeOptions.forEach(function(size) { %><option value="<%= size %>" <%= Number(pageSize) === size ? 'selected' : '' %>><%= size %></option><% }) %>
+      </select>
+      <button class="button button--primary button--small" type="submit">Apply</button>
+      <% if (search || status || tableDay === 'all') { %>
+        <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/events/<%= event.id %>/attendance?sessionId=<%= selectedSession ? selectedSession.id : '' %>">Reset</a>
+      <% } %>
+    </form>
+
+    <% if (rows.length) { %>
+      <div class="event-attendance-table-wrap">
+        <table class="event-attendance-table">
+          <thead>
+            <tr>
+              <th scope="col">Student ID</th>
+              <th scope="col">Student name</th>
+              <th scope="col">Email</th>
+              <th scope="col">College / department</th>
+              <% if (registrationRequired) { %><th scope="col">Registration</th><% } %>
+              <% if (event.attendance_frequency !== 'once_per_event') { %><th scope="col">Event day</th><% } %>
+              <% if (event.attendance_frequency === 'multiple_per_day') { %>
+                <th scope="col">AM status / time</th><th scope="col">PM status / time</th><th scope="col">Overall</th>
+              <% } else { %>
+                <th scope="col">Attendance status</th><th scope="col">Check-in time</th>
+              <% } %>
+            </tr>
+          </thead>
+          <tbody>
+            <% rows.forEach(function(row) { %>
+              <tr>
+                <td><%= row.student_id || 'Not provided' %></td>
+                <td><%= row.student_name || 'Former account' %></td>
+                <td><%= row.email || 'Not provided' %></td>
+                <td><%= row.department_name || 'Not provided' %></td>
+                <% if (registrationRequired) { %>
+                  <td><%= row.registration_status === 'registered' ? 'Registered' : row.registration_status === 'cancelled' ? 'Cancelled (historical check-in)' : row.registration_status === 'ineligible' ? 'Not currently eligible' : 'Not registered' %></td>
+                <% } %>
+                <% if (event.attendance_frequency !== 'once_per_event') { %>
+                  <td><%= row.event_day ? new Date(`${row.event_day}T00:00:00`).toLocaleDateString() : '—' %></td>
+                <% } %>
+                <% if (event.attendance_frequency === 'multiple_per_day') { %>
+                  <td><%= row.morning_status ? row.morning_status.replace('_', ' ') : '—' %><%= row.morning_checked_in_at ? ` · ${new Date(row.morning_checked_in_at).toLocaleTimeString()}` : '' %></td>
+                  <td><%= row.afternoon_status ? row.afternoon_status.replace('_', ' ') : '—' %><%= row.afternoon_checked_in_at ? ` · ${new Date(row.afternoon_checked_in_at).toLocaleTimeString()}` : '' %></td>
+                  <td><%= row.attendance_status.replace('_', ' ') %></td>
+                <% } else { %>
+                  <td><span class="pill <%= row.attendance_status === 'present' ? 'pill--success' : row.attendance_status === 'absent' ? 'pill--danger' : '' %>"><%= row.attendance_status.replace('_', ' ') %></span></td>
+                  <td><%= row.checked_in_at ? new Date(row.checked_in_at).toLocaleString() : '—' %></td>
+                <% } %>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    <% } else { %>
+      <div class="workspace-empty event-attendance-empty">
+        <h3><%= search || status ? 'No attendance records match these filters' : 'No attendance records yet' %></h3>
+        <p><%= search || status ? 'Change or reset the search and status filters.' : registrationRequired ? 'Registered students will appear here as present or absent for the selected session.' : 'Students appear here after they check in. Absences are not inferred when registration is not required.' %></p>
+      </div>
+    <% } %>
+    <%- include('../partials/table-pagination', {
+      ariaLabel: 'Attendance record pages',
+      currentPage: page,
+      totalPages,
+      rangeStart: totalRows ? ((page - 1) * pageSize) + 1 : 0,
+      rangeEnd: Math.min(page * pageSize, totalRows),
+      totalCount: totalRows,
+      pageHref: function(targetPage) {
+        return '?sessionId=' + encodeURIComponent(selectedSession ? selectedSession.id : '')
+          + '&tableDay=' + encodeURIComponent(tableDay)
+          + '&search=' + encodeURIComponent(search || '')
+          + '&status=' + encodeURIComponent(status || '')
+          + '&pageSize=' + encodeURIComponent(pageSize)
+          + '&page=' + encodeURIComponent(targetPage);
+      },
+    }) %>
+  </section>
+</div>

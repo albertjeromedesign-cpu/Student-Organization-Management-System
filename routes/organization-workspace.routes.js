@@ -4,6 +4,7 @@ const requireOrganizationMembership = require('../middleware/require-organizatio
 const requireUserPermission = require('../middleware/require-user-permission');
 const controller = require('../controllers/organization-workspace.controller');
 const eventController = require('../controllers/organization-events.controller');
+const eventAttendanceController = require('../controllers/event-attendance.controller');
 const brandingController = require('../controllers/organization-branding.controller');
 const feedController = require('../controllers/organization-feed.controller');
 const memberPermissionsController = require('../controllers/admin-member-permissions.controller');
@@ -82,6 +83,48 @@ router.get(
   '/:organizationId/events/:eventId/registrations/export.csv',
   requireUserPermission('organization.event_view'),
   eventController.exportRegistrations
+);
+router.get(
+  '/:organizationId/events/:eventId/attendance',
+  requireUserPermission('organization.event_view'),
+  requireUserPermission('organization.event_attendance_manage'),
+  eventAttendanceController.showAttendance
+);
+router.get(
+  '/:organizationId/events/:eventId/attendance/export.csv',
+  requireUserPermission('organization.event_view'),
+  requireUserPermission('organization.event_attendance_manage'),
+  eventAttendanceController.exportAttendanceCsv
+);
+router.get(
+  '/:organizationId/events/:eventId/attendance/export.xlsx',
+  requireUserPermission('organization.event_view'),
+  requireUserPermission('organization.event_attendance_manage'),
+  eventAttendanceController.exportAttendanceXlsx
+);
+router.post(
+  '/:organizationId/events/:eventId/attendance/sessions/:sessionId/open',
+  requireUserPermission('organization.event_view'),
+  requireUserPermission('organization.event_attendance_manage'),
+  eventAttendanceController.processOpenSession
+);
+router.post(
+  '/:organizationId/events/:eventId/attendance/sessions/:sessionId/close',
+  requireUserPermission('organization.event_view'),
+  requireUserPermission('organization.event_attendance_manage'),
+  eventAttendanceController.processCloseSession
+);
+router.post(
+  '/:organizationId/events/:eventId/attendance/sessions/:sessionId/qr',
+  requireUserPermission('organization.event_view'),
+  requireUserPermission('organization.event_attendance_manage'),
+  eventAttendanceController.processGenerateQr
+);
+router.get(
+  '/:organizationId/events/:eventId/attendance/sessions/:sessionId/logs',
+  requireUserPermission('organization.event_view'),
+  requireUserPermission('organization.event_attendance_manage'),
+  eventAttendanceController.getLiveLogs
 );
 router.get('/:organizationId/events/new', requireUserPermission('organization.event_view'), requireUserPermission('organization.event_create'), eventController.showNewEvent);
 router.post('/:organizationId/events', requireUserPermission('organization.event_view'), requireUserPermission('organization.event_create'), eventController.createEvent);

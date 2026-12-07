@@ -1,5 +1,6 @@
 const express = require('express');
 const requireAuth = require('../middleware/require-auth');
+const requireRole = require('../middleware/require-role');
 const restrictSystemAdmin = require('../middleware/restrict-system-admin');
 
 const studentDashboardController = require('../controllers/student-dashboard.controller');
@@ -11,6 +12,7 @@ const notificationsController = require('../controllers/notifications.controller
 const studentProfileController = require('../controllers/student-profile.controller');
 const participationController = require('../controllers/participation.controller');
 const organizationFeedController = require('../controllers/organization-feed.controller');
+const eventAttendanceController = require('../controllers/event-attendance.controller');
 
 const router = express.Router();
 router.use(restrictSystemAdmin);
@@ -18,6 +20,22 @@ router.use(restrictSystemAdmin);
 // Public discovery pages; account actions and personal data remain protected.
 router.get('/activities', activitiesController.listActivities);
 router.get('/activities/:id', activitiesController.showActivityDetail);
+router.get(
+  '/attendance/check-in/:token',
+  (req, res, next) => {
+    res.set('Referrer-Policy', 'no-referrer');
+    next();
+  },
+  requireAuth,
+  requireRole('student'),
+  eventAttendanceController.showCheckInConfirmation
+);
+router.post(
+  '/attendance/check-in/:token',
+  requireAuth,
+  requireRole('student'),
+  eventAttendanceController.checkInFromQr
+);
 router.get('/organizations', organizationsController.listOrganizations);
 router.get(
   '/organizations/:id/academic-years/:academicYearId/officers/:userId/profile-photo',

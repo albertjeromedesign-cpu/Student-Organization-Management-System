@@ -141,6 +141,9 @@ This creates the `cspc_orbit` database and initializes the following tables:
 - `membership_applications`
 - `notifications`
 - `event_attendance`
+- `event_attendance_sessions`
+- `event_attendance_qr_tokens`
+- `event_attendance_records`
 
 Existing databases, whether they have applied some or all of migrations 042–044, should be backed up and then upgraded by manually applying `database/migrations/047_remove_event_feedback_and_evaluation.sql`. It removes only the Event Feedback and Event Evaluation tables; export their records first if they must be retained. Do not edit or rerun the historical migrations. Fresh installs using the schema above do not create these feature tables.
 
@@ -149,6 +152,8 @@ Existing databases upgraded through migration 052 should be backed up and then u
 Existing databases should be backed up before applying `database/migrations/054_remove_organization_code.sql`. It removes the organization-code column and strips a trailing ` (code)` from an organization name only when it exactly matches that row's stored code. Organization records, IDs, memberships, and related data are preserved. Fresh installs already omit the column and mark the migration as applied. Do not rerun the historical code-based migration `035_organization_position_templates.sql`.
 
 Existing databases with organization posts should be backed up and upgraded with `database/migrations/064_organization_post_images.sql` before deploying the multiple-photo feed. The migration creates ordered image records and copies each existing `organization_posts.image_path` into the new relation without deleting or changing existing posts or image files. The legacy `image_path` column remains for compatibility.
+
+Existing databases should be backed up and upgraded with `database/migrations/065_event_attendance_system.sql` before deploying Event Attendance. The migration adds event attendance settings and the session/token/record tables, then copies legacy `event_attendance` records into a closed read-only session without deleting the original rows. Fresh installs use the schema above. Assign `Manage event attendance` (`organization.event_attendance_manage`) to authorized organization members; the permission also requires `View organization events`.
 
 ### 5. Seed Initial Data (Roles & Development Accounts)
 

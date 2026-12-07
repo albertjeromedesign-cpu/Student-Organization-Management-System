@@ -1,0 +1,33 @@
+<div class="workspace-page attendance-check-in-result">
+  <section class="bento-card attendance-check-in-result__card" aria-live="polite">
+    <% if (result.status === 'confirmation') { %>
+      <p class="eyebrow">Event attendance</p>
+      <h1>Confirm attendance</h1>
+      <p>Record your check-in for <strong><%= result.eventTitle %></strong>?</p>
+      <form method="POST" action="/student/attendance/check-in/<%= result.token %>">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button class="button button--primary" type="submit">Confirm attendance</button>
+      </form>
+    <% } else if (result.status === 'checked_in') { %>
+      <p class="eyebrow">Event attendance</p>
+      <h1>Attendance recorded</h1>
+      <p>Your check-in for <strong><%= result.eventTitle %></strong> has been recorded.</p>
+      <% if (result.checkedInAt) { %><p>Recorded at <time><%= new Date(result.checkedInAt).toLocaleString() %></time>.</p><% } %>
+      <p class="caption">This check-in is saved to your attendance history.</p>
+    <% } else if (result.status === 'already_checked_in') { %>
+      <p class="eyebrow">Event attendance</p>
+      <h1>Already checked in</h1>
+      <p>Your attendance for <strong><%= result.eventTitle %></strong> was already recorded for this session.</p>
+      <% if (result.checkedInAt) { %><p>Recorded at <time><%= new Date(result.checkedInAt).toLocaleString() %></time>.</p><% } %>
+    <% } else { %>
+      <p class="eyebrow">Event attendance</p>
+      <h1>Check-in unavailable</h1>
+      <p role="alert"><%= result.message || 'This attendance session is not available.' %></p>
+    <% } %>
+    <% if (result.eventId) { %>
+      <a class="button button--secondary" href="/student/activities/<%= result.eventId %>">Return to event</a>
+    <% } else { %>
+      <a class="button button--secondary" href="/student/activities">Browse activities</a>
+    <% } %>
+  </section>
+</div>

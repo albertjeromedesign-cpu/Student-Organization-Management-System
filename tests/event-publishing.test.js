@@ -30,7 +30,7 @@ const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publi
 const { getOrganizationDetailsById } = require('../services/organization.service');
 
 function createConnection({
-  membershipRows = [{ membership_role: 'officer', position_title: 'Public Relations Officer' }],
+  membershipRows = [{ id: 15, membership_role: 'officer', position_title: 'Public Relations Officer' }],
   currentYearRows = [{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }],
   currentYearRowsByOrganization = null,
   yearAssignmentRows = null,
@@ -114,6 +114,7 @@ function createConnection({
           ? row
           : { permission_key: params[1], effect: 'allow', expires_at: null })];
       }
+      if (sql.includes('FROM organization_member_permission_overrides')) return [[]];
       if (sql.includes('SELECT id FROM organization_documents')) return [selectedDocumentRows];
       if (sql.includes('SELECT e.id, e.organization_id, e.academic_year_id, e.status, e.poster_path')) {
         const rows = editableEventRows === null
@@ -687,7 +688,7 @@ test('editing a draft without choosing a replacement retains its existing docume
 
 test('an active assigned member with explicit permission can save drafts regardless of position name', async (t) => {
   const authorized = createConnection({
-    membershipRows: [{ membership_role: 'officer', position_title: 'Secretary' }],
+    membershipRows: [{ id: 15, membership_role: 'officer', position_title: 'Secretary' }],
   });
   mockConnection(t, authorized.connection, false);
   await saveOrganizationEventDraft({
@@ -775,9 +776,9 @@ test('organization members cannot delete a cancelled event from a different Acad
 
 test('explicit event-delete permission allows any active assigned organization member to delete drafts', async (t) => {
   for (const membership of [
-    { membership_role: 'president', position_title: 'Governor' },
-    { membership_role: 'officer', position_title: 'Secretary' },
-    { membership_role: 'member', position_title: 'Auditor' },
+    { id: 15, membership_role: 'president', position_title: 'Governor' },
+    { id: 15, membership_role: 'officer', position_title: 'Secretary' },
+    { id: 15, membership_role: 'member', position_title: 'Auditor' },
   ]) {
     await t.test(`${membership.position_title} is authorized by explicit permission`, async (subtest) => {
       const authorized = createConnection({
@@ -893,6 +894,133 @@ test('event creation publishes with an approved organization document and has no
   assert.equal(followerNotification.params[5], '901');
   assert.equal(followerNotification.params[6], '/student/activities/901');
   assert.equal(followerNotification.params[7], 'organization-follow:event:7:901:71');
+});
+
+test('valid event creation publishes with attendance enabled or disabled, independently of registration', async (t) => {
+  const { validatedEvent } = require('../controllers/organization-events.controller');
+  const scenarios = [
+    { attendance: false, registration: false },
+    { attendance: true, registration: false },
+    { attendance: false, registration: true },
+    { attendance: true, registration: true },
+  ];
+
+  for (const scenario of scenarios) {
+    await t.test(
+      `attendance ${scenario.attendance ? 'enabled' : 'disabled'}, registration ${scenario.registration ? 'required' : 'not required'}`,
+      async (subtest) => {
+        const formValues = {
+          title: 'Student Forum',
+          description: 'A detailed forum description.',
+          proposedLocation: 'Academic Hall',
+          category: 'Academic',
+          proposedStartAt: '2026-11-10T09:00',
+          proposedEndAt: '2026-11-10T10:00',
+          registrationOpensAt: scenario.registration ? '2026-11-01T09:00' : '',
+          registrationClosesAt: scenario.registration ? '2026-11-09T17:00' : '',
+          capacity: '',
+          attendanceEnabled: scenario.attendance ? '1' : '',
+          attendanceFrequency: 'once_per_event',
+        };
+        const validation = validatedEvent(formValues);
+        assert.equal(validation.isValid, true, JSON.stringify(validation.errors));
+
+        const { connection, statements } = createConnection();
+        mockConnection(subtest, connection);
+        const result = await saveOrganizationEvent({
+          organizationId: 7,
+          actorId: 33,
+          values: validation.values,
+          approvedEventDocumentId: '52',
+        });
+
+        const insert = statements.find(({ sql }) => sql.includes('INSERT INTO events'));
+        assert.equal(result.eventId, 901);
+        assert.match(insert.sql, /'published'/);
+        assert.equal(insert.params[13], scenario.registration ? 1 : 0);
+        assert.equal(insert.params[14], scenario.attendance ? 1 : 0);
+        assert.equal(insert.params[15], 'once_per_event');
+        assert.equal(insert.params[12], null);
+      }
+    );
+  }
+});
+
+test('invalid required event details still prevent publication', async (t) => {
+  const { validatedEvent } = require('../controllers/organization-events.controller');
+  const validation = validatedEvent({
+    title: 'Student Forum',
+    description: '',
+    proposedLocation: 'Academic Hall',
+    category: 'Academic',
+    proposedStartAt: '2026-11-10T09:00',
+    proposedEndAt: '2026-11-10T10:00',
+    registrationOpensAt: '',
+    registrationClosesAt: '',
+    capacity: '',
+    attendanceEnabled: '',
+    attendanceFrequency: 'once_per_event',
+  });
+  assert.equal(validation.isValid, false);
+  assert.equal(validation.errors.description, 'This field is required.');
+
+  const { connection, statements } = createConnection();
+  mockConnection(t, connection);
+  await assert.rejects(
+    saveOrganizationEvent({
+      organizationId: 7,
+      actorId: 33,
+      values: validation.values,
+      approvedEventDocumentId: '52',
+    }),
+    (error) => error instanceof EventManagementError && error.status === 400
+  );
+  assert.ok(!statements.some(({ sql }) => sql.includes('INSERT INTO events')));
+});
+
+test('event creation denies unauthorized actors and rejects a different academic year', async (t) => {
+  const { validatedEvent } = require('../controllers/organization-events.controller');
+  const validFormValues = {
+    title: 'Student Forum',
+    description: 'A detailed forum description.',
+    proposedLocation: 'Academic Hall',
+    category: 'Academic',
+    proposedStartAt: '2026-11-10T09:00',
+    proposedEndAt: '2026-11-10T10:00',
+    registrationOpensAt: '',
+    registrationClosesAt: '',
+    capacity: '',
+    attendanceEnabled: '',
+    attendanceFrequency: 'once_per_event',
+  };
+  const validation = validatedEvent(validFormValues);
+  assert.equal(validation.isValid, true);
+
+  const unauthorized = createConnection({ permissionRows: [] });
+  mockConnection(t, unauthorized.connection);
+  await assert.rejects(
+    saveOrganizationEvent({
+      organizationId: 7,
+      actorId: 33,
+      values: validation.values,
+      approvedEventDocumentId: '52',
+    }),
+    (error) => error instanceof EventManagementError && error.status === 403
+  );
+  assert.ok(!unauthorized.statements.some(({ sql }) => sql.includes('INSERT INTO events')));
+
+  const wrongAcademicYear = createConnection();
+  mockConnection(t, wrongAcademicYear.connection);
+  await assert.rejects(
+    saveOrganizationEvent({
+      organizationId: 7,
+      actorId: 33,
+      values: { ...validation.values, academicYearId: '2025' },
+      approvedEventDocumentId: '52',
+    }),
+    (error) => error instanceof EventManagementError && error.status === 403
+  );
+  assert.ok(!wrongAcademicYear.statements.some(({ sql }) => sql.includes('INSERT INTO events')));
 });
 
 test('editing an already published event does not notify its followers again', async (t) => {
@@ -1788,7 +1916,7 @@ test('event direct URLs follow explicit permissions regardless of legacy positio
   assert.doesNotMatch(proCalendar.text, /name="approvedEventDocument"|Or upload a new supporting document/);
   assert.match(proCalendar.text, /No documents available in this organization's repository\./);
   const { connection: proDeletionConnection, statements: proDeletionStatements } = createConnection({
-    membershipRows: [{ membership_role: 'officer', position_title: 'Public Relations Officer' }],
+    membershipRows: [{ id: 15, membership_role: 'officer', position_title: 'Public Relations Officer' }],
     permissionRows: [{ id: 1 }],
     draftRows: [{ id: 21, status: 'cancelled', poster_path: null }],
     deletableEventRows: [{ id: 21, status: 'cancelled' }],

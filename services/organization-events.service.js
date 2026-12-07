@@ -12,6 +12,11 @@ const { shiftCalendarMonth } = require('../utils/calendar');
 const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
 const { REGISTRATION_REQUIRED_SQL } = require('../utils/event-registration-policy');
 const {
+  ATTENDANCE_FREQUENCIES,
+  localDate,
+  sqlDateTime,
+} = require('../utils/event-attendance-schedule');
+const {
   hasOrganizationPermission,
   isActiveSystemAdministrator,
 } = require('./organization-authorization-policy');
@@ -35,6 +40,32 @@ function positiveId(value, label) {
   const id = Number(value);
   if (!Number.isSafeInteger(id) || id <= 0) throw new EventManagementError(`Invalid ${label}.`);
   return id;
+}
+
+function normalizeAttendanceConfiguration(values) {
+  const frequency = values.attendanceFrequency ?? 'once_per_event';
+  if (!ATTENDANCE_FREQUENCIES.includes(frequency)) {
+    throw new EventManagementError('Choose a valid attendance frequency.');
+  }
+  return {
+    ...values,
+    attendanceEnabled: values.attendanceEnabled === true
+      || values.attendanceEnabled === 1
+      || values.attendanceEnabled === '1',
+    attendanceFrequency: frequency,
+  };
+}
+
+function sameEventDateTime(left, right) {
+  if (!left || !right) return !left && !right;
+  const leftDate = localDate(left);
+  const rightDate = localDate(right);
+  return Boolean(leftDate && rightDate && sqlDateTime(leftDate) === sqlDateTime(rightDate));
+}
+
+function nullableEventDateTime(value) {
+  const date = value ? localDate(value) : null;
+  return date ? sqlDateTime(date) : null;
 }
 
 async function getEventCreationAcademicYearId({
@@ -219,7 +250,8 @@ async function attachOrganizationEventCollaborators(events) {
 
 async function lockEditableOrganizationEvent(connection, eventId, organizationId) {
   const [rows] = await connection.execute(
-    `SELECT e.id, e.organization_id, e.academic_year_id, e.status, e.poster_path
+    `SELECT e.id, e.organization_id, e.academic_year_id, e.status, e.poster_path,
+            e.attendance_enabled, e.attendance_frequency, e.start_at, e.end_at
      FROM events e
      WHERE e.id = ? AND e.deleted_at IS NULL
        AND (
@@ -417,6 +449,7 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
             COALESCE(NULLIF(e.description, ''), e.summary) AS description,
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
             e.registration_opens_at, e.registration_closes_at, e.capacity,
+            e.attendance_enabled, e.attendance_frequency,
             COALESCE(event_year_scope.display_name, event_academic_year.name) AS academic_year_name,
             CASE WHEN ${REGISTRATION_REQUIRED_SQL} THEN 1 ELSE 0 END AS registration_required,
             e.status, e.created_at, e.updated_at,
@@ -503,6 +536,7 @@ async function getOrganizationEvent(organizationId, eventId) {
             COALESCE(NULLIF(e.description, ''), e.summary) AS description,
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
             e.registration_opens_at, e.registration_closes_at, e.capacity,
+            e.attendance_enabled, e.attendance_frequency,
             CASE WHEN ${REGISTRATION_REQUIRED_SQL} THEN 1 ELSE 0 END AS registration_required,
             e.status, e.published_at, e.created_at, e.updated_at,
             CONCAT(u.first_name, ' ', u.last_name) AS creator_name,
@@ -574,6 +608,7 @@ async function saveOrganizationEvent({
 }) {
   if (eventId) eventId = positiveId(eventId, 'event');
   if (approvedEventDocumentId) approvedEventDocumentId = positiveId(approvedEventDocumentId, 'document');
+  values = normalizeAttendanceConfiguration(values);
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
@@ -597,6 +632,9 @@ async function saveOrganizationEvent({
     let eventOrganizationId = organizationId;
     let existingDocumentId = null;
     let current = null;
+    let currentAttendanceEnabled = false;
+    let currentAttendanceFrequency = 'once_per_event';
+    let attendanceScheduleChanged = false;
 
     if (eventId) {
       current = await lockEditableOrganizationEvent(connection, eventId, organizationId);
@@ -611,6 +649,25 @@ async function saveOrganizationEvent({
       });
       previousStatus = current.status;
       previousPosterPath = current.poster_path;
+      currentAttendanceEnabled = Boolean(Number(current.attendance_enabled || 0));
+      currentAttendanceFrequency = current.attendance_frequency || 'once_per_event';
+      attendanceScheduleChanged = currentAttendanceEnabled !== values.attendanceEnabled
+        || currentAttendanceFrequency !== values.attendanceFrequency
+        || !sameEventDateTime(current.start_at, values.startAt)
+        || !sameEventDateTime(current.end_at, values.endAt);
+      if (attendanceScheduleChanged && (currentAttendanceEnabled || values.attendanceEnabled)) {
+        const [sessionRows] = await connection.execute(
+          `SELECT id FROM event_attendance_sessions
+           WHERE event_id = ? LIMIT 1 FOR UPDATE`,
+          [eventId]
+        );
+        if (sessionRows.length) {
+          throw new EventManagementError(
+            'Attendance settings and event dates cannot be changed after attendance sessions have been created.',
+            409
+          );
+        }
+      }
       existingDocumentId = await getCurrentApprovedEventDocumentId(connection, eventId, eventOrganizationId);
 
       if (
@@ -648,6 +705,7 @@ async function saveOrganizationEvent({
         `UPDATE events SET title = ?, description = ?, location = ?, category = ?,
              start_at = ?, end_at = ?, registration_opens_at = ?, registration_closes_at = ?,
                capacity = ?, waitlist_enabled = 0, registration_required = ?,
+             attendance_enabled = ?, attendance_frequency = ?,
              poster_path = COALESCE(?, poster_path),
              status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP)
          WHERE id = ? AND organization_id = ? AND deleted_at IS NULL`,
@@ -656,6 +714,7 @@ async function saveOrganizationEvent({
           toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
           values.capacity, values.registrationRequired ? 1 : 0,
+          values.attendanceEnabled ? 1 : 0, values.attendanceFrequency,
           posterPath, eventId, eventOrganizationId,
         ]
       );
@@ -665,6 +724,30 @@ async function saveOrganizationEvent({
         details: { organizationId, eventOrganizationId, previousStatus: current.status, status: 'published' },
         ipAddress, connection,
       });
+      if (
+        attendanceScheduleChanged
+        && (currentAttendanceEnabled || values.attendanceEnabled)
+      ) {
+        await logAuditEvent({
+          actorUserId: actorId,
+          action: 'organization.event.attendance_configuration_changed',
+          targetType: 'event',
+          targetId: eventId,
+          details: {
+            organizationId,
+            previousEnabled: currentAttendanceEnabled,
+            enabled: Boolean(values.attendanceEnabled),
+            previousFrequency: currentAttendanceFrequency,
+            frequency: values.attendanceFrequency,
+            previousStartAt: nullableEventDateTime(current.start_at),
+            previousEndAt: nullableEventDateTime(current.end_at),
+            startAt: values.startAt || null,
+            endAt: values.endAt || null,
+          },
+          ipAddress,
+          connection,
+        });
+      }
       if (Number(eventOrganizationId) === Number(organizationId)) {
         await validateAndReplaceEventCollaborators(connection, eventId, eventOrganizationId, collaboratorOrganizationIds);
       }
@@ -673,13 +756,14 @@ async function saveOrganizationEvent({
         `INSERT INTO events
           (organization_id, academic_year_id, created_by, title, slug, description, location, category,
            start_at, end_at, registration_opens_at, registration_closes_at, capacity, waitlist_enabled,
-           registration_required, status, poster_path, published_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'published', ?, CURRENT_TIMESTAMP)`,
+           registration_required, attendance_enabled, attendance_frequency, status, poster_path, published_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'published', ?, CURRENT_TIMESTAMP)`,
         [
           organizationId, newResourceAcademicYearId, actorId, values.title, slugFor(values.title), values.description,
           values.location, values.category, toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
-          values.capacity, values.registrationRequired ? 1 : 0, posterPath,
+          values.capacity, values.registrationRequired ? 1 : 0,
+          values.attendanceEnabled ? 1 : 0, values.attendanceFrequency, posterPath,
         ]
       );
       savedEventId = result.insertId;
@@ -687,6 +771,23 @@ async function saveOrganizationEvent({
         actorUserId: actorId, action: 'organization.event.created', targetType: 'event',
         targetId: savedEventId, details: { organizationId, status: 'published' }, ipAddress, connection,
       });
+      if (values.attendanceEnabled) {
+        await logAuditEvent({
+          actorUserId: actorId,
+          action: 'organization.event.attendance_configuration_changed',
+          targetType: 'event',
+          targetId: savedEventId,
+          details: {
+            organizationId,
+            previousEnabled: false,
+            enabled: true,
+            previousFrequency: null,
+            frequency: values.attendanceFrequency,
+          },
+          ipAddress,
+          connection,
+        });
+      }
       await validateAndReplaceEventCollaborators(connection, savedEventId, organizationId, collaboratorOrganizationIds);
     }
 
@@ -772,6 +873,7 @@ async function saveOrganizationEventDraft({
 }) {
   if (eventId) eventId = positiveId(eventId, 'event');
   if (approvedEventDocumentId) approvedEventDocumentId = positiveId(approvedEventDocumentId, 'document');
+  values = normalizeAttendanceConfiguration(values);
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
@@ -785,6 +887,9 @@ async function saveOrganizationEventDraft({
     let eventOrganizationId = organizationId;
     let existingDocumentId = null;
     let existingEvent = null;
+    let attendanceScheduleChanged = false;
+    let previousAttendanceEnabled = false;
+    let previousAttendanceFrequency = 'once_per_event';
     if (eventId) {
       existingEvent = await lockEditableOrganizationEvent(connection, eventId, organizationId);
       if (existingEvent.status !== 'draft') {
@@ -796,6 +901,25 @@ async function saveOrganizationEventDraft({
         academicYearId: existingEvent.academic_year_id,
         actorId,
       });
+      previousAttendanceEnabled = Boolean(Number(existingEvent.attendance_enabled || 0));
+      previousAttendanceFrequency = existingEvent.attendance_frequency || 'once_per_event';
+      attendanceScheduleChanged = previousAttendanceEnabled !== values.attendanceEnabled
+        || previousAttendanceFrequency !== values.attendanceFrequency
+        || !sameEventDateTime(existingEvent.start_at, values.startAt)
+        || !sameEventDateTime(existingEvent.end_at, values.endAt);
+      if (attendanceScheduleChanged && (previousAttendanceEnabled || values.attendanceEnabled)) {
+        const [sessionRows] = await connection.execute(
+          `SELECT id FROM event_attendance_sessions
+           WHERE event_id = ? LIMIT 1 FOR UPDATE`,
+          [eventId]
+        );
+        if (sessionRows.length) {
+          throw new EventManagementError(
+            'Attendance settings and event dates cannot be changed after attendance sessions have been created.',
+            409
+          );
+        }
+      }
       existingDocumentId = await getCurrentApprovedEventDocumentId(connection, eventId, eventOrganizationId);
       if (
         Number(eventOrganizationId) !== Number(organizationId)
@@ -835,6 +959,7 @@ async function saveOrganizationEventDraft({
          SET title = ?, description = ?, location = ?, category = ?,
              start_at = ?, end_at = ?, registration_opens_at = ?, registration_closes_at = ?,
              capacity = ?, waitlist_enabled = 0, registration_required = ?,
+             attendance_enabled = ?, attendance_frequency = ?,
              poster_path = COALESCE(?, poster_path)
          WHERE id = ? AND organization_id = ? AND status = 'draft' AND deleted_at IS NULL`,
          [
@@ -842,9 +967,32 @@ async function saveOrganizationEventDraft({
           toSqlDateTime(values.startAt), toSqlDateTime(values.endAt),
           toSqlDateTime(values.registrationOpensAt), toSqlDateTime(values.registrationClosesAt),
            values.capacity, values.registrationRequired ? 1 : 0,
+          values.attendanceEnabled ? 1 : 0, values.attendanceFrequency,
           posterPath, eventId, eventOrganizationId,
         ]
       );
+      if (attendanceScheduleChanged && (previousAttendanceEnabled || values.attendanceEnabled)) {
+        await logAuditEvent({
+          actorUserId: actorId,
+          action: 'organization.event.attendance_configuration_changed',
+          targetType: 'event',
+          targetId: eventId,
+          details: {
+            organizationId,
+            previousEnabled: previousAttendanceEnabled,
+            enabled: Boolean(values.attendanceEnabled),
+            previousFrequency: previousAttendanceFrequency,
+            frequency: values.attendanceFrequency,
+            previousStartAt: nullableEventDateTime(existingEvent.start_at),
+            previousEndAt: nullableEventDateTime(existingEvent.end_at),
+            startAt: values.startAt || null,
+            endAt: values.endAt || null,
+            status: 'draft',
+          },
+          ipAddress,
+          connection,
+        });
+      }
       if (Number(eventOrganizationId) === Number(organizationId)) {
         await validateAndReplaceEventCollaborators(connection, eventId, eventOrganizationId, collaboratorOrganizationIds);
       }
@@ -853,17 +1001,36 @@ async function saveOrganizationEventDraft({
         `INSERT INTO events
           (organization_id, academic_year_id, created_by, title, slug, description, location, category,
            start_at, end_at, registration_opens_at, registration_closes_at, capacity,
-           waitlist_enabled, registration_required, status, poster_path, published_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'draft', ?, NULL)`,
+           waitlist_enabled, registration_required, attendance_enabled, attendance_frequency, status, poster_path, published_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'draft', ?, NULL)`,
         [
           organizationId, newResourceAcademicYearId, actorId, values.title || null, slugFor(values.title || 'event'),
           values.description || null, values.location || null, values.category, toSqlDateTime(values.startAt),
           toSqlDateTime(values.endAt), toSqlDateTime(values.registrationOpensAt),
           toSqlDateTime(values.registrationClosesAt), values.capacity,
-          values.registrationRequired ? 1 : 0, posterPath,
+          values.registrationRequired ? 1 : 0,
+          values.attendanceEnabled ? 1 : 0, values.attendanceFrequency, posterPath,
         ]
       );
       savedEventId = result.insertId;
+      if (values.attendanceEnabled) {
+        await logAuditEvent({
+          actorUserId: actorId,
+          action: 'organization.event.attendance_configuration_changed',
+          targetType: 'event',
+          targetId: savedEventId,
+          details: {
+            organizationId,
+            previousEnabled: false,
+            enabled: true,
+            previousFrequency: null,
+            frequency: values.attendanceFrequency,
+            status: 'draft',
+          },
+          ipAddress,
+          connection,
+        });
+      }
       await validateAndReplaceEventCollaborators(connection, savedEventId, organizationId, collaboratorOrganizationIds);
     }
 

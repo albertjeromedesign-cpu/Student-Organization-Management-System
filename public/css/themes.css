@@ -548,6 +548,16 @@ html[data-theme="dark"] .confirmation-dialog::backdrop {
   background: var(--color-overlay);
 }
 
+html[data-theme="dark"] [data-publish-event-dialog]::backdrop {
+  background: rgb(2 6 23 / 60%);
+  backdrop-filter: blur(2px);
+}
+
+html[data-theme="dark"] .confirmation-dialog[data-publish-event-dialog] {
+  background: transparent;
+  box-shadow: none;
+}
+
 html[data-theme="dark"] :focus-visible {
   outline-color: var(--color-brand);
 }

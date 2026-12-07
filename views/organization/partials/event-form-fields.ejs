@@ -69,6 +69,23 @@
     <input id="<%= eventFieldId('capacity') %>" type="number" min="0" max="1000000" name="capacity" value="<%= values.capacity === null || values.capacity === undefined ? '' : values.capacity %>">
     <% if (errors.capacity) { %><span class="form-error"><%= errors.capacity %></span><% } %>
   </div>
+  <fieldset class="workspace-field workspace-field--wide event-attendance-settings">
+    <legend>Event Attendance</legend>
+    <label class="event-attendance-settings__toggle" for="<%= eventFieldId('attendance-enabled') %>">
+      <input id="<%= eventFieldId('attendance-enabled') %>" type="checkbox" name="attendanceEnabled" value="1" <%= values.attendanceEnabled ? 'checked' : '' %>>
+      <span>Enable QR code attendance check-in</span>
+    </label>
+    <div class="workspace-field">
+      <label for="<%= eventFieldId('attendance-frequency') %>">Attendance frequency</label>
+      <select id="<%= eventFieldId('attendance-frequency') %>" name="attendanceFrequency" aria-describedby="<%= eventFieldId('attendance-frequency-help') %>">
+        <option value="once_per_event" <%= values.attendanceFrequency === 'once_per_event' ? 'selected' : '' %>>Once per event</option>
+        <option value="once_per_day" <%= values.attendanceFrequency === 'once_per_day' ? 'selected' : '' %>>Once per day</option>
+        <option value="multiple_per_day" <%= values.attendanceFrequency === 'multiple_per_day' ? 'selected' : '' %>>Multiple times per day (AM/PM)</option>
+      </select>
+      <span id="<%= eventFieldId('attendance-frequency-help') %>" class="caption">AM and PM sessions are split at 12:00 noon. Attendance schedule settings lock after sessions are created.</span>
+      <% if (errors.attendanceFrequency) { %><span class="form-error"><%= errors.attendanceFrequency %></span><% } %>
+    </div>
+  </fieldset>
   <fieldset class="workspace-field workspace-field--wide event-collaboration-field" data-event-collaboration>
     <legend>Event Collaboration <span class="caption">Optional</span></legend>
     <p class="caption"><%= readOnlyCollaboration ? 'Collaboration is managed by the primary organizing organization.' : 'Select other organizations participating as co-hosts. Leave this section empty if your organization is organizing the event independently.' %></p>

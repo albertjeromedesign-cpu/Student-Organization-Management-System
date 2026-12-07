@@ -275,6 +275,7 @@ test('member permissions page renders every permission once in a labeled categor
       'organization.event_delete',
       'organization.event_submit',
       'organization.event_cancel',
+      'organization.event_attendance_manage',
     ],
     'audit-logs': ['organization.audit_view'],
   };

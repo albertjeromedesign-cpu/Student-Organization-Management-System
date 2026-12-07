@@ -11,11 +11,25 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
   const formListeners = {};
   const documentListeners = {};
   const windowListeners = {};
+  const publishDialogListeners = {};
   const assignedUrls = [];
   let beforeUnloadWarnings = 0;
+  let requestSubmitCalls = 0;
+  let submittedFormCount = 0;
+  const formAttributes = new Map();
   const form = {
     action: 'http://orbit.test/organizations/7/events',
-    hasAttribute: (name) => name === 'data-create-event-initially-dirty' && initiallyDirty,
+    hasAttribute(name) {
+      return (name === 'data-create-event-initially-dirty' && initiallyDirty)
+        || formAttributes.has(name);
+    },
+    setAttribute(name, value) {
+      formAttributes.set(name, value);
+    },
+    addEventListener(type, listener) {
+      formListeners[type] = formListeners[type] || [];
+      formListeners[type].push(listener);
+    },
     elements: [
       { name: '_csrf', type: 'hidden', value: 'csrf-token' },
       { name: 'title', type: 'text', value: '' },
@@ -23,6 +37,8 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
       { name: 'poster', type: 'file', files: [] },
       { name: 'category', type: 'select-one', tagName: 'SELECT', value: '' },
       { name: 'proposedStartAt', type: 'datetime-local', value: '' },
+      { name: 'attendanceEnabled', type: 'checkbox', value: '1', checked: false },
+      { name: 'attendanceFrequency', type: 'select-one', tagName: 'SELECT', value: 'once_per_event' },
     ],
   };
   const dialog = {
@@ -65,6 +81,43 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
   const stayButton = makeButton();
   const saveButton = makeButton();
   const discardButton = makeButton();
+  const publishConfirmButton = makeButton();
+  publishConfirmButton.textContent = 'Publish Event';
+  const publishCancelButton = makeButton();
+  const publishDialog = {
+    open: false,
+    attributes: new Map(),
+    showCount: 0,
+    querySelector(selector) {
+      return {
+        '[data-publish-event-confirm]': publishConfirmButton,
+        '[data-publish-event-cancel]': publishCancelButton,
+      }[selector] || null;
+    },
+    addEventListener(type, listener) {
+      publishDialogListeners[type] = listener;
+    },
+    setAttribute(name, value) {
+      this.attributes.set(name, value);
+    },
+    showModal() {
+      this.open = true;
+      this.showCount += 1;
+    },
+    close() {
+      this.open = false;
+    },
+  };
+  const publishButton = makeButton();
+  publishButton.name = 'eventAction';
+  publishButton.value = 'publish';
+  const draftButton = makeButton();
+  draftButton.name = 'eventAction';
+  draftButton.value = 'draft';
+  form.querySelector = (selector) => ({
+    '[data-publish-event-submit]': publishButton,
+    '[data-save-event-draft-submit]': draftButton,
+  }[selector] || null);
   const dialogControls = {
     '[data-unsaved-event-stay]': stayButton,
     '[data-unsaved-event-save]': saveButton,
@@ -87,6 +140,7 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
       return {
         '[data-create-event-unsaved]': form,
         '[data-unsaved-event-dialog]': dialog,
+        '[data-publish-event-dialog]': publishDialog,
         '[data-create-event-draft-error]': errorAlert,
       }[selector] || null;
     },
@@ -208,6 +262,24 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
       url: 'http://orbit.test/organizations/7/events/44',
     };
   };
+  function dispatchSubmit(submitter) {
+    const event = {
+      defaultPrevented: false,
+      submitter,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+    };
+    (formListeners.submit || []).forEach((listener) => listener(event));
+    if (!event.defaultPrevented) submittedFormCount += 1;
+    return event;
+  }
+  form.requestSubmit = (submitter) => {
+    requestSubmitCalls += 1;
+    return dispatchSubmit(submitter);
+  };
+  publishButton.click = () => dispatchSubmit(publishButton);
+  draftButton.click = () => dispatchSubmit(draftButton);
 
   vm.runInNewContext(script, {
     DOMParser: TestDOMParser,
@@ -224,6 +296,7 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
     dialog,
     discardButton,
     documentListeners,
+    draftButton,
     errorAlert,
     errorMessage,
     fetchCalls: () => fetchCalls,
@@ -233,7 +306,14 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
     history,
     lastRequest: () => lastRequest,
     location,
+    publishButton,
+    publishCancelButton,
+    publishConfirmButton,
+    publishDialog,
+    publishDialogListeners,
+    requestSubmitCalls: () => requestSubmitCalls,
     saveButton,
+    submittedFormCount: () => submittedFormCount,
     stayButton,
     windowListeners,
     beforeUnloadWarnings: () => beforeUnloadWarnings,
@@ -248,6 +328,7 @@ function createHarness({ fetchResponse, initiallyDirty = false } = {}) {
       if (event.defaultPrevented) beforeUnloadWarnings += 1;
       return event;
     },
+    submitForm: dispatchSubmit,
   };
 }
 
@@ -532,4 +613,120 @@ test('native beforeunload warning is requested for modified forms', () => {
 
   assert.equal(event.preventDefaultCalled, true);
   assert.equal(event.returnValue, '');
+});
+
+test('Publish Event opens the custom confirmation modal without native dialogs', () => {
+  const formTemplate = fs.readFileSync(
+    path.join(__dirname, '..', 'views', 'organization', 'event-form.ejs'),
+    'utf8',
+  );
+  const harness = createHarness();
+  const event = harness.publishButton.click();
+
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(harness.publishDialog.open, true);
+  assert.equal(harness.publishDialog.showCount, 1);
+  assert.match(formTemplate, /data-publish-event-dialog/);
+  assert.match(formTemplate, /data-publish-event-confirm/);
+  assert.match(formTemplate, /data-publish-event-cancel/);
+  assert.doesNotMatch(formTemplate, /data-confirm-message/);
+  assert.doesNotMatch(script, /\bwindow\.(?:confirm|alert)\s*\(/);
+});
+
+test('publish confirmation uses a fixed centered viewport overlay and scrollable panel', () => {
+  const styles = fs.readFileSync(
+    path.join(__dirname, '..', 'public', 'css', 'components.css'),
+    'utf8',
+  );
+  const themeStyles = fs.readFileSync(
+    path.join(__dirname, '..', 'public', 'css', 'themes.css'),
+    'utf8',
+  );
+  const overlay = styles.match(/\[data-publish-event-dialog\]\s*\{([^}]*)\}/s)?.[1] || '';
+  const panel = styles.match(/\[data-publish-event-dialog\]\s+\.confirmation-dialog__panel\s*\{([^}]*)\}/s)?.[1] || '';
+  const backdrop = styles.match(/\[data-publish-event-dialog\]::backdrop\s*\{([^}]*)\}/s)?.[1] || '';
+  const darkBackdrop = themeStyles.match(/html\[data-theme="dark"\]\s+\[data-publish-event-dialog\]::backdrop\s*\{([^}]*)\}/s)?.[1] || '';
+  const darkOverlay = themeStyles.match(/html\[data-theme="dark"\]\s+\.confirmation-dialog\[data-publish-event-dialog\]\s*\{([^}]*)\}/s)?.[1] || '';
+
+  assert.match(overlay, /position:\s*fixed;/);
+  assert.match(overlay, /inset:\s*0;/);
+  assert.match(overlay, /z-index:\s*50;/);
+  assert.match(overlay, /place-items:\s*center;/);
+  assert.match(overlay, /width:\s*100%;/);
+  assert.match(overlay, /height:\s*100%;/);
+  assert.match(panel, /width:\s*min\(32rem,\s*100%\);/);
+  assert.match(panel, /max-height:\s*calc\(100dvh\s*-\s*2rem\);/);
+  assert.match(panel, /overflow-y:\s*auto;/);
+  assert.match(backdrop, /background:\s*rgb\(2\s+6\s+23\s*\/\s*60%\);/);
+  assert.match(backdrop, /backdrop-filter:\s*blur\(2px\);/);
+  assert.match(darkBackdrop, /background:\s*rgb\(2\s+6\s+23\s*\/\s*60%\);/);
+  assert.match(darkBackdrop, /backdrop-filter:\s*blur\(2px\);/);
+  assert.match(darkOverlay, /background:\s*transparent;/);
+  assert.match(darkOverlay, /box-shadow:\s*none;/);
+});
+
+test('Cancel closes publish confirmation without submitting or changing any form values', () => {
+  const harness = createHarness();
+  harness.form.elements[1].value = 'Campus assembly';
+  harness.form.elements[2].checked = true;
+  harness.form.elements[3].files = [{ name: 'poster.png', size: 12, lastModified: 1 }];
+  harness.form.elements[4].value = 'Academic';
+  harness.form.elements[5].value = '2026-03-16T09:00';
+  harness.form.elements[6].checked = true;
+  harness.form.elements[7].value = 'multiple_per_day';
+
+  harness.publishButton.click();
+  harness.publishCancelButton.click();
+
+  assert.equal(harness.publishDialog.open, false);
+  assert.equal(harness.requestSubmitCalls(), 0);
+  assert.equal(harness.submittedFormCount(), 0);
+  assert.equal(harness.simulateBeforeUnload().defaultPrevented, true);
+  assert.equal(harness.form.elements[1].value, 'Campus assembly');
+  assert.equal(harness.form.elements[2].checked, true);
+  assert.equal(harness.form.elements[3].files[0].name, 'poster.png');
+  assert.equal(harness.form.elements[4].value, 'Academic');
+  assert.equal(harness.form.elements[5].value, '2026-03-16T09:00');
+  assert.equal(harness.form.elements[6].checked, true);
+  assert.equal(harness.form.elements[7].value, 'multiple_per_day');
+});
+
+test('confirming publish submits once, shows loading state, and bypasses beforeunload', () => {
+  const harness = createHarness();
+  harness.form.elements[1].value = 'Campus assembly';
+  harness.publishButton.click();
+  harness.publishConfirmButton.click();
+
+  assert.equal(harness.requestSubmitCalls(), 1);
+  assert.equal(harness.submittedFormCount(), 1);
+  assert.equal(harness.publishConfirmButton.textContent, 'Publishing…');
+  assert.equal(harness.publishConfirmButton.disabled, true);
+  assert.equal(harness.publishDialog.attributes.get('aria-busy'), 'true');
+  assert.equal(harness.simulateBeforeUnload().defaultPrevented, false);
+});
+
+test('duplicate publish clicks and submissions cannot send a second request', () => {
+  const harness = createHarness();
+  harness.publishButton.click();
+  harness.publishConfirmButton.click();
+  harness.publishConfirmButton.click();
+  const duplicateSubmit = harness.submitForm(harness.publishButton);
+
+  assert.equal(harness.requestSubmitCalls(), 1);
+  assert.equal(harness.submittedFormCount(), 1);
+  assert.equal(duplicateSubmit.defaultPrevented, true);
+});
+
+test('ordinary navigation remains protected and intentional Save Draft avoids beforeunload', () => {
+  const harness = createHarness();
+  harness.form.elements[1].value = 'Keep this draft';
+  const draftSubmit = harness.draftButton.click();
+
+  assert.equal(draftSubmit.defaultPrevented, false);
+  assert.equal(harness.submittedFormCount(), 1);
+  assert.equal(harness.simulateBeforeUnload().defaultPrevented, false);
+
+  const navigationHarness = createHarness();
+  navigationHarness.form.elements[1].value = 'Unsaved changes';
+  assert.equal(navigationHarness.simulateBeforeUnload().defaultPrevented, true);
 });

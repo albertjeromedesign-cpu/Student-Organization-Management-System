@@ -22,6 +22,7 @@ test('event action permissions are independently configurable', () => {
     'organization.event_delete',
     'organization.event_submit',
     'organization.event_cancel',
+    'organization.event_attendance_manage',
   ]) {
     assert.ok(ORGANIZATION_PERMISSION_KEYS.includes(permission), `${permission} should be organization-scoped`);
   }
@@ -50,6 +51,11 @@ test('action grants require explicit module-view grants in the permission catalo
   assert.deepEqual(
     findPermissionDependencyViolations(['organization.document_upload', 'organization.document_view']),
     [],
+  );
+  assert.deepEqual(PERMISSION_DEPENDENCIES['organization.event_attendance_manage'], ['organization.event_view']);
+  assert.deepEqual(
+    findPermissionDependencyViolations(['organization.event_attendance_manage']),
+    [{ permission: 'organization.event_attendance_manage', dependency: 'organization.event_view' }],
   );
 });
 
@@ -261,6 +267,96 @@ test('All Events cards render the requested information and preserve published a
   assert.match(actionItemRule[1], /max-width:\s*none/);
   assert.match(styles, /\.workspace-page--with-nav \.organization-event-card__actions \.button\s*\{[^}]*min-height:\s*42px/);
   assert.ok(actionRules.every((rule) => !/\bborder(?:-(?:left|top))?\s*:/.test(rule)));
+});
+
+test('Manage Attendance renders only for authorized users on published attendance-enabled events', async () => {
+  const view = path.join(__dirname, '..', 'views', 'organization', 'events.ejs');
+  const event = {
+    id: 64,
+    organization_id: 3,
+    title: 'SIKLAB 2026',
+    academic_year_id: 2026,
+    status: 'published',
+    attendance_enabled: 1,
+  };
+  const render = (eventRow, canManageAttendance) => ejs.renderFile(view, {
+    organization: { id: 3, name: 'Test Organization' },
+    membership: { membership_role: 'officer' },
+    csrfToken: 'csrf',
+    eventPage: 'all',
+    currentAcademicYearId: 2026,
+    events: [eventRow],
+    canCreateEvent: false,
+    canEditEvent: false,
+    canDeleteEvent: false,
+    canSubmitEvent: false,
+    canCancelEvent: false,
+    canManageRegistrations: false,
+    canManageAttendance,
+  });
+
+  const enabledHtml = await render(event, true);
+  assert.match(enabledHtml, /href="\/organizations\/3\/events\/64\/attendance">Manage Attendance<\/a>/);
+  assert.doesNotMatch(await render({ ...event, attendance_enabled: 0 }, true), /Manage Attendance/);
+  assert.doesNotMatch(await render({ ...event, status: 'draft' }, true), /Manage Attendance/);
+  assert.doesNotMatch(await render(event, false), /Manage Attendance/);
+});
+
+test('attendance management route requires its permission for direct URL access', async () => {
+  const router = require('../routes/organization-workspace.routes');
+  const routeLayer = router.stack.find((layer) => (
+    layer.route
+    && layer.route.path === '/:organizationId/events/:eventId/attendance'
+    && layer.route.methods.get
+  ));
+  assert.ok(routeLayer, 'attendance management GET route should exist');
+  const permissionHandlers = routeLayer.route.stack.slice(0, 2).map((layer) => layer.handle);
+  assert.equal(permissionHandlers.length, 2);
+
+  const originalExecute = pool.execute;
+  pool.execute = async () => [{ affectedRows: 1 }];
+  try {
+    const request = {
+      currentUser: { id: 42, accountStatus: 'active', roles: ['student'] },
+      currentOrganization: { id: 3 },
+      currentOrganizationPermissions: ['organization.event_view'],
+      params: { organizationId: '3', eventId: '64' },
+      originalUrl: '/organizations/3/events/64/attendance',
+      ip: '127.0.0.1',
+    };
+    const runPermissionHandlers = async (req) => {
+      for (const handler of permissionHandlers) {
+        let nextError;
+        await handler(req, {}, (error) => {
+          nextError = error;
+        });
+        if (nextError) return nextError;
+      }
+      return null;
+    };
+
+    const denied = await runPermissionHandlers(request);
+    assert.equal(denied.status, 403);
+
+    const presidentWithGrant = await runPermissionHandlers({
+      ...request,
+      isPresidentAuthority: true,
+      currentOrganizationPermissions: [
+        'organization.event_view',
+        'organization.event_attendance_manage',
+      ],
+    });
+    assert.equal(presidentWithGrant, null);
+
+    const systemAdmin = await runPermissionHandlers({
+      ...request,
+      isSystemAdminForOrganization: true,
+      currentOrganizationPermissions: ORGANIZATION_PERMISSION_KEYS,
+    });
+    assert.equal(systemAdmin, null);
+  } finally {
+    pool.execute = originalExecute;
+  }
 });
 
 test('All Events marks non-current and unassigned events read-only while preserving current-year actions', async () => {

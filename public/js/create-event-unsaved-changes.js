@@ -8,6 +8,11 @@
   const stayButton = dialog.querySelector('[data-unsaved-event-stay]');
   const saveButton = dialog.querySelector('[data-unsaved-event-save]');
   const discardButton = dialog.querySelector('[data-unsaved-event-discard]');
+  const publishDialog = document.querySelector('[data-publish-event-dialog]');
+  const publishButton = form.querySelector('[data-publish-event-submit]');
+  const publishConfirmButton = publishDialog?.querySelector('[data-publish-event-confirm]');
+  const publishCancelButton = publishDialog?.querySelector('[data-publish-event-cancel]');
+  const draftButton = form.querySelector('[data-save-event-draft-submit]');
   const errorAlert = document.querySelector('[data-create-event-draft-error]');
   const errorMessage = errorAlert?.querySelector('[data-create-event-draft-error-message]');
   const historyStateKey = '__orbitCreateEventLeaveGuard';
@@ -19,12 +24,27 @@
   let pendingNavigation = null;
   let saveInProgress = false;
   let allowNavigation = false;
+  let intentionalFormSubmission = false;
+  let publishConfirmationPending = false;
+  let publishSubmissionStarted = false;
+  let draftSubmissionStarted = false;
   let historyGuardReady = false;
   let workspaceContextNavigationInProgress = false;
   let workspaceContextRequestId = 0;
   let workspaceContextUrl = pageUrl;
 
-  if (!stayButton || !saveButton || !discardButton || !errorAlert || !errorMessage) {
+  if (
+    !stayButton
+    || !saveButton
+    || !discardButton
+    || !publishDialog
+    || !publishButton
+    || !publishConfirmButton
+    || !publishCancelButton
+    || !draftButton
+    || !errorAlert
+    || !errorMessage
+  ) {
     console.error('[event-form] The unsaved-changes dialog is incomplete.');
     return;
   }
@@ -72,6 +92,51 @@
 
   function closeDialog() {
     if (dialog.open) dialog.close();
+  }
+
+  function setPublishBusy(busy) {
+    publishConfirmButton.disabled = busy;
+    publishCancelButton.disabled = busy;
+    publishDialog.setAttribute('aria-busy', String(busy));
+    publishConfirmButton.textContent = busy ? 'Publishing…' : 'Publish Event';
+  }
+
+  function openPublishDialog() {
+    if (publishDialog.open || publishSubmissionStarted || draftSubmissionStarted) return;
+    errorAlert.hidden = true;
+    try {
+      publishDialog.showModal();
+      publishCancelButton.focus();
+    } catch (error) {
+      console.error('[event-form] Could not open the publish confirmation dialog.', error);
+      showError('Could not open the publish confirmation. Your event details are still on this page.');
+    }
+  }
+
+  function cancelPublish() {
+    if (publishSubmissionStarted) return;
+    publishConfirmationPending = false;
+    setPublishBusy(false);
+    if (publishDialog.open) publishDialog.close();
+  }
+
+  function confirmPublish() {
+    if (publishConfirmationPending || publishSubmissionStarted || draftSubmissionStarted) return;
+    if (typeof form.requestSubmit !== 'function') {
+      showError('Your browser cannot safely submit this event. Please use a current browser and try again.');
+      return;
+    }
+
+    publishConfirmationPending = true;
+    setPublishBusy(true);
+    try {
+      form.requestSubmit(publishButton);
+    } catch (error) {
+      publishConfirmationPending = false;
+      setPublishBusy(false);
+      console.error('[event-form] Could not submit the confirmed event.', error);
+      showError('The event could not be submitted. Your entered details are still on this page.');
+    }
   }
 
   function stayOnPage() {
@@ -350,8 +415,49 @@
 
   window.addEventListener('beforeunload', (event) => {
     if (!isDirty() || allowNavigation) return;
+    if (intentionalFormSubmission) {
+      intentionalFormSubmission = false;
+      return;
+    }
     event.preventDefault();
     event.returnValue = '';
+  });
+
+  form.addEventListener('submit', (event) => {
+    if (publishSubmissionStarted || draftSubmissionStarted) {
+      event.preventDefault();
+      return;
+    }
+
+    if (event.submitter === draftButton || event.submitter?.value === 'draft') {
+      draftSubmissionStarted = true;
+      intentionalFormSubmission = true;
+      return;
+    }
+
+    if (!publishConfirmationPending) {
+      event.preventDefault();
+      openPublishDialog();
+      return;
+    }
+
+    if (event.submitter !== publishButton) {
+      event.preventDefault();
+      return;
+    }
+
+    publishSubmissionStarted = true;
+    intentionalFormSubmission = true;
+  });
+
+  publishConfirmButton.addEventListener('click', confirmPublish);
+  publishCancelButton.addEventListener('click', cancelPublish);
+  publishDialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    cancelPublish();
+  });
+  publishDialog.addEventListener('click', (event) => {
+    if (event.target === publishDialog) cancelPublish();
   });
 
   stayButton.addEventListener('click', stayOnPage);
