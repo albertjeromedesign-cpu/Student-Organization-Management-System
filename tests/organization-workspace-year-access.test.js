@@ -36,7 +36,7 @@ function installDatabaseMock(t, {
         ? [[]]
         : [[{ id: currentYearId, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
     }
-    if (sql.includes('m.profile_image_path')) return [historicalMembers];
+    if (sql.includes('u.profile_photo_path')) return [historicalMembers];
     if (sql.includes('FROM organization_year_members m')) {
       return [assignments.filter((assignment) =>
         Number(assignment.organization_id) === Number(params[0])

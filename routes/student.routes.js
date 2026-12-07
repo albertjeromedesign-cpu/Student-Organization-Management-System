@@ -19,6 +19,10 @@ router.use(restrictSystemAdmin);
 router.get('/activities', activitiesController.listActivities);
 router.get('/activities/:id', activitiesController.showActivityDetail);
 router.get('/organizations', organizationsController.listOrganizations);
+router.get(
+  '/organizations/:id/academic-years/:academicYearId/officers/:userId/profile-photo',
+  organizationsController.servePublicOfficerProfilePhoto
+);
 router.get('/organizations/:id/members/:academicYearId', organizationsController.showOrganizationMembers);
 router.get('/organizations/:id/members', organizationsController.showOrganizationMembers);
 router.get('/organizations/:id', organizationsController.showOrganizationDetail);

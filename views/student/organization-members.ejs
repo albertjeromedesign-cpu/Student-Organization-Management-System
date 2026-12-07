@@ -42,9 +42,9 @@
               <% officers.forEach(function(member) { %>
                 <% const name = [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(' '); %>
                 <% const initials = [member.first_name, member.last_name].filter(Boolean).map(function(part) { return part.charAt(0); }).join('').toUpperCase(); %>
+                <% const accountPhotoUrl = typeof member.account_profile_photo_url === 'string' ? member.account_profile_photo_url.trim() : ''; %>
                 <% const googlePhotoUrl = typeof member.google_profile_photo_url === 'string' ? member.google_profile_photo_url.trim() : ''; %>
-                <% const profileImagePath = typeof member.profile_image_path === 'string' ? member.profile_image_path.trim() : ''; %>
-                <% const avatarUrl = googlePhotoUrl || profileImagePath; %>
+                <% const avatarUrl = accountPhotoUrl || googlePhotoUrl; %>
                 <li class="member-directory__item member-directory__item--officer" data-directory-card data-directory-role="officer" data-search-text="<%= `${name} ${member.position_title}`.toLowerCase() %>">
                   <% if (avatarUrl) { %>
                     <img class="member-directory__photo" data-profile-photo-image src="<%= avatarUrl %>" alt="Profile photo of <%= name %>" loading="lazy">

@@ -581,6 +581,13 @@ button.site-nav__link:hover,
   max-width: min(32vw, 320px);
 }
 
+.site-nav__organization-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .site-nav__organization-switcher {
   position: relative;
   display: flex;
@@ -645,10 +652,6 @@ button.site-nav__link:hover,
   transform: rotate(180deg);
 }
 
-.site-nav__workspace-switcher-trigger--single .site-nav__workspace-label {
-  flex: 0 0 auto;
-}
-
 .site-nav__organization-avatar {
   position: relative;
   display: inline-flex;
@@ -693,17 +696,25 @@ button.site-nav__link:hover,
 }
 
 .site-nav__switcher-menu {
-  position: fixed;
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
   z-index: 1000;
   width: min(20rem, calc(100vw - 24px));
-  max-height: min(28rem, calc(100vh - 24px));
+  max-height: min(28rem, calc(100dvh - 24px));
   overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   padding: 6px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-inner);
   background: var(--color-surface);
   box-shadow: var(--shadow-card);
   box-sizing: border-box;
+}
+
+.site-nav__switcher-menu::-webkit-scrollbar {
+  display: none;
 }
 
 .site-nav__switcher-menu[hidden] {

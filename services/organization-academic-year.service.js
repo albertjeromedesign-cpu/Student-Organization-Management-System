@@ -1095,7 +1095,7 @@ async function getPublicOrganizationYearMembers(organizationId, academicYearId) 
   const yearId = parseId(academicYearId);
   if (!orgId || !yearId) return [];
   const [rows] = await pool.execute(
-    `SELECT m.profile_image_path, u.id AS user_id, u.google_subject,
+    `SELECT u.id AS user_id, u.profile_photo_path, u.google_subject,
             u.google_profile_photo_url,
             u.first_name, u.middle_name, u.last_name,
             p.title AS position_title

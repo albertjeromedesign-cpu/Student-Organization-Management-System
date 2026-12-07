@@ -9,6 +9,7 @@ const request = require('supertest');
 const { pool } = require('../config/database');
 const directoryService = require('../services/organization-academic-year.service');
 const organizationsController = require('../controllers/organizations.controller');
+const { resolveProfilePhotoPath } = require('../utils/profile-photo');
 const renderPage = require('../middleware/render-page');
 const root = path.join(__dirname, '..');
 
@@ -849,6 +850,7 @@ test('public directory query is scoped to one organization and year and follows 
         last_name: 'Adams',
         position_title: 'President',
         sort_order: 1,
+        profile_photo_path: '429f2248-8507-4d14-a19f-cf6e66399a8f.png',
         google_subject: 'linked-google-subject',
         google_profile_photo_url: 'https://lh3.googleusercontent.com/alex',
       },
@@ -857,8 +859,11 @@ test('public directory query is scoped to one organization and year and follows 
 
   const members = await directoryService.getPublicOrganizationYearMembers(7, 12);
   assert.deepEqual(members.map((member) => member.position_title), ['President']);
+  assert.equal(members[0].profile_photo_path, '429f2248-8507-4d14-a19f-cf6e66399a8f.png');
   assert.equal(members[0].google_profile_photo_url, 'https://lh3.googleusercontent.com/alex');
   assert.deepEqual(query.params, [7, 12]);
+  assert.match(query.sql, /u\.profile_photo_path/);
+  assert.doesNotMatch(query.sql, /m\.profile_image_path/);
   assert.match(query.sql, /m\.organization_id = \? AND m\.academic_year_id = \? AND m\.is_listed = 1/);
   assert.match(query.sql, /m\.position_id IS NOT NULL/);
   assert.match(query.sql, /p\.is_active = 1/);
@@ -1630,8 +1635,15 @@ test('public directory renders year tabs and aligned officer cards with image fa
       ],
       selectedAcademicYear: { id: 12, name: '2026-2027' },
       members: [
-        { first_name: 'Avery', middle_name: '', last_name: 'Officer', position_title: 'President', profile_image_path: '/uploads/organizations/avery.png' },
-        { first_name: 'Jordan', middle_name: 'Lee', last_name: 'Jones', position_title: 'Vice President', profile_image_path: null },
+        {
+          user_id: 41,
+          first_name: 'Avery',
+          middle_name: '',
+          last_name: 'Officer',
+          position_title: 'President',
+          account_profile_photo_url: '/student/organizations/7/academic-years/12/officers/41/profile-photo',
+        },
+        { user_id: 42, first_name: 'Jordan', middle_name: 'Lee', last_name: 'Jones', position_title: 'Vice President' },
       ],
     }
   );
@@ -1642,7 +1654,7 @@ test('public directory renders year tabs and aligned officer cards with image fa
   assert.doesNotMatch(html, />Members?</);
   assert.doesNotMatch(html, /Executive Officers/);
   assert.match(html, /2 officers/);
-  assert.match(html, /<img class="member-directory__photo" data-profile-photo-image src="\/uploads\/organizations\/avery\.png" alt="Profile photo of Avery Officer"/);
+  assert.match(html, /<img class="member-directory__photo" data-profile-photo-image src="\/student\/organizations\/7\/academic-years\/12\/officers\/41\/profile-photo" alt="Profile photo of Avery Officer"/);
   assert.match(html, /data-profile-photo-fallback hidden aria-hidden="true">AO<\/span>/);
   assert.match(html, /member-directory__avatar" aria-hidden="true">JJ/);
   assert.match(html, /member-directory__details">[\s\S]*?member-directory__position">President/);
@@ -1805,19 +1817,55 @@ test('public organization profile selects only its officers from the requested o
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     if (sql.includes('FROM organizations o') && sql.includes('WHERE o.id = ?')) return [[organization]];
     if (sql.includes('FROM events e')) return [[]];
+    if (sql.includes('FROM organization_posts p')) {
+      return sql.trim().startsWith('SELECT COUNT(*)') ? [[{ total: 0 }]] : [[]];
+    }
     if (sql.includes('FROM organization_year_catalog oy')) return [years];
     if (sql.includes('FROM organization_documents d')) return [[]];
     if (sql.includes('FROM organization_year_members m')) {
       rosterQueries.push(params);
       assert.deepEqual(params, [7, Number(params[1])]);
-      return [[{
-        first_name: Number(params[1]) === 11 ? 'Jordan' : 'Avery',
-        middle_name: '',
-        last_name: Number(params[1]) === 11 ? 'Historic' : 'Current',
-        position_title: 'Chairperson',
-        profile_image_path: null,
-        google_profile_photo_url: null,
-      }]];
+      if (Number(params[1]) === 11) {
+        return [[{
+          user_id: 40,
+          first_name: 'Jordan',
+          middle_name: '',
+          last_name: 'Historic',
+          position_title: 'Chairperson',
+          profile_photo_path: null,
+          google_profile_photo_url: null,
+        }]];
+      }
+      return [[
+        {
+          user_id: 41,
+          first_name: 'Avery',
+          middle_name: '',
+          last_name: 'Current',
+          position_title: 'Chairperson',
+          profile_photo_path: '429f2248-8507-4d14-a19f-cf6e66399a8f.png',
+          google_profile_photo_url: null,
+        },
+        {
+          user_id: 42,
+          first_name: 'Riley',
+          middle_name: '',
+          last_name: 'Officer',
+          position_title: 'Treasurer',
+          profile_photo_path: '529f2248-8507-4d14-a19f-cf6e66399a8f.jpg',
+          google_profile_photo_url: null,
+        },
+        {
+          user_id: 43,
+          first_name: 'Sam',
+          middle_name: '',
+          last_name: 'NoPhoto',
+          position_title: 'Secretary',
+          profile_photo_path: null,
+          profile_image_path: '/legacy/organization-photo.png',
+          google_profile_photo_url: null,
+        },
+      ]];
     }
     throw new Error(`Unexpected public profile query: ${sql}`);
   });
@@ -1840,10 +1888,90 @@ test('public organization profile selects only its officers from the requested o
 
   const current = await request(app).get('/student/organizations/7').expect(200);
   assert.match(current.text, /Avery Current/);
+  assert.match(current.text, /src="\/student\/organizations\/7\/academic-years\/12\/officers\/41\/profile-photo"/);
+  assert.match(current.text, /src="\/student\/organizations\/7\/academic-years\/12\/officers\/42\/profile-photo"/);
+  assert.match(current.text, /Sam NoPhoto/);
+  assert.match(current.text, /member-directory__avatar" aria-hidden="true">SN<\/span>/);
+  assert.doesNotMatch(current.text, /legacy\/organization-photo\.png/);
   assert.doesNotMatch(current.text, /Jordan Historic/);
   assert.deepEqual(rosterQueries[1], [7, 12]);
   await request(app).get('/student/organizations/7?academicYearId=99').expect(404);
   assert.equal(rosterQueries.length, 2);
+});
+
+test('public officer photo endpoint serves the current account photo only for listed officers', async (t) => {
+  let photoFilename = '429f2248-8507-4d14-a19f-cf6e66399a8f.png';
+  let officerIsListed = true;
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('FROM organizations o') && sql.includes('WHERE o.id = ?')) {
+      return [[{ id: 7, name: 'Test Organization', organization_status: 'active' }]];
+    }
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 12, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      return [officerIsListed ? [{
+        user_id: 41,
+        profile_photo_path: photoFilename,
+      }] : []];
+    }
+    throw new Error(`Unexpected public officer photo query: ${sql}`);
+  });
+
+  function makeResponse() {
+    return {
+      statusCode: 200,
+      headers: {},
+      set(name, value) {
+        this.headers[name] = value;
+        return this;
+      },
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      end() {
+        this.ended = true;
+        return this;
+      },
+      sendFile(filePath, callback) {
+        this.filePath = filePath;
+        callback(null);
+        return this;
+      },
+    };
+  }
+
+  const request = {
+    params: { id: '7', academicYearId: '12', userId: '41' },
+  };
+  const firstResponse = makeResponse();
+  await organizationsController.servePublicOfficerProfilePhoto(request, firstResponse, (error) => {
+    throw error;
+  });
+  assert.equal(
+    firstResponse.filePath,
+    resolveProfilePhotoPath('429f2248-8507-4d14-a19f-cf6e66399a8f.png')
+  );
+  assert.equal(firstResponse.headers['Cache-Control'], 'no-store');
+
+  photoFilename = '529f2248-8507-4d14-a19f-cf6e66399a8f.jpg';
+  const updatedResponse = makeResponse();
+  await organizationsController.servePublicOfficerProfilePhoto(request, updatedResponse, (error) => {
+    throw error;
+  });
+  assert.equal(
+    updatedResponse.filePath,
+    resolveProfilePhotoPath('529f2248-8507-4d14-a19f-cf6e66399a8f.jpg')
+  );
+
+  officerIsListed = false;
+  const hiddenResponse = makeResponse();
+  await organizationsController.servePublicOfficerProfilePhoto(request, hiddenResponse, (error) => {
+    throw error;
+  });
+  assert.equal(hiddenResponse.statusCode, 404);
+  assert.equal(hiddenResponse.filePath, undefined);
 });
 
 test('administrator directory page exposes scoped positions and inline member assignment controls', async () => {

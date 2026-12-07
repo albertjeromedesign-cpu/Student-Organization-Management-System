@@ -39,26 +39,12 @@
     </button>
   <% } else { %>
     <a
-      class="site-nav__link site-nav__organization-link site-nav__workspace-switcher-trigger site-nav__workspace-switcher-trigger--single<% if (isWorkspaceNavigationActive) { %> is-active<% } %>"
+      class="site-nav__link site-nav__organization-link<% if (isWorkspaceNavigationActive) { %> is-active<% } %>"
       href="/organizations/<%= activeWorkspaceId %>/workspace"
       <% if (activeNav === 'workspace-workspace') { %>aria-current="page"<% } %>
-      aria-label="Open <%= activeWorkspaceName %> workspace dashboard"
+      aria-label="<%= activeWorkspaceName %>"
       title="<%= activeWorkspaceName %>">
-      <span class="site-nav__organization-profile" aria-hidden="true">
-        <span class="site-nav__organization-avatar">
-          <% if (activeWorkspace.logo_path) { %>
-            <img class="site-nav__organization-logo"
-                 data-organization-avatar
-                 data-workspace-logo
-                 src="<%= activeWorkspace.logo_path %>"
-                 alt="">
-          <% } %>
-          <span class="site-nav__organization-avatar-fallback">
-            <%= activeWorkspaceInitials || 'OR' %>
-          </span>
-        </span>
-      </span>
-      <span class="site-nav__workspace-label">Workspaces</span>
+      <span class="site-nav__organization-name"><%= activeWorkspaceName %></span>
     </a>
   <% } %>
   <% if (showSwitcher) { %>

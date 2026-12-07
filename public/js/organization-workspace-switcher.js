@@ -8,18 +8,9 @@
       if (menu.hidden) return;
 
       const buttonRect = button.getBoundingClientRect();
-      const menuRect = menu.getBoundingClientRect();
       const margin = 12;
-      const maxLeft = Math.max(margin, window.innerWidth - menuRect.width - margin);
-      let top = buttonRect.bottom + 8;
-
-      if (top + menuRect.height > window.innerHeight - margin) {
-        top = buttonRect.top - menuRect.height - 8;
-      }
-
-      const maxTop = Math.max(margin, window.innerHeight - menuRect.height - margin);
-      menu.style.left = `${Math.max(margin, Math.min(buttonRect.right - menuRect.width, maxLeft))}px`;
-      menu.style.top = `${Math.max(margin, Math.min(top, maxTop))}px`;
+      const availableHeight = Math.max(0, window.innerHeight - buttonRect.bottom - margin);
+      menu.style.maxHeight = `${Math.min(menu.scrollHeight, availableHeight)}px`;
     }
 
     function setOpen(open, restoreFocus) {
@@ -28,8 +19,7 @@
       if (open) {
         positionMenu();
       } else {
-        menu.style.left = '';
-        menu.style.top = '';
+        menu.style.maxHeight = '';
         if (restoreFocus) button.focus();
       }
     }

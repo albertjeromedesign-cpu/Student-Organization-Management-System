@@ -179,8 +179,7 @@
         if (!switcherMenu || !switcherToggle) return;
 
         switcherMenu.hidden = true;
-        switcherMenu.style.left = '';
-        switcherMenu.style.top = '';
+        switcherMenu.style.maxHeight = '';
         switcherToggle.setAttribute('aria-expanded', 'false');
       });
     }
@@ -228,7 +227,7 @@
 
     document.addEventListener('click', function (event) {
       if (!event.target.closest('.site-header')) setMenu(false);
-      if (!event.target.closest('.site-header details')) closeDropdowns();
+      if (!event.target.closest('.site-header details, .site-header [data-workspace-switcher]')) closeDropdowns();
     });
 
     var desktopNavigation = window.matchMedia('(min-width: 1281px)');

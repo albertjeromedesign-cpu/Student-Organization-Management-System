@@ -15,6 +15,7 @@ const directoryService = require('../services/organization-academic-year.service
 const { getEffectiveOrganizationPermissions } = require('../services/organization-authorization-policy');
 const { pool } = require('../config/database');
 const { sendDocumentFile } = require('../utils/document-files');
+const { resolveProfilePhotoPath } = require('../utils/profile-photo');
 const { listPublishedOrganizationPosts } = require('../services/organization-feed.service');
 const {
   OrganizationFollowError,
@@ -29,6 +30,19 @@ function idOr404(value, label) {
     throw new WorkspaceError(`${label} not found.`, 404);
   }
   return id;
+}
+
+function addPublicOfficerPhotoUrls(members, organizationId, academicYearId) {
+  return members.map((member) => {
+    const userId = Number(member.user_id);
+    const hasValidPhoto = Boolean(resolveProfilePhotoPath(member.profile_photo_path));
+    return {
+      ...member,
+      account_profile_photo_url: hasValidPhoto && Number.isSafeInteger(userId) && userId > 0
+        ? `/student/organizations/${organizationId}/academic-years/${academicYearId}/officers/${userId}/profile-photo`
+        : null,
+    };
+  });
 }
 
 async function listOrganizations(req, res, next) {
@@ -88,7 +102,11 @@ async function showOrganizationDetail(req, res, next) {
       return res.status(404).renderPage('pages/404', { pageTitle: 'School Year Not Found' });
     }
     const members = selectedAcademicYear
-      ? await directoryService.getPublicOrganizationYearMembers(organization.id, selectedAcademicYear.id)
+      ? addPublicOfficerPhotoUrls(
+        await directoryService.getPublicOrganizationYearMembers(organization.id, selectedAcademicYear.id),
+        organization.id,
+        selectedAcademicYear.id
+      )
       : [];
     const eventData = await getPublishedActivities({
       orgId: organization.id,
@@ -216,7 +234,11 @@ async function showOrganizationMembers(req, res, next) {
       return res.status(404).renderPage('pages/404', { pageTitle: 'School Year Not Found' });
     }
     const members = selectedAcademicYear
-      ? await directoryService.getPublicOrganizationYearMembers(organizationId, selectedAcademicYear.id)
+      ? addPublicOfficerPhotoUrls(
+        await directoryService.getPublicOrganizationYearMembers(organizationId, selectedAcademicYear.id),
+        organizationId,
+        selectedAcademicYear.id
+      )
       : [];
 
     return res.renderPage('student/organization-members', {
@@ -272,12 +294,48 @@ async function downloadPublicDocument(req, res, next) {
   return deliverPublicDocument(req, res, next, true);
 }
 
+async function servePublicOfficerProfilePhoto(req, res, next) {
+  try {
+    const organizationId = idOr404(req.params.id, 'Organization');
+    const academicYearId = idOr404(req.params.academicYearId, 'Academic year');
+    const userId = idOr404(req.params.userId, 'Officer');
+    const organization = await getOrganizationDetailsById(organizationId, {
+      includeUpcomingEvents: false,
+    });
+    if (!organization) return res.status(404).end();
+
+    const academicYears = await directoryService.listOrganizationDirectoryYears(organizationId);
+    if (!academicYears.some((year) => Number(year.id) === academicYearId)) {
+      return res.status(404).end();
+    }
+
+    const publicOfficers = await directoryService.getPublicOrganizationYearMembers(
+      organizationId,
+      academicYearId
+    );
+    const officer = publicOfficers.find((member) => Number(member.user_id) === userId);
+    const photoPath = officer && resolveProfilePhotoPath(officer.profile_photo_path);
+    if (!photoPath) return res.status(404).end();
+
+    res.set('Cache-Control', 'no-store');
+    return res.sendFile(photoPath, (error) => {
+      if (!error || res.headersSent) return;
+      if (error.code === 'ENOENT') return res.status(404).end();
+      return next(error);
+    });
+  } catch (error) {
+    if (error instanceof WorkspaceError) return res.status(404).end();
+    return next(error);
+  }
+}
+
 module.exports = {
   listOrganizations,
   showOrganizationDetail,
   processFollowOrganization,
   processUnfollowOrganization,
   showOrganizationMembers,
+  servePublicOfficerProfilePhoto,
   openPublicDocument,
   downloadPublicDocument,
 };
