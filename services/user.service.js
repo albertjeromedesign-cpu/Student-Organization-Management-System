@@ -411,21 +411,85 @@ async function getUserMemberships(userId) {
   return rows;
 }
 
+async function getUserAuthRecordAndRoles(userId) {
+  const rolePlaceholders = SYSTEM_ROLE_NAMES.map(() => '?').join(', ');
+  const [rows] = await pool.execute(
+    `SELECT
+       u.id, u.student_id, u.college_department_id,
+       u.first_name, u.middle_name, u.last_name, u.email, u.username,
+       u.account_status, u.google_subject, u.profile_photo_path,
+       u.google_profile_photo_url, u.email_verified_at, u.last_login_at, u.created_at,
+       r.name AS role_name, r.description AS role_description
+     FROM users u
+     LEFT JOIN user_roles ur ON ur.user_id = u.id
+     LEFT JOIN roles r
+       ON r.id = ur.role_id
+       AND r.name IN (${rolePlaceholders})
+       AND (
+         r.name <> 'organization_member'
+         OR EXISTS (
+           SELECT 1
+           FROM organization_members om
+           INNER JOIN organizations o ON o.id = om.organization_id
+           WHERE om.user_id = u.id
+             AND om.membership_status = 'active'
+             AND o.organization_status = 'active'
+         )
+       )
+     WHERE u.id = ?`,
+    [...SYSTEM_ROLE_NAMES, userId]
+  );
+  if (!rows.length) return null;
+
+  const firstRow = rows[0];
+  return {
+    user: {
+      id: firstRow.id,
+      student_id: firstRow.student_id,
+      college_department_id: firstRow.college_department_id,
+      first_name: firstRow.first_name,
+      middle_name: firstRow.middle_name,
+      last_name: firstRow.last_name,
+      email: firstRow.email,
+      username: firstRow.username,
+      account_status: firstRow.account_status,
+      google_subject: firstRow.google_subject,
+      profile_photo_path: firstRow.profile_photo_path,
+      google_profile_photo_url: firstRow.google_profile_photo_url,
+      email_verified_at: firstRow.email_verified_at,
+      last_login_at: firstRow.last_login_at,
+      created_at: firstRow.created_at,
+    },
+    roles: rows
+      .filter((row) => row.role_name)
+      .map((row) => ({
+        name: row.role_name,
+        description: row.role_description,
+      })),
+  };
+}
+
 /**
  * Loads a full safe user authentication context (user, roles, memberships).
  * Sensitive fields (password_hash) are omitted.
  */
 async function getUserAuthContext(userId) {
-  const user = await findUserById(userId);
-  if (!user) return null;
-
-  const [roles, memberships] = await Promise.all([
-    getUserRoles(userId),
+  const [authResult, membershipsResult] = await Promise.allSettled([
+    getUserAuthRecordAndRoles(userId),
     getUserMemberships(userId),
   ]);
+  if (authResult.status === 'rejected') throw authResult.reason;
+  if (!authResult.value) return null;
+  if (membershipsResult.status === 'rejected') throw membershipsResult.reason;
+
+  const { user, roles } = authResult.value;
+  const memberships = membershipsResult.value;
   const permissions = roles.some((role) => role.name === 'system_admin')
     ? [...SYSTEM_PERMISSION_KEYS]
     : [];
+  const profilePhotoPath = resolveProfilePhotoPath(user.profile_photo_path)
+    ? user.profile_photo_path
+    : null;
 
   return {
     id: user.id,
@@ -439,11 +503,9 @@ async function getUserAuthContext(userId) {
     username: user.username,
     accountStatus: user.account_status,
     googleLinked: Boolean(user.google_subject),
-    profilePhotoPath: resolveProfilePhotoPath(user.profile_photo_path)
-      ? user.profile_photo_path
-      : null,
-    profilePhotoUrl: resolveProfilePhotoPath(user.profile_photo_path)
-      ? `/account/profile-photo/${encodeURIComponent(user.profile_photo_path)}`
+    profilePhotoPath,
+    profilePhotoUrl: profilePhotoPath
+      ? `/account/profile-photo/${encodeURIComponent(profilePhotoPath)}`
       : user.google_subject
         ? normalizeGoogleProfilePhotoUrl(user.google_profile_photo_url)
         : null,

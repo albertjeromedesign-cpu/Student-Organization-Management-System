@@ -136,7 +136,7 @@ test('account auth context prioritizes custom photo, then Google photo, then no 
     profile_photo_path: '429f2248-8507-4d14-a19f-cf6e66399a8f.png',
   };
   t.mock.method(pool, 'execute', async (sql) => {
-    if (sql.includes('FROM users WHERE id')) {
+    if (sql.includes('FROM users u') && sql.includes('LEFT JOIN user_roles')) {
       return [[currentUser]];
     }
     return [[]];

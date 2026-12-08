@@ -8,16 +8,20 @@ function mockUserQueries(t, roleNames, assignedPermissions = []) {
   const statements = [];
   t.mock.method(pool, 'execute', async (sql) => {
     statements.push(sql);
-    if (sql.startsWith('SELECT * FROM users WHERE id')) {
-      return [[{
+    if (sql.includes('FROM users u') && sql.includes('LEFT JOIN user_roles')) {
+      const user = {
         id: 17,
         first_name: 'System',
         last_name: 'Administrator',
         account_status: 'active',
-      }]];
-    }
-    if (sql.includes('INNER JOIN user_roles')) {
-      return [roleNames.map((name) => ({ name, description: name }))];
+      };
+      return [roleNames.length
+        ? roleNames.map((name) => ({
+          ...user,
+          role_name: name,
+          role_description: name,
+        }))
+        : [{ ...user, role_name: null, role_description: null }]];
     }
     if (sql.includes('FROM organization_members om')) return [[]];
     if (sql.includes('FROM user_permissions')) {
@@ -61,19 +65,32 @@ test('other roles cannot receive system permissions from legacy direct assignmen
   assert.equal(statements.some((sql) => sql.includes('FROM user_permissions')), false);
 });
 
+test('combined auth lookup retains every assigned supported role', async (t) => {
+  mockUserQueries(t, ['student', 'system_admin']);
+
+  const user = await userService.getUserAuthContext(17);
+
+  assert.deepEqual(user.roles, ['student', 'system_admin']);
+  assert.deepEqual(user.roleDetails, [
+    { name: 'student', description: 'student' },
+    { name: 'system_admin', description: 'system_admin' },
+  ]);
+});
+
 test('organization permissions are not read or returned as global permissions', async (t) => {
   const assignedPermissions = ['organization.document_view'];
   let permissionReads = 0;
   t.mock.method(pool, 'execute', async (sql) => {
-    if (sql.startsWith('SELECT * FROM users WHERE id')) {
+    if (sql.includes('FROM users u') && sql.includes('LEFT JOIN user_roles')) {
       return [[{
         id: 17,
         first_name: 'Taylor',
         last_name: 'Student',
         account_status: 'active',
+        role_name: null,
+        role_description: null,
       }]];
     }
-    if (sql.includes('INNER JOIN user_roles')) return [[]];
     if (sql.includes('FROM organization_members om')) return [[]];
     if (sql.includes('FROM user_permissions')) {
       permissionReads += 1;
@@ -87,19 +104,20 @@ test('organization permissions are not read or returned as global permissions', 
   assert.equal(permissionReads, 0);
 });
 
-test('user auth roles and memberships are fetched concurrently after the user lookup', async (t) => {
+test('user auth record and memberships are fetched concurrently without selecting password data', async (t) => {
   const started = new Set();
-  let resolveRoles;
+  let resolveAuthRecord;
   let resolveMemberships;
+  let authRecordSql;
   t.mock.method(pool, 'execute', (sql) => {
-    if (sql.startsWith('SELECT * FROM users WHERE id')) {
-      return Promise.resolve([[
-        { id: 17, account_status: 'active' },
-      ]]);
-    }
-    if (sql.includes('INNER JOIN user_roles')) {
-      started.add('roles');
-      return new Promise((resolve) => { resolveRoles = () => resolve([[]]); });
+    if (sql.includes('FROM users u') && sql.includes('LEFT JOIN user_roles')) {
+      authRecordSql = sql;
+      started.add('authRecord');
+      return new Promise((resolve) => {
+        resolveAuthRecord = () => resolve([[
+          { id: 17, account_status: 'active', role_name: null, role_description: null },
+        ]]);
+      });
     }
     if (sql.includes('FROM organization_members om')) {
       started.add('memberships');
@@ -111,10 +129,24 @@ test('user auth roles and memberships are fetched concurrently after the user lo
   const contextPromise = userService.getUserAuthContext(17);
   await new Promise((resolve) => setImmediate(resolve));
 
-  assert.deepEqual(started, new Set(['roles', 'memberships']));
-  resolveRoles();
+  assert.deepEqual(started, new Set(['authRecord', 'memberships']));
+  assert.doesNotMatch(authRecordSql, /password_hash|\bu\.\*/i);
+  assert.match(authRecordSql, /r\.name <> 'organization_member'/);
+  resolveAuthRecord();
   resolveMemberships();
   const context = await contextPromise;
   assert.deepEqual(context.roles, []);
   assert.deepEqual(context.memberships, []);
+});
+
+test('missing auth record remains an unauthenticated result when membership loading fails', async (t) => {
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('LEFT JOIN user_roles')) return [[]];
+    if (sql.includes('FROM organization_members om')) {
+      throw new Error('Membership lookup failed');
+    }
+    throw new Error(`Unexpected user context query: ${sql}`);
+  });
+
+  assert.equal(await userService.getUserAuthContext(999), null);
 });
