@@ -84,6 +84,7 @@ function initializeClientPagination({
   tableLabel,
   paginationLabel,
   adaptivePaginationOff = false,
+  usePaginationFooter = false,
   tableConfigs,
 }) {
   let domContentLoaded;
@@ -96,6 +97,7 @@ function initializeClientPagination({
     tableLabel,
     paginationLabel,
     adaptivePaginationOff,
+    usePaginationFooter,
   }];
   const rowsByTable = configs.map(({ rowCount: configuredRowCount }) => (
     Array.from({ length: configuredRowCount }, () => ({
@@ -113,6 +115,23 @@ function initializeClientPagination({
       pagers[index] = element;
     },
   }));
+  const paginationFooters = configs.map((config, index) => (
+    config.usePaginationFooter
+      ? {
+        append(element) {
+          pagers[index] = element;
+          this.inserted = true;
+        },
+      }
+      : null
+  ));
+  const paginationCards = configs.map((_, index) => ({
+    querySelector(selector) {
+      return selector === '[data-adaptive-pagination-footer]'
+        ? paginationFooters[index]
+        : null;
+    },
+  }));
   const tables = configs.map((config, index) => ({
     dataset: {
       adaptiveMinPageSize: String(config.minPageSize || 1),
@@ -125,6 +144,9 @@ function initializeClientPagination({
     tBodies: [{ rows: rowsByTable[index] }],
     tHead: { getBoundingClientRect: () => ({ height: 48 }) },
     closest(selector) {
+      if (selector === '[data-adaptive-pagination-card]') {
+        return config.usePaginationFooter ? paginationCards[index] : null;
+      }
       return selector === '.table-scroll, .workspace-table-wrap, .governance-table-wrap, .registration-table-wrap'
         ? containers[index]
         : null;
@@ -190,6 +212,7 @@ function initializeClientPagination({
   return {
     rows: rowsByTable[0],
     pager: pagers[0],
+    paginationFooter: paginationFooters[0],
     rowsByTable,
     pagers,
     queriedSelectors,
@@ -201,6 +224,18 @@ function initializeClientPagination({
     },
   };
 }
+
+test('adaptive pagination can render into a table card footer when provided', () => {
+  const { pager, paginationFooter } = initializeClientPagination({
+    rowCount: 7,
+    viewportHeight: 360,
+    tableLabel: 'All Files',
+    usePaginationFooter: true,
+  });
+
+  assert.ok(pager);
+  assert.equal(paginationFooter.inserted, true);
+});
 
 test('adaptive pagination skips explicitly opted-out tables and leaves all rows visible', () => {
   const { rows, pager, queriedSelectors } = initializeClientPagination({

@@ -882,6 +882,10 @@
     grid-template-columns: minmax(0, 1fr) var(--workspace-context-width);
   }
 
+  .container--organization-workspace .workspace-shell.workspace-shell--documents {
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  }
+
   .container--organization-workspace .workspace-shell--calendar {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -889,6 +893,10 @@
   .container--organization-workspace .workspace-main-scroll {
     grid-column: 1;
     grid-row: 1;
+  }
+
+  .container--organization-workspace .workspace-shell--documents .workspace-main-scroll {
+    grid-column: 2;
   }
 
   .container--organization-workspace .workspace-shell > .workspace-context {

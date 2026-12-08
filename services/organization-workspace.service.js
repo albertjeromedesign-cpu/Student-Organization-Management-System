@@ -16,6 +16,10 @@ const {
   getCurrentOrganizationYear,
   getCurrentOrganizationYearAssignment,
   listOrganizationDirectoryYears,
+  listCurrentOrganizationYearPositions,
+  validateNewOrganizationYearMemberAssignment,
+  insertNewOrganizationYearMemberAssignment,
+  DirectoryError,
 } = require('./organization-academic-year.service');
 const {
   DOCUMENT_TYPES,
@@ -490,7 +494,16 @@ async function getApplications(organizationId, { page = 1, status = 'pending' } 
     [organizationId, safeStatus, paging.limit, paging.offset]
   );
   const totalCount = Number(countRows[0].total);
-  return { applications: rows, totalCount, status: safeStatus, page: paging.page, totalPages: Math.ceil(totalCount / paging.limit) || 1 };
+  const positionData = await listCurrentOrganizationYearPositions(organizationId);
+  return {
+    applications: rows,
+    availableOrganizationPositions: positionData.positions,
+    academicYear: positionData.academicYear,
+    totalCount,
+    status: safeStatus,
+    page: paging.page,
+    totalPages: Math.ceil(totalCount / paging.limit) || 1,
+  };
 }
 
 async function updateMembershipApplicationsStatus({ organizationId, actorId, isOpen, ipAddress = null }) {
@@ -542,8 +555,9 @@ async function updateMembershipApplicationsStatus({ organizationId, actorId, isO
   }
 }
 
-async function reviewApplication({ organizationId, applicationId, actorId, decision, reviewNote, ipAddress }) {
+async function reviewApplication({ organizationId, applicationId, actorId, decision, reviewNote, positionId: submittedPositionId, ipAddress }) {
   if (!['approved', 'rejected'].includes(decision)) throw new WorkspaceError('Choose an approval or rejection decision.');
+  const positionId = decision === 'approved' ? integerId(submittedPositionId) : null;
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
@@ -554,7 +568,8 @@ async function reviewApplication({ organizationId, applicationId, actorId, decis
       academicYearId: actorContext.assignment && actorContext.assignment.academic_year_id,
     });
     const [rows] = await connection.execute(
-      `SELECT ma.id, ma.user_id, ma.status, o.name AS organization_name
+      `SELECT ma.id, ma.user_id, ma.status, o.name AS organization_name,
+              o.organization_status, o.join_eligibility, o.join_department_id
        FROM membership_applications ma INNER JOIN organizations o ON o.id = ma.organization_id
        WHERE ma.id = ? AND ma.organization_id = ? FOR UPDATE`,
       [applicationId, organizationId]
@@ -562,12 +577,22 @@ async function reviewApplication({ organizationId, applicationId, actorId, decis
     if (!rows.length) throw new WorkspaceError('Application not found.', 404);
     const application = rows[0];
     if (application.status !== 'pending') throw new WorkspaceError('This application has already been reviewed.', 409);
+    if (application.organization_status !== 'active') {
+      throw new WorkspaceError('Organization not found or inactive.', 404);
+    }
     if (decision === 'approved') {
+      if (!positionId) throw new WorkspaceError('Select an available organization position.');
       const [userRows] = await connection.execute(
-        "SELECT id FROM users WHERE id = ? AND account_status = 'active' FOR UPDATE",
+        "SELECT id, college_department_id FROM users WHERE id = ? AND account_status = 'active' FOR UPDATE",
         [application.user_id]
       );
       if (!userRows.length) throw new WorkspaceError('The applicant account is no longer eligible.', 409);
+      if (
+        application.join_eligibility === 'department_only'
+        && Number(application.join_department_id) !== Number(userRows[0].college_department_id)
+      ) {
+        throw new WorkspaceError('The applicant is no longer eligible for membership in this organization.', 403);
+      }
       const [members] = await connection.execute(
         'SELECT id, membership_status FROM organization_members WHERE organization_id = ? AND user_id = ? FOR UPDATE',
         [organizationId, application.user_id]
@@ -575,20 +600,55 @@ async function reviewApplication({ organizationId, applicationId, actorId, decis
       if (members.some((row) => row.membership_status === 'active')) {
         throw new WorkspaceError('The applicant is already an active member.', 409);
       }
+
+      const academicYear = await getCurrentOrganizationYear(organizationId, connection, true);
+      if (!academicYear) {
+        throw new WorkspaceError('This organization has no active school year. Configure one before accepting members.', 409);
+      }
+      const positionRow = await validateNewOrganizationYearMemberAssignment(connection, {
+        organizationId,
+        academicYearId: academicYear.id,
+        userId: application.user_id,
+        positionId,
+      });
+      const membershipRole = ['officer', 'president', 'vice_president', 'secretary', 'treasurer', 'adviser'].includes(positionRow.membership_role)
+        ? positionRow.membership_role
+        : 'member';
+
+      let membershipId;
       if (members.length) {
         await connection.execute(
           `UPDATE organization_members
-           SET membership_status = 'active', academic_year_deactivated_id = NULL, joined_at = CURRENT_TIMESTAMP
+           SET membership_status = 'active',
+               academic_year_deactivated_id = NULL,
+               position_title = ?,
+               membership_role = ?,
+               joined_at = CURRENT_TIMESTAMP
            WHERE id = ?`,
-          [members[0].id]
+          [positionRow.title, membershipRole, members[0].id]
         );
+        membershipId = members[0].id;
       } else {
-        await connection.execute(
+        const [membershipResult] = await connection.execute(
           `INSERT INTO organization_members (organization_id, user_id, membership_status, joined_at)
            VALUES (?, ?, 'active', CURRENT_TIMESTAMP)`,
           [organizationId, application.user_id]
         );
+        membershipId = membershipResult.insertId;
+        await connection.execute(
+          `UPDATE organization_members
+           SET position_title = ?, membership_role = ?
+           WHERE id = ?`,
+          [positionRow.title, membershipRole, membershipId]
+        );
       }
+      await insertNewOrganizationYearMemberAssignment(connection, {
+        organizationId,
+        academicYearId: academicYear.id,
+        userId: application.user_id,
+        positionId,
+        actorId: actorId,
+      });
       await syncOrganizationMemberRole(connection, application.user_id);
     }
     await connection.execute(
@@ -615,6 +675,15 @@ async function reviewApplication({ organizationId, applicationId, actorId, decis
     await connection.commit();
   } catch (error) {
     await connection.rollback();
+    if (error.code === 'ER_DUP_ENTRY') {
+      throw new WorkspaceError(
+        'This position or membership was assigned while you were submitting. Refresh and select another available position.',
+        409
+      );
+    }
+    if (error instanceof DirectoryError) {
+      throw new WorkspaceError(error.message, error.status || 409);
+    }
     throw error;
   } finally {
     connection.release();

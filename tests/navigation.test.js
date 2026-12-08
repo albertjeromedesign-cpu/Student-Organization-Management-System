@@ -1140,7 +1140,8 @@ test('organization workspace fixes both sidebars while the center uses natural p
   assert.match(mainLayout, /include\('\.\.\/organization\/partials\/nav'\)/);
   assert.match(mainLayout, /class="workspace-main-scroll"/);
   assert.match(mainLayout, /include\('\.\.\/organization\/partials\/context-panel'/);
-  assert.match(mainLayout, /if \(!isOrganizationCalendarPage\)/);
+  assert.match(mainLayout, /if \(!isOrganizationCalendarPage && !isOrganizationDocumentsPage\)/);
+  assert.match(mainLayout, /isOrganizationDocumentsPage \? ' workspace-shell--documents' : ''/);
   assert.match(mainLayout, /workspace-shell--calendar/);
   assert.match(layoutCss, /\.container--app\s*\{[^}]*--container-width:\s*var\(--landing-header-width\)/);
   assert.match(organizationCss, /@media \(max-width:\s*1100px\)\s*\{[\s\S]*?--workspace-column-gap:\s*clamp\(14px,\s*2vw,\s*22px\);[\s\S]*?grid-template-columns:\s*var\(--sidebar-width\) minmax\(0, 1fr\) var\(\s*--workspace-context-width\s*\);/);

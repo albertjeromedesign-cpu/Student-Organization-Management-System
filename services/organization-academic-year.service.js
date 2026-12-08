@@ -419,7 +419,7 @@ async function assertActiveOrganizationYearPositionAvailable(
   { organizationId, academicYearId, positionId, ignoreAssignmentId = null }
 ) {
   const [positions] = await connection.execute(
-    `SELECT id, title FROM organization_year_positions
+    `SELECT id, title, membership_role FROM organization_year_positions
      WHERE id = ? AND organization_id = ? AND academic_year_id = ? AND is_active = 1
      LIMIT 1 FOR UPDATE`,
     [positionId, organizationId, academicYearId]

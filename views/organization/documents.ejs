@@ -72,8 +72,11 @@
     </div>
   </section>
 
-  <section class="organization-document-section" aria-labelledby="organization-document-recent-title">
-    <h2 class="organization-document-section__title" id="organization-document-recent-title">Recent</h2>
+  <details class="organization-document-section organization-document-section--recent">
+    <summary class="organization-document-section__toggle">
+      <h2 class="organization-document-section__title" id="organization-document-recent-title">Recent</h2>
+      <i class="nav-icon" data-lucide="chevron-down" aria-hidden="true" focusable="false"></i>
+    </summary>
     <% if (documents.length) { %>
       <div class="organization-document-recent">
         <% documents.slice(0, 3).forEach(function(document) { %>
@@ -88,14 +91,19 @@
           </a>
         <% }); %>
       </div>
+    <% } else { %>
+      <p class="workspace-empty organization-document-empty">No recent documents yet.</p>
     <% } %>
-  </section>
+  </details>
 
   <section class="organization-document-section organization-document-section--files" aria-labelledby="organization-document-files-title" data-document-search-list>
-    <h2 class="organization-document-section__title" id="organization-document-files-title" data-document-files-title>All Files</h2>
     <% if (documents.length) { %>
-      <div class="workspace-table-wrap organization-document-table-wrap" role="region" aria-label="All Files" data-document-files-region tabindex="0">
-        <table class="workspace-table organization-document-table">
+      <div class="organization-document-table-card" data-adaptive-pagination-card>
+        <div class="organization-document-table-card__heading">
+          <h2 class="organization-document-section__title" id="organization-document-files-title" data-document-files-title>All Files</h2>
+        </div>
+        <div class="workspace-table-wrap organization-document-table-wrap" role="region" aria-label="All Files" data-document-files-region tabindex="0">
+          <table class="workspace-table organization-document-table">
           <colgroup>
             <col class="organization-document-table__column--name">
             <col class="organization-document-table__column--category">
@@ -113,15 +121,15 @@
               <% const categoryClass = documentCategory ? documentCategory.value : 'uncategorized'; %>
               <tr id="document-<%= document.id %>" data-searchable-document data-document-category="<%= categoryClass %>" data-document-mime-type="<%= document.mime_type %>" data-document-uploaded-at="<%= formatDocumentTimestamp(document) %>" data-document-search-text="<%= [document.original_filename, document.description || ''].join(' ') %>">
                 <td data-label="Name">
-                  <a class="organization-document-table__name" href="/organizations/<%= organization.id %>/documents/<%= document.id %>">
+                  <a class="organization-document-table__name" href="/organizations/<%= organization.id %>/documents/<%= document.id %>" title="<%= document.original_filename %>">
                     <span class="organization-document-table__icon" aria-hidden="true">
                       <i class="nav-icon" data-lucide="file-text" aria-hidden="true" focusable="false"></i>
                     </span>
-                    <span><strong><%= document.original_filename %></strong><% if (document.description) { %><small><%= document.description %></small><% } %></span>
+                    <span><strong><%= document.original_filename %></strong><% if (document.description) { %><small title="<%= document.description %>"><%= document.description %></small><% } %></span>
                   </a>
                 </td>
-                <td data-label="Category"><%= documentCategory ? documentCategory.label : document.visibility %></td>
-                <td data-label="Uploaded By"><%= document.uploader_name || 'Former account' %></td>
+                <td data-label="Category" title="<%= documentCategory ? documentCategory.label : document.visibility %>"><%= documentCategory ? documentCategory.label : document.visibility %></td>
+                <td data-label="Uploaded By" title="<%= document.uploader_name || 'Former account' %>"><%= document.uploader_name || 'Former account' %></td>
                 <td data-label="Updated"><%= formatDocumentDate(document) %></td>
                 <td data-label="Size"><%= formatDocumentSize(document.file_size) %></td>
                 <td data-label="Actions">
@@ -141,10 +149,13 @@
               </tr>
             <% }); %>
           </tbody>
-        </table>
+          </table>
+        </div>
+        <div class="organization-document-table-footer" data-adaptive-pagination-footer></div>
       </div>
       <p class="workspace-empty organization-document-search__empty" data-document-search-empty hidden>No documents match the selected category and search.</p>
     <% } else { %>
+      <h2 class="organization-document-section__title" id="organization-document-files-title" data-document-files-title>All Files</h2>
       <p class="workspace-empty organization-document-empty" data-document-search-empty>No documents are available to your organization role.</p>
     <% } %>
   </section>

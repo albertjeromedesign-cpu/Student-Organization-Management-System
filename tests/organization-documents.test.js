@@ -674,8 +674,9 @@ test("student organization page uses workspace document browsing patterns for pu
     stylesheet,
     /\.organization-documents-public \.workspace-page__heading h2\s*\{[^}]*font-size:\s*var\(--text-h1\);/,
   );
-  assert.match(stylesheet, /\.organization-documents \.organization-document-folders\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,/);
-  assert.match(stylesheet, /\.organization-documents \.organization-document-table-wrap\s*\{[^}]*overflow:\s*auto;/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-folders\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
+  assert.match(stylesheet, /@media \(min-width:\s*640px\)\s*\{\s*\.organization-documents \.organization-document-folders\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-table-wrap\s*\{[^}]*overflow-x:\s*auto;/);
 
   const emptyHtml = await ejs.renderFile(file, {
     ...renderOptions,
@@ -753,7 +754,8 @@ test("organization document workspace renders real category folders, recent file
   assert.match(html, /data-system-search-controls/);
   assert.doesNotMatch(html, /organization-document-search__submit[^>]*type="submit"/);
   assert.match(html, /organization-document-section__title" id="organization-document-folders-title">Folders/);
-  assert.match(html, /organization-document-section__title" id="organization-document-recent-title">Recent/);
+  assert.match(html, /<details class="organization-document-section organization-document-section--recent">[\s\S]*?<summary class="organization-document-section__toggle">[\s\S]*?id="organization-document-recent-title">Recent/);
+  assert.doesNotMatch(html, /<details class="organization-document-section organization-document-section--recent" open/);
   assert.match(html, /organization-document-section__title" id="organization-document-files-title" data-document-files-title>All Files/);
   const folderGrid = html.match(/class="organization-document-folders">([\s\S]*?)<\/div>/)?.[1] || "";
   assert.equal((folderGrid.match(/class="organization-document-folder(?: is-selected)?"/g) || []).length, 4);
@@ -806,6 +808,8 @@ test("organization document workspace renders real category folders, recent file
   assert.match(html, /data-document-category="legislative_files"/);
   assert.match(html, /organization-document-folder__icon/);
   assert.match(html, /organization-document-recent__item/);
+  assert.match(html, /data-adaptive-pagination-card[\s\S]*data-adaptive-pagination-footer/);
+  assert.match(html, /<th scope="col">Actions<\/th>/);
   assert.match(html, /Oct 19, 2026 · 1 KB/);
   assert.match(html, /<td data-label="Updated">Oct 20, 2026<\/td>/);
   assert.match(html, /<th scope="col">Uploaded By<\/th>/);
@@ -831,8 +835,10 @@ test("organization document workspace renders real category folders, recent file
     "utf8",
   );
   assert.match(stylesheet, /\.organization-document-folder\s*\{[^}]*height:\s*112px;[^}]*background:\s*var\(--color-surface-secondary\);/);
-  assert.match(stylesheet, /\.organization-documents \.organization-document-table-wrap\s*\{[^}]*max-width:\s*100%;[^}]*border-radius:\s*9px;/);
-  assert.match(stylesheet, /\.organization-document-table\s*\{[^}]*min-width:\s*760px !important;[^}]*table-layout:\s*fixed;/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-table-wrap\s*\{[^}]*max-width:\s*100%;[^}]*overflow-x:\s*auto;/);
+  assert.match(stylesheet, /\.organization-document-table\s*\{[^}]*min-width:\s*1220px;[^}]*table-layout:\s*fixed;/);
+  assert.match(stylesheet, /\.organization-document-table__column--actions\s*\{\s*width:\s*320px;/);
+  assert.match(stylesheet, /\.organization-document-table-footer\s*\{[^}]*border-top:\s*1px solid var\(--color-border\);/);
   assert.match(stylesheet, /\.organization-document-toolbar__controls > input\s*\{[^}]*min-height:\s*36px;/);
 });
 

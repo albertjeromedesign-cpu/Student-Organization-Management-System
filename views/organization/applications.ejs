@@ -12,11 +12,40 @@
           <% if (application.reviewed_at) { %><p class="caption">Reviewed <%= application.reviewed_at.toLocaleString() %></p><% } %>
           </div>
           <% if (application.status === 'pending') { %>
-            <form class="workspace-review-form" action="/organizations/<%= organization.id %>/applications/<%= application.id %>/review" method="POST">
+            <form class="workspace-review-form" action="/organizations/<%= organization.id %>/applications/<%= application.id %>/review" method="POST" data-membership-rejection-form>
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <label for="note-<%= application.id %>">Optional review note</label><textarea id="note-<%= application.id %>" name="reviewNote" maxlength="2000" rows="3"></textarea>
-              <div class="workspace-actions list-action-row__actions"><button class="button button--primary" type="submit" name="decision" value="approved">Approve application</button><button class="button button--secondary" type="submit" name="decision" value="rejected">Reject application</button></div>
+              <div class="workspace-actions list-action-row__actions">
+                <button class="button button--primary" type="button" data-open-accept-dialog="<%= application.id %>">Accept application</button>
+                <button class="button button--secondary" type="submit" name="decision" value="rejected">Reject application</button>
+              </div>
             </form>
+            <dialog class="confirmation-dialog membership-accept-dialog" id="accept-membership-<%= application.id %>" data-membership-accept-dialog="<%= application.id %>" aria-labelledby="accept-membership-title-<%= application.id %>">
+              <form class="confirmation-dialog__panel membership-accept-dialog__panel" action="/organizations/<%= organization.id %>/applications/<%= application.id %>/review" method="POST" data-membership-accept-form>
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <input type="hidden" name="decision" value="approved">
+                <input type="hidden" name="reviewNote" value="">
+                <p class="eyebrow">Membership acceptance</p>
+                <h2 id="accept-membership-title-<%= application.id %>">Accept Membership Application</h2>
+                <p>Accept <strong><%= application.first_name %> <%= application.last_name %></strong> as an active organization member?</p>
+                <label class="field" for="position-<%= application.id %>">
+                  <span>Available Position</span>
+                  <select id="position-<%= application.id %>" name="positionId" required <%= availableOrganizationPositions.length ? '' : 'disabled' %>>
+                    <option value="">Select an available position</option>
+                    <% availableOrganizationPositions.forEach(function(position) { %>
+                      <option value="<%= position.id %>"><%= position.title %></option>
+                    <% }) %>
+                  </select>
+                </label>
+                <% if (!availableOrganizationPositions.length) { %>
+                  <p class="workspace-note" role="status">No available positions in this organization.</p>
+                <% } %>
+                <div class="confirmation-dialog__actions">
+                  <button class="button button--secondary" type="button" data-membership-accept-cancel>Cancel</button>
+                  <button class="button button--primary" type="submit" data-membership-accept-confirm disabled>Confirm &amp; Accept</button>
+                </div>
+              </form>
+            </dialog>
           <% } %>
         </article>
       <% }) %>

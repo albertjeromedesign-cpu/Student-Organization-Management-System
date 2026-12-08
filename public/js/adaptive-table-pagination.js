@@ -209,7 +209,10 @@
       pageNumbers,
       pageSizeSelect,
     } = createPager(table);
-    container.insertAdjacentElement('afterend', pager);
+    const paginationCard = table.closest('[data-adaptive-pagination-card]');
+    const paginationFooter = paginationCard?.querySelector('[data-adaptive-pagination-footer]');
+    if (paginationFooter) paginationFooter.append(pager);
+    else container.insertAdjacentElement('afterend', pager);
     let currentPage = 1;
     let currentPageSize = null;
     let selectedPageSize = null;

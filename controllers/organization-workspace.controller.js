@@ -552,6 +552,7 @@ async function showApplications(req, res, next) {
       ...baseLocals(req),
       ...result,
       pageTitle: `Membership Applications | ${req.currentOrganization.name}`,
+      extraScripts: ['/js/membership-application-review.js'],
     });
   } catch (error) {
     handleError(req, res, next, error);
@@ -568,6 +569,7 @@ async function processApplicationReview(req, res, next) {
       actorId: req.currentUser.id,
       decision: req.body.decision,
       reviewNote,
+      positionId: req.body.positionId,
       ipAddress: req.ip,
     });
     setFlash(req, 'success', `Application ${req.body.decision}.`);
