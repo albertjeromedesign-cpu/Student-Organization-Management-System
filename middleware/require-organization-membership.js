@@ -13,6 +13,7 @@ const {
   getCurrentOrganizationYearAssignment,
 } = require('../services/organization-academic-year.service');
 const { sanitizeReturnUrl } = require('../utils/validation');
+const { beginRequestOperation } = require('./request-performance');
 
 /**
  * Reusable organization-scoped authorization middleware.
@@ -26,7 +27,7 @@ function requireOrganizationMembership({
   paramName = 'orgId',
   allowSystemAdmin = false,
 } = {}) {
-  return async (req, res, next) => {
+  const middleware = async (req, res, next) => {
     if (!req.currentUser) {
       if (req.accepts(['html', 'json']) === 'json') {
         return res.status(401).json({ status: 'error', message: 'Authentication required.' });
@@ -214,6 +215,27 @@ function requireOrganizationMembership({
       return next();
     } catch (error) {
       return next(error);
+    }
+  };
+
+  return async (req, res, next) => {
+    const isDocumentsPage = req.method === 'GET'
+      && /^\/organizations\/\d+\/documents\/?$/.test((req.originalUrl || '').split('?')[0]);
+    if (!isDocumentsPage) return middleware(req, res, next);
+
+    const finishDiagnostic = beginRequestOperation(req, 'organization_authorization');
+    let outcome = 'success';
+    try {
+      return await middleware(req, res, (error) => {
+        if (error) outcome = 'error';
+        return next(error);
+      });
+    } catch (error) {
+      outcome = 'error';
+      return next(error);
+    } finally {
+      if (res.statusCode >= 400) outcome = 'error';
+      finishDiagnostic(outcome);
     }
   };
 }

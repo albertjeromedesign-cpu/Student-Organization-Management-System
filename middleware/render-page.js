@@ -1,7 +1,10 @@
 const DEFAULT_DESCRIPTION =
   'CSPC ORBIT is a platform for CSPC Student Organizations at Camarines Sur Polytechnic Colleges, designed to help them coordinate responsibilities, organize information, and follow structured workflows.';
 const { resolveActiveNav } = require('../utils/navigation');
-const { recordStage } = require('./request-performance');
+const {
+  logRequestOperation,
+  recordStage,
+} = require('./request-performance');
 
 const PUBLIC_PAGE_VIEWS = new Set([
   'pages/home',
@@ -26,11 +29,17 @@ function renderPage(req, res, next) {
   const requestPath = req.path;
   res.renderPage = (view, options = {}, onError = next) => {
     const renderStartedAt = process.hrtime.bigint();
+    const isDocumentsPage = view === 'organization/documents'
+      && req.method === 'GET'
+      && /^\/organizations\/\d+\/documents\/?$/.test((req.originalUrl || '').split('?')[0]);
     let renderRecorded = false;
-    const recordRender = () => {
+    const recordRender = (outcome) => {
       if (renderRecorded) return;
       renderRecorded = true;
-      recordStage(req, 'render', renderStartedAt);
+      const durationMs = recordStage(req, 'render', renderStartedAt);
+      if (isDocumentsPage) {
+        logRequestOperation(req, 'ejs_render', durationMs, outcome);
+      }
     };
 
     if (view.startsWith('pages/auth/') && options.hideChrome === undefined) options.hideChrome = true;
@@ -55,18 +64,24 @@ function renderPage(req, res, next) {
       currentPath: requestPath,
     };
 
-    res.render(view, locals, (viewError, body) => {
-      if (viewError) {
-        recordRender();
-        return onError(viewError);
-      }
+    try {
+      res.render(view, locals, (viewError, body) => {
+        if (viewError) {
+          recordRender('error');
+          return onError(viewError);
+        }
 
-      res.render('layouts/main', { ...locals, body }, (layoutError, html) => {
-        recordRender();
-        if (layoutError) return onError(layoutError);
-        res.send(html);
+        res.render('layouts/main', { ...locals, body }, (layoutError, html) => {
+          recordRender(layoutError ? 'error' : 'success');
+          if (layoutError) return onError(layoutError);
+          res.send(html);
+        });
       });
-    });
+    } catch (error) {
+      if (renderRecorded) throw error;
+      recordRender('error');
+      return onError(error);
+    }
   };
 
   next();

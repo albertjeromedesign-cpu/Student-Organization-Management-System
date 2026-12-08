@@ -97,6 +97,67 @@ test('includes page template rendering in the render stage', (t) => {
   assert.equal(typeof log.stages_ms.render, 'number');
 });
 
+test('documents EJS rendering emits a correlated success diagnostic', (t) => {
+  const logLines = [];
+  t.mock.method(console, 'info', (...args) => logLines.push(args.join(' ')));
+
+  const req = createRequest({
+    path: '/organizations/42/documents',
+    originalUrl: '/organizations/42/documents',
+  });
+  const res = createResponse();
+  res.render = (_view, _locals, callback) => callback(null, 'rendered');
+  res.send = () => {};
+
+  requestPerformance.beginRequest(req, res, () => {});
+  requestPerformance.trackRequest(req, res, () => {});
+  renderPage(req, res, () => {});
+  res.renderPage('organization/documents');
+  res.emit('finish');
+
+  const diagnosticPrefix = '[documents-navigation-diagnostic] ';
+  const diagnosticLine = logLines.find((line) => line.startsWith(diagnosticPrefix));
+  const requestPrefix = '[request-performance] ';
+  const requestLine = logLines.find((line) => line.startsWith(requestPrefix));
+  assert.ok(diagnosticLine);
+  assert.ok(requestLine);
+  const diagnostic = JSON.parse(diagnosticLine.slice(diagnosticPrefix.length));
+  const requestLog = JSON.parse(requestLine.slice(requestPrefix.length));
+  assert.deepEqual(Object.keys(diagnostic), ['operation', 'request_id', 'duration_ms', 'outcome']);
+  assert.equal(diagnostic.operation, 'ejs_render');
+  assert.equal(diagnostic.request_id, requestLog.request_id);
+  assert.equal(typeof diagnostic.duration_ms, 'number');
+  assert.equal(diagnostic.outcome, 'success');
+});
+
+test('documents EJS rendering emits an error diagnostic when a template fails', (t) => {
+  const logLines = [];
+  const renderError = new Error('template failed');
+  t.mock.method(console, 'info', (...args) => logLines.push(args.join(' ')));
+
+  const req = createRequest({
+    path: '/organizations/42/documents',
+    originalUrl: '/organizations/42/documents',
+  });
+  const res = createResponse();
+  res.render = (_view, _locals, callback) => callback(renderError);
+  let forwardedError;
+
+  requestPerformance.beginRequest(req, res, () => {});
+  requestPerformance.trackRequest(req, res, () => {});
+  renderPage(req, res, () => {});
+  res.renderPage('organization/documents', {}, (error) => { forwardedError = error; });
+
+  assert.equal(forwardedError, renderError);
+  const diagnosticPrefix = '[documents-navigation-diagnostic] ';
+  const diagnosticLine = logLines.find((line) => line.startsWith(diagnosticPrefix));
+  assert.ok(diagnosticLine);
+  const diagnostic = JSON.parse(diagnosticLine.slice(diagnosticPrefix.length));
+  assert.equal(diagnostic.operation, 'ejs_render');
+  assert.equal(diagnostic.outcome, 'error');
+  assert.equal(logLines.join(' ').includes('template failed'), false);
+});
+
 test('does not log unauthenticated requests', (t) => {
   const logLines = [];
   t.mock.method(console, 'info', (...args) => logLines.push(args.join(' ')));

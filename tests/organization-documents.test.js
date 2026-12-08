@@ -37,6 +37,16 @@ const {
 
 const root = path.join(__dirname, "..");
 
+function activeMembershipRow(params, positionTitle) {
+  return {
+    id: 8,
+    organization_id: Number(params[0]),
+    user_id: Number(params[1]),
+    membership_status: "active",
+    position_title: positionTitle,
+  };
+}
+
 function uploadConnection(positionTitle, calls, permissionsGranted = true, systemAdmin = false) {
   return {
     beginTransaction: async () => {},
@@ -65,7 +75,7 @@ function uploadConnection(positionTitle, calls, permissionsGranted = true, syste
         return [[{ id: 7 }]];
       }
       if (sql.includes("FROM organization_members om")) {
-        return [[{ position_title: positionTitle }]];
+        return [[activeMembershipRow(params, positionTitle)]];
       }
       if (sql.includes("FROM organization_permission_grants")) {
         const hasPermission = Array.isArray(permissionsGranted)
@@ -274,7 +284,7 @@ test("multipart uploads allow every category for any active member with both gra
         return [[{ academic_year_id: params[1] }]];
       }
       if (sql.includes("FROM organization_members om"))
-        return [[{ position_title: currentPosition }]];
+        return [[activeMembershipRow(params, currentPosition)]];
       if (sql.includes("r.name = 'system_admin'")) return [[]];
       if (sql.includes("FROM organization_permission_grants"))
         return [permissionsGranted

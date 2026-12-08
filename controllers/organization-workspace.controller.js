@@ -30,6 +30,7 @@ const {
 const { baseLocals } = require('../utils/organization-workspace-locals');
 const { DOCUMENT_TYPES, sendDocumentFile } = require('../utils/document-files');
 const { listOrganizationDirectoryYears } = require('../services/organization-academic-year.service');
+const { beginRequestOperation } = require('../middleware/request-performance');
 const {
   buildCalendarCells,
   normalizeCalendarMonth,
@@ -116,6 +117,13 @@ async function loadWorkspaceContext(req, res, next) {
     return next();
   }
 
+  const isDocumentsPage = req.method === 'GET'
+    && /^\/organizations\/\d+\/documents\/?$/.test((req.originalUrl || '').split('?')[0]);
+  const finishDiagnostic = isDocumentsPage
+    ? beginRequestOperation(req, 'workspace_context')
+    : null;
+  let outcome = 'success';
+
   try {
     const permissions = req.currentOrganizationPermissions || [];
     const todayDate = currentDateString();
@@ -185,7 +193,10 @@ async function loadWorkspaceContext(req, res, next) {
     };
     return next();
   } catch (error) {
+    outcome = 'error';
     return next(error);
+  } finally {
+    if (finishDiagnostic) finishDiagnostic(outcome);
   }
 }
 
@@ -545,11 +556,25 @@ async function processMembershipApplicationsStatus(req, res, next) {
 
 async function showDocuments(req, res, next) {
   try {
-    const documents = await listDocuments(
-      req.currentOrganization.id,
-      req.currentOrganizationPermissions || [],
-      req.isSystemAdminForOrganization === true
-    );
+    const finishMetadataDiagnostic = req.method === 'GET'
+      && /^\/organizations\/\d+\/documents\/?$/.test((req.originalUrl || '').split('?')[0])
+      ? beginRequestOperation(req, 'document_metadata_query')
+      : null;
+    let metadataOutcome = 'success';
+    let documents;
+    try {
+      documents = await listDocuments(
+        req.currentOrganization.id,
+        req.currentOrganizationPermissions || [],
+        req.isSystemAdminForOrganization === true
+      );
+    } catch (error) {
+      metadataOutcome = 'error';
+      throw error;
+    } finally {
+      if (finishMetadataDiagnostic) finishMetadataDiagnostic(metadataOutcome);
+    }
+
     const academicYears = req.isSystemAdminForOrganization === true
       ? await listOrganizationDirectoryYears(req.currentOrganization.id)
       : [];

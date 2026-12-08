@@ -14,6 +14,30 @@ function roundedMilliseconds(value) {
   return Math.round(value * 100) / 100;
 }
 
+function logRequestOperation(req, operation, durationMs, outcome) {
+  const timing = requestTimings.get(req);
+  if (!timing || !timing.requestId) return;
+
+  console.info('[documents-navigation-diagnostic]', JSON.stringify({
+    operation,
+    request_id: timing.requestId,
+    duration_ms: roundedMilliseconds(durationMs),
+    outcome,
+  }));
+}
+
+function beginRequestOperation(req, operation) {
+  const startedAt = now();
+  let completed = false;
+  return (outcome = 'success') => {
+    if (completed) return;
+    completed = true;
+    const durationMs = elapsedMilliseconds(startedAt);
+    logRequestOperation(req, operation, durationMs, outcome);
+    return durationMs;
+  };
+}
+
 function beginRequest(req, res, next) {
   requestTimings.set(req, {
     startedAt: now(),
@@ -25,9 +49,10 @@ function beginRequest(req, res, next) {
 }
 
 function recordStage(req, name, startedAt) {
+  const durationMs = elapsedMilliseconds(startedAt);
   const timing = requestTimings.get(req);
-  if (!timing) return;
-  timing.stages[name] = (timing.stages[name] || 0) + elapsedMilliseconds(startedAt);
+  if (timing) timing.stages[name] = (timing.stages[name] || 0) + durationMs;
+  return durationMs;
 }
 
 function measureMiddleware(name, middleware) {
@@ -104,7 +129,9 @@ function startRoute(req, res, next) {
 }
 
 module.exports = {
+  beginRequestOperation,
   beginRequest,
+  logRequestOperation,
   measureMiddleware,
   recordStage,
   startRoute,
