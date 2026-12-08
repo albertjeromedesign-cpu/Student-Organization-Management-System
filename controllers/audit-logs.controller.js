@@ -7,8 +7,6 @@ const {
   listAuditLogPage,
   listAuditLogRows,
 } = require('../services/audit-log-query.service');
-const requireOrganizationAuditAccess = require('../middleware/require-organization-audit-access');
-const { baseLocals } = require('../utils/organization-workspace-locals');
 
 const CSV_PAGE_SIZE = 500;
 const BEFORE_KEYS = ['before', 'beforeValue', 'beforeValues', 'old', 'oldValue', 'oldValues', 'previous', 'previousValue'];
@@ -106,11 +104,8 @@ async function validateOrganizationFilter(filters) {
 
 async function renderAuditLogs(req, res, next, options) {
   try {
-    let filters = normalizeAuditFilters(req.query, options.filterOptions);
-    let organizations = [];
-    if (options.allowScopeSelection) {
-      organizations = await validateOrganizationFilter(filters);
-    }
+    let filters = normalizeAuditFilters(req.query);
+    const organizations = await validateOrganizationFilter(filters);
 
     const actionFilters = {
       ...filters,
@@ -160,11 +155,6 @@ async function renderAuditLogs(req, res, next, options) {
       },
       filterAction: basePath,
       exportHref,
-      scopeSelectable: options.allowScopeSelection,
-      organizationScoped: !options.allowScopeSelection,
-      organization: options.organization || null,
-      membership: options.membership || null,
-      canViewAuditLogs: options.canViewAuditLogs === true,
       emptyMessage: filters.scope === 'organization' && !filters.organizationId
         ? 'Select an organization to view its audit logs.'
         : 'No audit records match the selected filters.',
@@ -177,40 +167,17 @@ async function renderAuditLogs(req, res, next, options) {
 
 function showSystemAuditLogs(req, res, next) {
   return renderAuditLogs(req, res, next, {
-    allowScopeSelection: true,
-    filterOptions: {},
     basePath: '/admin/audit-logs',
     exportPath: '/admin/audit-logs/export.csv',
     activeNav: 'admin-audit-logs',
     pageTitle: 'Audit Logs | System Administrator',
-    canViewAuditLogs: true,
-  });
-}
-
-function showOrganizationAuditLogs(req, res, next) {
-  const organization = req.currentOrganization;
-  return renderAuditLogs(req, res, next, {
-    allowScopeSelection: false,
-    filterOptions: {
-      scope: 'organization',
-      organizationId: organization.id,
-    },
-    basePath: `/organizations/${organization.id}/audit-logs`,
-    exportPath: `/organizations/${organization.id}/audit-logs/export.csv`,
-    activeNav: 'workspace-audit-logs',
-    pageTitle: `Audit Logs | ${organization.name}`,
-    organization,
-    membership: req.currentMembership || {},
-    canViewAuditLogs: true,
-    extraStyles: ['/css/organization.css'],
-    workspaceLocals: baseLocals(req),
   });
 }
 
 async function exportAuditLogs(req, res, next, options) {
   try {
-    const filters = normalizeAuditFilters(req.query, options.filterOptions);
-    if (options.allowScopeSelection) await validateOrganizationFilter(filters);
+    const filters = normalizeAuditFilters(req.query);
+    await validateOrganizationFilter(filters);
 
     res.status(200);
     res.set({
@@ -246,32 +213,15 @@ async function exportAuditLogs(req, res, next, options) {
 
 function exportSystemAuditLogs(req, res, next) {
   return exportAuditLogs(req, res, next, {
-    allowScopeSelection: true,
-    filterOptions: {},
     filename: (filters) => filters.scope === 'organization' && filters.organizationId
       ? `cspc-orbit-audit-logs-${filters.organizationId}.csv`
       : 'cspc-orbit-audit-logs.csv',
   });
 }
 
-function exportOrganizationAuditLogs(req, res, next) {
-  const organization = req.currentOrganization;
-  return exportAuditLogs(req, res, next, {
-    allowScopeSelection: false,
-    filterOptions: {
-      scope: 'organization',
-      organizationId: organization.id,
-    },
-    filename: () => `cspc-orbit-audit-logs-${organization.id}.csv`,
-  });
-}
-
 module.exports = {
-  requireOrganizationAuditAccess,
   showSystemAuditLogs,
-  showOrganizationAuditLogs,
   exportSystemAuditLogs,
-  exportOrganizationAuditLogs,
   toCsvCell,
   csvRow,
 };

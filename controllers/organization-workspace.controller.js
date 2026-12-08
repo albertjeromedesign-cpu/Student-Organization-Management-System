@@ -201,7 +201,7 @@ async function buildOrganizationWorkspaceContext(req, preparedContext) {
 
 async function loadWorkspaceContext(req, res, next) {
   if (req.method !== 'GET' || req.path.endsWith('.csv')
-      || !/(?:^|\/)(?:workspace|minutes|members|applications|calendar|events|documents|audit-logs)(?:\/|$)/.test(req.path)
+      || !/(?:^|\/)(?:workspace|minutes|members|applications|calendar|events|documents)(?:\/|$)/.test(req.path)
       || /\/(?:documents\/\d+(?:\/download)?|minutes\/\d+\/document(?:\/download)?)$/.test(req.path)) {
     return next();
   }

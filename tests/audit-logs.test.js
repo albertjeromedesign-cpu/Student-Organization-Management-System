@@ -3,9 +3,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const ejs = require('ejs');
+const express = require('express');
+const request = require('supertest');
 const { pool } = require('../config/database');
 const auditService = require('../services/audit.service');
 const auditLogsController = require('../controllers/audit-logs.controller');
+const organizationWorkspaceRouter = require('../routes/organization-workspace.routes');
+const adminRouter = require('../routes/admin.routes');
 const {
   AuditLogQueryError,
   PAGE_SIZES,
@@ -13,11 +17,28 @@ const {
   listAuditLogPage,
   listAuditLogActions,
 } = require('../services/audit-log-query.service');
-const { canViewOrganizationAuditLogs } = require('../utils/organization-audit-permissions');
-const { baseLocals } = require('../utils/organization-workspace-locals');
-const requireOrganizationAuditAccess = require('../middleware/require-organization-audit-access');
-const { ORGANIZATION_PERMISSION_KEYS } = require('../config/permission-keys');
+const { ORGANIZATION_PERMISSION_KEYS, PERMISSION_DETAILS } = require('../config/permission-keys');
 const { resolveActiveNav } = require('../utils/navigation');
+
+function createRouterTestApp(router, mountPath, currentUser) {
+  const app = express();
+  app.use((req, res, next) => {
+    req.currentUser = currentUser;
+    res.renderPage = (view, locals) => res.status(200).json({
+      view,
+      activeNav: locals.activeNav,
+      totalRecords: locals.pagination?.totalRecords,
+    });
+    next();
+  });
+  app.use(mountPath, router);
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    return res.status(error.status || 500).json({ message: error.message });
+  });
+  app.use((req, res) => res.status(404).json({ message: 'Not found.' }));
+  return app;
+}
 
 test('audit filters validate date ranges, page sizes, and organization IDs', () => {
   assert.equal(normalizeAuditFilters({}).pageSize, 10);
@@ -58,7 +79,7 @@ test('audit filters validate date ranges, page sizes, and organization IDs', () 
   );
 });
 
-test('organization audit queries bind the selected organization and page filters', async () => {
+test('System Admin organization-scope queries bind the selected organization and page filters', async () => {
   const statements = [];
   const executor = {
     execute: async (sql, params = []) => {
@@ -94,7 +115,7 @@ test('organization audit queries bind the selected organization and page filters
   assert.match(statements[1].sql, /LIMIT \? OFFSET \?/);
 });
 
-test('organization action options remain scoped and missing organization selection returns no records', async () => {
+test('System Admin organization action options stay scoped and missing selection returns no records', async () => {
   let actionQuery;
   const executor = {
     execute: async (sql, params = []) => {
@@ -136,99 +157,164 @@ test('pagination clamps a page beyond the filtered result range before querying 
   assert.deepEqual(statements[1].params.slice(-2), [25, 25]);
 });
 
-test('organization audit access uses explicit President Authority or the audit-view permission', async (t) => {
-  assert.equal(canViewOrganizationAuditLogs({ isSystemAdmin: true }), true);
-  assert.equal(canViewOrganizationAuditLogs({
-    permissions: [],
-    hasPresidentAuthority: true,
-  }), true);
-  assert.equal(canViewOrganizationAuditLogs({
-    permissions: ['organization.membership_manage'],
-    hasPresidentAuthority: false,
-    membership: { membership_role: 'president', position_title: 'President' },
-  }), false);
-  assert.equal(canViewOrganizationAuditLogs({
-    permissions: ['organization.membership_manage'],
-    hasPresidentAuthority: false,
-  }), false);
-  assert.equal(canViewOrganizationAuditLogs({
-    permissions: ['organization.audit_view'],
-    hasPresidentAuthority: true,
-  }), true);
-  assert.equal(canViewOrganizationAuditLogs({
-    permissions: ['organization.audit_view'],
-    hasPresidentAuthority: false,
-  }), true);
-  assert.ok(ORGANIZATION_PERMISSION_KEYS.includes('organization.audit_view'));
+test('organization Audit Logs permission is absent and migration retires only that permission', () => {
+  const root = path.join(__dirname, '..');
+  const migration = fs.readFileSync(
+    path.join(root, 'database', 'migrations', '066_retire_organization_audit_view_permission.sql'),
+    'utf8',
+  );
+  const deletes = [...migration.matchAll(
+    /DELETE FROM `([^`]+)`\s+WHERE `permission_key` = '([^']+)'/g,
+  )].map(([, table, permissionKey]) => [table, permissionKey]);
 
-  t.mock.method(auditService, 'logAuditEvent', async () => {});
-  const allowedRequest = {
-    isSystemAdminForOrganization: false,
-    currentOrganizationPermissions: ['organization.audit_view'],
-    currentMembership: { position_title: 'Treasurer' },
-    isPresidentAuthority: false,
-  };
-  let allowedNext = false;
-  await requireOrganizationAuditAccess(allowedRequest, {}, () => { allowedNext = true; });
-  assert.equal(allowedNext, true);
-
-  const presidentRequest = {
-    isSystemAdminForOrganization: false,
-    currentOrganizationPermissions: [],
-    isPresidentAuthority: true,
-  };
-  let presidentNext = false;
-  await requireOrganizationAuditAccess(presidentRequest, {}, () => { presidentNext = true; });
-  assert.equal(presidentNext, true);
-
-  const deniedRequest = {
-    currentUser: { id: 3 },
-    currentOrganization: { id: 9 },
-    currentOrganizationPermissions: ['organization.event_view'],
-    currentMembership: { position_title: 'Officer' },
-    isPresidentAuthority: false,
-    ip: '127.0.0.1',
-  };
-  let deniedError;
-  await requireOrganizationAuditAccess(deniedRequest, {}, (error) => { deniedError = error; });
-  assert.equal(deniedError.status, 403);
+  assert.equal(ORGANIZATION_PERMISSION_KEYS.includes('organization.audit_view'), false);
+  assert.equal(PERMISSION_DETAILS['organization.audit_view'], undefined);
+  assert.deepEqual(deletes, [
+    ['user_permissions', 'organization.audit_view'],
+    ['organization_permission_grants', 'organization.audit_view'],
+    ['organization_member_permission_overrides', 'organization.audit_view'],
+  ]);
+  assert.match(migration, /VALUES \('066_retire_organization_audit_view_permission'\)/);
+  assert.doesNotMatch(migration, /\b(?:DROP|TRUNCATE)\b|audit_logs/i);
 });
 
-test('audit log navigation paths resolve active states and workspace links stay permission-gated', () => {
+test('organization workspace has no Audit Logs route or navigation entry', () => {
   const root = path.join(__dirname, '..');
   const workspaceRoutes = fs.readFileSync(path.join(root, 'routes', 'organization-workspace.routes.js'), 'utf8');
   const workspaceNavigation = fs.readFileSync(path.join(root, 'views', 'organization', 'partials', 'nav.ejs'), 'utf8');
   const layout = fs.readFileSync(path.join(root, 'views', 'layouts', 'main.ejs'), 'utf8');
 
   assert.equal(resolveActiveNav('/admin/audit-logs'), 'admin-audit-logs');
-  assert.equal(resolveActiveNav('/organizations/9/audit-logs'), 'workspace-audit-logs');
-  assert.match(workspaceRoutes, /auditLogsController\.requireOrganizationAuditAccess/);
-  assert.match(workspaceNavigation, /if \(locals\.canViewAuditLogs\)[\s\S]*?\/audit-logs/);
-  assert.match(layout, /workspace\|minutes\|members\|applications\|calendar\|events\|documents\|audit-logs/);
+  assert.equal(resolveActiveNav('/organizations/9/audit-logs'), null);
+  assert.doesNotMatch(workspaceRoutes, /audit-logs|auditLogsController/);
+  assert.doesNotMatch(workspaceNavigation, /Audit Logs|audit-logs|canViewAuditLogs/);
+  assert.doesNotMatch(layout, /audit-logs/);
 });
 
-test('organization audit pages retain the existing permission-aware workspace navigation locals', () => {
-  const locals = baseLocals({
-    currentOrganization: { id: 9, name: 'Student Council', membership_applications_open: 1 },
-    currentMembership: { position_title: 'President' },
-    currentOrganizationPermissions: [
-      'organization.event_view',
-      'organization.document_view',
-      'organization.minutes_view',
-    ],
-    isPresidentAuthority: true,
-    isSystemAdminForOrganization: false,
-    originalUrl: '/organizations/9/audit-logs',
+test('an active organization member cannot access the retired Audit Logs endpoint', async (t) => {
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('FROM organizations WHERE id = ?')) {
+      return [[{ id: 9, name: 'Student Council', organization_status: 'active' }]];
+    }
+    if (sql.includes("r.name = 'system_admin'")) return [[]];
+    if (sql.includes('om.position_title')) {
+      return [[{
+        id: 71,
+        organization_id: 9,
+        user_id: 33,
+        membership_status: 'active',
+        position_title: 'Officer',
+      }]];
+    }
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      return [[{ id: 2025, name: '2025-2026', start_year: 2025, end_year: 2026, is_active: 1 }]];
+    }
+    if (sql.includes('FROM organization_year_members m')) {
+      return [[{
+        id: 81,
+        academic_year_id: 2025,
+        position_id: 4,
+        position_title: 'Officer',
+        position_is_active: 1,
+      }]];
+    }
+    if (sql.includes('FROM organization_president_authorities')) return [[]];
+    if (sql.includes('SELECT om.id')) return [[{ id: 71 }]];
+    if (sql.includes('FROM organization_permission_grants')) return [[]];
+    if (sql.includes('FROM organization_member_permission_overrides')) return [[]];
+    if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
+    throw new Error(`Unexpected organization route query: ${sql}`);
   });
 
-  assert.equal(locals.activeNav, 'workspace-audit-logs');
-  assert.equal(locals.canViewAuditLogs, true);
-  assert.equal(locals.canManageMembers, true);
-  assert.equal(locals.canManageMembershipApplications, true);
-  assert.equal(locals.canViewEvents, true);
-  assert.equal(locals.canViewDocuments, true);
-  assert.equal(locals.canViewMinutes, true);
-  assert.equal(locals.canManageMembershipApplications, true);
+  const app = createRouterTestApp(organizationWorkspaceRouter, '/organizations', {
+    id: 33,
+    accountStatus: 'active',
+    roles: ['student'],
+  });
+  const response = await request(app)
+    .get('/organizations/9/audit-logs')
+    .set('Accept', 'application/json');
+
+  assert.equal(response.status, 404);
+  assert.deepEqual(response.body, { message: 'Not found.' });
+});
+
+test('System Admin Audit Logs remains available only to System Administrators', async (t) => {
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
+    if (sql.includes('SELECT id, name FROM organizations')) {
+      return [[{ id: 9, name: 'Student Council' }]];
+    }
+    if (sql.includes('SELECT DISTINCT a.action')) return [[{ action: 'organization.updated' }]];
+    if (sql.includes('SELECT COUNT(*) AS total')) return [[{ total: 1 }]];
+    if (sql.includes('FROM audit_logs a')) {
+      return [[{
+        id: 5,
+        action: 'organization.updated',
+        organization_name: 'Student Council',
+        created_at: new Date('2025-01-01T10:00:00Z'),
+      }]];
+    }
+    throw new Error(`Unexpected System Admin audit query: ${sql}`);
+  });
+
+  const memberApp = createRouterTestApp(adminRouter, '/admin', {
+    id: 33,
+    accountStatus: 'active',
+    roles: ['student'],
+    permissions: ['system.audit_view'],
+  });
+  const memberResponse = await request(memberApp)
+    .get('/admin/audit-logs')
+    .set('Accept', 'application/json');
+  assert.equal(memberResponse.status, 403);
+
+  const inactiveAdminApp = createRouterTestApp(adminRouter, '/admin', {
+    id: 2,
+    accountStatus: 'inactive',
+    roles: ['system_admin'],
+  });
+  const inactiveAdminResponse = await request(inactiveAdminApp)
+    .get('/admin/audit-logs')
+    .set('Accept', 'application/json');
+  assert.equal(inactiveAdminResponse.status, 403);
+
+  const adminApp = createRouterTestApp(adminRouter, '/admin', {
+    id: 1,
+    accountStatus: 'active',
+    roles: ['system_admin'],
+  });
+  const adminResponse = await request(adminApp)
+    .get('/admin/audit-logs')
+    .set('Accept', 'application/json');
+  assert.equal(adminResponse.status, 200);
+  assert.deepEqual(adminResponse.body, {
+    view: 'audit-logs/list',
+    activeNav: 'admin-audit-logs',
+    totalRecords: 1,
+  });
+});
+
+test('shared audit event recording still inserts sanitized records', async (t) => {
+  let inserted;
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    inserted = { sql, params };
+    return [{ affectedRows: 1 }];
+  });
+
+  await auditService.logAuditEvent({
+    actorUserId: 33,
+    action: 'organization.audit_feature.removed',
+    targetType: 'organization',
+    targetId: 9,
+    details: { organizationId: 9, password: 'must-not-be-recorded' },
+  });
+
+  assert.match(inserted.sql, /INSERT INTO audit_logs/);
+  assert.equal(inserted.params[1], 'organization.audit_feature.removed');
+  assert.equal(inserted.params[2], 'organization');
+  assert.equal(inserted.params[3], '9');
+  assert.equal(inserted.params[4], '{"organizationId":9}');
 });
 
 test('audit log page template renders filters, pagination, and before/after record details', async () => {
@@ -278,11 +364,6 @@ test('audit log page template renders filters, pagination, and before/after reco
     },
     filterAction: '/admin/audit-logs',
     exportHref: '/admin/audit-logs/export.csv',
-    scopeSelectable: true,
-    organizationScoped: false,
-    organization: null,
-    membership: null,
-    canViewAuditLogs: true,
     emptyMessage: 'No audit records match the selected filters.',
   });
 

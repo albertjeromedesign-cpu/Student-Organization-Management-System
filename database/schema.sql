@@ -945,3 +945,6 @@ VALUES ('064_organization_post_images');
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('065_event_attendance_system');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('066_retire_organization_audit_view_permission');

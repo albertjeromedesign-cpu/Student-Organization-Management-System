@@ -3,7 +3,6 @@ const {
   getDocumentUploadCategories,
 } = require('../services/organization-workspace.service');
 const { resolveActiveNav } = require('./navigation');
-const { canViewOrganizationAuditLogs } = require('./organization-audit-permissions');
 
 function baseLocals(req) {
   const permissions = new Set(req.currentOrganizationPermissions || []);
@@ -28,11 +27,6 @@ function baseLocals(req) {
     isSystemAdmin,
     canManageMembers: !isSystemAdmin
       && (isPresidentAuthority || permissions.has('organization.membership_manage')),
-    canViewAuditLogs: canViewOrganizationAuditLogs({
-      isSystemAdmin,
-      permissions,
-      hasPresidentAuthority: isPresidentAuthority,
-    }),
     canManageMembershipApplications: isSystemAdmin
       || isPresidentAuthority
       || permissions.has('organization.membership_manage'),

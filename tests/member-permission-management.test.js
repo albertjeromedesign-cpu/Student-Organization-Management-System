@@ -277,7 +277,6 @@ test('member permissions page renders every permission once in a labeled categor
       'organization.event_cancel',
       'organization.event_attendance_manage',
     ],
-    'audit-logs': ['organization.audit_view'],
   };
   const displayedKeys = [];
   for (const [, category, contents] of groups) {

@@ -8,7 +8,6 @@ const eventAttendanceController = require('../controllers/event-attendance.contr
 const brandingController = require('../controllers/organization-branding.controller');
 const feedController = require('../controllers/organization-feed.controller');
 const memberPermissionsController = require('../controllers/admin-member-permissions.controller');
-const auditLogsController = require('../controllers/audit-logs.controller');
 
 const router = express.Router();
 const workspaceAccess = requireOrganizationMembership({
@@ -30,16 +29,6 @@ router.post(
 router.use('/:organizationId', workspaceAccess);
 router.use('/:organizationId', controller.loadWorkspaceContext);
 
-router.get(
-  '/:organizationId/audit-logs/export.csv',
-  auditLogsController.requireOrganizationAuditAccess,
-  auditLogsController.exportOrganizationAuditLogs
-);
-router.get(
-  '/:organizationId/audit-logs',
-  auditLogsController.requireOrganizationAuditAccess,
-  auditLogsController.showOrganizationAuditLogs
-);
 router.get('/:organizationId/workspace', controller.showWorkspace);
 router.get('/:organizationId/posts', feedController.showWorkspacePosts);
 router.post('/:organizationId/posts', feedController.createPost);

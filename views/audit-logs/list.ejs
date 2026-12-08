@@ -1,22 +1,16 @@
 <div class="page-admin-audit-logs page-audit-logs">
   <header class="page-header admin-page-header">
     <div>
-      <% if (organizationScoped && organization) { %>
-        <p class="eyebrow"><%= organization.name %></p>
-      <% } else { %>
-        <p class="eyebrow">System Administrator</p>
-      <% } %>
+      <p class="eyebrow">System Administrator</p>
       <h1 class="page-title">Audit Logs</h1>
-      <p><%= organizationScoped ? 'Review recorded organization activities and monitor important changes.' : 'Review recorded system activities and monitor important changes.' %></p>
+      <p>Review recorded system activities and monitor important changes.</p>
     </div>
     <div class="form-actions audit-logs__header-actions">
       <a class="button button--secondary" href="<%= exportHref %>">
         <%- include('../partials/nav-icon', { name: 'download' }) %>
         <span>Export CSV</span>
       </a>
-      <% if (!organizationScoped) { %>
-        <a class="button button--secondary" href="/admin">Back to dashboard</a>
-      <% } %>
+      <a class="button button--secondary" href="/admin">Back to dashboard</a>
     </div>
   </header>
 
@@ -29,37 +23,28 @@
 
       <form method="get" action="<%= filterAction %>" class="audit-log-filter-form" data-audit-log-filter-form>
         <div class="audit-log-filter-form__primary">
-          <% if (scopeSelectable) { %>
-            <label class="field audit-log-filter-form__field">
-              <span>Scope</span>
-              <div class="audit-filter-select" data-audit-dropdown>
-                <select class="audit-filter-select__native" name="scope" data-audit-scope tabindex="-1" aria-hidden="true">
-                  <option value="system" <%= filters.scope === 'system' ? 'selected' : '' %>>System-wide</option>
-                  <option value="organization" <%= filters.scope === 'organization' ? 'selected' : '' %>>Organization</option>
-                </select>
-                <button class="audit-filter-select__trigger" type="button" role="combobox" aria-haspopup="listbox"
-                  aria-expanded="false" aria-controls="audit-scope-options" aria-label="Scope">
-                  <span data-audit-dropdown-value><%= filters.scope === 'organization' ? 'Organization' : 'System-wide' %></span>
-                  <%- include('../partials/nav-icon', { name: 'chevron-down' }) %>
+          <label class="field audit-log-filter-form__field">
+            <span>Scope</span>
+            <div class="audit-filter-select" data-audit-dropdown>
+              <select class="audit-filter-select__native" name="scope" data-audit-scope tabindex="-1" aria-hidden="true">
+                <option value="system" <%= filters.scope === 'system' ? 'selected' : '' %>>System-wide</option>
+                <option value="organization" <%= filters.scope === 'organization' ? 'selected' : '' %>>Organization</option>
+              </select>
+              <button class="audit-filter-select__trigger" type="button" role="combobox" aria-haspopup="listbox"
+                aria-expanded="false" aria-controls="audit-scope-options" aria-label="Scope">
+                <span data-audit-dropdown-value><%= filters.scope === 'organization' ? 'Organization' : 'System-wide' %></span>
+                <%- include('../partials/nav-icon', { name: 'chevron-down' }) %>
+              </button>
+              <div class="audit-filter-select__menu" id="audit-scope-options" role="listbox" aria-label="Scope options" hidden>
+                <button class="audit-filter-select__option" type="button" role="option" data-value="system">
+                  <span>System-wide</span><%- include('../partials/nav-icon', { name: 'circle-check' }) %>
                 </button>
-                <div class="audit-filter-select__menu" id="audit-scope-options" role="listbox" aria-label="Scope options" hidden>
-                  <button class="audit-filter-select__option" type="button" role="option" data-value="system">
-                    <span>System-wide</span><%- include('../partials/nav-icon', { name: 'circle-check' }) %>
-                  </button>
-                  <button class="audit-filter-select__option" type="button" role="option" data-value="organization">
-                    <span>Organization</span><%- include('../partials/nav-icon', { name: 'circle-check' }) %>
-                  </button>
-                </div>
+                <button class="audit-filter-select__option" type="button" role="option" data-value="organization">
+                  <span>Organization</span><%- include('../partials/nav-icon', { name: 'circle-check' }) %>
+                </button>
               </div>
-            </label>
-          <% } else { %>
-            <input type="hidden" name="scope" value="organization">
-            <input type="hidden" name="organizationId" value="<%= organization.id %>">
-            <label class="field audit-log-filter-form__field">
-              <span>Scope</span>
-              <input type="text" value="<%= organization.name %>" readonly>
-            </label>
-          <% } %>
+            </div>
+          </label>
 
           <label class="field audit-log-filter-form__field">
             <span>Activity type</span>
@@ -98,17 +83,15 @@
           </label>
         </div>
 
-        <% if (scopeSelectable) { %>
-          <label class="field audit-log-filter-form__organization" data-audit-organization-filter <%= filters.scope === 'organization' ? '' : 'hidden' %>>
-            <span>Organization</span>
-            <select name="organizationId" data-audit-organization-select <%= filters.scope === 'organization' ? 'required' : 'disabled' %>>
-              <option value="">Select an organization</option>
-              <% organizations.forEach(function(item) { %>
-                <option value="<%= item.id %>" <%= Number(filters.organizationId) === Number(item.id) ? 'selected' : '' %>><%= item.name %></option>
-              <% }); %>
-            </select>
-          </label>
-        <% } %>
+        <label class="field audit-log-filter-form__organization" data-audit-organization-filter <%= filters.scope === 'organization' ? '' : 'hidden' %>>
+          <span>Organization</span>
+          <select name="organizationId" data-audit-organization-select <%= filters.scope === 'organization' ? 'required' : 'disabled' %>>
+            <option value="">Select an organization</option>
+            <% organizations.forEach(function(item) { %>
+              <option value="<%= item.id %>" <%= Number(filters.organizationId) === Number(item.id) ? 'selected' : '' %>><%= item.name %></option>
+            <% }); %>
+          </select>
+        </label>
 
         <div class="audit-log-filter-form__search-row">
           <label class="field audit-log-filter-form__search">

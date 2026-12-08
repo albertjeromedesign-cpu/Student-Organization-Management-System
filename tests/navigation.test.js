@@ -1971,8 +1971,6 @@ test('navigation destinations resolve to protected portal routes', async (t) => 
     '/student/profile',
     '/organizations/9/workspace',
     '/organizations/9/posts',
-    '/organizations/9/audit-logs',
-    '/organizations/9/audit-logs/export.csv',
     '/organizations/9/minutes',
     '/organizations/9/calendar',
     '/organizations/9/members',

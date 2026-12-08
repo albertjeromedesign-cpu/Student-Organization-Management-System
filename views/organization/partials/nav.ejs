@@ -32,9 +32,6 @@
             <a class="workspace-nav__item" href="/organizations/<%= organization.id %>/minutes"<% if (activeNav === 'workspace-minutes') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'clipboard' }) %><span>Minutes</span></a>
           <% } %>
           <a class="workspace-nav__item" href="/organizations/<%= organization.id %>/members"<% if (activeNav === 'workspace-members') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'users' }) %><span>Org. Directory</span></a>
-          <% if (locals.canViewAuditLogs) { %>
-            <a class="workspace-nav__item" href="/organizations/<%= organization.id %>/audit-logs"<% if (activeNav === 'workspace-audit-logs') { %> aria-current="page"<% } %>><%- include('../../partials/nav-icon', { name: 'clipboard-list' }) %><span>Audit Logs</span></a>
-          <% } %>
         </div>
 
         <% if (locals.canManageMembershipApplications) { %>

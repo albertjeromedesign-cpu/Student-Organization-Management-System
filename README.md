@@ -155,6 +155,36 @@ Existing databases with organization posts should be backed up and upgraded with
 
 Existing databases should be backed up and upgraded with `database/migrations/065_event_attendance_system.sql` before deploying Event Attendance. The migration adds event attendance settings and the session/token/record tables, then copies legacy `event_attendance` records into a closed read-only session without deleting the original rows. Fresh installs use the schema above. Assign `Manage event attendance` (`organization.event_attendance_manage`) to authorized organization members; the permission also requires `View organization events`.
 
+Existing databases must have migrations `009_user_permissions.sql`, `055_organization_permission_grants.sql`, and `057_member_permission_overrides.sql` applied, then apply `database/migrations/066_retire_organization_audit_view_permission.sql` before deploying the removal of organization-level Audit Logs. This repeatable migration deletes only `organization.audit_view` assignments from `user_permissions`, `organization_permission_grants`, and `organization_member_permission_overrides`. It does not modify audit records, the `audit_logs` table, or any other permission. Both fresh-install schemas include the migration marker.
+
+Back up the selected database, then apply the migration explicitly; the project has no automatic migration runner:
+
+```bash
+mysql --host=DB_HOST --user=DB_USER -p DB_NAME < database/migrations/066_retire_organization_audit_view_permission.sql
+```
+
+In PowerShell, run `Get-Content .\database\migrations\066_retire_organization_audit_view_permission.sql | mysql --host=DB_HOST --user=DB_USER -p DB_NAME`. The `-p` option prompts for the password. If MySQL uses a non-default port, add `--port=DB_PORT`. Verify the migration marker and that no retired assignments remain:
+
+```sql
+SELECT migration_key
+FROM schema_migrations
+WHERE migration_key = '066_retire_organization_audit_view_permission';
+
+SELECT 'user_permissions' AS permission_source, COUNT(*) AS remaining
+FROM user_permissions
+WHERE permission_key = 'organization.audit_view'
+UNION ALL
+SELECT 'organization_permission_grants', COUNT(*)
+FROM organization_permission_grants
+WHERE permission_key = 'organization.audit_view'
+UNION ALL
+SELECT 'organization_member_permission_overrides', COUNT(*)
+FROM organization_member_permission_overrides
+WHERE permission_key = 'organization.audit_view';
+```
+
+The migration-marker query should return one row and all assignment counts should be zero. Existing audit history is preserved.
+
 Existing databases must apply `database/migrations/057_member_permission_overrides.sql` before using Manage Permissions. This repeatable migration creates the member-level permission override table, its expiry index and foreign keys, and records `057_member_permission_overrides` in `schema_migrations`; it does not delete or rewrite permission assignments. The table and migration marker are already included in both fresh-install schemas. This project has no automatic migration runner: apply the migration explicitly to the selected production database, after `055_organization_permission_grants.sql` has been applied.
 
 On Hostinger, back up the production database first, then run this from the deployed project root over SSH. Replace the placeholders with the existing application database settings; `-p` prompts for the password without putting it in the command:
