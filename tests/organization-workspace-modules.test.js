@@ -20,6 +20,7 @@ const {
 } = require('../utils/calendar');
 const {
   listMeetingMinutes,
+  listMeetingMinutesForAuthorizedRequest,
   getMeetingMinutes,
   createMeetingMinutes,
   verifyMeetingMinutesManage,
@@ -27,6 +28,7 @@ const {
   validateMeetingMinutesUpload,
 } = require('../services/organization-workspace-modules.service');
 const { loadConfig } = require('../config/env');
+const organizationWorkspaceController = require('../controllers/organization-workspace.controller');
 const {
   ORGANIZATION_PERMISSION_KEYS,
   PERMISSION_DETAILS,
@@ -470,6 +472,92 @@ test('officers in the same organization can list, open, and download shared meet
   ));
 });
 
+test('authorized Minutes request lists records without repeating route authorization queries', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('FROM organization_meeting_minutes m')) return [[sourceMinutes]];
+    throw new Error(`Unexpected Minutes query: ${sql}`);
+  });
+  const requestContext = {
+    currentOrganization: { id: 7 },
+    currentUser: { id: 54 },
+    currentMembership: { membership_status: 'active' },
+    currentOrganizationPermissions: [MINUTES_VIEW],
+  };
+
+  const records = await listMeetingMinutesForAuthorizedRequest(7, 54, requestContext);
+  assert.equal(records[0].id, sourceMinutes.id);
+  assert.equal(queries.length, 1);
+  assert.deepEqual(queries[0].params, [7]);
+
+  const adminRecords = await listMeetingMinutesForAuthorizedRequest(7, 1, {
+    currentOrganization: { id: 7 },
+    currentUser: { id: 1 },
+    isSystemAdminForOrganization: true,
+    currentOrganizationPermissions: [MINUTES_VIEW],
+  });
+  assert.equal(adminRecords[0].id, sourceMinutes.id);
+  assert.equal(queries.length, 2);
+
+  await assert.rejects(
+    listMeetingMinutesForAuthorizedRequest(7, 54, {
+      ...requestContext,
+      currentOrganizationPermissions: [],
+    }),
+    (error) => error.status === 403
+  );
+  assert.equal(queries.length, 2);
+});
+
+test('Minutes records and System Admin academic years are queried concurrently', async (t) => {
+  const started = new Set();
+  let resolveMinutes;
+  let resolveYears;
+  t.mock.method(pool, 'execute', (sql) => {
+    if (sql.includes('FROM organization_meeting_minutes m')) {
+      started.add('minutes');
+      return new Promise((resolve) => { resolveMinutes = () => resolve([[sourceMinutes]]); });
+    }
+    if (sql.includes('FROM organization_year_catalog oy')) {
+      started.add('academicYears');
+      return new Promise((resolve) => {
+        resolveYears = () => resolve([[{ id: 2026, name: '2026-2027' }]]);
+      });
+    }
+    throw new Error(`Unexpected Minutes controller query: ${sql}`);
+  });
+  const req = {
+    currentOrganization: { id: 7, name: 'Council' },
+    currentUser: { id: 1 },
+    currentOrganizationPermissions: [MINUTES_VIEW],
+    isSystemAdminForOrganization: true,
+    isPresidentAuthority: false,
+    currentMembership: null,
+    originalUrl: '/organizations/7/minutes',
+  };
+  const res = {
+    renderPage: (view, locals) => ({ view, locals }),
+  };
+  let nextError;
+  const responsePromise = organizationWorkspaceController.showMeetingMinutes(
+    req,
+    res,
+    (error) => { nextError = error; }
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(started, new Set(['minutes', 'academicYears']));
+  resolveMinutes();
+  resolveYears();
+  const response = await responsePromise;
+
+  assert.equal(nextError, undefined);
+  assert.equal(response.view, 'organization/minutes');
+  assert.equal(response.locals.minutes[0].id, sourceMinutes.id);
+  assert.deepEqual(response.locals.academicYears, [{ id: 2026, name: '2026-2027' }]);
+});
+
 test('System Admin can view and upload minutes from historical meetings without membership', async (t) => {
   const historicalMinutes = {
     ...sourceMinutes,
@@ -551,7 +639,7 @@ test('the meeting document route serves the same organization file to two office
         organization_status: 'active',
       }]];
     }
-    if (sql.includes('SELECT om.*, o.name AS organization_name')) {
+    if (sql.includes('SELECT om.id, om.organization_id, om.user_id, om.position_title')) {
       const organizationId = Number(params[0]);
       const userId = Number(params[1]);
       const isMember = (organizationId === 7 && [54, 66, 77].includes(userId))
@@ -740,7 +828,7 @@ test('organization settings endpoints are removed for active members', async (t)
     if (sql.includes('FROM organizations WHERE id')) {
       return [[{ id: Number(params[0]), organization_status: 'active', name: 'Council' }]];
     }
-    if (sql.includes('SELECT om.*, o.name AS organization_name')) {
+    if (sql.includes('SELECT om.id, om.organization_id, om.user_id, om.position_title')) {
       return [[{ organization_id: 7, user_id: 54, membership_status: 'active', membership_role: 'officer' }]];
     }
     return [[]];
@@ -774,13 +862,13 @@ test('direct HTTP requests cannot bypass minutes or branding permission checks',
       return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
     }
     if (sql.includes('FROM organization_year_members m')) {
-      return [[{ id: 1, position_id: null, position_title: null, position_is_active: null }]];
+      return [[{ id: 1, position_id: 3, position_title: 'Officer', position_is_active: 1 }]];
     }
     if (sql.includes('FROM organization_permission_grants')) {
       return organizationGrantRows(currentPermissions, params);
     }
     if (sql.includes('FROM organizations WHERE id')) return [[organizations.get(Number(params[0]))].filter(Boolean)];
-    if (sql.includes('SELECT om.*, o.name AS organization_name')) {
+    if (sql.includes('SELECT om.id, om.organization_id, om.user_id, om.position_title')) {
       const orgId = Number(params[0]);
       return orgId === 7
         ? [[{ organization_id: 7, user_id: 54, membership_status: membershipStatus, membership_role: 'member' }]]
@@ -841,7 +929,10 @@ test('direct HTTP requests cannot bypass minutes or branding permission checks',
     .type('form')
     .send({ permissions: SYSTEM_PERMISSION_KEYS });
   assert.equal(rejectedPermissionAssignment.status, 403);
-  assert.match(rejectedPermissionAssignment.body.message, /managed by the System Admin role/);
+  assert.match(
+    rejectedPermissionAssignment.body.message,
+    /System permissions are determined by the System Admin role and cannot be assigned individually/,
+  );
 
   const adminUserList = await request(adminApp).get('/admin/users').set('Accept', 'application/json');
   const adminOrganizationList = await request(adminApp).get('/admin/organizations').set('Accept', 'application/json');
@@ -896,7 +987,7 @@ test('minutes upload page and route authorization depend on permissions, not pos
     if (sql.includes('FROM organizations WHERE id')) {
       return [[{ id: Number(params[0]), name: 'Council', organization_status: 'active' }]];
     }
-    if (sql.includes('SELECT om.*, o.name AS organization_name')) {
+    if (sql.includes('SELECT om.id, om.organization_id, om.user_id, om.position_title')) {
       return [[{
         organization_id: 7,
         user_id: 54,
@@ -1028,15 +1119,20 @@ test('workspace navigation and minutes render from the existing organization con
     }
   );
   assert.match(emptyCalendar, /class="organization-calendar__empty-state" role="status"/);
-  assert.match(emptyCalendar, /class="nav-icon" viewBox="0 0 24 24"/);
+  assert.match(
+    emptyCalendar,
+    /<i class="nav-icon"\s+data-lucide="calendar-days"\s+aria-hidden="true"\s+focusable="false"><\/i>/
+  );
   assert.match(emptyCalendar, /No events available yet for this month\./);
   const taskCalendarLocals = {
     ...common,
     activeNav: 'workspace-calendar',
     canManageRegistrations: true,
+    currentAcademicYearId: 2026,
     events: [{
       id: 8, organization_id: 7, title: 'Council assembly', start_at: new Date('2026-06-15T10:00:00Z'),
       calendar_date: '2026-06-15', location: 'Campus', status: 'published',
+      academic_year_id: 2026,
     }],
     calendarTasks: [{
       id: 41, title: 'Prepare agenda', status: 'completed', priority: 'normal',
@@ -1076,7 +1172,7 @@ test('workspace navigation and minutes render from the existing organization con
       ...taskCalendarLocals,
       view: 'month',
       cells: buildCalendarCells('2026-06', [
-        { id: 8, organization_id: 7, title: 'Council assembly', start_at: new Date('2026-06-15T10:00:00Z'), calendar_date: '2026-06-15', status: 'published', itemType: 'event' },
+        { id: 8, organization_id: 7, title: 'Council assembly', start_at: new Date('2026-06-15T10:00:00Z'), calendar_date: '2026-06-15', status: 'published', academic_year_id: 2026, itemType: 'event' },
         { ...taskCalendarLocals.calendarTasks[0], itemType: 'task' },
       ]),
     }
@@ -1096,6 +1192,7 @@ test('workspace navigation and minutes render from the existing organization con
         start_at: new Date('2026-06-15T10:00:00Z'),
         calendar_date: '2026-06-15',
         status: 'published',
+        academic_year_id: 2026,
         itemType: 'event',
       }]),
     }

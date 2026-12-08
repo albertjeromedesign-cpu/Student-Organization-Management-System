@@ -21,6 +21,7 @@ const {
 } = require('../services/organization-workspace.service');
 const {
   listMeetingMinutes,
+  listMeetingMinutesForAuthorizedRequest,
   getMeetingMinutes,
   createMeetingMinutes,
   verifyMeetingMinutesManage,
@@ -270,10 +271,14 @@ async function renderMeetingMinutesForm(req, res, status, { values = {}, errors 
 
 async function showMeetingMinutes(req, res, next) {
   try {
-    const minutes = await listMeetingMinutes(req.currentOrganization.id, req.currentUser.id);
-    const academicYears = req.isSystemAdminForOrganization === true
-      ? await listOrganizationDirectoryYears(req.currentOrganization.id)
-      : [];
+    const organizationId = req.currentOrganization.id;
+    const actorId = req.currentUser.id;
+    const [minutes, academicYears] = await Promise.all([
+      listMeetingMinutesForAuthorizedRequest(organizationId, actorId, req),
+      req.isSystemAdminForOrganization === true
+        ? listOrganizationDirectoryYears(organizationId)
+        : Promise.resolve([]),
+    ]);
     return res.renderPage('organization/minutes', {
       ...baseLocals(req),
       minutes,

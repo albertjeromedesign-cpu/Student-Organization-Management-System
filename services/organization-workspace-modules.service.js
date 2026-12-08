@@ -102,8 +102,7 @@ async function removeMeetingMinutesFile(filePath) {
   }
 }
 
-async function listMeetingMinutes(organizationId, actorId) {
-  await requireMeetingMinutesAccess(pool, organizationId, actorId, 'view');
+async function queryMeetingMinutes(organizationId) {
   const [rows] = await pool.execute(
     `SELECT m.id, m.academic_year_id, m.title, m.meeting_date, m.document_path, m.original_filename,
             m.created_at, m.updated_at, CONCAT(u.first_name, ' ', u.last_name) AS creator_name
@@ -115,6 +114,28 @@ async function listMeetingMinutes(organizationId, actorId) {
     [organizationId]
   );
   return rows;
+}
+
+async function listMeetingMinutes(organizationId, actorId) {
+  await requireMeetingMinutesAccess(pool, organizationId, actorId, 'view');
+  return queryMeetingMinutes(organizationId);
+}
+
+// The route runs organization membership/current-year and minutes-view middleware first.
+async function listMeetingMinutesForAuthorizedRequest(organizationId, actorId, request) {
+  const isAuthorizedRequest = Number(request?.currentOrganization?.id) === Number(organizationId)
+    && Number(request?.currentUser?.id) === Number(actorId)
+    && (
+      request?.isSystemAdminForOrganization === true
+      || request?.currentMembership?.membership_status === 'active'
+    )
+    && Array.isArray(request?.currentOrganizationPermissions)
+    && request.currentOrganizationPermissions.includes(MINUTES_VIEW);
+
+  if (!isAuthorizedRequest) {
+    throw new WorkspaceError('View organization meeting minutes permission is required.', 403);
+  }
+  return queryMeetingMinutes(organizationId);
 }
 
 async function getMeetingMinutes(organizationId, actorId, minutesId) {
@@ -246,6 +267,7 @@ async function getMeetingMinutesDocument(organizationId, actorId, minutesId) {
 
 module.exports = {
   listMeetingMinutes,
+  listMeetingMinutesForAuthorizedRequest,
   getMeetingMinutes,
   createMeetingMinutes,
   verifyMeetingMinutesManage,
