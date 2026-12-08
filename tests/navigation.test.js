@@ -14,6 +14,7 @@ const notificationRouter = require('../routes/notifications.routes');
 const organizationsController = require('../controllers/organizations.controller');
 const renderPage = require('../middleware/render-page');
 const { resolveActiveNav } = require('../utils/navigation');
+const { baseLocals: organizationWorkspaceLocals } = require('../utils/organization-workspace-locals');
 const auditService = require('../services/audit.service');
 const attachWorkspaceNavigation = require('../middleware/attach-workspace-navigation');
 
@@ -77,6 +78,7 @@ test('navigation active states follow routes for all portal roles', () => {
     ['/organizations/9/workspace', 'workspace-workspace'],
     ['/organizations/9/members', 'workspace-members'],
     ['/organizations/9/applications', 'workspace-applications'],
+    ['/organizations/9/applications/42/review', 'workspace-applications'],
     ['/organizations/9/events/3/edit', 'workspace-events'],
     ['/organizations/9/documents/3/download', 'workspace-documents'],
   ];
@@ -1970,6 +1972,64 @@ test('workspace Posts appears between Events and the organization directory', as
   const directoryIndex = organizationNav.indexOf('>Org. Directory</span>');
   assert.ok(eventsIndex >= 0 && postsIndex > eventsIndex && directoryIndex > postsIndex);
   assert.match(organizationNav, /href="\/organizations\/9\/posts" aria-current="page">[\s\S]*?data-lucide="megaphone"/);
+});
+
+test('membership applications navigation persists across workspace pages using organization-scoped access', async () => {
+  const navFile = path.join(root, 'views', 'organization', 'partials', 'nav.ejs');
+  const workspacePaths = [
+    '/organizations/9/workspace',
+    '/organizations/9/events',
+    '/organizations/9/members',
+    '/organizations/9/documents',
+    '/organizations/9/minutes',
+    '/organizations/9/posts',
+  ];
+  const authorizedPermissions = [
+    'organization.membership_manage',
+    'organization.event_view',
+    'organization.document_view',
+    'organization.minutes_view',
+  ];
+
+  for (const pathname of workspacePaths) {
+    const locals = organizationWorkspaceLocals({
+      currentOrganization: { id: 9, name: 'Organization 9', membership_applications_open: 1 },
+      currentMembership: { membership_status: 'active' },
+      currentOrganizationPermissions: authorizedPermissions,
+      originalUrl: pathname,
+    });
+    const html = await ejs.renderFile(navFile, locals);
+    assert.match(html, /href="\/organizations\/9\/applications"/, pathname);
+    assert.doesNotMatch(html, /href="\/organizations\/9\/applications" aria-current="page"/, pathname);
+  }
+
+  const unauthorizedLocals = organizationWorkspaceLocals({
+    currentOrganization: { id: 9, name: 'Organization 9' },
+    currentMembership: { membership_status: 'active' },
+    currentOrganizationPermissions: ['organization.event_view'],
+    originalUrl: '/organizations/9/events',
+  });
+  const unauthorizedHtml = await ejs.renderFile(navFile, unauthorizedLocals);
+  assert.doesNotMatch(unauthorizedHtml, /Membership Applications/);
+
+  const switchedOrganizationLocals = organizationWorkspaceLocals({
+    currentOrganization: { id: 10, name: 'Organization 10' },
+    currentMembership: { membership_status: 'active' },
+    currentOrganizationPermissions: ['organization.event_view'],
+    originalUrl: '/organizations/10/events',
+  });
+  const switchedOrganizationHtml = await ejs.renderFile(navFile, switchedOrganizationLocals);
+  assert.doesNotMatch(switchedOrganizationHtml, /Membership Applications/);
+
+  const presidentAuthorityLocals = organizationWorkspaceLocals({
+    currentOrganization: { id: 10, name: 'Organization 10' },
+    currentMembership: { membership_status: 'active' },
+    currentOrganizationPermissions: [],
+    isPresidentAuthority: true,
+    originalUrl: '/organizations/10/applications/42/review',
+  });
+  const presidentAuthorityHtml = await ejs.renderFile(navFile, presidentAuthorityLocals);
+  assert.match(presidentAuthorityHtml, /href="\/organizations\/10\/applications" aria-current="page"/);
 });
 
 test('navigation destinations resolve to protected portal routes', async (t) => {

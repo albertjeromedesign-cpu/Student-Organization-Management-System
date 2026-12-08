@@ -23,7 +23,7 @@ const {
   storeEventPoster,
   validateEventPoster,
 } = require('../utils/event-poster');
-const { resolveActiveNav } = require('../utils/navigation');
+const { baseLocals: organizationWorkspaceLocals } = require('../utils/organization-workspace-locals');
 const {
   buildCalendarCells,
   buildCalendarWeekCells,
@@ -92,29 +92,17 @@ const eventUpload = multer({
 
 function baseLocals(req) {
   const permissions = new Set(req.currentOrganizationPermissions || []);
-  const membership = req.currentMembership || {};
-  const isSystemAdmin = req.isSystemAdminForOrganization === true;
   const canViewEvents = permissions.has('organization.event_view');
   const canCreateEvent = canViewEvents
     && permissions.has('organization.event_create');
   const canEditEvent = canViewEvents
     && permissions.has('organization.event_edit');
-  const canViewDocuments = permissions.has('organization.document_view');
-  const canViewMinutes = permissions.has('organization.minutes_view');
   return {
-    organization: req.currentOrganization,
-    membership,
-    organizationId: req.currentOrganization.id,
-    isSystemAdmin,
-    activeNav: resolveActiveNav(req.originalUrl),
+    ...organizationWorkspaceLocals(req),
     extraStyles: ['/css/organization.css', '/css/event-attendance.css'],
-    canManageMembers: permissions.has('organization.membership_manage'),
     canViewEvents,
     canManageRegistrations: permissions.has('organization.event_view'),
     canManageAttendance: canViewEvents && permissions.has('organization.event_attendance_manage'),
-    canViewDocuments,
-    canViewMinutes,
-    canManageMinutes: canViewMinutes && permissions.has('organization.minutes_manage'),
     canCreateEvent,
     canEditEvent,
     canDeleteEvent: canViewEvents && permissions.has('organization.event_delete'),

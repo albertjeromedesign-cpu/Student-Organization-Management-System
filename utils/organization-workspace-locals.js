@@ -19,7 +19,7 @@ function baseLocals(req) {
   const canUploadDocuments = canViewDocuments
     && permissions.has('organization.document_upload');
   const documentUploadCategories = canUploadDocuments ? getDocumentUploadCategories() : [];
-  const activeNav = resolveActiveNav(req.originalUrl.split('?')[0]);
+  const activeNav = resolveActiveNav(req.originalUrl || req.path || '/');
   return {
     organization: req.currentOrganization,
     membership,
