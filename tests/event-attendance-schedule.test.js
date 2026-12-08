@@ -3,7 +3,13 @@ const assert = require('node:assert/strict');
 const {
   buildEventAttendanceSessionSchedule,
   EventAttendanceScheduleError,
+  sqlDateTime,
 } = require('../utils/event-attendance-schedule');
+
+test('SQL datetime formatter is exported for event services', () => {
+  assert.equal(typeof sqlDateTime, 'function');
+  assert.equal(sqlDateTime(new Date(2026, 5, 3, 9, 30, 0)), '2026-06-03 09:30:00');
+});
 
 test('once-per-event attendance creates one session spanning the event', () => {
   assert.deepEqual(

@@ -156,4 +156,5 @@ module.exports = {
   buildEventAttendanceSessionSchedule,
   dateKey,
   localDate,
+  sqlDateTime,
 };
