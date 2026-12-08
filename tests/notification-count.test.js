@@ -53,21 +53,60 @@ test('recent notification navigation data is limited and scoped to the current u
   const calls = [];
   t.mock.method(pool, 'execute', async (query, parameters) => {
     calls.push({ query, parameters });
-    if (query.includes('SELECT id, type')) return [[{ id: 9, user_id: 27 }]];
-    return [[{ unread: '2' }]];
+    return [[{
+      id: 9,
+      type: 'event',
+      title: 'Update',
+      message: 'A new event',
+      target_type: null,
+      target_id: null,
+      destination_path: null,
+      read_at: null,
+      created_at: '2026-01-01 10:00:00',
+      unread_count: '2',
+    }]];
   });
 
   const data = await getNotificationNavigationData(27, { limit: 5 });
 
   assert.deepEqual(data, {
-    notifications: [{ id: 9, user_id: 27 }],
+    notifications: [{
+      id: 9,
+      type: 'event',
+      title: 'Update',
+      message: 'A new event',
+      target_type: null,
+      target_id: null,
+      destination_path: null,
+      read_at: null,
+      created_at: '2026-01-01 10:00:00',
+    }],
     unreadCount: 2,
   });
-  assert.equal(calls.length, 2);
-  assert.match(calls[0].query, /WHERE user_id = \?/);
-  assert.deepEqual(calls[0].parameters, [27, 5]);
-  assert.match(calls[1].query, /WHERE user_id = \? AND read_at IS NULL/);
-  assert.deepEqual(calls[1].parameters, [27]);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].query, /WHERE user_id = \? AND read_at IS NULL/);
+  assert.match(calls[0].query, /LEFT JOIN/);
+  assert.deepEqual(calls[0].parameters, [27, 27, 5]);
+});
+
+test('notification navigation retains unread count when there are no recent rows', async (t) => {
+  t.mock.method(pool, 'execute', async () => [[{
+    id: null,
+    type: null,
+    title: null,
+    message: null,
+    target_type: null,
+    target_id: null,
+    destination_path: null,
+    read_at: null,
+    created_at: null,
+    unread_count: '3',
+  }]]);
+
+  assert.deepEqual(await getNotificationNavigationData(27), {
+    notifications: [],
+    unreadCount: 3,
+  });
 });
 
 test('recent notifications endpoint reuses the authenticated request data and disables caching', async () => {

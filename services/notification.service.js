@@ -57,20 +57,31 @@ async function createNotification({
 async function getNotificationNavigationData(userId, { limit = 5 } = {}) {
   const safeLimit = Math.min(10, Math.max(1, parseInt(limit, 10) || 5));
   const [rows] = await pool.execute(
-    `SELECT id, type, title, message, target_type, target_id, destination_path, read_at, created_at
-     FROM notifications
-     WHERE user_id = ?
-     ORDER BY created_at DESC, id DESC
-     LIMIT ?`,
-    [userId, safeLimit]
+    `SELECT recent.id, recent.type, recent.title, recent.message, recent.target_type,
+            recent.target_id, recent.destination_path, recent.read_at, recent.created_at,
+            unread.unread_count
+     FROM (
+       SELECT COUNT(*) AS unread_count
+       FROM notifications
+       WHERE user_id = ? AND read_at IS NULL
+     ) unread
+     LEFT JOIN (
+       SELECT id, type, title, message, target_type, target_id, destination_path, read_at, created_at
+       FROM notifications
+       WHERE user_id = ?
+       ORDER BY created_at DESC, id DESC
+       LIMIT ?
+     ) recent ON 1 = 1
+     ORDER BY recent.created_at DESC, recent.id DESC`,
+    [userId, userId, safeLimit]
   );
-  const [countRows] = await pool.execute(
-    'SELECT COUNT(*) AS unread FROM notifications WHERE user_id = ? AND read_at IS NULL',
-    [userId]
-  );
+
+  const notifications = rows
+    .filter((row) => row.id !== null)
+    .map(({ unread_count: _unreadCount, ...notification }) => notification);
   return {
-    notifications: rows,
-    unreadCount: Number(countRows[0].unread),
+    notifications,
+    unreadCount: Number(rows[0]?.unread_count || 0),
   };
 }
 

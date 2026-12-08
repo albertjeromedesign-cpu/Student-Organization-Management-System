@@ -360,6 +360,38 @@ async function getCurrentOrganizationYearAssignment(organizationId, userId, exec
   return assignment;
 }
 
+async function getCurrentOrganizationYearAssignments(organizationIds, userId, executor = pool) {
+  const user = parseId(userId);
+  const orgIds = [...new Set((organizationIds || []).map(parseId).filter(Boolean))];
+  if (!user || !orgIds.length) return [];
+
+  const placeholders = orgIds.map(() => '?').join(', ');
+  const [rows] = await executor.execute(
+    `SELECT m.organization_id, m.id, m.academic_year_id, m.position_id,
+            p.title AS position_title, p.is_active AS position_is_active
+     FROM (
+       SELECT oy.organization_id, MAX(oy.academic_year_id) AS academic_year_id
+       FROM organization_year_catalog oy
+       INNER JOIN organization_academic_years y ON y.id = oy.academic_year_id
+       WHERE oy.is_active = 1 AND oy.organization_id IN (${placeholders})
+       GROUP BY oy.organization_id
+       HAVING COUNT(*) = 1
+     ) current_year
+     INNER JOIN organization_year_members m
+       ON m.organization_id = current_year.organization_id
+       AND m.academic_year_id = current_year.academic_year_id
+       AND m.user_id = ?
+       AND m.position_id IS NOT NULL
+     INNER JOIN organization_year_positions p
+       ON p.id = m.position_id
+       AND p.organization_id = m.organization_id
+       AND p.academic_year_id = m.academic_year_id
+       AND p.is_active = 1`,
+    [...orgIds, user]
+  );
+  return rows;
+}
+
 async function listCurrentOrganizationYearPositions(organizationId) {
   const orgId = parseId(organizationId);
   if (!orgId) throw new DirectoryError('Organization not found.', 404);
@@ -1663,6 +1695,7 @@ module.exports = {
   getCurrentOrganizationYear,
   activateOrganizationAcademicYear,
   getCurrentOrganizationYearAssignment,
+  getCurrentOrganizationYearAssignments,
   listCurrentOrganizationYearPositions,
   validateNewOrganizationYearMemberAssignment,
   insertNewOrganizationYearMemberAssignment,

@@ -86,3 +86,35 @@ test('organization permissions are not read or returned as global permissions', 
   assert.deepEqual(context.permissions, []);
   assert.equal(permissionReads, 0);
 });
+
+test('user auth roles and memberships are fetched concurrently after the user lookup', async (t) => {
+  const started = new Set();
+  let resolveRoles;
+  let resolveMemberships;
+  t.mock.method(pool, 'execute', (sql) => {
+    if (sql.startsWith('SELECT * FROM users WHERE id')) {
+      return Promise.resolve([[
+        { id: 17, account_status: 'active' },
+      ]]);
+    }
+    if (sql.includes('INNER JOIN user_roles')) {
+      started.add('roles');
+      return new Promise((resolve) => { resolveRoles = () => resolve([[]]); });
+    }
+    if (sql.includes('FROM organization_members om')) {
+      started.add('memberships');
+      return new Promise((resolve) => { resolveMemberships = () => resolve([[]]); });
+    }
+    throw new Error(`Unexpected user context query: ${sql}`);
+  });
+
+  const contextPromise = userService.getUserAuthContext(17);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(started, new Set(['roles', 'memberships']));
+  resolveRoles();
+  resolveMemberships();
+  const context = await contextPromise;
+  assert.deepEqual(context.roles, []);
+  assert.deepEqual(context.memberships, []);
+});

@@ -419,8 +419,10 @@ async function getUserAuthContext(userId) {
   const user = await findUserById(userId);
   if (!user) return null;
 
-  const roles = await getUserRoles(userId);
-  const memberships = await getUserMemberships(userId);
+  const [roles, memberships] = await Promise.all([
+    getUserRoles(userId),
+    getUserMemberships(userId),
+  ]);
   const permissions = roles.some((role) => role.name === 'system_admin')
     ? [...SYSTEM_PERMISSION_KEYS]
     : [];

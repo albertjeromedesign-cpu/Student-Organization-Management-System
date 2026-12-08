@@ -99,20 +99,23 @@ test('workspace navigation follows the current academic-year assignment on every
   }];
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     if (sql.includes('FROM organization_year_catalog oy')) {
-      return [[{ id: activeYearId, name: `${activeYearId}-${activeYearId + 1}` }]];
-    }
-    if (sql.includes('FROM organization_year_members m')) {
-      const assignment = assignments.find((item) =>
-        item.organizationId === Number(params[0])
-        && item.academicYearId === Number(params[1])
-        && item.userId === Number(params[2])
-      );
-      return [assignment ? [{
-        id: 1,
-        position_id: assignment.positionId,
-        position_title: 'Officer',
-        position_is_active: assignment.positionIsActive,
-      }] : []];
+      const userId = Number(params[params.length - 1]);
+      const organizationIds = params.slice(0, -1).map(Number);
+      return [assignments
+        .filter((assignment) =>
+          organizationIds.includes(assignment.organizationId)
+          && assignment.academicYearId === activeYearId
+          && assignment.userId === userId
+          && assignment.positionIsActive === 1
+        )
+        .map((assignment) => ({
+          organization_id: assignment.organizationId,
+          id: 1,
+          academic_year_id: assignment.academicYearId,
+          position_id: assignment.positionId,
+          position_title: 'Officer',
+          position_is_active: assignment.positionIsActive,
+        }))];
     }
     return [[]];
   });
@@ -165,6 +168,44 @@ test('workspace navigation follows the current academic-year assignment on every
     id: 55,
   };
   assert.doesNotMatch(await renderWorkspaceLink(unassignedUser), /site-nav__organization-link/);
+});
+
+test('workspace assignments are loaded in one query for all active memberships', async (t) => {
+  const calls = [];
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    calls.push({ sql, params });
+    return [[
+      { organization_id: 7 },
+      { organization_id: 9 },
+    ]];
+  });
+  const req = {
+    method: 'GET',
+    currentUser: {
+      id: 44,
+      accountStatus: 'active',
+      roles: ['organization_member'],
+      memberships: [
+        { organization_id: 7, membership_status: 'active', organization_status: 'active' },
+        { organization_id: 8, membership_status: 'inactive', organization_status: 'active' },
+        { organization_id: 9, membership_status: 'active', organization_status: 'active' },
+      ],
+    },
+  };
+  const res = { locals: {} };
+
+  await attachWorkspaceNavigation(req, res, (error) => {
+    if (error) throw error;
+  });
+
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].params, [7, 9, 44]);
+  assert.deepEqual(
+    res.locals.workspaceMemberships.map((membership) => membership.organization_id),
+    [7, 9]
+  );
+  assert.match(calls[0].sql, /HAVING COUNT\(\*\) = 1/);
+  assert.match(calls[0].sql, /p\.is_active = 1/);
 });
 
 test('shared system type branding stays compact and on one line responsively', async () => {
@@ -1112,15 +1153,14 @@ test('organization profiles render the full primary navbar for SSC and college c
   let hasCurrentYearAssignment = true;
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     if (sql.includes('FROM organization_year_catalog oy')) {
-      return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
-    }
-    if (sql.includes('FROM organization_year_members m')) {
-      return [hasCurrentYearAssignment ? [{
+      return [hasCurrentYearAssignment ? params.slice(0, -1).map((organizationId) => ({
+        organization_id: organizationId,
         id: 1,
+        academic_year_id: 2026,
         position_id: 3,
         position_title: 'Public Relations Officer',
         position_is_active: 1,
-      }] : []];
+      })) : []];
     }
     if (sql.includes('FROM organizations o') && sql.includes('o.id, o.name')) {
       const organizationId = Number(params[params.length - 1]);

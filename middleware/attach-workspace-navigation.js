@@ -1,5 +1,5 @@
 const {
-  getCurrentOrganizationYearAssignment,
+  getCurrentOrganizationYearAssignments,
 } = require('../services/organization-academic-year.service');
 
 async function attachWorkspaceNavigation(req, res, next) {
@@ -20,10 +20,18 @@ async function attachWorkspaceNavigation(req, res, next) {
   );
 
   try {
-    const assignments = await Promise.all(activeMemberships.map((membership) =>
-      getCurrentOrganizationYearAssignment(membership.organization_id, req.currentUser.id)
-    ));
-    res.locals.workspaceMemberships = activeMemberships.filter((_, index) => assignments[index]);
+    if (!activeMemberships.length) return next();
+
+    const assignments = await getCurrentOrganizationYearAssignments(
+      activeMemberships.map((membership) => membership.organization_id),
+      req.currentUser.id
+    );
+    const assignedOrganizationIds = new Set(
+      assignments.map((assignment) => Number(assignment.organization_id))
+    );
+    res.locals.workspaceMemberships = activeMemberships.filter((membership) =>
+      assignedOrganizationIds.has(Number(membership.organization_id))
+    );
     return next();
   } catch (error) {
     return next(error);
