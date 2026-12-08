@@ -31,7 +31,10 @@ const {
 const { baseLocals } = require('../utils/organization-workspace-locals');
 const { DOCUMENT_TYPES, sendDocumentFile } = require('../utils/document-files');
 const { listOrganizationDirectoryYears } = require('../services/organization-academic-year.service');
-const { beginRequestOperation } = require('../middleware/request-performance');
+const {
+  beginRequestOperation,
+  logRequestOperation,
+} = require('../middleware/request-performance');
 const {
   buildCalendarCells,
   normalizeCalendarMonth,
@@ -560,6 +563,31 @@ async function showApplications(req, res, next) {
 }
 
 async function processApplicationReview(req, res, next) {
+  const isJsonAcceptance = req.body.decision === 'approved'
+    && (
+      req.accepts(['html', 'json']) === 'json'
+      || req.get('x-requested-with') === 'XMLHttpRequest'
+    );
+  const acceptanceStartedAt = process.hrtime.bigint();
+  const reportAcceptanceStage = (stage, durationMs, outcome) => {
+    logRequestOperation(
+      req,
+      `membership_application_acceptance.${stage}`,
+      durationMs,
+      outcome
+    );
+  };
+  if (isJsonAcceptance) {
+    reportAcceptanceStage('request_received', 0, 'started');
+    res.once('finish', () => {
+      reportAcceptanceStage(
+        'response_sent',
+        Number(process.hrtime.bigint() - acceptanceStartedAt) / 1e6,
+        `http_${res.statusCode}`
+      );
+    });
+  }
+
   try {
     const reviewNote = typeof req.body.reviewNote === 'string' ? req.body.reviewNote.trim() : '';
     if (reviewNote.length > 2000) throw new WorkspaceError('Review notes must be 2,000 characters or fewer.');
@@ -571,10 +599,29 @@ async function processApplicationReview(req, res, next) {
       reviewNote,
       positionId: req.body.positionId,
       ipAddress: req.ip,
+      diagnostics: isJsonAcceptance ? reportAcceptanceStage : undefined,
     });
+    if (isJsonAcceptance) {
+      return res.json({
+        success: true,
+        redirectUrl: `/organizations/${req.currentOrganization.id}/applications`,
+      });
+    }
     setFlash(req, 'success', `Application ${req.body.decision}.`);
     res.redirect(`/organizations/${req.currentOrganization.id}/applications`);
   } catch (error) {
+    if (isJsonAcceptance) {
+      const status = error instanceof WorkspaceError
+        && [400, 403, 404, 409].includes(error.status)
+        ? error.status
+        : 500;
+      return res.status(status).json({
+        success: false,
+        message: status === 500
+          ? 'Acceptance could not be completed. Please try again. If the problem continues, contact support.'
+          : error.message,
+      });
+    }
     handleError(req, res, next, error);
   }
 }

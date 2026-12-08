@@ -555,126 +555,202 @@ async function updateMembershipApplicationsStatus({ organizationId, actorId, isO
   }
 }
 
-async function reviewApplication({ organizationId, applicationId, actorId, decision, reviewNote, positionId: submittedPositionId, ipAddress }) {
+async function reviewApplication({
+  organizationId,
+  applicationId,
+  actorId,
+  decision,
+  reviewNote,
+  positionId: submittedPositionId,
+  ipAddress,
+  diagnostics,
+}) {
   if (!['approved', 'rejected'].includes(decision)) throw new WorkspaceError('Choose an approval or rejection decision.');
   const positionId = decision === 'approved' ? integerId(submittedPositionId) : null;
-  const connection = await pool.getConnection();
-  try {
-    await connection.beginTransaction();
-    const actorContext = await requireActiveOrganizationMember(connection, organizationId, actorId, {
-      allowSystemAdmin: true,
-    });
-    await requireActorPermission(connection, organizationId, actorId, 'organization.membership_manage', {
-      academicYearId: actorContext.assignment && actorContext.assignment.academic_year_id,
-    });
-    const [rows] = await connection.execute(
-      `SELECT ma.id, ma.user_id, ma.status, o.name AS organization_name,
-              o.organization_status, o.join_eligibility, o.join_department_id
-       FROM membership_applications ma INNER JOIN organizations o ON o.id = ma.organization_id
-       WHERE ma.id = ? AND ma.organization_id = ? FOR UPDATE`,
-      [applicationId, organizationId]
-    );
-    if (!rows.length) throw new WorkspaceError('Application not found.', 404);
-    const application = rows[0];
-    if (application.status !== 'pending') throw new WorkspaceError('This application has already been reviewed.', 409);
-    if (application.organization_status !== 'active') {
-      throw new WorkspaceError('Organization not found or inactive.', 404);
+  let connection;
+  let transactionStarted = false;
+  let queryCount = 0;
+  const report = typeof diagnostics === 'function' ? diagnostics : () => {};
+  const timed = async (stageName, operation) => {
+    const startedAt = process.hrtime.bigint();
+    report(stageName, 0, 'started');
+    try {
+      const result = await operation();
+      report(stageName, Number(process.hrtime.bigint() - startedAt) / 1e6, 'success');
+      return result;
+    } catch (error) {
+      report(
+        stageName,
+        Number(process.hrtime.bigint() - startedAt) / 1e6,
+        `error:${error.code || 'application_error'}`
+      );
+      throw error;
     }
-    if (decision === 'approved') {
-      if (!positionId) throw new WorkspaceError('Select an available organization position.');
-      const [userRows] = await connection.execute(
+  };
+  try {
+    connection = await timed('connection_acquisition', () => pool.getConnection());
+    const instrumentedConnection = new Proxy(connection, {
+      get(target, property) {
+        const value = Reflect.get(target, property, target);
+        if (property !== 'execute') {
+          return typeof value === 'function' ? value.bind(target) : value;
+        }
+        return async function executeWithDiagnostics(...args) {
+          queryCount += 1;
+          const queryName = `database_query_${queryCount}`;
+          return timed(queryName, () => value.apply(target, args));
+        };
+      },
+    });
+
+    await timed('transaction_start', () => instrumentedConnection.beginTransaction());
+    transactionStarted = true;
+    const actorContext = await timed('authorization', async () => {
+      const context = await requireActiveOrganizationMember(
+        instrumentedConnection,
+        organizationId,
+        actorId,
+        { allowSystemAdmin: true }
+      );
+      await requireActorPermission(
+        instrumentedConnection,
+        organizationId,
+        actorId,
+        'organization.membership_manage',
+        { academicYearId: context.assignment && context.assignment.academic_year_id }
+      );
+      return context;
+    });
+    const application = await timed('application_validation', async () => {
+      const [rows] = await instrumentedConnection.execute(
+        `SELECT ma.id, ma.user_id, ma.status, o.name AS organization_name,
+                o.organization_status, o.join_eligibility, o.join_department_id
+         FROM membership_applications ma INNER JOIN organizations o ON o.id = ma.organization_id
+         WHERE ma.id = ? AND ma.organization_id = ? FOR UPDATE`,
+        [applicationId, organizationId]
+      );
+      if (!rows.length) throw new WorkspaceError('Application not found.', 404);
+      const row = rows[0];
+      if (row.status !== 'pending') {
+        throw new WorkspaceError('This application has already been reviewed.', 409);
+      }
+      if (row.organization_status !== 'active') {
+        throw new WorkspaceError('Organization not found or inactive.', 404);
+      }
+      if (decision !== 'approved') return row;
+
+      const [userRows] = await instrumentedConnection.execute(
         "SELECT id, college_department_id FROM users WHERE id = ? AND account_status = 'active' FOR UPDATE",
-        [application.user_id]
+        [row.user_id]
       );
       if (!userRows.length) throw new WorkspaceError('The applicant account is no longer eligible.', 409);
       if (
-        application.join_eligibility === 'department_only'
-        && Number(application.join_department_id) !== Number(userRows[0].college_department_id)
+        row.join_eligibility === 'department_only'
+        && Number(row.join_department_id) !== Number(userRows[0].college_department_id)
       ) {
         throw new WorkspaceError('The applicant is no longer eligible for membership in this organization.', 403);
       }
-      const [members] = await connection.execute(
+      const [members] = await instrumentedConnection.execute(
         'SELECT id, membership_status FROM organization_members WHERE organization_id = ? AND user_id = ? FOR UPDATE',
-        [organizationId, application.user_id]
+        [organizationId, row.user_id]
       );
-      if (members.some((row) => row.membership_status === 'active')) {
+      if (members.some((member) => member.membership_status === 'active')) {
         throw new WorkspaceError('The applicant is already an active member.', 409);
       }
+      return { ...row, existingMembership: members[0] || null };
+    });
 
-      const academicYear = await getCurrentOrganizationYear(organizationId, connection, true);
-      if (!academicYear) {
-        throw new WorkspaceError('This organization has no active school year. Configure one before accepting members.', 409);
-      }
-      const positionRow = await validateNewOrganizationYearMemberAssignment(connection, {
-        organizationId,
-        academicYearId: academicYear.id,
-        userId: application.user_id,
-        positionId,
+    if (decision === 'approved') {
+      if (!positionId) throw new WorkspaceError('Select an available organization position.');
+      const { academicYear, positionRow } = await timed('position_validation', async () => {
+        const year = await getCurrentOrganizationYear(organizationId, instrumentedConnection, true);
+        if (!year) {
+          throw new WorkspaceError('This organization has no active school year. Configure one before accepting members.', 409);
+        }
+        const position = await validateNewOrganizationYearMemberAssignment(instrumentedConnection, {
+          organizationId,
+          academicYearId: year.id,
+          userId: application.user_id,
+          positionId,
+        });
+        return { academicYear: year, positionRow: position };
       });
       const membershipRole = ['officer', 'president', 'vice_president', 'secretary', 'treasurer', 'adviser'].includes(positionRow.membership_role)
         ? positionRow.membership_role
         : 'member';
 
-      let membershipId;
-      if (members.length) {
-        await connection.execute(
-          `UPDATE organization_members
-           SET membership_status = 'active',
-               academic_year_deactivated_id = NULL,
-               position_title = ?,
-               membership_role = ?,
-               joined_at = CURRENT_TIMESTAMP
-           WHERE id = ?`,
-          [positionRow.title, membershipRole, members[0].id]
-        );
-        membershipId = members[0].id;
-      } else {
-        const [membershipResult] = await connection.execute(
-          `INSERT INTO organization_members (organization_id, user_id, membership_status, joined_at)
-           VALUES (?, ?, 'active', CURRENT_TIMESTAMP)`,
-          [organizationId, application.user_id]
-        );
-        membershipId = membershipResult.insertId;
-        await connection.execute(
-          `UPDATE organization_members
-           SET position_title = ?, membership_role = ?
-           WHERE id = ?`,
-          [positionRow.title, membershipRole, membershipId]
-        );
-      }
-      await insertNewOrganizationYearMemberAssignment(connection, {
-        organizationId,
-        academicYearId: academicYear.id,
-        userId: application.user_id,
-        positionId,
-        actorId: actorId,
+      await timed('membership_creation', async () => {
+        if (application.existingMembership) {
+          await instrumentedConnection.execute(
+            `UPDATE organization_members
+             SET membership_status = 'active',
+                 academic_year_deactivated_id = NULL,
+                 position_title = ?,
+                 membership_role = ?,
+                 joined_at = CURRENT_TIMESTAMP
+             WHERE id = ?`,
+            [positionRow.title, membershipRole, application.existingMembership.id]
+          );
+        } else {
+          const [membershipResult] = await instrumentedConnection.execute(
+            `INSERT INTO organization_members (organization_id, user_id, membership_status, joined_at)
+             VALUES (?, ?, 'active', CURRENT_TIMESTAMP)`,
+            [organizationId, application.user_id]
+          );
+          await instrumentedConnection.execute(
+            `UPDATE organization_members
+             SET position_title = ?, membership_role = ?
+             WHERE id = ?`,
+            [positionRow.title, membershipRole, membershipResult.insertId]
+          );
+        }
+        await syncOrganizationMemberRole(instrumentedConnection, application.user_id);
       });
-      await syncOrganizationMemberRole(connection, application.user_id);
+      await timed('position_assignment', () => insertNewOrganizationYearMemberAssignment(
+        instrumentedConnection,
+        {
+          organizationId,
+          academicYearId: academicYear.id,
+          userId: application.user_id,
+          positionId,
+          actorId,
+        }
+      ));
     }
-    await connection.execute(
+
+    await timed('application_status_update', () => instrumentedConnection.execute(
       `UPDATE membership_applications
        SET status = ?, reviewed_at = CURRENT_TIMESTAMP, reviewed_by = ?, review_note = ?
        WHERE id = ? AND organization_id = ? AND status = 'pending'`,
       [decision, actorId, reviewNote ? reviewNote.trim().slice(0, 2000) : null, applicationId, organizationId]
-    );
-    await createNotification({
-      userId: application.user_id, type: 'membership_application',
-      title: decision === 'approved' ? `Application approved: ${application.organization_name}` : `Application update: ${application.organization_name}`,
-      message: decision === 'approved'
-        ? `Your membership application to ${application.organization_name} was approved.`
-        : `Your membership application to ${application.organization_name} was not approved.`,
-      targetType: 'organization', targetId: organizationId, connection,
-      destinationPath: '/student/membership-applications',
-      dedupeKey: `membership-application:${applicationId}:reviewed:${application.user_id}`,
+    ));
+    await timed('notification_and_audit', async () => {
+      await createNotification({
+        userId: application.user_id, type: 'membership_application',
+        title: decision === 'approved' ? `Application approved: ${application.organization_name}` : `Application update: ${application.organization_name}`,
+        message: decision === 'approved'
+          ? `Your membership application to ${application.organization_name} was approved.`
+          : `Your membership application to ${application.organization_name} was not approved.`,
+        targetType: 'organization', targetId: organizationId, connection: instrumentedConnection,
+        destinationPath: '/student/membership-applications',
+        dedupeKey: `membership-application:${applicationId}:reviewed:${application.user_id}`,
+      });
+      await logAuditEvent({
+        actorUserId: actorId, action: `organization.application.${decision}`,
+        targetType: 'membership_application', targetId: applicationId,
+        details: { organizationId, applicantUserId: application.user_id }, ipAddress, connection: instrumentedConnection,
+      });
     });
-    await logAuditEvent({
-      actorUserId: actorId, action: `organization.application.${decision}`,
-      targetType: 'membership_application', targetId: applicationId,
-      details: { organizationId, applicantUserId: application.user_id }, ipAddress, connection,
-    });
-    await connection.commit();
+    await timed('transaction_commit', () => instrumentedConnection.commit());
+    transactionStarted = false;
   } catch (error) {
-    await connection.rollback();
+    if (connection && transactionStarted) {
+      try {
+        await timed('transaction_rollback', () => connection.rollback());
+      } catch (rollbackError) {
+        report('transaction_rollback_failure', 0, `error:${rollbackError.code || 'rollback_error'}`);
+      }
+    }
     if (error.code === 'ER_DUP_ENTRY') {
       throw new WorkspaceError(
         'This position or membership was assigned while you were submitting. Refresh and select another available position.',
@@ -686,7 +762,7 @@ async function reviewApplication({ organizationId, applicationId, actorId, decis
     }
     throw error;
   } finally {
-    connection.release();
+    if (connection) connection.release();
   }
 }
 
