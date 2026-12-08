@@ -1,9 +1,11 @@
 const fs = require('fs/promises');
 const path = require('path');
 const { randomUUID } = require('crypto');
+const { loadConfig } = require('../config/env');
 
 const MAX_EVENT_POSTER_BYTES = 5 * 1024 * 1024;
-const EVENT_POSTER_DIRECTORY = path.join(__dirname, '..', 'public', 'uploads', 'events');
+const UPLOAD_STORAGE_PATH = loadConfig().uploads.storagePath;
+const EVENT_POSTER_DIRECTORY = path.join(UPLOAD_STORAGE_PATH, 'events');
 const EVENT_POSTER_URL_PREFIX = '/uploads/events/';
 const IMAGE_TYPES = {
   '.jpg': { mimeType: 'image/jpeg', extension: '.jpg' },
@@ -114,10 +116,11 @@ async function validateEventPoster(file) {
   return { ...image, extension: declaredType.extension };
 }
 
-async function storeEventPoster(filePath, extension) {
-  await fs.mkdir(EVENT_POSTER_DIRECTORY, { recursive: true });
+async function storeEventPoster(filePath, extension, storageRoot = UPLOAD_STORAGE_PATH) {
+  const eventPosterDirectory = path.join(storageRoot, 'events');
+  await fs.mkdir(eventPosterDirectory, { recursive: true });
   const filename = `${randomUUID()}${extension}`;
-  const destination = path.join(EVENT_POSTER_DIRECTORY, filename);
+  const destination = path.join(eventPosterDirectory, filename);
   try {
     await fs.copyFile(filePath, destination, fs.constants.COPYFILE_EXCL);
   } catch (error) {
@@ -145,12 +148,12 @@ async function storeEventPoster(filePath, extension) {
   return `${EVENT_POSTER_URL_PREFIX}${filename}`;
 }
 
-async function removeEventPoster(posterPath) {
+async function removeEventPoster(posterPath, storageRoot = UPLOAD_STORAGE_PATH) {
   if (typeof posterPath !== 'string' || !posterPath.startsWith(EVENT_POSTER_URL_PREFIX)) return;
   const filename = posterPath.slice(EVENT_POSTER_URL_PREFIX.length);
   if (!/^[0-9a-f-]{36}\.(?:jpg|png|webp)$/i.test(filename)) return;
   try {
-    await fs.unlink(path.join(EVENT_POSTER_DIRECTORY, filename));
+    await fs.unlink(path.join(storageRoot, 'events', filename));
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }

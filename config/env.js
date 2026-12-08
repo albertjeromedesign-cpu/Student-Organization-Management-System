@@ -30,6 +30,15 @@ function readInteger(name, fallback, problems, { min = 1, max = 65535 } = {}) {
   return value;
 }
 
+function isPathWithin(parentPath, candidatePath) {
+  const relativePath = path.relative(parentPath, candidatePath);
+  return relativePath === '' || (
+    relativePath !== '..' &&
+    !relativePath.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relativePath)
+  );
+}
+
 let cachedConfig = null;
 
 function resolveGoogleOAuthConfig(environment = process.env) {
@@ -77,6 +86,11 @@ function loadConfig() {
 
   const nodeEnv = (process.env.NODE_ENV || 'development').trim();
   const isProduction = nodeEnv === 'production';
+  const applicationRoot = path.resolve(__dirname, '..');
+  const uploadStoragePathValue = (process.env.UPLOAD_STORAGE_PATH || '').trim();
+  const uploadStoragePath = uploadStoragePathValue
+    ? path.resolve(applicationRoot, uploadStoragePathValue)
+    : path.join(applicationRoot, 'public', 'uploads');
   const sessionSecret = (process.env.SESSION_SECRET || '').trim();
   const isKnownInsecureSessionSecret = INSECURE_SESSION_SECRET_PREFIXES.some((prefix) =>
     sessionSecret.toLowerCase().startsWith(prefix)
@@ -123,8 +137,7 @@ function loadConfig() {
     }
   }
   const documentStoragePath = path.resolve(
-    __dirname,
-    '..',
+    applicationRoot,
     (process.env.ORG_DOCUMENT_STORAGE_PATH || 'private-storage/organization-documents').trim()
   );
   const publicPath = path.resolve(__dirname, '..', 'public');
@@ -136,6 +149,37 @@ function loadConfig() {
       !path.isAbsolute(storageRelativeToPublic))
   ) {
     problems.push('ORG_DOCUMENT_STORAGE_PATH must resolve outside the public static directory.');
+  }
+
+  if (isProduction) {
+    const documentStoragePathValue = (process.env.ORG_DOCUMENT_STORAGE_PATH || '').trim();
+    if (!documentStoragePathValue) {
+      problems.push('ORG_DOCUMENT_STORAGE_PATH is required in production.');
+    } else if (!path.isAbsolute(documentStoragePathValue)) {
+      problems.push('ORG_DOCUMENT_STORAGE_PATH must be an absolute path in production.');
+    } else if (
+      isPathWithin(applicationRoot, documentStoragePath) ||
+      isPathWithin(documentStoragePath, applicationRoot)
+    ) {
+      problems.push('ORG_DOCUMENT_STORAGE_PATH must be a dedicated directory outside the application release.');
+    }
+
+    if (!uploadStoragePathValue) {
+      problems.push('UPLOAD_STORAGE_PATH is required in production.');
+    } else if (!path.isAbsolute(uploadStoragePathValue)) {
+      problems.push('UPLOAD_STORAGE_PATH must be an absolute path in production.');
+    } else if (
+      isPathWithin(applicationRoot, uploadStoragePath) ||
+      isPathWithin(uploadStoragePath, applicationRoot)
+    ) {
+      problems.push('UPLOAD_STORAGE_PATH must be a dedicated directory outside the application release.');
+    }
+    if (
+      isPathWithin(uploadStoragePath, documentStoragePath) ||
+      isPathWithin(documentStoragePath, uploadStoragePath)
+    ) {
+      problems.push('UPLOAD_STORAGE_PATH and ORG_DOCUMENT_STORAGE_PATH must be separate, non-overlapping directories.');
+    }
   }
 
   if (isProduction) {
@@ -178,6 +222,9 @@ function loadConfig() {
         min: 1024,
         max: 52428800,
       }),
+    },
+    uploads: {
+      storagePath: uploadStoragePath,
     },
     fileStorage: {
       backend: fileStorageBackend,

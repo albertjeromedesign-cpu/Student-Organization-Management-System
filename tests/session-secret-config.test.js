@@ -17,6 +17,8 @@ const environmentKeys = [
   'DB_SSL_CA',
   'SESSION_SECRET',
   'FILE_STORAGE_BACKEND',
+  'UPLOAD_STORAGE_PATH',
+  'ORG_DOCUMENT_STORAGE_PATH',
   'R2_ACCOUNT_ID',
   'R2_ACCESS_KEY_ID',
   'R2_SECRET_ACCESS_KEY',
@@ -33,6 +35,8 @@ const baseEnvironment = {
   DB_PASSWORD: 'test_password',
   DB_NAME: 'orbit_test',
   FILE_STORAGE_BACKEND: 'filesystem',
+  UPLOAD_STORAGE_PATH: 'C:\\cspc-orbit-persistent\\uploads',
+  ORG_DOCUMENT_STORAGE_PATH: 'C:\\cspc-orbit-persistent\\organization-documents',
 };
 
 function withEnvironment(overrides, callback) {

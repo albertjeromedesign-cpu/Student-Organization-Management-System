@@ -3,6 +3,7 @@ const express = require('express');
 const helmet = require('helmet');
 
 const { loadConfig } = require('./config/env');
+const createUploadStaticMiddleware = require('./middleware/upload-static');
 const { sessionMiddleware } = require('./config/session');
 const requestPerformance = require('./middleware/request-performance');
 const { csrfProtection, attachCsrfToken, handleCsrfError } = require('./middleware/csrf');
@@ -64,7 +65,13 @@ app.use(
 
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use(express.json({ limit: '100kb' }));
+app.use('/uploads', createUploadStaticMiddleware(config.uploads.storagePath));
 app.use(express.static(path.join(__dirname, 'public')));
+app.get('/favicon.ico', (req, res, next) => {
+  res.sendFile(path.join(__dirname, 'public', 'images', 'favicon.png'), (error) => {
+    if (error) next(error);
+  });
+});
 app.use(requestPerformance.trackRequest);
 app.use((req, res, next) => {
   res.set({
@@ -73,6 +80,16 @@ app.use((req, res, next) => {
     Expires: '0',
   });
   next();
+});
+// Missing static assets should not fall through to session and auth middleware.
+app.use((req, res, next) => {
+  if (
+    !['GET', 'HEAD'].includes(req.method)
+    || !/^\/(?:css|js|images)(?:\/|$)/.test(req.path)
+  ) {
+    return next();
+  }
+  return res.sendStatus(404);
 });
 app.use(renderPage);
 

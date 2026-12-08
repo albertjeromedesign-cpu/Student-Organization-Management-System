@@ -111,6 +111,45 @@ test('Application public endpoints (Degraded Mode & Public Routes)', async (t) =
   });
 });
 
+test('known favicon aliases serve the existing public favicon', async () => {
+  const agent = request(app);
+  const [image, alias] = await Promise.all([
+    agent.get('/images/favicon.png'),
+    agent.get('/favicon.ico'),
+  ]);
+
+  assert.strictEqual(image.status, 200);
+  assert.match(image.headers['content-type'], /^image\/png/);
+  assert.strictEqual(alias.status, 200);
+  assert.match(alias.headers['content-type'], /^image\/png/);
+  assert.deepEqual(alias.body, image.body);
+});
+
+test('configured upload URLs serve local organization and event images and preserve missing-file 404s', async () => {
+  const agent = request(app);
+  const [organizationImage, eventImage, missingOrganizationImage, missingEventImage] = await Promise.all([
+    agent.get('/uploads/organizations/0b0455c3-6810-436d-8973-0530f7c6bfa7.jpg'),
+    agent.get('/uploads/events/0d07bd48-4ee2-4e57-86b6-5d81efc01812.png'),
+    agent.get('/uploads/organizations/missing-organization.jpg'),
+    agent.get('/uploads/events/missing-event.jpg'),
+  ]);
+
+  assert.strictEqual(organizationImage.status, 200);
+  assert.match(organizationImage.headers['content-type'], /^image\/jpeg/);
+  assert.strictEqual(eventImage.status, 200);
+  assert.match(eventImage.headers['content-type'], /^image\/png/);
+  assert.strictEqual(missingOrganizationImage.status, 404);
+  assert.strictEqual(missingEventImage.status, 404);
+});
+
+test('missing public assets stop before session middleware', async () => {
+  const res = await request(app).get('/images/missing-asset.svg');
+
+  assert.strictEqual(res.status, 404);
+  assert.match(res.headers['cache-control'], /no-store/);
+  assert.equal(res.headers['set-cookie'], undefined);
+});
+
 test('Authentication routes & CSRF protection', async (t) => {
   const agent = request(app);
 

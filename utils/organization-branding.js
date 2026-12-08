@@ -1,11 +1,13 @@
 const fs = require('fs/promises');
 const path = require('path');
 const { randomUUID } = require('crypto');
+const { loadConfig } = require('../config/env');
 const { readImageInfo } = require('./event-poster');
 
 const MAX_ORGANIZATION_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_ORGANIZATION_IMAGE_PIXELS = 40000000;
-const ORGANIZATION_BRANDING_DIRECTORY = path.join(__dirname, '..', 'public', 'uploads', 'organizations');
+const UPLOAD_STORAGE_PATH = loadConfig().uploads.storagePath;
+const ORGANIZATION_BRANDING_DIRECTORY = path.join(UPLOAD_STORAGE_PATH, 'organizations');
 const ORGANIZATION_BRANDING_URL_PREFIX = '/uploads/organizations/';
 const IMAGE_TYPES = Object.freeze({
   '.jpg': { mimeType: 'image/jpeg', extension: '.jpg' },
@@ -41,14 +43,15 @@ async function validateOrganizationImage(file) {
   return { ...image, extension: imageType.extension };
 }
 
-async function storeOrganizationImage(filePath, extension) {
+async function storeOrganizationImage(filePath, extension, storageRoot = UPLOAD_STORAGE_PATH) {
   if (!Object.values(IMAGE_TYPES).some((imageType) => imageType.extension === extension)) {
     throw new TypeError('Unsupported organization image extension.');
   }
 
-  await fs.mkdir(ORGANIZATION_BRANDING_DIRECTORY, { recursive: true });
+  const brandingDirectory = path.join(storageRoot, 'organizations');
+  await fs.mkdir(brandingDirectory, { recursive: true });
   const filename = `${randomUUID()}${extension}`;
-  const destination = path.join(ORGANIZATION_BRANDING_DIRECTORY, filename);
+  const destination = path.join(brandingDirectory, filename);
   try {
     await fs.copyFile(filePath, destination, fs.constants.COPYFILE_EXCL);
     await fs.unlink(filePath);
@@ -66,13 +69,13 @@ async function storeOrganizationImage(filePath, extension) {
   return `${ORGANIZATION_BRANDING_URL_PREFIX}${filename}`;
 }
 
-async function removeOrganizationImage(imagePath) {
+async function removeOrganizationImage(imagePath, storageRoot = UPLOAD_STORAGE_PATH) {
   if (typeof imagePath !== 'string' || !imagePath.startsWith(ORGANIZATION_BRANDING_URL_PREFIX)) return;
   const filename = imagePath.slice(ORGANIZATION_BRANDING_URL_PREFIX.length);
   if (!/^[0-9a-f-]{36}\.(?:jpg|png|webp)$/i.test(filename)) return;
 
   try {
-    await fs.unlink(path.join(ORGANIZATION_BRANDING_DIRECTORY, filename));
+    await fs.unlink(path.join(storageRoot, 'organizations', filename));
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }

@@ -12,6 +12,8 @@ const environmentKeys = [
   'DB_NAME',
   'SESSION_SECRET',
   'FILE_STORAGE_BACKEND',
+  'UPLOAD_STORAGE_PATH',
+  'ORG_DOCUMENT_STORAGE_PATH',
 ];
 
 const baseEnvironment = {
@@ -21,6 +23,8 @@ const baseEnvironment = {
   DB_NAME: 'orbit_test',
   SESSION_SECRET: 'x'.repeat(40),
   FILE_STORAGE_BACKEND: 'filesystem',
+  UPLOAD_STORAGE_PATH: 'C:\\cspc-orbit-persistent\\uploads',
+  ORG_DOCUMENT_STORAGE_PATH: 'C:\\cspc-orbit-persistent\\organization-documents',
 };
 
 function withEnvironment(overrides, callback) {

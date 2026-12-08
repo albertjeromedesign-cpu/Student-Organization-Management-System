@@ -310,6 +310,55 @@ ORG_DOCUMENT_MAX_BYTES=10485760
 
 The default file limit is 10 MiB (maximum configurable 50 MiB). Organization documents accept PDF, PNG, JPEG, DOC, DOCX, XLS, and XLSX files with matching content signatures. The server generates stored filenames. PDFs and images preview in the browser; office documents and other non-previewable types download as their original bytes. Files, including archived files, live outside `public/` in `private-storage/organization-documents`; protect this directory with operating-system permissions and back it up together with the database. Downloads require an active organization membership. Leadership-only files are visible only to active officers and presidents. Archival hides a file without erasing it.
 
+#### Persistent organization logos and event posters
+
+Organization logos and event posters are public image uploads. They keep the URL prefixes `/uploads/organizations/` and `/uploads/events/`, but the filesystem location is configurable:
+
+```dotenv
+ORG_DOCUMENT_STORAGE_PATH=/home/u255427762/domains/csporbit.site/persistent/organization-documents
+UPLOAD_STORAGE_PATH=/home/u255427762/domains/csporbit.site/persistent/uploads
+```
+
+Both values must be absolute directories outside the replaceable application release directory. Production startup rejects missing or unsafe values. Local development defaults to `private-storage/organization-documents` and `public/uploads`, respectively; neither variable is required locally.
+
+Before the first production deployment after enabling the setting, copy existing uploads while preserving subdirectories and filenames:
+
+```bash
+mkdir -p /home/u255427762/domains/csporbit.site/persistent/uploads/organizations
+mkdir -p /home/u255427762/domains/csporbit.site/persistent/uploads/events
+cp -a /home/u255427762/domains/csporbit.site/hbuilds/current/nodejs/public/uploads/organizations/. \
+  /home/u255427762/domains/csporbit.site/persistent/uploads/organizations/
+cp -a /home/u255427762/domains/csporbit.site/hbuilds/current/nodejs/public/uploads/events/. \
+  /home/u255427762/domains/csporbit.site/persistent/uploads/events/
+```
+
+Run the copy only if the source files exist. Verify the destination with `ls` and back up both the persistent directory and the database before deployment. Restart the Node.js application after setting `UPLOAD_STORAGE_PATH`; no database migration is required. Confirm the persistent path is writable by the hosting account. Do not use a path inside `hbuilds/current/nodejs`.
+
+#### One-time uploaded-file cleanup
+
+The one-time production cleanup removes files from these filesystem locations without deleting the directories themselves:
+
+- Legacy `<application-release>/public/uploads/`, including matching `hbuilds/<release>/nodejs/public/uploads/` directories from retained Hostinger releases.
+- The configured `UPLOAD_STORAGE_PATH`.
+- Legacy `private-storage/organization-documents/` files under the current and matching retained release folders.
+- The configured `ORG_DOCUMENT_STORAGE_PATH` root files plus its `.uploads/` and `profile-photos/` subdirectories.
+
+It deletes rows from `organization_documents`, `organization_post_images`, `event_approved_proposal_documents`, and any legacy `organization_task_attachments`; it clears `organizations.logo_path`/`cover_path`, `events.poster_path`, `organization_posts.image_path`, `users.profile_photo_path`, `organization_year_members.profile_image_path`, and meeting-minutes document metadata. A legacy `event_proposals.poster_path` is cleared if that retired table still exists. Organizations, events, posts, minutes records, users, memberships, and unrelated application rows remain. Google-hosted profile photo URLs are not changed. The utility refuses R2 storage; this procedure does not delete remote objects. Previous releases are only discovered for the documented `hbuilds/<release>/nodejs` layout; custom historical storage paths must be separately reviewed.
+
+First stop the Node.js application and back up the database and all listed directories. Run a dry run and review the reported paths and counts:
+
+```bash
+npm run db:cleanup-uploads -- --dry-run
+```
+
+Only after reviewing that report and explicitly approving the impact, run the destructive command using the exact database name from production `.env`:
+
+```bash
+npm run db:cleanup-uploads -- --execute --confirm-production <EXACT_DB_NAME>
+```
+
+Execution requires `NODE_ENV=production`, the confirmation value to exactly match `DB_NAME`, and filesystem storage. The script reprints record/file counts before changes, commits database changes in a transaction, then unlinks files only within the approved roots. If file deletion fails after the database commit, it reports failure and can be safely rerun after fixing filesystem permissions. No cleanup runs during application startup.
+
 For local feature checks, seed development data (`npm run db:seed`) after configuring one active academic year for every council. Demo officers receive active memberships and canonical system roles, but no individual organization permissions are granted by this seed. Use the application's authorized organization workflows to change real memberships or leadership assignments; do not manually promote demo accounts in a shared database.
 
 Membership review, position assignment, and deactivating a member are president-only. Proposals are documents managed through Organization Documents; there is no separate proposal submission, review, approval, compliance, or decision workflow.
@@ -362,7 +411,7 @@ mysql -u root -p < database/migrations/007_event_posters.sql
 Get-Content .\database\migrations\007_event_posters.sql | mysql -u root -p
 ```
 
-New installations include the nullable `poster_path` columns in `database/schema.sql`. Event posters are optional JPG, PNG, or WebP landscape 16:9 images (maximum 5 MB), stored under `public/uploads/events` with generated names; event edits retain their existing poster when no replacement is uploaded. Public event listings use the same stored path when an eligible event has one, or show the shared placeholder. Any active organization member with `organization.event_view` and `organization.event_submit` can publish an event directly with a valid Approved Event Document from the same organization's Organization Documents.
+New installations include the nullable `poster_path` columns in `database/schema.sql`. Event posters are optional JPG, PNG, or WebP landscape 16:9 images (maximum 5 MB), stored under `UPLOAD_STORAGE_PATH/events` with generated names; event edits retain their existing poster when no replacement is uploaded. Public event listings use the same stored path when an eligible event has one, or show the shared placeholder. Any active organization member with `organization.event_view` and `organization.event_submit` can publish an event directly with a valid Approved Event Document from the same organization's Organization Documents.
 
 Historical migrations 005, 010, and 013 remain unchanged. Existing installations should apply migrations 047 and 048 first, then back up the database and manually apply the Phase 2.2 cleanup migration:
 
@@ -400,7 +449,7 @@ mysql -u root -p < database/migrations/012_organization_branding.sql
 Get-Content .\database\migrations\012_organization_branding.sql | mysql -u root -p
 ```
 
-New installations include nullable `logo_path` and `cover_path` columns in `database/schema.sql`. Only an active member whose database-recorded position is Public Relations Officer can replace the organization's logo and cover from the workspace or public organization profile. The same position check is enforced on the server for both image endpoints; the `organization.branding_manage` permission alone does not authorize another position. System Administrators can manage branding for any organization from its administration page. Users first select, position, and zoom each image in a crop-and-preview dialog; only the confirmed crop is submitted. Logos are saved as square profile images and covers use a wide 10:3 crop. Uploads accept JPG, PNG, and WebP images up to 5 MB with validated image signatures and dimensions; the server generates filenames and stores images in `public/uploads/organizations`. Unset branding uses the shared organization placeholders. The public organization profile and directory display branding. Back up these generated images together with the database.
+New installations include nullable `logo_path` and `cover_path` columns in `database/schema.sql`. Only an active member whose database-recorded position is Public Relations Officer can replace the organization's logo and cover from the workspace or public organization profile. The same position check is enforced on the server for both image endpoints; the `organization.branding_manage` permission alone does not authorize another position. System Administrators can manage branding for any organization from its administration page. Users first select, position, and zoom each image in a crop-and-preview dialog; only the confirmed crop is submitted. Logos are saved as square profile images and covers use a wide 10:3 crop. Uploads accept JPG, PNG, and WebP images up to 5 MB with validated image signatures and dimensions; the server generates filenames and stores images in `UPLOAD_STORAGE_PATH/organizations`. Unset branding uses the shared organization placeholders. The public organization profile and directory display branding. Back up these generated images together with the database.
 
 ### User Profile Photos
 
