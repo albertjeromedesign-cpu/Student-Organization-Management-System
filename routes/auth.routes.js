@@ -1,12 +1,30 @@
 const express = require('express');
 const authController = require('../controllers/auth.controller');
+const passwordResetController = require('../controllers/password-reset.controller');
 const requireAuth = require('../middleware/require-auth');
-const { loginRateLimiter, registerRateLimiter } = require('../middleware/rate-limiter');
+const {
+  loginRateLimiter,
+  registerRateLimiter,
+  passwordResetRequestRateLimiter,
+  passwordResetSubmitRateLimiter,
+} = require('../middleware/rate-limiter');
 
 const router = express.Router();
 
 router.get('/login', authController.showLogin);
 router.post('/login', loginRateLimiter, authController.processLogin);
+router.get('/forgot-password', passwordResetController.showForgotPassword);
+router.post(
+  '/forgot-password',
+  passwordResetRequestRateLimiter,
+  passwordResetController.processForgotPassword
+);
+router.get('/reset-password', passwordResetController.showResetPassword);
+router.post(
+  '/reset-password',
+  passwordResetSubmitRateLimiter,
+  passwordResetController.processResetPassword
+);
 
 router.get('/register', authController.showRegister);
 router.post('/register', registerRateLimiter, authController.processRegister);

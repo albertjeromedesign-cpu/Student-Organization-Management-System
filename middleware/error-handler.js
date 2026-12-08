@@ -9,7 +9,7 @@ const { loadConfig } = require('../config/env');
 function errorHandler(error, req, res, next) {
   if (res.headersSent) return next(error);
 
-  console.error(`[error] ${req.method} ${req.originalUrl}`);
+  console.error(`[error] ${req.method} ${req.path}`);
   console.error(error);
 
   const { isProduction } = loadConfig();

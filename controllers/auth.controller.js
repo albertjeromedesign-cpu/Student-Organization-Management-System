@@ -151,6 +151,11 @@ async function showLogin(req, res, next) {
       message:
         "Registration successful. Your account is active, and you can sign in now.",
     };
+  } else if (req.query.reset === "success") {
+    flash = {
+      type: "success",
+      message: "Your password has been reset. Sign in with your new password.",
+    };
   } else if (req.query.account === "pending") {
     flash = {
       type: "info",
