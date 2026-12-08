@@ -1,17 +1,16 @@
 document.addEventListener('DOMContentLoaded', () => {
   const search = document.querySelector('[data-document-search-input]');
-  const categoryFilter = document.querySelector('[data-document-category-filter]');
+  const categoryFilter = document.querySelector('[data-local-search-filter="category"]');
   const typeFilter = document.querySelector('[data-local-search-filter="type"]');
   const dateFilter = document.querySelector('[data-local-search-filter="date"]');
   const resetFilters = document.querySelector('[data-document-filter-reset]');
-  const results = document.querySelector('[data-document-search-results]');
   const emptyState = document.querySelector('[data-document-search-empty]');
   const filesTitle = document.querySelector('[data-document-files-title]');
   const filesRegion = document.querySelector('[data-document-files-region]');
   const noDocumentsMessage = emptyState?.dataset?.emptyMessage || 'No documents are available to your organization role.';
   const folderCards = Array.from(document.querySelectorAll('.organization-document-folder[data-document-category-filter]'));
   const documents = Array.from(document.querySelectorAll('[data-searchable-document]'));
-  if (!search || !categoryFilter || !typeFilter || !dateFilter || !resetFilters || !results || !emptyState) return;
+  if (!search || !categoryFilter || !typeFilter || !dateFilter || !resetFilters || !emptyState) return;
 
   function getDocumentType(mimeType) {
     if (mimeType === 'application/pdf') return 'pdf';
@@ -70,10 +69,6 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (query || hasFilters) {
       emptyState.textContent = 'No documents match the selected search and filters.';
     }
-
-    results.textContent = query || hasFilters
-      ? `${visibleCount} matching ${visibleCount === 1 ? 'document' : 'documents'}`
-      : `${visibleCount} ${visibleCount === 1 ? 'document' : 'documents'}`;
   }
 
   let debounceTimer;

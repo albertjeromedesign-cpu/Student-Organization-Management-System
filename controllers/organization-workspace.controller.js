@@ -691,7 +691,10 @@ async function showDocuments(req, res, next) {
       documents,
       academicYears,
       maxFileBytes: config.documents.maxFileBytes,
-      extraScripts: ['/js/organization-document-search.js'],
+      extraScripts: [
+        '/js/organization-document-search.js',
+        '/js/organization-document-actions.js',
+      ],
       pageTitle: `Documents | ${req.currentOrganization.name}`,
     });
   } catch (error) {
@@ -781,6 +784,8 @@ async function renderUploadError(req, res, next, status, message) {
 
 async function processResourceAcademicYearAssignment(req, res, next) {
   const resourceId = idOr404(req.params.resourceId, 'Resource');
+  const wantsDocumentJson = req.params.resourceType === 'document'
+    && (req.get('accept') || '').includes('application/json');
   const redirects = {
     event: `/organizations/${req.currentOrganization.id}/events/${resourceId}`,
     document: `/organizations/${req.currentOrganization.id}/documents#document-${resourceId}`,
@@ -795,10 +800,23 @@ async function processResourceAcademicYearAssignment(req, res, next) {
       actorId: req.currentUser.id,
       ipAddress: req.ip,
     });
+    if (wantsDocumentJson) {
+      return res.json({
+        success: true,
+        message: 'Academic year saved.',
+        academicYearId: String(req.body.academicYearId),
+      });
+    }
     setFlash(req, 'success', 'Resource academic year saved.');
     return res.redirect(redirects[req.params.resourceType] || `/organizations/${req.currentOrganization.id}/workspace`);
   } catch (error) {
     if (error instanceof OrganizationResourceYearError) {
+      if (wantsDocumentJson) {
+        return res.status(error.status).json({
+          success: false,
+          message: error.message,
+        });
+      }
       setFlash(req, 'error', error.message);
       return res.redirect(redirects[req.params.resourceType] || `/organizations/${req.currentOrganization.id}/workspace`);
     }

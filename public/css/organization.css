@@ -5202,6 +5202,7 @@ button.president-authority-control:focus-visible {
 
 .organization-documents {
   gap: 22px;
+  min-width: 0;
 }
 
 .container--organization-workspace .workspace-shell--documents {
@@ -5217,6 +5218,18 @@ button.president-authority-control:focus-visible {
   min-height: 0;
   padding: 2px 0 14px;
   border-bottom: 1px solid var(--color-border);
+}
+
+.organization-documents .workspace-page__heading > div {
+  min-width: 0;
+}
+
+.organization-documents .workspace-page__heading h1 {
+  margin: 0 0 4px;
+}
+
+.organization-documents .workspace-page__heading p:not(.eyebrow) {
+  margin: 0;
 }
 
 .organization-document-upload {
@@ -5710,6 +5723,10 @@ button.president-authority-control:focus-visible {
   min-width: 0;
 }
 
+.organization-document-table-card > .organization-document-toolbar {
+  padding: 0 14px 12px;
+}
+
 .organization-document-toolbar__controls {
   display: flex;
   align-items: center;
@@ -6152,42 +6169,11 @@ button.president-authority-control:focus-visible {
   letter-spacing: -0.015em;
 }
 
-.organization-document-section__toggle {
-  display: flex;
-  min-height: 36px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  cursor: pointer;
-  list-style: none;
-}
-
-.organization-document-section__toggle::-webkit-details-marker {
-  display: none;
-}
-
-.organization-document-section__toggle > .nav-icon {
-  width: 18px;
-  height: 18px;
-  color: var(--color-text-muted);
-  transition: transform var(--transition);
-}
-
-.organization-document-section--recent[open] .organization-document-section__toggle > .nav-icon {
-  transform: rotate(180deg);
-}
-
 .organization-documents .organization-document-folders {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   gap: 12px;
   min-width: 0;
-}
-
-@media (min-width: 640px) {
-  .organization-documents .organization-document-folders {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
 }
 
 .organization-document-folder {
@@ -6228,6 +6214,22 @@ button.president-authority-control:focus-visible {
   color: var(--color-brand);
 }
 
+.organization-documents .organization-document-folder {
+  grid-template-columns: 30px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  justify-items: stretch;
+  column-gap: 11px;
+  row-gap: 4px;
+  height: auto;
+  min-height: 74px;
+  padding: 11px 13px;
+}
+
+.organization-documents .organization-document-folder__icon {
+  grid-row: 1 / span 2;
+}
+
 .organization-document-folder__icon svg {
   width: 28px;
   height: 28px;
@@ -6246,6 +6248,14 @@ button.president-authority-control:focus-visible {
   line-height: 1.3;
 }
 
+.organization-documents .organization-document-folder__name {
+  grid-column: 2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .organization-document-folder__meta,
 .organization-document-recent__details > span {
   color: var(--color-text-muted);
@@ -6253,34 +6263,14 @@ button.president-authority-control:focus-visible {
   line-height: 1.35;
 }
 
-.organization-document-recent {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+.organization-documents .organization-document-folder__meta {
+  grid-column: 2;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.organization-document-recent__item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  min-height: 64px;
-  padding: 9px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 9px;
-  background: var(--color-surface);
-  transition:
-    border-color var(--transition),
-    background-color var(--transition);
-}
-
-.organization-document-recent__item:hover {
-  border-color: var(--color-brand-border);
-  background: var(--color-surface-secondary);
-}
-
-.organization-document-recent__icon,
 .organization-document-table__icon {
   display: grid;
   flex: 0 0 34px;
@@ -6292,7 +6282,6 @@ button.president-authority-control:focus-visible {
   color: var(--color-text-muted);
 }
 
-.organization-document-recent__icon svg,
 .organization-document-table__icon svg {
   width: 16px;
   height: 16px;
@@ -6303,25 +6292,13 @@ button.president-authority-control:focus-visible {
   stroke-width: 1.8;
 }
 
-.organization-document-recent__details {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-
-.organization-document-recent__details strong {
-  overflow: hidden;
-  font-size: var(--text-small);
-  font-weight: 550;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .organization-documents .organization-document-table-wrap {
   width: 100%;
   max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
+  overscroll-behavior-x: contain;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -6339,10 +6316,19 @@ button.president-authority-control:focus-visible {
   padding: 14px 14px 12px;
 }
 
+.organization-documents .organization-document-table-card__heading {
+  min-width: 0;
+  padding-bottom: 10px;
+}
+
 .organization-document-table {
   width: 100%;
   min-width: 1220px;
   table-layout: fixed;
+}
+
+.organization-documents .organization-document-table {
+  min-width: 1280px;
 }
 
 .organization-document-table__column--name {
@@ -6369,6 +6355,26 @@ button.president-authority-control:focus-visible {
   width: 320px;
 }
 
+.organization-documents .organization-document-table__column--name {
+  width: auto;
+}
+
+.organization-documents .organization-document-table__column--updated {
+  width: 140px;
+}
+
+.organization-documents .organization-document-table__column--size {
+  width: 90px;
+}
+
+.organization-documents .organization-document-table__column--actions {
+  width: 72px;
+}
+
+.organization-documents .organization-document-table__column--academic-year {
+  width: 190px;
+}
+
 .organization-document-table th,
 .organization-document-table td {
   padding: 9px 10px;
@@ -6376,9 +6382,29 @@ button.president-authority-control:focus-visible {
   white-space: nowrap;
 }
 
+.organization-documents .organization-document-table th,
+.organization-documents .organization-document-table td {
+  padding: 7px 9px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.organization-documents .organization-document-table th {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
 .organization-document-table th:first-child,
 .organization-document-table td:first-child {
   padding-left: 12px;
+}
+
+.organization-documents .organization-document-table th:first-child,
+.organization-documents .organization-document-table td:first-child {
+  padding-left: 14px;
 }
 
 .organization-document-table tbody tr:last-child td {
@@ -6433,17 +6459,197 @@ button.president-authority-control:focus-visible {
   min-width: 0;
 }
 
-.organization-document-table__actions form {
+.organization-documents .organization-document-table__actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+.organization-document-actions-trigger {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.organization-document-actions-trigger:hover,
+.organization-document-actions-trigger:focus-visible,
+.organization-document-actions-trigger[aria-expanded="true"] {
+  border-color: var(--color-border);
+  background: var(--color-surface-secondary);
+  color: var(--color-text);
+}
+
+.organization-document-actions-trigger .nav-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.organization-document-actions-menu {
+  position: fixed;
+  inset: auto;
+  z-index: 100;
+  width: max-content;
+  min-width: 176px;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: 5px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text);
+}
+
+.organization-document-actions-menu__item {
   display: flex;
+  width: 100%;
+  min-height: 36px;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-small);
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.organization-document-actions-menu__item:hover,
+.organization-document-actions-menu__item:focus-visible {
+  background: var(--color-surface-secondary);
+}
+
+.organization-document-actions-menu__item--danger {
+  color: var(--color-danger-text);
+}
+
+.organization-document-actions-menu form {
   margin: 0;
 }
 
-.organization-document-table__actions select {
-  max-width: 150px;
+.organization-document-actions-menu__divider {
+  height: 1px;
+  margin: 5px 3px;
+  border: 0;
+  background: var(--color-border);
+}
+
+.organization-document-year-badge {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 26px;
+  align-items: center;
+  padding: 3px 9px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-secondary);
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.organization-document-year-feedback {
+  margin: 0 14px 10px;
+  color: var(--color-success-text, var(--color-text));
+  font-size: var(--text-small);
+}
+
+.organization-document-year-dialog {
+  width: min(440px, calc(100vw - 28px));
+  max-width: calc(100vw - 28px);
+  max-height: min(85dvh, 560px);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text);
+}
+
+.organization-document-year-dialog::backdrop {
+  background: rgb(15 23 42 / 45%);
+}
+
+.organization-document-year-dialog__form {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+}
+
+.organization-document-year-dialog__form h2,
+.organization-document-year-dialog__filename {
+  margin: 0;
+}
+
+.organization-document-year-dialog__form h2 {
+  padding-right: 8px;
+  font-size: 1.1rem;
+}
+
+.organization-document-year-dialog__filename {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.organization-document-year-dialog__form label {
+  margin-bottom: -7px;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+.organization-document-year-dialog__form select {
+  width: 100%;
   min-width: 0;
+  min-height: 40px;
+  padding: 7px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-small);
+}
+
+.organization-document-year-dialog__error {
+  margin: 0;
+  color: var(--color-danger-text);
+  font-size: var(--text-small);
+}
+
+.organization-document-year-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.organization-document-year-dialog__form[aria-busy="true"] [data-document-year-save] {
+  opacity: 0.65;
+  cursor: progress;
+}
+
+.organization-document-year-dialog__actions button:disabled {
+  cursor: progress;
 }
 
 .organization-document-table-footer {
@@ -6453,21 +6659,27 @@ button.president-authority-control:focus-visible {
 }
 
 .organization-document-table-footer > .adaptive-table-pagination {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content max-content;
-  gap: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
   margin: 0;
   padding: 12px 0;
 }
 
 .organization-document-table-footer > .adaptive-table-pagination > .adaptive-table-pagination__status {
-  justify-self: start;
+  flex: 1 1 200px;
   text-align: left;
 }
 
 .organization-document-table-footer > .adaptive-table-pagination > .adaptive-table-pagination__page-size,
 .organization-document-table-footer > .adaptive-table-pagination .table-pagination__controls {
-  justify-self: end;
+  flex: 0 0 auto;
+}
+
+.organization-document-table-footer > .adaptive-table-pagination .table-pagination__controls {
+  margin-left: auto;
 }
 
 .organization-documents .organization-document-empty {
@@ -6517,13 +6729,6 @@ button.president-authority-control:focus-visible {
     left: auto;
   }
 
-  .organization-document-folder {
-    height: 112px;
-  }
-
-  .organization-document-recent {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 480px) {
@@ -6535,26 +6740,24 @@ button.president-authority-control:focus-visible {
     flex: 1 0 auto;
   }
 
-  .organization-document-recent {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 640px) {
   .organization-document-table-footer > .adaptive-table-pagination {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: start;
+    align-items: flex-start;
     gap: 10px;
   }
 
-  .organization-document-table-footer > .adaptive-table-pagination > .adaptive-table-pagination__status,
-  .organization-document-table-footer > .adaptive-table-pagination > .adaptive-table-pagination__page-size,
-  .organization-document-table-footer > .adaptive-table-pagination .table-pagination__controls {
-    grid-column: 1;
-    justify-self: start;
+  .organization-document-table-footer > .adaptive-table-pagination > .adaptive-table-pagination__status {
+    flex-basis: 100%;
+  }
+
+  .organization-document-table-footer > .adaptive-table-pagination > .adaptive-table-pagination__page-size {
+    flex: 1 1 auto;
   }
 
   .organization-document-table-footer > .adaptive-table-pagination .table-pagination__controls {
+    margin-left: 0;
     flex-wrap: wrap;
     justify-content: flex-start;
   }

@@ -774,8 +774,12 @@ function canSeeLeadershipDocuments(permissions, isSystemAdmin = false) {
 async function listDocuments(organizationId, permissions = [], isSystemAdmin = false) {
   const [rows] = await pool.execute(
     `SELECT d.id, d.academic_year_id, d.category, d.original_filename, d.mime_type, d.file_size, d.visibility, d.description,
-            d.created_at, d.updated_at, CONCAT(u.first_name, ' ', u.last_name) AS uploader_name
+            d.created_at, d.updated_at, COALESCE(oy.display_name, y.name) AS academic_year_name,
+            CONCAT(u.first_name, ' ', u.last_name) AS uploader_name
      FROM organization_documents d LEFT JOIN users u ON u.id = d.uploaded_by
+     LEFT JOIN organization_year_catalog oy
+       ON oy.organization_id = d.organization_id AND oy.academic_year_id = d.academic_year_id
+     LEFT JOIN organization_academic_years y ON y.id = d.academic_year_id
      WHERE d.organization_id = ? AND d.archived_at IS NULL
        AND (d.visibility = 'organization' OR ? = 1)
      ORDER BY d.updated_at DESC LIMIT 100`,

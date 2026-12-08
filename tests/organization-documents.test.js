@@ -14,6 +14,7 @@ const {
   DOCUMENT_CATEGORIES,
   getDocumentUploadCategories,
   getPublicOrganizationDocument,
+  listDocuments,
   listPublicOrganizationDocuments,
   storeDocument,
 } = require("../services/organization-workspace.service");
@@ -674,8 +675,7 @@ test("student organization page uses workspace document browsing patterns for pu
     stylesheet,
     /\.organization-documents-public \.workspace-page__heading h2\s*\{[^}]*font-size:\s*var\(--text-h1\);/,
   );
-  assert.match(stylesheet, /\.organization-documents \.organization-document-folders\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
-  assert.match(stylesheet, /@media \(min-width:\s*640px\)\s*\{\s*\.organization-documents \.organization-document-folders\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-folders\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*210px\),\s*1fr\)\);/);
   assert.match(stylesheet, /\.organization-documents \.organization-document-table-wrap\s*\{[^}]*overflow-x:\s*auto;/);
 
   const emptyHtml = await ejs.renderFile(file, {
@@ -686,7 +686,32 @@ test("student organization page uses workspace document browsing patterns for pu
   assert.match(emptyHtml, /data-document-category-filter="treasurer_files"/);
 });
 
-test("organization document workspace renders real category folders, recent files, and searchable rows", async () => {
+test("document listing includes organization-specific academic year names for non-admin viewers", async () => {
+  const originalExecute = pool.execute;
+  let capturedSql = "";
+  let capturedParams = [];
+  pool.execute = async (sql, params) => {
+    capturedSql = sql;
+    capturedParams = params;
+    return [[{
+      id: 1,
+      academic_year_id: 2025,
+      academic_year_name: "AY 2025-2026",
+    }]];
+  };
+  try {
+    const documents = await listDocuments(7, ["organization.document_view"], false);
+    assert.equal(documents[0].academic_year_name, "AY 2025-2026");
+    assert.match(capturedSql, /LEFT JOIN organization_year_catalog/);
+    assert.match(capturedSql, /LEFT JOIN organization_academic_years/);
+    assert.match(capturedSql, /COALESCE\(oy\.display_name, y\.name\) AS academic_year_name/);
+    assert.deepEqual(capturedParams, [7, 0]);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
+test("organization document workspace renders category folders and searchable rows without a Recent section", async () => {
   const file = path.join(root, "views", "organization", "documents.ejs");
   const documents = [
     {
@@ -754,22 +779,19 @@ test("organization document workspace renders real category folders, recent file
   assert.match(html, /data-system-search-controls/);
   assert.doesNotMatch(html, /organization-document-search__submit[^>]*type="submit"/);
   assert.match(html, /organization-document-section__title" id="organization-document-folders-title">Folders/);
-  assert.match(html, /<details class="organization-document-section organization-document-section--recent">[\s\S]*?<summary class="organization-document-section__toggle">[\s\S]*?id="organization-document-recent-title">Recent/);
-  assert.doesNotMatch(html, /<details class="organization-document-section organization-document-section--recent" open/);
+  assert.doesNotMatch(html, /Recent|organization-document-recent|organization-document-section__toggle/);
   assert.match(html, /organization-document-section__title" id="organization-document-files-title" data-document-files-title>All Files/);
   const folderGrid = html.match(/class="organization-document-folders">([\s\S]*?)<\/div>/)?.[1] || "";
   assert.equal((folderGrid.match(/class="organization-document-folder(?: is-selected)?"/g) || []).length, 4);
   assert.equal((html.match(/data-lucide="folder-open"/g) || []).length, DOCUMENT_CATEGORIES.length + 1);
   assert.equal(
     (html.match(/data-lucide="file-text"/g) || []).length,
-    documents.length + Math.min(documents.length, 3),
+    documents.length,
   );
-  assert.match(folderGrid, /class="organization-document-folder is-selected" type="button" data-document-category-filter="all" aria-pressed="true">[\s\S]*?<span class="organization-document-folder__name">All Files<\/span>[\s\S]*?<span class="organization-document-folder__meta">3 files · 3 KB<\/span>/);
+  assert.match(folderGrid, /class="organization-document-folder is-selected" type="button" data-document-category-filter="all" aria-pressed="true">[\s\S]*?<span class="organization-document-folder__name" title="All Files">All Files<\/span>[\s\S]*?<span class="organization-document-folder__meta">3 files · 3 KB<\/span>/);
   assert.match(folderGrid, /data-document-category-filter="treasurer_files"[\s\S]*?<span class="organization-document-folder__meta">1 file · 1 KB<\/span>/);
   const dateOptions = { year: "numeric", month: "short", day: "numeric" };
-  const expectedUploadDate = new Date(documents[0].created_at).toLocaleDateString("en-US", dateOptions);
   const expectedUpdatedDate = new Date(documents[0].updated_at).toLocaleDateString("en-US", dateOptions);
-  assert.ok(html.includes(`<span>${expectedUploadDate} · 1 KB</span>`));
   assert.ok(html.includes(`<td data-label="Updated">${expectedUpdatedDate}</td>`));
   assert.match(
     html,
@@ -807,19 +829,26 @@ test("organization document workspace renders real category folders, recent file
   assert.match(html, /data-document-category="secretary_files"/);
   assert.match(html, /data-document-category="legislative_files"/);
   assert.match(html, /organization-document-folder__icon/);
-  assert.match(html, /organization-document-recent__item/);
   assert.match(html, /data-adaptive-pagination-card[\s\S]*data-adaptive-pagination-footer/);
-  assert.match(html, /<th scope="col">Actions<\/th>/);
-  assert.match(html, /Oct 19, 2026 · 1 KB/);
+  assert.match(html, /<th scope="col">ACTIONS<\/th>/);
   assert.match(html, /<td data-label="Updated">Oct 20, 2026<\/td>/);
-  assert.match(html, /<th scope="col">Uploaded By<\/th>/);
+  assert.match(html, /<th scope="col">UPLOADED BY<\/th>/);
   assert.match(html, /href="\/organizations\/7\/documents\/1"/);
-  assert.match(html, /\/organizations\/7\/documents\/2\/download">Download/);
+  assert.match(html, /class="organization-document-table__name" href="\/organizations\/7\/documents\/1" title="budget\.xlsx"/);
+  assert.match(html, /href="\/organizations\/7\/documents\/2\/download"[\s\S]*?>Download<\/a>/);
   assert.doesNotMatch(html, /\/documents\/\d+\/delete|>Archive<\/button>|>Delete<\/button>/);
-  assert.match(html, /data-document-search-empty hidden/);
-  assert.ok(html.indexOf("id=\"organization-document-search\"") < html.indexOf("organization-document-folders"));
-  assert.ok(html.indexOf("organization-document-folders") < html.indexOf("organization-document-recent"));
-  assert.ok(html.indexOf("organization-document-recent") < html.indexOf("organization-document-files-title"));
+  assert.match(html, /data-document-search-empty[^>]*hidden/);
+  assert.match(html, /<p>Browse and manage your organization's files\.<\/p>/);
+  assert.ok(html.indexOf("organization-document-folders") < html.indexOf("organization-document-files-title"));
+  assert.ok(html.indexOf("organization-document-files-title") < html.indexOf("id=\"organization-document-search\""));
+  assert.match(html, /organization-document-table-card[\s\S]*?organization-document-toolbar[\s\S]*?organization-document-table-wrap/);
+  assert.equal((html.match(/class="organization-document-table-card"/g) || []).length, 1);
+  assert.match(html, /<th scope="col">ACADEMIC YEAR<\/th>/);
+  assert.match(html, /class="organization-document-year-badge"[^>]*>Unassigned<\/span>/);
+  assert.match(html, /aria-haspopup="menu"[\s\S]*?aria-expanded="false"[\s\S]*?aria-controls="document-actions-1"/);
+  assert.doesNotMatch(html, /data-document-search-results|1 document(?:s)?<\/p>/);
+  assert.doesNotMatch(html, /name="academicYearId"|\/resources\/document\/\d+\/academic-year/);
+  assert.doesNotMatch(html, /<button[^>]*>Delete<\/button>/);
 
   const authorizedHtml = await ejs.renderFile(file, {
     ...renderLocals,
@@ -829,17 +858,272 @@ test("organization document workspace renders real category folders, recent file
   assert.match(authorizedHtml, /data-confirm-message="Permanently delete “budget\.xlsx”\? This cannot be undone\."/);
   assert.match(authorizedHtml, />Delete<\/button>/);
   assert.doesNotMatch(authorizedHtml, />Archive<\/button>/);
+  assert.match(authorizedHtml, /<th scope="col">ACADEMIC YEAR<\/th>/);
+  assert.match(authorizedHtml, /<span class="organization-document-year-badge"[\s\S]*?>Unassigned<\/span>/);
+  assert.doesNotMatch(authorizedHtml, /name="academicYearId"|\/resources\/document\/\d+\/academic-year|data-document-assign-year/);
+
+  const adminHtml = await ejs.renderFile(file, {
+    ...renderLocals,
+    isSystemAdmin: true,
+    canUploadDocuments: true,
+    academicYears: [
+      { id: 2026, name: "2026-2027", is_active: 1 },
+      { id: 2025, name: "2025-2026", is_active: 0 },
+    ],
+    documents: [{ ...documents[0], academic_year_id: 2025 }],
+  });
+  assert.match(adminHtml, /<th scope="col">ACADEMIC YEAR<\/th>/);
+  assert.match(adminHtml, /data-document-year-badge="1"[\s\S]*?data-academic-year-id="2025"[\s\S]*?title="2025-2026">2025-2026<\/span>/);
+  assert.match(adminHtml, /data-document-assign-year[\s\S]*>Assign Academic Year<\/button>/);
+  assert.match(adminHtml, /name="academicYearId"[\s\S]*?<option value="2025" selected>2025-2026<\/option>/);
+  assert.match(adminHtml, /method="POST"[\s\S]*action="\/organizations\/7\/resources\/document\/1\/academic-year"/);
+  assert.match(adminHtml, /<td data-label="Actions"[\s\S]*?role="menu"[\s\S]*?href="\/organizations\/7\/documents\/1\/download"[\s\S]*?>Download<\/a>/);
+  assert.match(adminHtml, /<hr class="organization-document-actions-menu__divider" role="separator">[\s\S]*?data-confirm-title="Delete this file\?"/);
+  assert.equal((adminHtml.match(/<select id="document-year-/g) || []).length, 1);
+  assert.equal((adminHtml.match(/data-document-year-dialog/g) || []).length, 1);
+  const adminTableBody = adminHtml.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] || "";
+  assert.doesNotMatch(adminTableBody, /name="academicYearId"|Save year|data-document-year-error/);
+  assert.ok(adminHtml.indexOf("</table>") < adminHtml.indexOf("<dialog"));
+  assert.doesNotMatch(adminHtml, /data-document-search-results/);
+
+  const emptyHtml = await ejs.renderFile(file, {
+    ...renderLocals,
+    documents: [],
+  });
+  assert.equal((emptyHtml.match(/class="organization-document-table-card"/g) || []).length, 1);
+  assert.match(emptyHtml, /organization-document-table-card[\s\S]*?No documents are available to your organization role\./);
+  assert.doesNotMatch(emptyHtml, /<table class="workspace-table organization-document-table/);
 
   const stylesheet = await fs.readFile(
     path.join(root, "public", "css", "organization.css"),
     "utf8",
   );
+  assert.match(stylesheet, /\.organization-documents \.organization-document-folders\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*210px\),\s*1fr\)\);/);
   assert.match(stylesheet, /\.organization-document-folder\s*\{[^}]*height:\s*112px;[^}]*background:\s*var\(--color-surface-secondary\);/);
-  assert.match(stylesheet, /\.organization-documents \.organization-document-table-wrap\s*\{[^}]*max-width:\s*100%;[^}]*overflow-x:\s*auto;/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-folder\s*\{[^}]*min-height:\s*74px;/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-table-wrap\s*\{[^}]*max-width:\s*100%;[^}]*min-width:\s*0;[^}]*overflow-x:\s*auto;/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-table-wrap\s*\{[^}]*border:\s*0;[^}]*border-radius:\s*0;/);
   assert.match(stylesheet, /\.organization-document-table\s*\{[^}]*min-width:\s*1220px;[^}]*table-layout:\s*fixed;/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-table\s*\{\s*min-width:\s*1280px;/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-table__column--academic-year\s*\{\s*width:\s*190px;/);
   assert.match(stylesheet, /\.organization-document-table__column--actions\s*\{\s*width:\s*320px;/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-table__column--actions\s*\{\s*width:\s*72px;/);
+  assert.match(stylesheet, /\.organization-document-actions-menu\s*\{[^}]*position:\s*fixed;[^}]*max-width:\s*calc\(100vw - 16px\);/);
+  assert.match(stylesheet, /\.organization-document-year-dialog\s*\{[^}]*max-height:\s*min\(85dvh,\s*560px\);[^}]*overflow:\s*auto;/);
+  assert.match(stylesheet, /\.organization-document-table__column--name\s*\{\s*width:\s*290px;/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-table__column--name\s*\{\s*width:\s*auto;/);
+  assert.match(stylesheet, /\.organization-documents \.organization-document-table th,[\s\S]*?padding:\s*7px 9px;/);
+  assert.match(stylesheet, /\.organization-document-table__name > span:last-child\s*\{[^}]*min-width:\s*0;/);
+  assert.match(stylesheet, /\.organization-document-table__icon\s*\{[^}]*flex:\s*0 0 34px;/);
+  assert.match(stylesheet, /\.organization-document-table-card\s*\{[^}]*overflow:\s*hidden;[^}]*border:\s*1px solid var\(--color-border\);/);
+  assert.match(stylesheet, /\.organization-document-table-footer > \.adaptive-table-pagination\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*space-between;[^}]*flex-wrap:\s*wrap;/);
   assert.match(stylesheet, /\.organization-document-table-footer\s*\{[^}]*border-top:\s*1px solid var\(--color-border\);/);
   assert.match(stylesheet, /\.organization-document-toolbar__controls > input\s*\{[^}]*min-height:\s*36px;/);
+});
+
+test("document action menus and academic year dialog retain selection on errors and update the badge on success", async () => {
+  const script = await fs.readFile(
+    path.join(root, "public", "js", "organization-document-actions.js"),
+    "utf8",
+  );
+  const documentListeners = {};
+  const elementsById = new Map();
+  const fetchedRequests = [];
+  const responses = [
+    { ok: false, json: async () => ({ success: false, message: "Year assignment is not allowed." }) },
+    { ok: true, json: async () => ({ success: true, academicYearId: "2026" }) },
+  ];
+  let activeElement = null;
+  const makeElement = (id, rect = {}) => ({
+    id,
+    dataset: {},
+    attributes: {},
+    style: {},
+    listeners: {},
+    open: false,
+    disabled: false,
+    hidden: false,
+    textContent: "",
+    value: "",
+    action: "",
+    addEventListener(type, listener) {
+      (this.listeners[type] ||= []).push(listener);
+    },
+    async dispatch(type, event = {}) {
+      let result;
+      for (const listener of this.listeners[type] || []) result = await listener(event);
+      return result;
+    },
+    setAttribute(name, value) {
+      this.attributes[name] = value;
+    },
+    getAttribute(name) {
+      return this.attributes[name] || null;
+    },
+    removeAttribute(name) {
+      delete this.attributes[name];
+    },
+    focus() {
+      activeElement = this;
+    },
+    contains(target) {
+      return this === target;
+    },
+    getBoundingClientRect() {
+      return { left: 100, right: 134, top: 40, bottom: 74, width: 200, height: 120, ...rect };
+    },
+  });
+  const toggle = makeElement("document-actions-toggle-1", {
+    left: 100, right: 134, top: 40, bottom: 74, width: 34, height: 34,
+  });
+  toggle.setAttribute("aria-controls", "document-actions-1");
+  const downloadItem = makeElement("download-action");
+  const assignItem = makeElement("assign-year-action");
+  const deleteItem = makeElement("delete-action");
+  const menu = makeElement("document-actions-1");
+  menu.showPopover = () => { menu.open = true; };
+  menu.hidePopover = () => { menu.open = false; };
+  menu.querySelectorAll = (selector) => {
+    if (selector === '[role="menuitem"]:not(:disabled)') {
+      return [downloadItem, assignItem, deleteItem];
+    }
+    if (selector === "[data-document-assign-year]") return [assignItem];
+    return [];
+  };
+  menu.querySelector = () => null;
+  assignItem.dataset.documentId = "1";
+  assignItem.dataset.dialogId = "document-year-dialog-1";
+  const badge = makeElement("document-year-badge-1");
+  badge.dataset.academicYearId = "2025";
+  badge.textContent = "2025-2026";
+  const select = makeElement("document-year-select-1");
+  select.value = "2025";
+  const yearOptions = [
+    { value: "2025", textContent: "2025-2026" },
+    { value: "2026", textContent: "2026-2027" },
+  ];
+  Object.defineProperty(select, "selectedOptions", {
+    get() {
+      return yearOptions.filter((option) => option.value === select.value);
+    },
+  });
+  const saveButton = makeElement("save-year");
+  const errorMessage = makeElement("year-error");
+  const cancelButton = makeElement("cancel-year");
+  const form = makeElement("year-form");
+  form.dataset.documentId = "1";
+  form.action = "/organizations/7/resources/document/1/academic-year";
+  form.setAttribute("aria-busy", "false");
+  form.querySelector = (selector) => {
+    if (selector === 'select[name="academicYearId"]') return select;
+    if (selector === "[data-document-year-save]") return saveButton;
+    return null;
+  };
+  const dialog = makeElement("document-year-dialog-1");
+  dialog.dataset.documentId = "1";
+  dialog.querySelector = (selector) => {
+    if (selector === "[data-document-year-form]") return form;
+    if (selector === "[data-document-year-error]") return errorMessage;
+    if (selector === "[data-document-year-cancel]") return cancelButton;
+    if (selector === 'select[name="academicYearId"]') return select;
+    return null;
+  };
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => {
+    dialog.open = false;
+    void dialog.dispatch("close");
+  };
+  const feedback = makeElement("year-feedback");
+  feedback.hidden = true;
+  const outside = makeElement("outside");
+  const document = {
+    activeElement: null,
+    addEventListener(type, listener) {
+      (documentListeners[type] ||= []).push(listener);
+    },
+    getElementById(id) {
+      return elementsById.get(id) || null;
+    },
+    querySelector(selector) {
+      return selector === "[data-document-year-feedback]" ? feedback : null;
+    },
+    querySelectorAll(selector) {
+      if (selector === "[data-document-menu-toggle]") return [toggle];
+      if (selector === "[data-document-year-dialog]") return [dialog];
+      return [];
+    },
+  };
+  [toggle, menu, badge, dialog].forEach((element) => elementsById.set(element.id, element));
+  const context = {
+    document,
+    window: {
+      innerWidth: 390,
+      innerHeight: 844,
+      addEventListener() {},
+    },
+    console,
+    fetch: async (url, options) => {
+      fetchedRequests.push({ url, options });
+      return responses.shift();
+    },
+    FormData: class FormDataMock {
+      constructor() {
+        return [
+          ["_csrf", "test-token"],
+          ["academicYearId", select.value],
+        ][Symbol.iterator]();
+      }
+    },
+    URLSearchParams,
+  };
+  vm.runInNewContext(script, context);
+  documentListeners.DOMContentLoaded[0]();
+
+  await toggle.dispatch("click");
+  assert.equal(menu.open, true);
+  assert.equal(toggle.attributes["aria-expanded"], "true");
+  assert.equal(menu.style.left, "8px");
+  assert.equal(menu.style.top, "82px");
+  assert.equal(activeElement, downloadItem);
+  await toggle.dispatch("click");
+  assert.equal(menu.open, false);
+
+  await toggle.dispatch("click");
+  documentListeners.pointerdown[0]({ target: outside });
+  assert.equal(menu.open, false);
+  await toggle.dispatch("click");
+  await menu.dispatch("keydown", {
+    key: "Escape",
+    preventDefault() {},
+  });
+  assert.equal(menu.open, false);
+  assert.equal(activeElement, toggle);
+
+  await toggle.dispatch("click");
+  select.value = "2026";
+  await assignItem.dispatch("click");
+  assert.equal(menu.open, false);
+  assert.equal(dialog.open, true);
+  assert.equal(select.value, "2025");
+  select.value = "2026";
+
+  await form.dispatch("submit", { preventDefault() {} });
+  assert.equal(errorMessage.hidden, false);
+  assert.equal(errorMessage.textContent, "Year assignment is not allowed.");
+  assert.equal(select.value, "2026");
+  assert.equal(dialog.open, true);
+  assert.equal(saveButton.disabled, false);
+
+  await form.dispatch("submit", { preventDefault() {} });
+  assert.equal(fetchedRequests.length, 2);
+  assert.equal(fetchedRequests[0].url, form.action);
+  assert.equal(fetchedRequests[0].options.method, "POST");
+  assert.match(fetchedRequests[0].options.body, /academicYearId=2026/);
+  assert.equal(badge.textContent, "2026-2027");
+  assert.equal(badge.dataset.academicYearId, "2026");
+  assert.equal(feedback.hidden, false);
+  assert.match(feedback.textContent, /2026-2027/);
+  assert.equal(dialog.open, false);
 });
 
 test("organization document search combines category, file type, and upload date filters", async () => {
@@ -941,7 +1225,6 @@ test("organization document search combines category, file type, and upload date
     folder.click = () => folder.listeners.click();
   });
   const resetFilters = { addEventListener: (_event, callback) => { resetFilters.click = callback; } };
-  const results = { textContent: "" };
   const emptyState = { hidden: true, textContent: "" };
   const filesTitle = { textContent: "All Files" };
   const filesRegion = {
@@ -965,11 +1248,10 @@ test("organization document search combines category, file type, and upload date
         ({
           "[data-document-search-input]": search,
           "[data-document-search-form]": searchForm,
-          "[data-document-category-filter]": categoryFilter,
+          "[data-local-search-filter=\"category\"]": categoryFilter,
           "[data-local-search-filter=\"type\"]": typeFilter,
           "[data-local-search-filter=\"date\"]": dateFilter,
           "[data-document-filter-reset]": resetFilters,
-          "[data-document-search-results]": results,
           "[data-document-search-empty]": emptyState,
           "[data-document-files-title]": filesTitle,
           "[data-document-files-region]": filesRegion,
@@ -982,7 +1264,6 @@ test("organization document search combines category, file type, and upload date
   };
   vm.runInNewContext(script, context);
   assert.deepEqual(documents.map((item) => item.hidden), [false, false, false]);
-  assert.equal(results.textContent, "3 documents");
   assert.equal(filesTitle.textContent, "All Files");
   assert.equal(filesRegion.attributes["aria-label"], "All Files");
 
@@ -999,7 +1280,6 @@ test("organization document search combines category, file type, and upload date
     documents.map((item) => item.hidden),
     [false, true, true],
   );
-  assert.equal(results.textContent, "1 matching document");
   assert.equal(emptyState.hidden, true);
 
   search.value = "meeting";
@@ -1010,7 +1290,6 @@ test("organization document search combines category, file type, and upload date
     documents.map((item) => item.hidden),
     [true, true, true],
   );
-  assert.equal(results.textContent, "0 matching documents");
   assert.equal(
     emptyState.textContent,
     "No documents match the selected search and filters.",
@@ -1027,7 +1306,6 @@ test("organization document search combines category, file type, and upload date
   assert.equal(categoryFilter.value, "secretary_files");
   assert.equal(filesTitle.textContent, "Secretary Files");
   assert.equal(filesRegion.attributes["aria-label"], "Secretary Files");
-  assert.equal(results.textContent, "1 matching document");
   assert.deepEqual(
     folders.filter((folder) => folder.pressed).map((folder) => folder.dataset.documentCategoryFilter),
     ["secretary_files"],
@@ -1042,7 +1320,6 @@ test("organization document search combines category, file type, and upload date
   assert.equal(typeFilter.value, "all");
   assert.equal(dateFilter.value, "all");
   assert.equal(search.value, "");
-  assert.equal(results.textContent, "3 documents");
   assert.equal(filesTitle.textContent, "All Files");
   assert.equal(filesRegion.attributes["aria-label"], "All Files");
   assert.deepEqual(

@@ -1,7 +1,6 @@
 <% const formatDocumentSize = function(bytes) { const size = Number(bytes) || 0; if (size >= 1048576) return `${(size / 1048576).toFixed(1)} MB`; if (size >= 1024) return `${(size / 1024).toFixed(0)} KB`; return `${size} B`; }; %>
 <% const documentDateOptions = { year: 'numeric', month: 'short', day: 'numeric' }; const documentDateFormatter = new Intl.DateTimeFormat('en-US', documentDateOptions); const formatDocumentDateValue = function(value) { const date = new Date(value); return Number.isNaN(date.getTime()) ? date.toLocaleDateString('en-US', documentDateOptions) : documentDateFormatter.format(date); }; %>
 <% const formatDocumentDate = function(document) { return formatDocumentDateValue(document.updated_at || document.created_at); }; %>
-<% const formatDocumentUploadDate = function(document) { return formatDocumentDateValue(document.created_at || document.updated_at); }; %>
 <% const formatDocumentTimestamp = function(document) { const date = new Date(document.created_at || document.updated_at); return Number.isNaN(date.getTime()) ? '' : date.toISOString(); }; %>
 <% const isSystemAdmin = locals.isSystemAdmin === true; const academicYears = Array.isArray(locals.academicYears) ? locals.academicYears : []; %>
 <% const documentCategoryByValue = new Map(documentCategories.map(function(category) { return [category.value, category]; })); const documentCategoryStats = new Map(documentCategories.map(function(category) { return [category.value, { count: 0, size: 0 }]; })); let totalDocumentSize = 0; documents.forEach(function(document) { const size = Number(document.file_size || 0); totalDocumentSize += size; const stats = documentCategoryStats.get(document.category); if (stats) { stats.count += 1; stats.size += size; } }); %>
@@ -12,7 +11,10 @@
 ]; %>
 <div class="workspace-page workspace-page--with-nav organization-documents">
   <header class="workspace-page__heading">
-    <h1>Documents</h1>
+    <div>
+      <h1>Documents</h1>
+      <p>Browse and manage your organization's files.</p>
+    </div>
     <% if (canUploadDocuments) { %>
       <details class="organization-document-upload" id="organization-document-upload">
         <summary class="button button--primary"><i class="nav-icon" data-lucide="plus" aria-hidden="true" focusable="false"></i>New</summary>
@@ -33,22 +35,6 @@
     <% } %>
   </header>
 
-  <div class="organization-document-toolbar" role="search">
-    <%- include('../partials/live-search-controls', {
-      searchId: 'organization-document-search',
-      searchName: 'documentSearch',
-      searchLabel: 'Search documents',
-      searchPlaceholder: 'Search files',
-      searchDataAttribute: 'data-document-search-input',
-      searchDescribedBy: 'organization-document-search-results',
-      resetDataAttribute: 'data-document-filter-reset',
-      searchFilters: documentSearchFilters,
-    }) %>
-    <div class="organization-document-toolbar__meta">
-      <span id="organization-document-search-results" class="caption" role="status" aria-live="polite" data-document-search-results><%= documents.length %> <%= documents.length === 1 ? 'file' : 'files' %></span>
-    </div>
-  </div>
-
   <section class="organization-document-section" aria-labelledby="organization-document-folders-title">
     <h2 class="organization-document-section__title" id="organization-document-folders-title">Folders</h2>
     <div class="organization-document-folders">
@@ -56,7 +42,7 @@
         <span class="organization-document-folder__icon" aria-hidden="true">
           <i class="nav-icon" data-lucide="folder-open" aria-hidden="true" focusable="false"></i>
         </span>
-        <span class="organization-document-folder__name">All Files</span>
+        <span class="organization-document-folder__name" title="All Files">All Files</span>
         <span class="organization-document-folder__meta"><%= documents.length %> <%= documents.length === 1 ? 'file' : 'files' %> · <%= formatDocumentSize(totalDocumentSize) %></span>
       </button>
       <% documentCategories.forEach(function(category) { %>
@@ -65,43 +51,33 @@
           <span class="organization-document-folder__icon" aria-hidden="true">
             <i class="nav-icon" data-lucide="folder-open" aria-hidden="true" focusable="false"></i>
           </span>
-          <span class="organization-document-folder__name"><%= category.label %></span>
+          <span class="organization-document-folder__name" title="<%= category.label %>"><%= category.label %></span>
           <span class="organization-document-folder__meta"><%= folderStats.count %> <%= folderStats.count === 1 ? 'file' : 'files' %> · <%= formatDocumentSize(folderStats.size) %></span>
         </button>
       <% }); %>
     </div>
   </section>
 
-  <details class="organization-document-section organization-document-section--recent">
-    <summary class="organization-document-section__toggle">
-      <h2 class="organization-document-section__title" id="organization-document-recent-title">Recent</h2>
-      <i class="nav-icon" data-lucide="chevron-down" aria-hidden="true" focusable="false"></i>
-    </summary>
-    <% if (documents.length) { %>
-      <div class="organization-document-recent">
-        <% documents.slice(0, 3).forEach(function(document) { %>
-          <a class="organization-document-recent__item" href="/organizations/<%= organization.id %>/documents/<%= document.id %>">
-            <span class="organization-document-recent__icon" aria-hidden="true">
-              <i class="nav-icon" data-lucide="file-text" aria-hidden="true" focusable="false"></i>
-            </span>
-            <span class="organization-document-recent__details">
-              <strong><%= document.original_filename %></strong>
-              <span><%= formatDocumentUploadDate(document) %> · <%= formatDocumentSize(document.file_size) %></span>
-            </span>
-          </a>
-        <% }); %>
-      </div>
-    <% } else { %>
-      <p class="workspace-empty organization-document-empty">No recent documents yet.</p>
-    <% } %>
-  </details>
-
   <section class="organization-document-section organization-document-section--files" aria-labelledby="organization-document-files-title" data-document-search-list>
-    <% if (documents.length) { %>
-      <div class="organization-document-table-card" data-adaptive-pagination-card>
-        <div class="organization-document-table-card__heading">
-          <h2 class="organization-document-section__title" id="organization-document-files-title" data-document-files-title>All Files</h2>
-        </div>
+    <div class="organization-document-table-card" data-adaptive-pagination-card>
+      <div class="organization-document-table-card__heading">
+        <h2 class="organization-document-section__title" id="organization-document-files-title" data-document-files-title>All Files</h2>
+      </div>
+      <div class="organization-document-toolbar" role="search" aria-label="Search organization files">
+        <%- include('../partials/live-search-controls', {
+          searchId: 'organization-document-search',
+          searchName: 'documentSearch',
+          searchLabel: 'Search documents',
+          searchPlaceholder: 'Search files',
+          searchDataAttribute: 'data-document-search-input',
+          resetDataAttribute: 'data-document-filter-reset',
+          searchFilters: documentSearchFilters,
+        }) %>
+      </div>
+      <% if (isSystemAdmin) { %>
+        <p class="organization-document-year-feedback" role="status" aria-live="polite" data-document-year-feedback hidden></p>
+      <% } %>
+      <% if (documents.length) { %>
         <div class="workspace-table-wrap organization-document-table-wrap" role="region" aria-label="All Files" data-document-files-region tabindex="0">
           <table class="workspace-table organization-document-table">
           <colgroup>
@@ -110,15 +86,20 @@
             <col class="organization-document-table__column--uploader">
             <col class="organization-document-table__column--updated">
             <col class="organization-document-table__column--size">
+            <col class="organization-document-table__column--academic-year">
             <col class="organization-document-table__column--actions">
           </colgroup>
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Uploaded By</th><th scope="col">Updated</th><th scope="col">Size</th><th scope="col">Actions</th></tr>
+            <tr><th scope="col">NAME</th><th scope="col">CATEGORY</th><th scope="col">UPLOADED BY</th><th scope="col">UPDATED</th><th scope="col">SIZE</th><th scope="col">ACADEMIC YEAR</th><th scope="col">ACTIONS</th></tr>
           </thead>
           <tbody>
             <% documents.forEach(function(document) { %>
               <% const documentCategory = documentCategoryByValue.get(document.category); %>
               <% const categoryClass = documentCategory ? documentCategory.value : 'uncategorized'; %>
+              <% const documentAcademicYear = academicYears.find(function(year) { return Number(year.id) === Number(document.academic_year_id); }); %>
+              <% const documentAcademicYearName = document.academic_year_name
+                || (documentAcademicYear && documentAcademicYear.name)
+                || (document.academic_year_id ? `Academic Year ${document.academic_year_id}` : 'Unassigned'); %>
               <tr id="document-<%= document.id %>" data-searchable-document data-document-category="<%= categoryClass %>" data-document-mime-type="<%= document.mime_type %>" data-document-uploaded-at="<%= formatDocumentTimestamp(document) %>" data-document-search-text="<%= [document.original_filename, document.description || ''].join(' ') %>">
                 <td data-label="Name">
                   <a class="organization-document-table__name" href="/organizations/<%= organization.id %>/documents/<%= document.id %>" title="<%= document.original_filename %>">
@@ -132,18 +113,48 @@
                 <td data-label="Uploaded By" title="<%= document.uploader_name || 'Former account' %>"><%= document.uploader_name || 'Former account' %></td>
                 <td data-label="Updated"><%= formatDocumentDate(document) %></td>
                 <td data-label="Size"><%= formatDocumentSize(document.file_size) %></td>
+                <td data-label="Academic Year">
+                  <span class="organization-document-year-badge"
+                    id="document-year-badge-<%= document.id %>"
+                    data-document-year-badge="<%= document.id %>"
+                    data-academic-year-id="<%= document.academic_year_id || '' %>"
+                    title="<%= documentAcademicYearName %>"><%= documentAcademicYearName %></span>
+                </td>
                 <td data-label="Actions">
                   <div class="organization-document-table__actions">
-                    <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/documents/<%= document.id %>/download">Download</a>
-                    <% if (canUploadDocuments) { %><form action="/organizations/<%= organization.id %>/documents/<%= document.id %>/delete" method="POST" data-confirm-title="Delete this file?" data-confirm-message="Permanently delete “<%= document.original_filename %>”? This cannot be undone." data-confirm-context="Delete uploaded file" data-confirm-label="Delete" data-confirm-variant="danger"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button--danger button--small" type="submit">Delete</button></form><% } %>
-                    <% if (isSystemAdmin) { %>
-                      <form class="workspace-actions" action="/organizations/<%= organization.id %>/resources/document/<%= document.id %>/academic-year" method="POST">
-                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                        <label class="sr-only" for="document-year-<%= document.id %>">Assign academic year for <%= document.original_filename %></label>
-                        <select id="document-year-<%= document.id %>" name="academicYearId" required><% academicYears.forEach(function(year) { %><option value="<%= year.id %>" <%= Number(document.academic_year_id) === Number(year.id) ? 'selected' : '' %>><%= year.name %></option><% }) %></select>
-                        <button class="button button--secondary button--small" type="submit"><%= document.academic_year_id ? 'Save year' : 'Assign year' %></button>
-                      </form>
-                    <% } %>
+                    <button class="organization-document-actions-trigger" type="button"
+                      aria-label="Actions for <%= document.original_filename %>" aria-haspopup="menu"
+                      aria-expanded="false" aria-controls="document-actions-<%= document.id %>"
+                      id="document-actions-toggle-<%= document.id %>"
+                      data-document-menu-toggle data-document-id="<%= document.id %>">
+                      <i class="nav-icon" data-lucide="more-horizontal" aria-hidden="true" focusable="false"></i>
+                    </button>
+                    <div class="organization-document-actions-menu" id="document-actions-<%= document.id %>"
+                      role="menu" aria-label="Actions for <%= document.original_filename %>"
+                      popover="manual" data-document-action-menu>
+                      <a class="organization-document-actions-menu__item" role="menuitem"
+                        href="/organizations/<%= organization.id %>/documents/<%= document.id %>/download"
+                        data-document-menu-action>Download</a>
+                      <% if (isSystemAdmin) { %>
+                        <button class="organization-document-actions-menu__item" type="button" role="menuitem"
+                          aria-haspopup="dialog" aria-controls="document-year-dialog-<%= document.id %>"
+                          data-document-menu-action data-document-assign-year
+                          data-document-id="<%= document.id %>"
+                          data-dialog-id="document-year-dialog-<%= document.id %>">Assign Academic Year</button>
+                      <% } %>
+                      <% if (canUploadDocuments) { %>
+                        <hr class="organization-document-actions-menu__divider" role="separator">
+                        <form action="/organizations/<%= organization.id %>/documents/<%= document.id %>/delete"
+                          method="POST" data-confirm-title="Delete this file?"
+                          data-confirm-message="Permanently delete “<%= document.original_filename %>”? This cannot be undone."
+                          data-confirm-context="Delete uploaded file" data-confirm-label="Delete"
+                          data-confirm-variant="danger">
+                          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                          <button class="organization-document-actions-menu__item organization-document-actions-menu__item--danger"
+                            type="submit" role="menuitem" data-document-menu-action>Delete</button>
+                        </form>
+                      <% } %>
+                    </div>
                   </div>
                 </td>
               </tr>
@@ -152,11 +163,38 @@
           </table>
         </div>
         <div class="organization-document-table-footer" data-adaptive-pagination-footer></div>
-      </div>
-      <p class="workspace-empty organization-document-search__empty" data-document-search-empty hidden>No documents match the selected category and search.</p>
-    <% } else { %>
-      <h2 class="organization-document-section__title" id="organization-document-files-title" data-document-files-title>All Files</h2>
-      <p class="workspace-empty organization-document-empty" data-document-search-empty>No documents are available to your organization role.</p>
-    <% } %>
+        <p class="workspace-empty organization-document-search__empty" data-document-search-empty data-empty-message="No documents are available to your organization role." hidden>No documents match the selected category and search.</p>
+        <% if (isSystemAdmin) { %>
+          <% documents.forEach(function(document) { %>
+            <% const documentAcademicYear = academicYears.find(function(year) { return Number(year.id) === Number(document.academic_year_id); }); %>
+            <dialog class="organization-document-year-dialog" id="document-year-dialog-<%= document.id %>"
+              aria-labelledby="document-year-dialog-title-<%= document.id %>"
+              data-document-year-dialog data-document-id="<%= document.id %>">
+              <form class="organization-document-year-dialog__form" method="POST"
+                action="/organizations/<%= organization.id %>/resources/document/<%= document.id %>/academic-year"
+                data-document-year-form data-document-id="<%= document.id %>">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <h2 id="document-year-dialog-title-<%= document.id %>">Assign Academic Year</h2>
+                <p class="organization-document-year-dialog__filename"><%= document.original_filename %></p>
+                <label for="document-year-select-<%= document.id %>">Academic Year</label>
+                <select id="document-year-select-<%= document.id %>" name="academicYearId" required>
+                  <% academicYears.forEach(function(year) { %>
+                    <option value="<%= year.id %>" <%= documentAcademicYear && Number(documentAcademicYear.id) === Number(year.id) ? 'selected' : '' %>><%= year.name %></option>
+                  <% }); %>
+                </select>
+                <p class="organization-document-year-dialog__error" role="alert" aria-live="assertive"
+                  data-document-year-error hidden></p>
+                <div class="organization-document-year-dialog__actions">
+                  <button class="button button--secondary" type="button" data-document-year-cancel>Cancel</button>
+                  <button class="button button--primary" type="submit" data-document-year-save>Save year</button>
+                </div>
+              </form>
+            </dialog>
+          <% }); %>
+        <% } %>
+      <% } else { %>
+        <p class="workspace-empty organization-document-empty" data-document-search-empty data-empty-message="No documents are available to your organization role." role="status">No documents are available to your organization role.</p>
+      <% } %>
+    </div>
   </section>
 </div>
