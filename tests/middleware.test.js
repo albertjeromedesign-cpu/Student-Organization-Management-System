@@ -255,6 +255,7 @@ test('attachCurrentUser permits pending system administrators but invalidates ot
     { label: 'pending system administrator', accountStatus: 'pending', roles: ['system_admin'], allowed: true },
     { label: 'pending student', accountStatus: 'pending', roles: ['student'], allowed: false },
     { label: 'suspended system administrator', accountStatus: 'suspended', roles: ['system_admin'], allowed: false },
+    { label: 'deleted system administrator', accountStatus: 'deleted', roles: ['system_admin'], allowed: false },
   ];
   for (const scenario of cases) {
     await t.test(scenario.label, async (t) => {

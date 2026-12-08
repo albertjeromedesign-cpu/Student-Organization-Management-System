@@ -30,12 +30,13 @@ function createAdminApp(user) {
 function mockDeleteConnection(t, {
   userId = 42,
   email = 'student@example.test',
+  accountStatus = 'active',
   roles = ['student'],
   permissions = [],
   adminIds = [10, 11],
   activeAdminIds = adminIds,
-  failOnDelete = null,
-  deleteAffectedRows = 1,
+  failOnStatement = null,
+  updateAffectedRows = 1,
 } = {}) {
   const statements = [];
   let committed = false;
@@ -48,7 +49,7 @@ function mockDeleteConnection(t, {
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
       if (sql.includes('SELECT id, email, account_status FROM users')) {
-        return [[{ id: userId, email, account_status: 'active' }]];
+        return [[{ id: userId, email, account_status: accountStatus }]];
       }
       if (sql.includes('SELECT r.name FROM user_roles')) {
         return [roles.map((name) => ({ name }))];
@@ -63,13 +64,15 @@ function mockDeleteConnection(t, {
           : adminIds;
         return [ids.map((id) => ({ id }))];
       }
-      if (sql.includes('DELETE FROM users') && failOnDelete) {
+      if (failOnStatement && sql.includes(failOnStatement)) {
         const error = new Error('Foreign key restriction');
-        error.code = failOnDelete;
+        error.code = 'ER_ROW_IS_REFERENCED_2';
         throw error;
       }
       if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
-      if (sql.includes('DELETE FROM users')) return [{ affectedRows: deleteAffectedRows }];
+      if (sql.includes("UPDATE users") && sql.includes("account_status = 'deleted'")) {
+        return [{ affectedRows: updateAffectedRows }];
+      }
       return [{ affectedRows: 1 }];
     },
   };
@@ -82,8 +85,8 @@ function mockDeleteConnection(t, {
   };
 }
 
-test('System Administrator can delete an eligible account and receives a refreshed-list destination', async (t) => {
-  const fake = mockDeleteConnection(t);
+test('System Administrator safely deletes an account with historical records in one transaction', async (t) => {
+  const fake = mockDeleteConnection(t, { email: 'student@gmail.com' });
   const app = createAdminApp({
     id: 10,
     roles: ['system_admin'],
@@ -100,30 +103,66 @@ test('System Administrator can delete an eligible account and receives a refresh
   assert.equal(response.status, 200);
   assert.deepEqual(response.body, {
     success: true,
-    message: 'User deleted successfully.',
+    message: 'User account deleted. Historical institutional records have been retained.',
     redirectUrl: '/admin/users',
   });
   assert.deepEqual(app.locals.lastSession.flash, {
     type: 'success',
-    message: 'User deleted successfully.',
+    message: 'User account deleted. Historical institutional records have been retained.',
   });
   assert.equal(fake.committed, true);
   assert.equal(fake.rolledBack, false);
   assert.ok(fake.statements.some(({ sql, params }) =>
     sql.includes('DELETE FROM sessions') && params[0] === '42'
   ));
-  assert.ok(fake.statements.some(({ sql }) => sql.includes('DELETE FROM event_registrations')));
-  assert.ok(fake.statements.some(({ sql }) => sql.includes('DELETE FROM notifications')));
-  assert.ok(fake.statements.some(({ sql }) => sql.includes('DELETE FROM organization_members')));
-  assert.ok(fake.statements.some(({ sql }) => sql.includes('UPDATE membership_applications SET user_id = NULL')));
-  assert.ok(fake.statements.some(({ sql }) => sql.includes('UPDATE event_attendance SET user_id = NULL')));
   assert.ok(fake.statements.some(({ sql, params }) =>
-    sql.includes('UPDATE organization_year_members SET user_id = NULL') && params[0] === 42
+    sql.includes('DELETE FROM password_reset_tokens') && params[0] === 42
+  ));
+  assert.ok(fake.statements.some(({ sql, params }) =>
+    sql.includes('UPDATE organization_president_authorities') &&
+    sql.includes('revoked_by = ?') && params[0] === 10 && params[1] === 42
+  ));
+  assert.ok(fake.statements.some(({ sql, params }) =>
+    sql.includes("SET membership_status = 'inactive'") && params[0] === 42
+  ));
+  assert.ok(fake.statements.some(({ sql, params }) =>
+    sql.includes("SET status = 'cancelled'") && sql.includes('UPDATE event_registrations') && params[0] === 42
   ));
   assert.ok(fake.statements.some(({ sql }) => sql.includes("SET status = 'withdrawn', review_note = 'Applicant account deleted'")));
-  assert.ok(fake.statements.some(({ sql }) => sql.includes('DELETE FROM users')));
+  assert.ok(fake.statements.some(({ sql }) => sql.includes('DELETE FROM user_permissions')));
+  assert.ok(fake.statements.some(({ sql }) => sql.includes('DELETE FROM user_roles')));
+  assert.ok(fake.statements.some(({ sql }) => sql.includes("UPDATE users") && sql.includes("account_status = 'deleted'")));
+  assert.equal(fake.statements.some(({ sql }) => sql.includes('DELETE FROM users')), false);
+  assert.equal(fake.statements.some(({ sql }) => /DELETE FROM (audit_logs|event_attendance|event_registrations|membership_applications|organization_members|organization_year_members|organization_documents|organization_meeting_minutes|notifications)/.test(sql)), false);
+  assert.equal(fake.statements.some(({ sql }) => /UPDATE (audit_logs|event_attendance|events|membership_applications|organization_year_members|organization_documents|organization_meeting_minutes|event_approved_proposal_documents)/.test(sql) && /SET .*user_id = NULL|SET .*actor_user_id = NULL|SET .*created_by = NULL|SET .*uploaded_by = NULL|SET .*linked_by = NULL|SET .*verified_by = NULL/.test(sql)), false);
   assert.ok(!fake.statements.some(({ sql }) => sql.includes('DELETE FROM membership_applications')));
   assert.ok(!fake.statements.some(({ sql }) => sql.includes('DELETE FROM event_attendance')));
+});
+
+test('System Administrator can delete an account without related records using the same safe workflow', async (t) => {
+  const fake = mockDeleteConnection(t, {
+    userId: 43,
+    email: 'new.user@gmail.test',
+    roles: [],
+    adminIds: [10, 11],
+  });
+  const app = createAdminApp({
+    id: 10,
+    roles: ['system_admin'],
+    permissions: ['system.user_manage'],
+  });
+
+  const response = await request(app)
+    .post('/admin/users/43/delete')
+    .set('Accept', 'application/json')
+    .set('X-Requested-With', 'XMLHttpRequest')
+    .type('form')
+    .send({ _csrf: 'test-token' });
+
+  assert.equal(response.status, 200);
+  assert.equal(fake.committed, true);
+  assert.ok(fake.statements.some(({ sql }) => sql.includes("account_status = 'deleted'")));
+  assert.equal(fake.statements.some(({ sql }) => sql.includes('DELETE FROM users')), false);
 });
 
 test('non-AJAX user deletion still redirects with a success flash', async (t) => {
@@ -143,7 +182,7 @@ test('non-AJAX user deletion still redirects with a success flash', async (t) =>
   assert.equal(response.headers.location, '/admin/users');
   assert.deepEqual(app.locals.lastSession.flash, {
     type: 'success',
-    message: 'User deleted successfully.',
+    message: 'User account deleted. Historical institutional records have been retained.',
   });
 });
 
@@ -270,8 +309,8 @@ test('the configured bootstrap administrator account is protected', async (t) =>
   assert.equal(fake.statements.some(({ sql }) => sql.includes('DELETE FROM users')), false);
 });
 
-test('foreign-key restrictions return a clear error and roll back all deletion writes', async (t) => {
-  const fake = mockDeleteConnection(t, { failOnDelete: 'ER_ROW_IS_REFERENCED_2' });
+test('a failed account state update rolls back all deletion changes', async (t) => {
+  const fake = mockDeleteConnection(t, { failOnStatement: 'UPDATE users' });
   const app = createAdminApp({
     id: 10,
     roles: ['system_admin'],
@@ -283,13 +322,13 @@ test('foreign-key restrictions return a clear error and roll back all deletion w
     .set('X-Requested-With', 'XMLHttpRequest');
 
   assert.equal(response.status, 409);
-  assert.match(response.body.message, /still referenced by records/);
+  assert.match(response.body.message, /database schema is missing a required migration|still referenced by records/);
   assert.equal(fake.committed, false);
   assert.equal(fake.rolledBack, true);
 });
 
-test('a user delete that affects no row cannot report success', async (t) => {
-  const fake = mockDeleteConnection(t, { deleteAffectedRows: 0 });
+test('an account state update that affects no row cannot report success', async (t) => {
+  const fake = mockDeleteConnection(t, { updateAffectedRows: 0 });
   const app = createAdminApp({
     id: 10,
     roles: ['system_admin'],
@@ -302,14 +341,36 @@ test('a user delete that affects no row cannot report success', async (t) => {
 
   assert.equal(response.status, 409);
   assert.equal(response.body.success, false);
-  assert.match(response.body.message, /account was not deleted/);
+  assert.match(response.body.message, /account could not be marked as deleted/);
   assert.equal(fake.committed, false);
   assert.equal(fake.rolledBack, true);
 });
 
-test('schema migration preserves academic-year assignment rows without retaining deleted user references', () => {
+test('a previously deleted account cannot be deleted or reactivated again', async (t) => {
+  const fake = mockDeleteConnection(t, { accountStatus: 'deleted' });
+  const app = createAdminApp({
+    id: 10,
+    roles: ['system_admin'],
+    permissions: ['system.user_manage'],
+  });
+  const response = await request(app)
+    .post('/admin/users/42/delete')
+    .set('Accept', 'application/json')
+    .set('X-Requested-With', 'XMLHttpRequest');
+
+  assert.equal(response.status, 409);
+  assert.match(response.body.message, /already been deleted/);
+  assert.equal(fake.committed, false);
+  assert.equal(fake.statements.some(({ sql }) => sql.includes('DELETE FROM sessions')), false);
+});
+
+test('account deletion schema state and academic-year history are migrated safely', () => {
   const root = path.join(__dirname, '..');
   const schema = fs.readFileSync(path.join(root, 'database', 'schema.sql'), 'utf8');
+  const accountDeletionMigration = fs.readFileSync(
+    path.join(root, 'database', 'migrations', '069_soft_delete_user_accounts.sql'),
+    'utf8'
+  );
   const migration = fs.readFileSync(
     path.join(root, 'database', 'migrations', '036_preserve_organization_year_member_history.sql'),
     'utf8'
@@ -322,6 +383,12 @@ test('schema migration preserves academic-year assignment rows without retaining
   assert.match(migration, /MODIFY `user_id` BIGINT NULL/);
   assert.match(migration, /ON DELETE SET NULL/);
   assert.match(migration, /036_preserve_organization_year_member_history/);
+  assert.match(schema, /`account_status` ENUM\('active', 'pending', 'suspended', 'deleted'\)/);
+  assert.match(accountDeletionMigration, /ENUM\(''active'', ''pending'', ''suspended'', ''deleted''\)/);
+  assert.match(schema, /fk_org_president_authority_membership_scope/);
+  assert.match(schema, /fk_org_president_authority_user/);
+  assert.match(accountDeletionMigration, /@has_deleted_user_status/);
+  assert.match(accountDeletionMigration, /069_soft_delete_user_accounts/);
 });
 
 test('delete confirmation names the selected user and cancellation sends no request', async () => {
@@ -349,7 +416,7 @@ test('delete confirmation names the selected user and cancellation sends no requ
   assert.match(html, /data-user-name="Taylor Student"/);
   assert.match(html, /action="\/admin\/users\/42\/delete" class="inline-form" data-admin-user-delete/);
   assert.match(html, /data-confirm-title="Delete this user account\?"/);
-  assert.match(html, /data-confirm-message="Delete Taylor Student\?/);
+  assert.match(html, /data-confirm-message="Mark Taylor Student's account as deleted\?/);
   assert.match(html, /role="region" aria-label="User accounts table" tabindex="0"/);
   assert.match(html, /View \/ Edit/);
   assert.match(html, /class="users-management"/);
@@ -389,7 +456,7 @@ test('delete confirmation names the selected user and cancellation sends no requ
       userName: 'Taylor Student',
       confirmContext: 'Delete user',
       confirmTitle: 'Delete this user account?',
-      confirmMessage: 'Delete Taylor Student?',
+      confirmMessage: "Mark Taylor Student's account as deleted? They will lose access, and historical records will be retained.",
       confirmLabel: 'Delete user',
       confirmVariant: 'danger',
     },
@@ -428,7 +495,7 @@ test('delete confirmation names the selected user and cancellation sends no requ
   assert.equal(JSON.stringify(confirmationOptions), JSON.stringify({
     context: 'Delete user',
     title: 'Delete this user account?',
-    message: 'Delete Taylor Student?',
+    message: "Mark Taylor Student's account as deleted? They will lose access, and historical records will be retained.",
     confirmLabel: 'Delete user',
     variant: 'danger',
   }));
@@ -472,6 +539,16 @@ test('user list explains when deletion is unavailable for self or missing permis
   });
   assert.match(permissionHtml, /title="You need user-management permission to delete accounts\."/);
   assert.doesNotMatch(permissionHtml, /action="\/admin\/users\/42\/delete"/);
+
+  const deletedHtml = await ejs.renderFile(path.join(root, 'views', 'admin', 'users.ejs'), {
+    ...commonLocals,
+    users: [{ ...user, account_status: 'deleted' }],
+    canManageUsers: true,
+    currentUser: { id: 10 },
+  });
+  assert.match(deletedHtml, /status-badge--deleted">Deleted<\/span>/);
+  assert.doesNotMatch(deletedHtml, /action="\/admin\/users\/42\/delete"/);
+  assert.match(deletedHtml, /This account has already been deleted\./);
 });
 
 test('user detail view lays out account editing without a system-permission editor', async () => {
@@ -595,7 +672,7 @@ test('confirmed deletion shows loading state and blocks duplicate submissions', 
     ok: true,
     text: async () => JSON.stringify({
       success: true,
-      message: 'User deleted successfully.',
+      message: 'User account deleted. Historical institutional records have been retained.',
       redirectUrl: '/admin/users',
     }),
   });

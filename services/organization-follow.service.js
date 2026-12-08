@@ -1,8 +1,9 @@
 const { pool } = require('../config/database');
-const { createNotification } = require('./notification.service');
+const { createNotifications } = require('./notification.service');
 
 const FOLLOW_NOTIFICATION_TYPES = Object.freeze({
   event: 'organization_event_published',
+  post: 'organization_post_published',
   announcement: 'organization_announcement_published',
   poll: 'organization_poll_published',
 });
@@ -90,9 +91,13 @@ async function notifyOrganizationFollowers({
   contentId,
   contentTitle,
   destinationPath,
+  excludeUserId = null,
   connection = null,
 }) {
   const safeOrganizationId = positiveId(organizationId, 'organization');
+  const safeExcludedUserId = excludeUserId === null
+    ? null
+    : positiveId(excludeUserId, 'user');
   const notificationType = Object.prototype.hasOwnProperty.call(FOLLOW_NOTIFICATION_TYPES, contentType)
     ? FOLLOW_NOTIFICATION_TYPES[contentType]
     : null;
@@ -103,6 +108,11 @@ async function notifyOrganizationFollowers({
   }
 
   const executor = connection || pool;
+  const excludeAuthorClause = safeExcludedUserId === null ? '' : ' AND f.user_id <> ?';
+  const followerParameters = safeExcludedUserId === null
+    ? [safeOrganizationId]
+    : [safeOrganizationId, safeExcludedUserId];
+  const lockFollowersClause = connection && safeExcludedUserId !== null ? ' FOR UPDATE' : '';
   const [followers] = await executor.execute(
     `SELECT f.user_id, o.name AS organization_name
      FROM organization_follows f
@@ -110,29 +120,25 @@ async function notifyOrganizationFollowers({
      INNER JOIN users u ON u.id = f.user_id
      WHERE f.organization_id = ?
        AND o.organization_status = 'active'
-       AND u.account_status = 'active'
-     ORDER BY f.user_id`,
-    [safeOrganizationId]
+       AND u.account_status = 'active'${excludeAuthorClause}
+     ORDER BY f.user_id${lockFollowersClause}`,
+    followerParameters
   );
 
-  let createdCount = 0;
   const contentLabel = contentType === 'event' ? 'event' : contentType;
-  for (const follower of followers) {
-    const notificationId = await createNotification({
-      userId: follower.user_id,
-      type: notificationType,
-      title: `New ${contentLabel} from ${follower.organization_name}`.slice(0, 255),
-      message: `${follower.organization_name} published “${safeContentTitle}”.`,
-      targetType: contentType,
-      targetId: safeContentId,
-      destinationPath,
-      dedupeKey: `organization-follow:${contentType}:${safeOrganizationId}:${safeContentId}:${follower.user_id}`,
-      connection,
-    });
-    if (notificationId !== null) createdCount += 1;
-  }
-
-  return createdCount;
+  const notifications = followers.map((follower) => ({
+    userId: follower.user_id,
+    type: notificationType,
+    title: `New ${contentLabel} from ${follower.organization_name}`.slice(0, 255),
+    message: contentType === 'post'
+      ? `${follower.organization_name} published a new post.`
+      : `${follower.organization_name} published “${safeContentTitle}”.`,
+    targetType: contentType,
+    targetId: safeContentId,
+    destinationPath,
+    dedupeKey: `organization-follow:${contentType}:${safeOrganizationId}:${safeContentId}:${follower.user_id}`,
+  }));
+  return createNotifications(notifications, { connection });
 }
 
 module.exports = {

@@ -1364,6 +1364,7 @@ button.site-nav__link:hover,
 }
 
 .status-badge--suspended,
+.status-badge--deleted,
 .status-badge--inactive {
   background: var(--color-neutral-surface);
   color: var(--color-neutral-text);

@@ -418,7 +418,7 @@ test('manual System Admin role assignment is rejected before opening a transacti
   }
 });
 
-test('user deletion removes personal links and preserves attributable historical records', async () => {
+test('user deletion revokes access and retains attributable institutional records', async () => {
   const originalGetConnection = pool.getConnection;
   const statements = [];
   let committed = false;
@@ -434,7 +434,7 @@ test('user deletion removes personal links and preserves attributable historical
       if (sql.includes('SELECT r.name FROM user_roles')) return [[], []];
       if (sql.includes('SELECT permission_key FROM user_permissions')) return [[], []];
       if (sql.includes('FROM users u') && sql.includes("r.name = 'system_admin'")) return [[], []];
-      if (sql.includes('DELETE FROM users')) return [{ affectedRows: 1 }, []];
+      if (sql.includes("UPDATE users") && sql.includes("account_status = 'deleted'")) return [{ affectedRows: 1 }, []];
       return [[], []];
     },
     commit: async () => { committed = true; },
@@ -457,26 +457,26 @@ test('user deletion removes personal links and preserves attributable historical
     assert.equal(forwardedError, undefined);
     assert.equal(result, '/admin/users');
     assert.equal(req.session.flash.type, 'success');
-    assert.ok(statements.some((sql) => sql.includes('DELETE FROM event_registrations')));
+    assert.ok(statements.some((sql) => sql.includes("UPDATE event_registrations") && sql.includes("status = 'cancelled'")));
     assert.ok(statements.some((sql) => sql.includes('DELETE FROM sessions')));
-    assert.ok(statements.some((sql) => sql.includes('DELETE FROM users')));
-    assert.ok(statements.some((sql) => sql.includes('UPDATE membership_applications SET user_id = NULL')));
-    assert.ok(statements.some((sql) => sql.includes('UPDATE event_attendance SET user_id = NULL')));
-    assert.ok(statements.some((sql) => sql.includes('UPDATE organization_year_members SET user_id = NULL')));
+    assert.ok(statements.some((sql) => sql.includes('DELETE FROM password_reset_tokens')));
+    assert.ok(statements.some((sql) => sql.includes('UPDATE organization_president_authorities')));
+    assert.ok(statements.some((sql) => sql.includes("SET membership_status = 'inactive'")));
     assert.ok(statements.some((sql) => sql.includes("SET status = 'withdrawn', review_note = 'Applicant account deleted'")));
     assert.ok(!statements.some((sql) => sql.includes('DELETE FROM membership_applications')));
     assert.ok(!statements.some((sql) => sql.includes('DELETE FROM event_attendance')));
-    assert.ok(statements.some((sql) => sql.includes('UPDATE user_roles SET assigned_by = NULL')));
-    assert.ok(statements.some((sql) => sql.includes('UPDATE user_permissions SET granted_by = NULL')));
-    assert.ok(statements.some((sql) => sql.includes('UPDATE event_approved_proposal_documents SET linked_by = NULL')));
-    assert.ok(statements.every((sql) => !/proposal_review_history|event_proposals|proposal_category_|proposal_stage_assignments|proposal_compliance_items|ssc_governance_scopes/.test(sql)));
-    assert.ok(statements.some((sql) => sql.includes('UPDATE organization_documents SET uploaded_by = NULL')));
+    assert.ok(statements.some((sql) => sql.includes('DELETE FROM user_roles')));
+    assert.ok(statements.some((sql) => sql.includes('DELETE FROM user_permissions')));
+    assert.ok(statements.some((sql) => sql.includes("UPDATE users") && sql.includes("account_status = 'deleted'")));
+    assert.equal(statements.some((sql) => sql.includes('DELETE FROM users')), false);
+    assert.equal(statements.some((sql) => /DELETE FROM (audit_logs|event_attendance|event_registrations|membership_applications|organization_members|organization_year_members|organization_documents|organization_meeting_minutes|notifications)/.test(sql)), false);
+    assert.equal(statements.some((sql) => /UPDATE (audit_logs|event_attendance|events|membership_applications|organization_year_members|organization_documents|organization_meeting_minutes|event_approved_proposal_documents)/.test(sql) && /SET .*user_id = NULL|SET .*actor_user_id = NULL|SET .*created_by = NULL|SET .*uploaded_by = NULL|SET .*linked_by = NULL|SET .*verified_by = NULL/.test(sql)), false);
     assert.ok(statements.every((sql) => !/organization_tasks|organization_task_history|organization_task_attachments/.test(sql)));
     assert.ok(statements.every((sql) => !/proposal_workflows\b/.test(sql)));
     assert.ok(statements.every((sql) => !/organization_workspaces\b/.test(sql)));
     assert.ok(
-      statements.findIndex((sql) => sql.includes('DELETE FROM event_registrations')) <
-        statements.findIndex((sql) => sql.includes('DELETE FROM users'))
+      statements.findIndex((sql) => sql.includes('DELETE FROM sessions')) <
+        statements.findIndex((sql) => sql.includes("account_status = 'deleted'"))
     );
     assert.equal(committed, true);
     assert.equal(rolledBack, false);
@@ -620,6 +620,42 @@ test('account status update commits when another active system administrator rem
     assert.ok(statements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')));
     assert.equal(committed, true);
     assert.equal(rolledBack, false);
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
+test('deleted accounts cannot be reactivated through the status endpoint', async () => {
+  const originalGetConnection = pool.getConnection;
+  const statements = [];
+  let committed = false;
+  let rolledBack = false;
+  const connection = {
+    beginTransaction: async () => {},
+    execute: async (sql) => {
+      statements.push(sql);
+      if (sql.includes('SELECT account_status')) return [[{ account_status: 'deleted' }], []];
+      return [{ affectedRows: 1 }, []];
+    },
+    commit: async () => { committed = true; },
+    rollback: async () => { rolledBack = true; },
+    release: () => {},
+  };
+  pool.getConnection = async () => connection;
+  const req = {
+    params: { userId: '42' },
+    body: { status: 'active' },
+    session: {},
+  };
+  let redirect;
+
+  try {
+    await updateUserStatus(req, { redirect: (path) => { redirect = path; } }, (error) => { throw error; });
+    assert.equal(redirect, '/admin/users/42');
+    assert.match(req.session.flash.message, /deleted account cannot be reactivated/);
+    assert.equal(statements.length, 1);
+    assert.equal(committed, false);
+    assert.equal(rolledBack, true);
   } finally {
     pool.getConnection = originalGetConnection;
   }

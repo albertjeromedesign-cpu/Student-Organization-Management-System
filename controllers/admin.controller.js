@@ -4,7 +4,6 @@ const { logAuditEvent } = require('../services/audit.service');
 const { createNotification } = require('../services/notification.service');
 const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
 const { userHasPermission } = require('../utils/permissions');
-const { removeProfilePhoto } = require('../utils/profile-photo');
 const { syncOrganizationMemberRole } = require('../services/system-role.service');
 const organizationAcademicYearService = require('../services/organization-academic-year.service');
 const { getAdminDashboardAnalytics } = require('../services/admin-dashboard.service');
@@ -23,6 +22,7 @@ const {
 } = require('../services/college-department.service');
 
 const VALID_ACCOUNT_STATUSES = ['active', 'pending', 'suspended'];
+const ACCOUNT_STATUS_FILTERS = [...VALID_ACCOUNT_STATUSES, 'deleted'];
 const VALID_ORGANIZATION_STATUSES = ['active', 'pending', 'inactive'];
 const VALID_ORGANIZATION_JOIN_ELIGIBILITY = ['all_students', 'department_only'];
 
@@ -281,7 +281,7 @@ async function listUsers(req, res, next) {
       users: rows,
       roleOptions: roleRows,
       filters: { search, role: roleFilter, status: statusFilter },
-      accountStatuses: VALID_ACCOUNT_STATUSES,
+      accountStatuses: ACCOUNT_STATUS_FILTERS,
       canViewUserAdministration: hasPermission(req, 'system.user_manage') || hasPermission(req, 'system.permission_manage'),
       canManageUsers: hasPermission(req, 'system.user_manage'),
     });
@@ -476,6 +476,17 @@ async function deleteUser(req, res, next) {
     );
     const roleNames = targetRoleRows.map((row) => row.name);
     const account = lockedRows[0];
+    if (account.account_status === 'deleted') {
+      await connection.rollback();
+      transactionStarted = false;
+      return respondToUserDeletion(req, res, {
+        status: 409,
+        type: 'error',
+        message: 'This account has already been deleted.',
+        redirectUrl: `/admin/users/${userId}`,
+      });
+    }
+
     const bootstrapAdminEmail = (process.env.SEED_ADMIN_EMAIL || '').trim().toLowerCase();
     if (
       bootstrapAdminEmail &&
@@ -525,11 +536,6 @@ async function deleteUser(req, res, next) {
       });
     }
 
-    const [profilePhotoRows] = await connection.execute(
-      'SELECT profile_photo_path FROM users WHERE id = ?',
-      [userId]
-    );
-
     await connection.execute(
       `DELETE FROM sessions
        WHERE CASE
@@ -538,33 +544,43 @@ async function deleteUser(req, res, next) {
        END`,
       [String(userId)]
     );
-    await connection.execute('UPDATE audit_logs SET actor_user_id = NULL WHERE actor_user_id = ?', [userId]);
-    await connection.execute('UPDATE event_review_history SET actor_user_id = NULL WHERE actor_user_id = ?', [userId]);
-    await connection.execute('UPDATE events SET created_by = NULL WHERE created_by = ?', [userId]);
-    await connection.execute('UPDATE organization_documents SET uploaded_by = NULL WHERE uploaded_by = ?', [userId]);
-    await connection.execute('UPDATE organization_meeting_minutes SET created_by = NULL WHERE created_by = ?', [userId]);
-    await connection.execute('UPDATE event_approved_proposal_documents SET linked_by = NULL WHERE linked_by = ?', [userId]);
+    await connection.execute('DELETE FROM password_reset_tokens WHERE user_id = ?', [userId]);
+    await connection.execute(
+      `UPDATE organization_president_authorities
+       SET revoked_at = GREATEST(CURRENT_TIMESTAMP, designated_at),
+           revoked_by = ?,
+           replacement_reason = 'Account deactivated by System Administrator'
+       WHERE user_id = ? AND ended_at IS NULL AND revoked_at IS NULL`,
+      [req.currentUser.id, userId]
+    );
+    await connection.execute(
+      `UPDATE organization_members
+       SET membership_status = 'inactive'
+       WHERE user_id = ? AND membership_status = 'active'`,
+      [userId]
+    );
     await connection.execute(
       `UPDATE membership_applications
        SET status = 'withdrawn', review_note = 'Applicant account deleted'
        WHERE user_id = ? AND status = 'pending'`,
       [userId]
     );
-    await connection.execute('UPDATE membership_applications SET reviewed_by = NULL WHERE reviewed_by = ?', [userId]);
-    await connection.execute('UPDATE event_attendance SET verified_by = NULL WHERE verified_by = ?', [userId]);
-    await connection.execute('DELETE FROM event_registrations WHERE user_id = ?', [userId]);
-    await connection.execute('UPDATE event_attendance SET user_id = NULL WHERE user_id = ?', [userId]);
-    await connection.execute('UPDATE membership_applications SET user_id = NULL WHERE user_id = ?', [userId]);
-    await connection.execute('UPDATE organization_year_members SET user_id = NULL WHERE user_id = ?', [userId]);
-    await connection.execute('DELETE FROM notifications WHERE user_id = ?', [userId]);
-    await connection.execute('DELETE FROM organization_members WHERE user_id = ?', [userId]);
-    await connection.execute('UPDATE user_roles SET assigned_by = NULL WHERE assigned_by = ?', [userId]);
-    await connection.execute('UPDATE user_permissions SET granted_by = NULL WHERE granted_by = ?', [userId]);
+    await connection.execute(
+      `UPDATE event_registrations
+       SET status = 'cancelled', cancelled_at = CURRENT_TIMESTAMP, waitlist_position = NULL
+       WHERE user_id = ? AND status IN ('registered', 'waitlisted')`,
+      [userId]
+    );
     await connection.execute('DELETE FROM user_permissions WHERE user_id = ?', [userId]);
     await connection.execute('DELETE FROM user_roles WHERE user_id = ?', [userId]);
-    const [deleteResult] = await connection.execute('DELETE FROM users WHERE id = ?', [userId]);
-    if (Number(deleteResult.affectedRows) !== 1) {
-      throw Object.assign(new Error('The selected user account was not deleted.'), {
+    const [updateResult] = await connection.execute(
+      `UPDATE users
+       SET account_status = 'deleted'
+       WHERE id = ? AND account_status <> 'deleted'`,
+      [userId]
+    );
+    if (Number(updateResult.affectedRows) !== 1) {
+      throw Object.assign(new Error('The selected user account was not marked as deleted.'), {
         code: 'ADMIN_USER_DELETE_NOT_APPLIED',
       });
     }
@@ -574,24 +590,16 @@ async function deleteUser(req, res, next) {
       action: 'admin.user.deleted',
       targetType: 'user',
       targetId: userId,
-      details: { deletedUserId: userId },
+      details: { deletedUserId: userId, accountStatus: 'deleted' },
       connection,
     });
     await connection.commit();
     transactionStarted = false;
 
-    if (profilePhotoRows?.[0]?.profile_photo_path) {
-      try {
-        await removeProfilePhoto(profilePhotoRows[0].profile_photo_path);
-      } catch (cleanupError) {
-        console.error('[admin] Deleted account profile photo could not be removed.', cleanupError);
-      }
-    }
-
-    setFlash(req, 'success', 'User deleted successfully.');
+    setFlash(req, 'success', 'User account deleted. Historical institutional records have been retained.');
     if (isAjaxRequest(req)) {
       return respondToUserDeletion(req, res, {
-        message: 'User deleted successfully.',
+        message: 'User account deleted. Historical institutional records have been retained.',
         redirectUrl: '/admin/users',
       });
     }
@@ -605,9 +613,13 @@ async function deleteUser(req, res, next) {
       }
     }
     if (err.code === 'ER_ROW_IS_REFERENCED_2' || err.code === 'ER_NO_REFERENCED_ROW_2') {
+      const constraintMatch = typeof err.sqlMessage === 'string'
+        ? err.sqlMessage.match(/CONSTRAINT `([^`]+)`/)
+        : null;
       console.error('[admin] Account deletion was blocked by a foreign-key constraint.', {
         userId: deletionUserId,
         code: err.code,
+        constraint: err.constraint || constraintMatch?.[1] || null,
       });
       return respondToUserDeletion(req, res, {
         status: 409,
@@ -619,7 +631,7 @@ async function deleteUser(req, res, next) {
       return respondToUserDeletion(req, res, {
         status: 409,
         type: 'error',
-        message: 'The account was not deleted because it no longer exists. Refresh the user list and try again.',
+        message: 'The account could not be marked as deleted. Refresh the user list and try again.',
       });
     }
     if (err.code === 'ER_NO_SUCH_TABLE' || err.code === 'ER_BAD_FIELD_ERROR' || err.code === 'ER_BAD_NULL_ERROR') {
@@ -671,6 +683,15 @@ async function updateUserStatus(req, res, next) {
         type: 'error',
         message: 'User not found.',
         redirectUrl: '/admin/users',
+      });
+    }
+    if (targetRows[0].account_status === 'deleted') {
+      await connection.rollback();
+      transactionStarted = false;
+      return respondToUserSettings(req, res, {
+        status: 409,
+        type: 'error',
+        message: 'A deleted account cannot be reactivated or have its status changed.',
       });
     }
     const [roleRows] = await connection.execute(
@@ -772,6 +793,12 @@ async function updateUserRole(req, res, next) {
       transactionStarted = false;
       setFlash(req, 'error', 'User not found.');
       return res.redirect('/admin/users');
+    }
+    if (targetRows[0].account_status === 'deleted') {
+      await connection.rollback();
+      transactionStarted = false;
+      setFlash(req, 'error', 'Roles cannot be changed for a deleted account.');
+      return res.redirect(`/admin/users/${userId}`);
     }
 
     const [allRoles] = await connection.execute('SELECT id, name FROM roles WHERE name IN (?)', [incoming]);

@@ -4,6 +4,31 @@
   const workspaces = Array.isArray(navigationWorkspaces) ? navigationWorkspaces : [];
   const switcherMenuId = `site-nav-workspace-switcher-${activeWorkspaceId}`;
 %>
+<% if (workspaces.length === 1) { %>
+  <li class="site-nav__account-item site-nav__organization-switcher">
+    <a
+      class="site-nav__link site-nav__organization-link<% if (isWorkspaceNavigationActive) { %> is-active<% } %>"
+      href="/organizations/<%= activeWorkspaceId %>/workspace"
+      aria-label="Workspace: <%= activeWorkspaceName %>"
+      title="<%= activeWorkspaceName %>"
+      <% if (isWorkspaceNavigationActive) { %>aria-current="page"<% } %>>
+      <span class="site-nav__organization-profile" aria-hidden="true">
+        <span class="site-nav__organization-avatar">
+          <% if (activeWorkspace.logo_path) { %>
+            <img class="site-nav__organization-logo"
+                 data-organization-avatar
+                 src="<%= activeWorkspace.logo_path %>"
+                 alt="">
+          <% } %>
+          <span class="site-nav__organization-avatar-fallback">
+            <%= activeWorkspaceInitials || 'OR' %>
+          </span>
+        </span>
+      </span>
+      <span class="site-nav__workspace-label">Workspace</span>
+    </a>
+  </li>
+<% } else { %>
 <li
   class="site-nav__account-item site-nav__organization-switcher"
   data-workspace-switcher>
@@ -68,3 +93,4 @@
     <% }); %>
   </div>
 </li>
+<% } %>

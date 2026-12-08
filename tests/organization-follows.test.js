@@ -148,7 +148,7 @@ test('published content notifications are sent to followers using the publicatio
           { user_id: 10, organization_name: 'Student Council' },
         ]];
       }
-      return [{ insertId: 100 + statements.length }];
+      return [{ affectedRows: params.length / 8 }];
     },
   };
 
@@ -161,17 +161,79 @@ test('published content notifications are sent to followers using the publicatio
     connection,
   });
 
-  const notifications = statements.filter(({ sql }) => sql.includes('INSERT INTO notifications'));
+  const notificationBatches = statements.filter(({ sql }) => sql.includes('INSERT INTO notifications'));
+  const notifications = notificationBatches.flatMap(({ params }) => (
+    Array.from({ length: params.length / 8 }, (_, index) => params.slice(index * 8, index * 8 + 8))
+  ));
   assert.equal(createdCount, 2);
+  assert.equal(notificationBatches.length, 1);
+  assert.match(notificationBatches[0].sql, /ON DUPLICATE KEY UPDATE/);
   assert.equal(notifications.length, 2);
-  assert.ok(notifications.every(({ params }) => params[1] === 'organization_event_published'));
-  assert.ok(notifications.every(({ params }) => params[4] === 'event'));
-  assert.deepEqual(notifications.map(({ params }) => params[7]), [
+  assert.ok(notifications.every((params) => params[1] === 'organization_event_published'));
+  assert.ok(notifications.every((params) => params[4] === 'event'));
+  assert.deepEqual(notifications.map((params) => params[7]), [
     'organization-follow:event:4:12:9',
     'organization-follow:event:4:12:10',
   ]);
   assert.ok(statements[0].sql.includes("u.account_status = 'active'"));
   assert.ok(statements.every(({ sql }) => !sql.includes('organization_members')));
+});
+
+test('post notifications exclude the author and dedupe repeated publication attempts', async () => {
+  const statements = [];
+  const insertedDedupeKeys = new Set();
+  const connection = {
+    execute: async (sql, params) => {
+      statements.push({ sql, params });
+      if (sql.includes('FROM organization_follows f')) {
+        return [[{ user_id: 10, organization_name: 'Student Council' }]];
+      }
+      let affectedRows = 0;
+      for (let index = 7; index < params.length; index += 8) {
+        const dedupeKey = params[index];
+        if (!insertedDedupeKeys.has(dedupeKey)) {
+          insertedDedupeKeys.add(dedupeKey);
+          affectedRows += 1;
+        }
+      }
+      return [{ affectedRows }];
+    },
+  };
+  const input = {
+    organizationId: 4,
+    contentType: 'post',
+    contentId: 12,
+    contentTitle: 'New public update',
+    destinationPath: '/student/organizations/4?postsPage=1#organization-post-12',
+    excludeUserId: 9,
+    connection,
+  };
+
+  assert.equal(await notifyOrganizationFollowers(input), 1);
+  assert.equal(await notifyOrganizationFollowers(input), 0);
+
+  const followerQueries = statements.filter(({ sql }) => sql.includes('FROM organization_follows f'));
+  const notificationInserts = statements.filter(({ sql }) => sql.includes('INSERT INTO notifications'));
+  assert.equal(followerQueries.length, 2);
+  assert.ok(followerQueries.every(({ sql, params }) => (
+    sql.includes('f.user_id <> ?')
+      && sql.includes("o.organization_status = 'active'")
+      && sql.includes("u.account_status = 'active'")
+      && sql.includes('FOR UPDATE')
+      && params[1] === 9
+  )));
+  assert.equal(notificationInserts.length, 2);
+  assert.equal(insertedDedupeKeys.size, 1);
+  assert.deepEqual(notificationInserts[0].params, [
+    10,
+    'organization_post_published',
+    'New post from Student Council',
+    'Student Council published a new post.',
+    'post',
+    '12',
+    '/student/organizations/4?postsPage=1#organization-post-12',
+    'organization-follow:post:4:12:10',
+  ]);
 });
 
 test('future announcement and poll notification types remain supported without adding publication workflows', async () => {

@@ -310,9 +310,18 @@ async function getActivityById(eventId, { currentUserId = null } = {}) {
           SELECT 1 FROM event_interests own_interest
           WHERE own_interest.event_id = e.id AND own_interest.user_id = ?
         )
+        OR EXISTS (
+          SELECT 1
+          FROM event_attendance_sessions own_attendance_session
+          INNER JOIN event_attendance_records own_attendance_record
+            ON own_attendance_record.session_id = own_attendance_session.id
+          WHERE own_attendance_session.event_id = e.id
+            AND own_attendance_record.user_id = ?
+            AND own_attendance_record.attendance_status IN ('present', 'absent', 'excused')
+        )
       )
     ))`;
-    queryParams.push(currentUserId, currentUserId);
+    queryParams.push(currentUserId, currentUserId, currentUserId);
   }
 
   const sql = `

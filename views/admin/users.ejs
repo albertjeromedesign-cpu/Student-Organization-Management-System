@@ -63,7 +63,7 @@
                     <% } %>
                   </td>
                   <td>
-                    <span class="status-badge status-badge--<%= user.account_status %>"><%= user.account_status %></span>
+                    <span class="status-badge status-badge--<%= user.account_status %>"><%= user.account_status === 'deleted' ? 'Deleted' : user.account_status %></span>
                   </td>
                   <td><%= new Date(user.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) %></td>
                   <td class="users-management__actions-cell">
@@ -82,8 +82,8 @@
                           >View / Edit</button>
                         <% } %>
                         <hr class="user-actions__divider" />
-                        <% if (canManageUsers && locals.currentUser && Number(user.id) !== Number(locals.currentUser.id)) { %>
-                          <form method="POST" action="/admin/users/<%= user.id %>/delete" class="inline-form" data-admin-user-delete data-user-name="<%= userName %>" data-confirm-context="Delete user" data-confirm-title="Delete this user account?" data-confirm-message="Delete <%= userName %>? Historical records may be retained without the user's identity." data-confirm-label="Delete user" data-confirm-variant="danger">
+                        <% if (canManageUsers && user.account_status !== 'deleted' && locals.currentUser && Number(user.id) !== Number(locals.currentUser.id)) { %>
+                          <form method="POST" action="/admin/users/<%= user.id %>/delete" class="inline-form" data-admin-user-delete data-user-name="<%= userName %>" data-confirm-context="Delete user" data-confirm-title="Delete this user account?" data-confirm-message="Mark <%= userName %>'s account as deleted? They will lose access, and historical records will be retained." data-confirm-label="Delete user" data-confirm-variant="danger">
                             <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
                             <span class="admin-user-delete-feedback" role="status" hidden></span>
                             <button type="submit" class="user-actions__item user-actions__item--danger">
@@ -93,7 +93,9 @@
                           </form>
                         <% } else { %>
                           <%
-                            const deleteUnavailableReason = !canManageUsers
+                            const deleteUnavailableReason = user.account_status === 'deleted'
+                              ? 'This account has already been deleted.'
+                              : !canManageUsers
                               ? 'You need user-management permission to delete accounts.'
                               : !locals.currentUser
                                 ? 'Deletion is unavailable until your account is verified.'
@@ -101,7 +103,7 @@
                           %>
                           <button type="button" class="user-actions__item user-actions__item--danger" disabled title="<%= deleteUnavailableReason %>" aria-label="Delete unavailable. <%= deleteUnavailableReason %>">
                             <%- include('../partials/nav-icon', { name: 'trash-2' }) %>
-                            Delete
+                            <%= user.account_status === 'deleted' ? 'Deleted' : 'Delete' %>
                           </button>
                         <% } %>
                       </div>
@@ -185,7 +187,7 @@
       <section class="admin-user-edit-section admin-user-edit-section--danger" data-user-edit-danger-zone>
         <div class="admin-user-edit-danger-copy">
           <h3>Delete User Account</h3>
-          <p>Permanently delete this user account. This action cannot be undone.</p>
+          <p>Disable this account permanently. Institutional history and uploaded files will be retained.</p>
         </div>
         <form method="POST" data-admin-user-delete>
           <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">

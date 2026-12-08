@@ -79,7 +79,6 @@
         <p class="eyebrow">Activity</p>
         <h2 class="card-title" id="audit-log-results-heading">Audit records</h2>
       </div>
-      <p class="audit-logs__count"><%= pagination.totalRecords %> records</p>
     </div>
 
     <% if (auditLogs.length) { %>
@@ -97,14 +96,14 @@
           </thead>
           <tbody>
             <% auditLogs.forEach(function(log) { %>
-              <tr>
+              <tr class="audit-log-record-row">
                 <td>
                   <div class="audit-log-actor">
                     <strong title="<%= log.actor_name || '' %>"><%= log.actor_name || 'Unknown' %></strong>
                     <% if (log.actor_email) { %><small title="<%= log.actor_email %>"><%= log.actor_email %></small><% } %>
                   </div>
                 </td>
-                <td>
+                <td class="audit-log-timestamp">
                   <% if (log.timestampIso) { %>
                     <time datetime="<%= log.timestampIso %>"><%= log.timestampLabel %></time>
                   <% } else { %>
@@ -129,32 +128,38 @@
                         <span>View details</span>
                         <%- include('../partials/nav-icon', { name: 'chevron-down' }) %>
                       </button>
-                      <div class="audit-log-details__content" id="audit-details-<%= log.id %>" hidden>
-                        <h3>Audit metadata</h3>
-                        <dl class="audit-log-details__metadata">
-                          <div><dt>Actor</dt><dd><%= [log.actor_name || 'Unknown', log.actor_email].filter(Boolean).join(' · ') %></dd></div>
-                          <div><dt>Timestamp</dt><dd><%= log.timestampLabel %></dd></div>
-                          <div><dt>Action</dt><dd><%= log.action || 'Unknown action' %></dd></div>
-                          <div><dt>Organization</dt><dd><%= log.organization_name || 'System-wide' %></dd></div>
-                          <div><dt>Affected record</dt><dd><%= [log.target_type || (log.target_id ? 'Record' : ''), log.target_id ? '#' + log.target_id : ''].filter(Boolean).join(' ') || '—' %></dd></div>
-                        </dl>
-                        <% if (log.beforeAvailable) { %>
-                          <h3>Before</h3>
-                          <pre><code><%= log.beforeFormatted %></code></pre>
-                        <% } %>
-                        <% if (log.afterAvailable) { %>
-                          <h3>After</h3>
-                          <pre><code><%= log.afterFormatted %></code></pre>
-                        <% } %>
-                        <h3>Recorded details</h3>
-                        <pre><code><%= log.detailsFormatted %></code></pre>
-                      </div>
                     </div>
                   <% } else { %>
                     <span>—</span>
                   <% } %>
                 </td>
               </tr>
+              <% if (log.detailsFormatted) { %>
+                <tr class="audit-log-details-row" id="audit-details-<%= log.id %>" hidden>
+                  <td colspan="6">
+                    <div class="audit-log-details__content">
+                      <h3>Audit metadata</h3>
+                      <dl class="audit-log-details__metadata">
+                        <div><dt>Actor</dt><dd><%= [log.actor_name || 'Unknown', log.actor_email].filter(Boolean).join(' · ') %></dd></div>
+                        <div><dt>Timestamp</dt><dd><%= log.timestampLabel %></dd></div>
+                        <div><dt>Action</dt><dd><%= log.action || 'Unknown action' %></dd></div>
+                        <div><dt>Organization</dt><dd><%= log.organization_name || 'System-wide' %></dd></div>
+                        <div><dt>Affected record</dt><dd><%= [log.target_type || (log.target_id ? 'Record' : ''), log.target_id ? '#' + log.target_id : ''].filter(Boolean).join(' ') || '—' %></dd></div>
+                      </dl>
+                      <% if (log.beforeAvailable) { %>
+                        <h3>Before</h3>
+                        <pre><code><%= log.beforeFormatted %></code></pre>
+                      <% } %>
+                      <% if (log.afterAvailable) { %>
+                        <h3>After</h3>
+                        <pre><code><%= log.afterFormatted %></code></pre>
+                      <% } %>
+                      <h3>Recorded details</h3>
+                      <pre><code><%= log.detailsFormatted %></code></pre>
+                    </div>
+                  </td>
+                </tr>
+              <% } %>
             <% }); %>
           </tbody>
         </table>

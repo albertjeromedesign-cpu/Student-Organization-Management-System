@@ -24,12 +24,12 @@ const {
 
 const root = path.join(__dirname, '..');
 
-function makeConnection(execute) {
+function makeConnection(execute, lifecycle = {}) {
   return {
     execute,
-    async beginTransaction() {},
-    async commit() {},
-    async rollback() {},
+    async beginTransaction() { lifecycle.begin?.(); },
+    async commit() { lifecycle.commit?.(); },
+    async rollback() { lifecycle.rollback?.(); },
     release() {},
   };
 }
@@ -40,6 +40,9 @@ function installManagementMocks(t, {
   assignmentYear = 2026,
   currentYear = 2026,
   post = null,
+  followers = [],
+  failPostInsert = false,
+  failNotificationInsert = false,
 } = {}) {
   const state = {
     post: post ? { ...post } : null,
@@ -51,12 +54,18 @@ function installManagementMocks(t, {
     inserts: [],
     imageInserts: [],
     updates: [],
+    followerQueries: [],
+    notifications: [],
+    timeline: [],
+    transactions: { begins: 0, commits: 0, rollbacks: 0 },
     deleted: false,
   };
   const connection = makeConnection(async (sql, params = []) => {
     if (sql.includes('SELECT id FROM organizations')) return [[{ id: Number(params[0]) }], []];
     if (sql.includes('INSERT INTO organization_posts')) {
+      state.timeline.push('post-insert');
       state.inserts.push({ sql, params });
+      if (failPostInsert) throw new Error('Post insert failed.');
       state.post = {
         id: state.nextPostId,
         organization_id: Number(params[0]),
@@ -67,6 +76,22 @@ function installManagementMocks(t, {
         deleted_at: null,
       };
       return [{ insertId: state.nextPostId }, []];
+    }
+    if (sql.includes('FROM organization_follows f')) {
+      state.timeline.push('followers-query');
+      state.followerQueries.push({ sql, params });
+      const excludedUserId = sql.includes('f.user_id <> ?') ? Number(params[1]) : null;
+      return [[
+        ...followers.filter((follower) => Number(follower.user_id) !== excludedUserId),
+      ], []];
+    }
+    if (sql.includes('INSERT INTO notifications')) {
+      state.timeline.push('notification-insert');
+      if (failNotificationInsert) throw new Error('Notification insert failed.');
+      for (let index = 0; index < params.length; index += 8) {
+        state.notifications.push({ sql, params: params.slice(index, index + 8) });
+      }
+      return [{ affectedRows: params.length / 8 }, []];
     }
     if (sql.includes('INSERT INTO organization_post_images')) {
       state.imageInserts.push({ sql, params });
@@ -108,6 +133,10 @@ function installManagementMocks(t, {
       return [{ affectedRows: 1 }, []];
     }
     return [[], []];
+  }, {
+    begin: () => { state.transactions.begins += 1; state.timeline.push('begin'); },
+    commit: () => { state.transactions.commits += 1; state.timeline.push('commit'); },
+    rollback: () => { state.transactions.rollbacks += 1; state.timeline.push('rollback'); },
   });
 
   t.mock.method(pool, 'getConnection', async () => connection);
@@ -254,6 +283,133 @@ test('current-year assigned officers can publish immediately regardless of title
   ]);
   assert.doesNotMatch(state.inserts[0].sql, /status|draft|approval/i);
   assert.equal(state.audits[0].action, 'organization.feed.post_published');
+});
+
+test('new post publication notifies active followers in the publication transaction, excluding its author', async (t) => {
+  const state = installManagementMocks(t, {
+    followers: [
+      { user_id: 44, organization_name: 'Research Society' },
+      { user_id: 51, organization_name: 'Research Society' },
+      { user_id: 52, organization_name: 'Research Society' },
+    ],
+  });
+
+  const result = await feedService.createOrganizationPost({
+    organizationId: 7,
+    actorId: 44,
+    content: 'A new public post',
+  });
+
+  assert.deepEqual(result, { id: 25, academicYearId: 2026 });
+  assert.equal(state.followerQueries.length, 1);
+  assert.match(state.followerQueries[0].sql, /FROM organization_follows f/);
+  assert.match(state.followerQueries[0].sql, /o\.organization_status = 'active'/);
+  assert.match(state.followerQueries[0].sql, /u\.account_status = 'active'/);
+  assert.match(state.followerQueries[0].sql, /f\.user_id <> \?/);
+  assert.match(state.followerQueries[0].sql, /FOR UPDATE/);
+  assert.deepEqual(state.followerQueries[0].params, [7, 44]);
+  assert.equal(state.notifications.length, 2);
+  assert.deepEqual(state.notifications.map(({ params }) => params), [
+    [
+      51,
+      'organization_post_published',
+      'New post from Research Society',
+      'Research Society published a new post.',
+      'post',
+      '25',
+      '/student/organizations/7?postsPage=1#organization-post-25',
+      'organization-follow:post:7:25:51',
+    ],
+    [
+      52,
+      'organization_post_published',
+      'New post from Research Society',
+      'Research Society published a new post.',
+      'post',
+      '25',
+      '/student/organizations/7?postsPage=1#organization-post-25',
+      'organization-follow:post:7:25:52',
+    ],
+  ]);
+  assert.ok(
+    state.timeline.indexOf('post-insert')
+      < state.timeline.indexOf('followers-query')
+  );
+  assert.ok(
+    state.timeline.indexOf('followers-query')
+      < state.timeline.indexOf('notification-insert')
+  );
+  assert.ok(
+    state.timeline.lastIndexOf('notification-insert')
+      < state.timeline.indexOf('commit')
+  );
+  assert.deepEqual(state.transactions, { begins: 1, commits: 1, rollbacks: 0 });
+});
+
+test('editing a published post does not send a new-post notification', async (t) => {
+  const state = installManagementMocks(t, {
+    post: {
+      id: 8,
+      organization_id: 7,
+      academic_year_id: 2026,
+      author_user_id: 900,
+      content: 'Before',
+      image_path: null,
+      deleted_at: null,
+    },
+    followers: [{ user_id: 51, organization_name: 'Research Society' }],
+  });
+
+  await feedService.updateOrganizationPost({
+    organizationId: 7,
+    postId: 8,
+    actorId: 44,
+    content: 'Edited published post',
+  });
+
+  assert.equal(state.followerQueries.length, 0);
+  assert.equal(state.notifications.length, 0);
+});
+
+test('a failed post insert never queries followers or creates notifications', async (t) => {
+  const state = installManagementMocks(t, {
+    failPostInsert: true,
+    followers: [{ user_id: 51, organization_name: 'Research Society' }],
+  });
+
+  await assert.rejects(
+    feedService.createOrganizationPost({
+      organizationId: 7,
+      actorId: 44,
+      content: 'This will fail to publish',
+    }),
+    /Post insert failed/
+  );
+
+  assert.equal(state.followerQueries.length, 0);
+  assert.equal(state.notifications.length, 0);
+  assert.deepEqual(state.transactions, { begins: 1, commits: 0, rollbacks: 1 });
+});
+
+test('a notification failure rolls back the new post publication transaction', async (t) => {
+  const state = installManagementMocks(t, {
+    failNotificationInsert: true,
+    followers: [{ user_id: 51, organization_name: 'Research Society' }],
+  });
+
+  await assert.rejects(
+    feedService.createOrganizationPost({
+      organizationId: 7,
+      actorId: 44,
+      content: 'Publication must roll back with notification failure',
+    }),
+    /Notification insert failed/
+  );
+
+  assert.equal(state.inserts.length, 1);
+  assert.equal(state.followerQueries.length, 1);
+  assert.equal(state.notifications.length, 0);
+  assert.deepEqual(state.transactions, { begins: 1, commits: 0, rollbacks: 1 });
 });
 
 test('post image paths preserve order and enforce the five-photo limit', async (t) => {
@@ -1005,6 +1161,7 @@ test('shared post gallery renders ordered layouts from one through five photos',
       csrfToken: 'test-token',
     });
     assert.match(html, new RegExp(`organization-feed__gallery--${count}`));
+    assert.match(html, /id="organization-post-8" data-post-id="8"/);
     assert.equal((html.match(/data-post-gallery-image/g) || []).length, count);
     images.forEach((imagePath) => assert.ok(html.includes(imagePath)));
     if (count === 5) {

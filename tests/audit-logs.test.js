@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 const ejs = require('ejs');
 const express = require('express');
 const request = require('supertest');
@@ -390,11 +391,14 @@ test('audit log page template renders filters, pagination, and before/after reco
   assert.equal((html.match(/name="pageSize"/g) || []).length, 1);
   assert.equal((html.match(/class="audit-logs__pagination"/g) || []).length, 1);
   assert.equal((html.match(/class="table-pagination__controls"/g) || []).length, 1);
+  assert.doesNotMatch(html, /class="audit-logs__count"|1 records/);
   assert.match(html, /data-adaptive-pagination="off"/);
   assert.match(html, /aria-label="Previous page" disabled/);
   assert.match(html, /aria-label="Next page" disabled/);
   assert.match(html, /href="\/admin\/audit-logs\?page=1"[\s\S]*?aria-current="page"/);
   assert.match(html, /data-audit-details-toggle/);
+  assert.match(html, /<tr class="audit-log-record-row">[\s\S]*?<\/tr>\s*<tr class="audit-log-details-row" id="audit-details-9" hidden>\s*<td colspan="6">\s*<div class="audit-log-details__content">/);
+  assert.match(html, /aria-controls="audit-details-9"/);
   assert.doesNotMatch(html, /<details|<summary/);
   assert.match(html, /class="audit-log-value-badge" title="organization\.membership\.permission\.updated"/);
   assert.match(html, /title="admin\.with\.a\.long\.account\.name@example\.cspc\.edu\.ph"/);
@@ -404,6 +408,60 @@ test('audit log page template renders filters, pagination, and before/after reco
   assert.match(html, /<h3>Before<\/h3>/);
   assert.match(html, /<h3>After<\/h3>/);
   assert.match(html, /Recorded details/);
+
+  const styles = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
+  const auditStyles = styles.slice(styles.indexOf('.audit-logs__table {'), styles.indexOf('.audit-logs__empty {'));
+  assert.match(auditStyles, /\.audit-logs__table th,[\s\S]*?vertical-align:\s*top;/);
+  assert.match(auditStyles, /\.audit-logs__table \.audit-log-record-row td:nth-child\(5\)/);
+  assert.doesNotMatch(auditStyles, /\.audit-logs__table td:nth-child/);
+  assert.match(auditStyles, /\.audit-log-details__metadata\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,/);
+  assert.match(auditStyles, /\.audit-log-details-row\s*>\s*td\s*\{[^}]*vertical-align:\s*top;/);
+  assert.match(auditStyles, /\.audit-log-value-badge\s*\{[^}]*overflow-wrap:\s*anywhere;/);
+  assert.doesNotMatch(auditStyles, /break-all|break-words|text-overflow:\s*ellipsis/);
+});
+
+test('audit log details toggle expands and collapses the full-width row', () => {
+  let clickHandler;
+  const attributes = new Map([['aria-expanded', 'false'], ['aria-controls', 'audit-details-9']]);
+  const toggledClasses = new Set();
+  const trigger = {
+    getAttribute(name) {
+      return attributes.get(name);
+    },
+    setAttribute(name, value) {
+      attributes.set(name, value);
+    },
+    classList: {
+      toggle(name, enabled) {
+        if (enabled) toggledClasses.add(name);
+        else toggledClasses.delete(name);
+      },
+    },
+  };
+  const detailsRow = { hidden: true };
+  const document = {
+    querySelectorAll() {
+      return [];
+    },
+    addEventListener(name, handler) {
+      if (name === 'click') clickHandler = handler;
+    },
+    getElementById(id) {
+      return id === 'audit-details-9' ? detailsRow : null;
+    },
+  };
+  const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'audit-logs.js'), 'utf8');
+
+  vm.runInNewContext(source, { document });
+  clickHandler({ target: { closest: () => trigger } });
+  assert.equal(detailsRow.hidden, false);
+  assert.equal(attributes.get('aria-expanded'), 'true');
+  assert.equal(toggledClasses.has('is-expanded'), true);
+
+  clickHandler({ target: { closest: () => trigger } });
+  assert.equal(detailsRow.hidden, true);
+  assert.equal(attributes.get('aria-expanded'), 'false');
+  assert.equal(toggledClasses.has('is-expanded'), false);
 });
 
 test('system audit log controller builds a complete filtered page model', async (t) => {

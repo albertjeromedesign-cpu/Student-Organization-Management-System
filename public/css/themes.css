@@ -502,6 +502,7 @@ html[data-theme="dark"] .pill--warning {
 }
 
 html[data-theme="dark"] .status-badge--suspended,
+html[data-theme="dark"] .status-badge--deleted,
 html[data-theme="dark"] .status-badge--inactive {
   border-color: var(--color-neutral-border);
   background: var(--color-neutral-surface);

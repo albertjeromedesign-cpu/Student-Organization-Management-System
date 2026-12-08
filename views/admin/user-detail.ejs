@@ -18,8 +18,8 @@
       <% } %>
       <div class="stack stack--tight">
         <h2 class="section-heading">Account Status</h2>
-        <p><span class="status-badge status-badge--<%= user.account_status %>"><%= ({ active: 'Active', pending: 'Pending', suspended: 'Suspended' })[user.account_status] || user.account_status %></span></p>
-        <% if (canManageUsers) { %>
+        <p><span class="status-badge status-badge--<%= user.account_status %>"><%= ({ active: 'Active', pending: 'Pending', suspended: 'Suspended', deleted: 'Deleted' })[user.account_status] || user.account_status %></span></p>
+        <% if (canManageUsers && user.account_status !== 'deleted') { %>
           <form action="/admin/users/<%= user.id %>/status" method="POST" class="inline-form admin-user-detail__status-form">
             <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
             <label class="form-label" for="status">Change account status</label>
@@ -57,15 +57,15 @@
         <% } %>
       </div>
     </section>
-    <% if (canManageUsers && (!locals.currentUser || Number(user.id) !== Number(locals.currentUser.id))) { %>
+    <% if (canManageUsers && user.account_status !== 'deleted' && (!locals.currentUser || Number(user.id) !== Number(locals.currentUser.id))) { %>
       <section class="bento-card bento-card--danger">
         <header class="bento-card__header">
           <div>
             <h2 class="bento-card__title">Danger Zone</h2>
-            <p class="bento-card__subtitle">Permanently delete this user account. This action cannot be undone.</p>
+            <p class="bento-card__subtitle">Disable this account permanently. Institutional history and uploaded files will be retained.</p>
           </div>
         </header>
-        <form action="/admin/users/<%= user.id %>/delete" method="POST" data-admin-user-delete data-user-name="<%= `${user.first_name} ${user.last_name}`.trim() %>" data-confirm-context="Delete user" data-confirm-title="Delete this user account?" data-confirm-message="Delete <%= `${user.first_name} ${user.last_name}`.trim() %>? Historical records may be retained without the user's identity." data-confirm-label="Delete user" data-confirm-variant="danger">
+        <form action="/admin/users/<%= user.id %>/delete" method="POST" data-admin-user-delete data-user-name="<%= `${user.first_name} ${user.last_name}`.trim() %>" data-confirm-context="Delete user" data-confirm-title="Delete this user account?" data-confirm-message="Mark <%= `${user.first_name} ${user.last_name}`.trim() %>'s account as deleted? They will lose access, and historical records will be retained." data-confirm-label="Delete user" data-confirm-variant="danger">
           <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
           <span class="admin-user-delete-feedback" role="status" hidden></span>
           <button type="submit" class="button button--danger-outline"><%- include('../partials/nav-icon', { name: 'trash-2' }) %> Delete User</button>

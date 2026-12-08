@@ -14,6 +14,19 @@ function roundedDuration(milliseconds) {
   return Number.isFinite(milliseconds) ? Number(milliseconds.toFixed(2)) : null;
 }
 
+function validateNotificationDestinationAndDedupeKey(destinationPath, dedupeKey) {
+  if (destinationPath !== null &&
+    (typeof destinationPath !== 'string' || !destinationPath.startsWith('/') ||
+      destinationPath.startsWith('//') || destinationPath.includes('\\') ||
+      /[\u0000-\u001f\u007f]/.test(destinationPath))) {
+    throw new TypeError('Notification destination must be a safe local path.');
+  }
+  if (dedupeKey !== null &&
+    (typeof dedupeKey !== 'string' || !dedupeKey.trim() || dedupeKey.length > 191)) {
+    throw new TypeError('Notification deduplication key must be a non-empty string of at most 191 characters.');
+  }
+}
+
 /**
  * Creates a notification for a specific user.
  * If a database connection is provided (e.g. inside an active transaction), uses it.
@@ -29,15 +42,7 @@ async function createNotification({
   dedupeKey = null,
   connection = null,
 }) {
-  if (destinationPath !== null &&
-    (typeof destinationPath !== 'string' || !destinationPath.startsWith('/') ||
-      destinationPath.startsWith('//') || destinationPath.includes('\\') ||
-      /[\u0000-\u001f\u007f]/.test(destinationPath))) {
-    throw new TypeError('Notification destination must be a safe local path.');
-  }
-  if (dedupeKey !== null && (typeof dedupeKey !== 'string' || !dedupeKey.trim() || dedupeKey.length > 191)) {
-    throw new TypeError('Notification deduplication key must be a non-empty string of at most 191 characters.');
-  }
+  validateNotificationDestinationAndDedupeKey(destinationPath, dedupeKey);
 
   const sql = `INSERT INTO notifications
     (user_id, type, title, message, target_type, target_id, destination_path, dedupe_key)
@@ -61,6 +66,49 @@ async function createNotification({
     if (dedupeKey && error.code === 'ER_DUP_ENTRY') return null;
     throw error;
   }
+}
+
+async function createNotifications(notifications, { connection = null } = {}) {
+  if (!Array.isArray(notifications)) {
+    throw new TypeError('Notifications must be provided as an array.');
+  }
+  if (!notifications.length) return 0;
+
+  const params = [];
+  notifications.forEach((notification) => {
+    const {
+      userId,
+      type,
+      title,
+      message,
+      targetType = null,
+      targetId = null,
+      destinationPath = null,
+      dedupeKey = null,
+    } = notification;
+    validateNotificationDestinationAndDedupeKey(destinationPath, dedupeKey);
+    params.push(
+      userId,
+      type,
+      title,
+      message,
+      targetType,
+      targetId ? String(targetId) : null,
+      destinationPath,
+      dedupeKey
+    );
+  });
+
+  const values = notifications.map(() => '(?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+  const executor = connection || pool;
+  const [result] = await executor.execute(
+    `INSERT INTO notifications
+      (user_id, type, title, message, target_type, target_id, destination_path, dedupe_key)
+     VALUES ${values}
+     ON DUPLICATE KEY UPDATE dedupe_key = VALUES(dedupe_key)`,
+    params
+  );
+  return Number(result.affectedRows || 0);
 }
 
 async function getNotificationNavigationData(userId, { limit = 5 } = {}) {
@@ -339,6 +387,7 @@ async function markAllNotificationsAsRead(userId) {
 
 module.exports = {
   createNotification,
+  createNotifications,
   InvalidNotificationCursorError,
   getNotificationNavigationData,
   getUserNotificationBatch,

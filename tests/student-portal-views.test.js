@@ -149,11 +149,23 @@ test('student portal views render their populated and empty states', async () =>
     ['notifications', { ...common, notifications: [{ id: 2, type: 'account_update', title: 'Profile updated', message: 'Your profile was updated.', created_at: date, read_at: null }], notificationGroups: [{ key: 'today', label: 'Today', notifications: [{ id: 2, type: 'account_update', title: 'Profile updated', message: 'Your profile was updated.', created_at: date, read_at: null }] }], hasMore: false, nextCursor: null, unreadCount: 1 }],
     ['notifications', { ...common, notifications: [], notificationGroups: [], hasMore: false, nextCursor: null, unreadCount: 0 }],
     ['profile', { ...common, user: { firstName: 'Test', middleName: '', lastName: 'Student', studentId: '', email: 'test@cspc.edu.ph' }, errors: {} }],
-    ['participation', { ...common, participationRecords: [
-      { event_id: 10, event_title: 'Campus workshop', organization_name: 'Test Organization', participation_status: 'Registered', category: 'Academic', location: 'Academic Hall', start_at: date },
-      { event_id: 11, event_title: 'Open campus gathering', organization_name: 'Test Organization', participation_status: 'Interested', category: 'Social', location: 'Main Lawn', start_at: date },
-    ] }],
-    ['participation', { ...common, participationRecords: [] }],
+    ['participation', {
+      ...common,
+      myEventsData: require('../services/student-my-events.service').assembleStudentMyEvents([{
+        id: 10,
+        title: 'Campus workshop',
+        organization_name: 'Test Organization',
+        poster_path: null,
+        location: 'Academic Hall',
+        start_at: date,
+        end_at: new Date('2026-11-10T12:00:00.000Z'),
+        attendance_enabled: 0,
+        attendance_frequency: 'once_per_event',
+        is_registered: 1,
+        is_interested: 0,
+      }], []),
+    }],
+    ['participation', { ...common, myEventsData: { events: [], summary: { totalEvents: 0, registered: 0, attended: 0 } } }],
   ];
 
   for (const [view, locals] of pages) {
@@ -404,14 +416,16 @@ test('student portal views render their populated and empty states', async () =>
     }
     if (view === 'participation') {
       assert.match(html, /<h1>My Events<\/h1>/);
-      if (locals.participationRecords.length) {
-        assert.match(html, /<span class="pill">Registered<\/span>/);
-        assert.match(html, /<span class="pill">Interested<\/span>/);
-        assert.equal((html.match(/<article class="bento-card workspace-panel">/g) || []).length, 2);
+      if (locals.myEventsData.events.length) {
+        assert.match(html, /Total Events[\s\S]*Registered[\s\S]*Attended/);
+        assert.match(html, /data-my-events-filter="attended"/);
+        assert.match(html, /View Event Details/);
+        assert.equal((html.match(/class="student-my-events__card"/g) || []).length, 1);
+        assert.match(html, /href="\/student\/activities\/10\?returnTo=%2Fstudent%2Fparticipation"/);
       } else {
         assert.match(html, /No events in My Events yet/);
       }
-      assert.doesNotMatch(html, /attendance|checked in/i);
+      assert.doesNotMatch(html, /data-dashboard-my-events|dashboard-attendance/);
     }
     if (view === 'organizations') {
       assert.match(html, /href="\/student\/organizations\/4">View Organization<\/a>/);

@@ -17,7 +17,7 @@
     var updatePending = false;
 
     function statusLabel(status) {
-      return ({ active: 'Active', pending: 'Pending', suspended: 'Suspended' })[status] || status;
+      return ({ active: 'Active', pending: 'Pending', suspended: 'Suspended', deleted: 'Deleted' })[status] || status;
     }
 
     function setStatusBadge(element, status) {
@@ -158,7 +158,7 @@
           form.remove();
         });
       }
-      if (!data.canManageUsers || Number(user.id) === Number(dialog.dataset.currentUserId)) {
+      if (!data.canManageUsers || user.accountStatus === 'deleted' || Number(user.id) === Number(dialog.dataset.currentUserId)) {
         sections.querySelector('[data-user-edit-danger-zone]').remove();
       }
       if (!data.collegeDepartments.length && data.canManageUsers) {
@@ -166,6 +166,7 @@
         sections.querySelector('[data-user-edit-no-departments]').hidden = false;
       }
       var statusForm = sections.querySelector('[data-user-edit-update="status"]');
+      if (user.accountStatus === 'deleted' && statusForm) statusForm.remove();
       if (statusForm) statusForm.action = '/admin/users/' + encodeURIComponent(user.id) + '/status';
       if (departmentForm) {
         departmentForm.action = '/admin/users/' + encodeURIComponent(user.id) + '/college-department';
@@ -178,7 +179,7 @@
         deleteForm.dataset.confirmContext = 'Delete user';
         deleteForm.dataset.confirmTitle = 'Delete this user account?';
         deleteForm.dataset.confirmMessage =
-          "Delete " + safeName + "? Historical records may be retained without the user's identity.";
+          "Mark " + safeName + "'s account as deleted? They will lose access, and historical records will be retained.";
         deleteForm.dataset.confirmLabel = 'Delete user';
         deleteForm.dataset.confirmVariant = 'danger';
       }

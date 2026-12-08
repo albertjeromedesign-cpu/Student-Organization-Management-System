@@ -167,6 +167,11 @@ async function showLogin(req, res, next) {
       message:
         "This account has been suspended. Please contact the administrator.",
     };
+  } else if (req.query.account === "deleted") {
+    flash = {
+      type: "error",
+      message: "This account has been deleted and can no longer be used.",
+    };
   } else if (req.query.logged_out === "1") {
     flash = {
       type: "info",
@@ -335,7 +340,9 @@ async function processLogin(req, res, next) {
       });
 
       const message =
-        user.account_status === "suspended"
+        user.account_status === "deleted"
+          ? "This account has been deleted and can no longer be used."
+          : user.account_status === "suspended"
           ? "This account has been suspended. Please contact the administrator."
           : "This account is pending review or activation.";
 
@@ -715,7 +722,11 @@ async function processGoogleCallback(req, res, next) {
       !(user.account_status === "pending" && isSystemAdmin)
     ) {
       const accountStatus =
-        user.account_status === "suspended" ? "suspended" : "pending";
+        user.account_status === "deleted"
+          ? "deleted"
+          : user.account_status === "suspended"
+            ? "suspended"
+            : "pending";
       return saveSession(req, res, next, `/login?account=${accountStatus}`);
     }
 

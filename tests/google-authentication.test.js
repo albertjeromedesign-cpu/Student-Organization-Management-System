@@ -500,6 +500,14 @@ test("Google login denies inactive linked accounts without creating a session", 
   assert.equal(req.session.userId, undefined);
 });
 
+test("Google login denies deleted linked accounts without creating a session", async (t) => {
+  const { destination, req } = await runGoogleCallback(t, {
+    userBySubject: { id: 57, account_status: "deleted" },
+  });
+  assert.equal(destination, "/login?account=deleted");
+  assert.equal(req.session.userId, undefined);
+});
+
 test("Google login permits a pending system administrator without changing account status", async (t) => {
   const { destination, req } = await runGoogleCallback(t, {
     userBySubject: { id: 56, account_status: "pending" },

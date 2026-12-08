@@ -29,8 +29,37 @@ test('a registered user can open a cancelled activity notice without exposing it
   assert.match(executedQuery, /e\.status = 'cancelled' AND \(/);
   assert.match(executedQuery, /own_registration\.user_id = \?/);
   assert.match(executedQuery, /own_interest\.user_id = \?/);
-  assert.deepEqual(queryParameters, [27, 27, 27, 41, 27, 27]);
+  assert.match(executedQuery, /own_attendance_record\.user_id = \?/);
+  assert.deepEqual(queryParameters, [27, 27, 27, 41, 27, 27, 27]);
   assert.doesNotMatch(executedQuery, /waitlist_enabled|waitlist_position|waitlisted_count/);
+});
+
+test('a student with their own saved attendance can open a cancelled event without registration', async (t) => {
+  let executedQuery;
+  let queryParameters;
+  t.mock.method(pool, 'execute', async (query, parameters) => {
+    if (!query.includes('FROM events e')) return [[]];
+    executedQuery = query;
+    queryParameters = parameters;
+    return [[{
+      id: 41,
+      status: 'cancelled',
+      start_at: new Date('2026-11-01T09:00:00.000Z'),
+      end_at: new Date('2026-11-01T10:00:00.000Z'),
+      capacity: 20,
+      registered_count: 0,
+      user_registration_status: null,
+      user_is_interested: 0,
+    }]];
+  });
+
+  const event = await getActivityById(41, { currentUserId: 27 });
+
+  assert.equal(event.status, 'cancelled');
+  assert.match(executedQuery, /own_attendance_session\.event_id = e\.id/);
+  assert.match(executedQuery, /own_attendance_record\.user_id = \?/);
+  assert.match(executedQuery, /own_attendance_record\.attendance_status IN \('present', 'absent', 'excused'\)/);
+  assert.deepEqual(queryParameters, [27, 27, 27, 41, 27, 27, 27]);
 });
 
 test('anonymous activity detail lookups include published and completed activities, but not cancelled ones', async (t) => {

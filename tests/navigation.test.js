@@ -617,8 +617,9 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.doesNotMatch(authenticatedHomeHtml, /site-nav--landing-guest|site-nav__list--guest-primary|site-nav__list--guest-actions/);
   assert.match(authenticatedHomeHtml, /class="site-nav__list site-nav__list--landing"[\s\S]*?data-nav="organizations"[\s\S]*?data-nav="activities"[\s\S]*?data-nav="dashboard"[\s\S]*?My activity[\s\S]*?data-nav="notifications"[\s\S]*?href="\/organizations\/9\/workspace"[\s\S]*?class="site-nav__theme-item"/);
   assert.doesNotMatch(authenticatedHomeHtml, /site-nav__primary|site-nav__actions/);
-  assert.match(authenticatedHomeHtml, /class="site-nav__workspace-label">Workspaces<\/span>/);
-  assert.match(authenticatedHomeHtml, /data-workspace-switcher-menu[\s\S]*?href="\/organizations\/9\/workspace"/);
+  assert.match(authenticatedHomeHtml, /class="site-nav__workspace-label">Workspace<\/span>/);
+  assert.match(authenticatedHomeHtml, /href="\/organizations\/9\/workspace"[\s\S]*?class="site-nav__workspace-label">Workspace/);
+  assert.doesNotMatch(authenticatedHomeHtml, /data-workspace-switcher-toggle|data-workspace-switcher-menu|site-nav__workspace-switcher-chevron|src="\/js\/organization-workspace-switcher\.js"/);
   assert.doesNotMatch(authenticatedHomeHtml, /data-nav="signin"|data-nav="register"|href="\/admin"/);
   const authenticatedNavHtml = authenticatedHomeHtml.match(/<nav id="site-nav"[\s\S]*?<\/nav>/)?.[0];
   assert.ok(authenticatedNavHtml);
@@ -786,7 +787,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.doesNotMatch(dashboardHtml, /href="\/admin\/organization-academic-years"|Organization Positions &amp; Academic Years/);
   assert.doesNotMatch(dashboardHtml, /Event Publication Review|href="\/admin\/event-publications"/);
   assert.doesNotMatch(studentHtml, /site-nav__workspace-details/);
-  assert.match(studentHtml, /aria-label="Organization workspaces"[\s\S]*?data-workspace-switcher-menu/);
+  assert.match(studentHtml, /class="site-nav__workspace-label">Workspace<\/span>/);
   assert.ok(studentHtml.indexOf('data-nav="notifications"') > studentHtml.indexOf('data-nav="dashboard"'));
   assert.ok(studentHtml.indexOf('href="/organizations/9/workspace"') > studentHtml.indexOf('data-nav="notifications"'));
   assert.ok(studentHtml.indexOf('data-site-profile-placeholder') > studentHtml.indexOf('href="/organizations/9/workspace"'));
@@ -810,13 +811,12 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(studentHtml, /class="site-nav__account-item site-nav__organization-switcher[^"]*"[\s\S]*?<\/li>\s*<li[^>]*data-mobile-sidebar-slot/);
   const workspaceShellLayout = fs.readFileSync(path.join(root, 'views', 'layouts', 'main.ejs'), 'utf8');
   assert.equal((workspaceShellLayout.match(/include\('\.\.\/organization\/partials\/nav'\)/g) || []).length, 1);
-  assert.match(studentHtml, /class="site-nav__workspace-label">Workspaces<\/span>/);
-  assert.match(studentHtml, /href="\/organizations\/9\/workspace"[\s\S]*?aria-current="true"/);
+  assert.match(studentHtml, /class="site-nav__workspace-label">Workspace<\/span>/);
+  assert.match(studentHtml, /href="\/organizations\/9\/workspace"/);
+  assert.doesNotMatch(studentHtml, /data-workspace-switcher-toggle|data-workspace-switcher-menu|site-nav__workspace-switcher-chevron|src="\/js\/organization-workspace-switcher\.js"/);
   assert.match(studentHtml, /class="site-nav__organization-profile"/);
   assert.match(studentHtml, /class="site-nav__organization-avatar-fallback"/);
   assert.match(studentHtml, /class="site-nav__account-item site-nav__organization-switcher/);
-  assert.match(studentHtml, /data-workspace-switcher-toggle[\s\S]*?data-workspace-switcher-menu/);
-  assert.match(studentHtml, /src="\/js\/organization-workspace-switcher\.js"/);
   const componentCss = fs.readFileSync(path.join(root, 'public', 'css', 'components.css'), 'utf8');
   const responsiveCss = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
   assert.match(componentCss, /\.site-nav__link\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*gap:\s*7px;[^}]*font-size:\s*0\.8125rem;[^}]*font-weight:\s*500;/);
@@ -1012,10 +1012,11 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(multipleMembershipsHtml, /First Council/);
   assert.match(noActiveWorkspaceHtml, /href="\/organizations\/9\/workspace"/);
   assert.match(noActiveWorkspaceHtml, /Second Council/);
-  assert.match(singleMembershipHtml, /class="site-nav__workspace-label">Workspaces<\/span>/);
-  assert.match(singleMembershipHtml, /href="\/organizations\/9\/workspace"\s+aria-current="true"/);
-  assert.match(singleMembershipHtml, /data-workspace-switcher-menu[\s\S]*?Only Council/);
-  assert.match(singleMembershipHtml, /src="\/js\/organization-workspace-switcher\.js"/);
+  assert.match(singleMembershipHtml, /class="site-nav__workspace-label">Workspace<\/span>/);
+  assert.match(singleMembershipHtml, /href="\/organizations\/9\/workspace"/);
+  assert.doesNotMatch(singleMembershipHtml, /href="\/organizations\/9\/workspace"[^>]*aria-current=/);
+  assert.doesNotMatch(singleMembershipHtml, /data-workspace-switcher-toggle|data-workspace-switcher-menu|site-nav__workspace-switcher-chevron/);
+  assert.doesNotMatch(singleMembershipHtml, /src="\/js\/organization-workspace-switcher\.js"/);
   assert.doesNotMatch(singleMembershipHtml, /class="site-nav__organization-name"/);
   assert.match(fs.readFileSync(path.join(root, 'views', 'organization', 'workspace.ejs'), 'utf8'),
     /href="\/student\/organizations\/<%= organization\.id %>">Public organization profile/);
@@ -1453,13 +1454,12 @@ test('global workspace switcher uses only eligible workspaces and marks the acti
     currentUser: { ...base.currentUser, memberships: [currentWorkspace] },
     workspaceMemberships: [currentWorkspace],
   });
-  assert.match(singleWorkspaceHtml, /class="site-nav__workspace-label">Workspaces<\/span>/);
-  assert.match(singleWorkspaceHtml, /data-workspace-switcher-menu[\s\S]*?College Student Council/);
-  assert.match(singleWorkspaceHtml, /href="\/organizations\/9\/workspace"\s+aria-current="true"/);
-  assert.equal((singleWorkspaceHtml.match(/class="site-nav__switcher-option"/g) || []).length, 1);
+  assert.match(singleWorkspaceHtml, /<a[\s\S]*?href="\/organizations\/9\/workspace"[\s\S]*?class="site-nav__workspace-label">Workspace<\/span>[\s\S]*?<\/a>/);
+  assert.match(singleWorkspaceHtml, /href="\/organizations\/9\/workspace"[\s\S]*?aria-current="page"/);
+  assert.doesNotMatch(singleWorkspaceHtml, /data-workspace-switcher-toggle|data-workspace-switcher-menu|site-nav__workspace-switcher-chevron|aria-haspopup/);
+  assert.equal((singleWorkspaceHtml.match(/class="site-nav__switcher-option"/g) || []).length, 0);
   assert.match(singleWorkspaceHtml, /class="site-nav__organization-avatar"/);
-  assert.match(singleWorkspaceHtml, /class="site-nav__workspace-switcher-chevron"/);
-  assert.match(singleWorkspaceHtml, /src="\/js\/organization-workspace-switcher\.js"/);
+  assert.doesNotMatch(singleWorkspaceHtml, /src="\/js\/organization-workspace-switcher\.js"/);
   assert.doesNotMatch(singleWorkspaceHtml, /workspace-nav__switcher/);
   assert.doesNotMatch(singleWorkspaceHtml, /class="site-nav__organization-name"/);
 
@@ -1506,6 +1506,22 @@ test('global workspace switcher uses only eligible workspaces and marks the acti
   assert.match(multipleWorkspaceHtml, /src="\/uploads\/organizations\/engineering-society\.png"/);
   assert.doesNotMatch(multipleWorkspaceHtml, /Ineligible Organization/);
   assert.doesNotMatch(multipleWorkspaceHtml, /workspace-nav__switcher/);
+
+  const thirdWorkspace = {
+    organization_id: 18,
+    organization_name: 'Student Research Society',
+    membership_status: 'active',
+    organization_status: 'active',
+  };
+  const threeWorkspaceHtml = await ejs.renderFile(file, {
+    ...base,
+    workspaceMemberships: [currentWorkspace, secondWorkspace, thirdWorkspace],
+  });
+  assert.equal((threeWorkspaceHtml.match(/class="site-nav__switcher-option"/g) || []).length, 3);
+  assert.match(threeWorkspaceHtml, /href="\/organizations\/18\/workspace"/);
+  assert.match(threeWorkspaceHtml, /Student Research Society/);
+  assert.match(threeWorkspaceHtml, /class="site-nav__workspace-label">Workspaces<\/span>/);
+  assert.match(threeWorkspaceHtml, /class="site-nav__workspace-switcher-chevron"/);
 
   const switchedWorkspaceHtml = await ejs.renderFile(file, {
     ...base,
@@ -1569,13 +1585,21 @@ test('global Workspaces navigation is active only on organization workspace rout
       assert.doesNotMatch(html, /site-nav__organization-link[^"]*is-active/);
       return;
     }
-    const switcherIndex = html.indexOf('data-workspace-switcher');
+    const switcherIndex = html.indexOf('site-nav__organization-link');
     assert.notEqual(switcherIndex, -1, currentPath);
+    const switcherStart = html.lastIndexOf('<li', switcherIndex);
     const switcherEnd = html.indexOf('</li>', switcherIndex) + '</li>'.length;
-    const switcherMarkup = html.slice(switcherIndex, switcherEnd);
+    const switcherMarkup = html.slice(switcherStart, switcherEnd);
     const control = switcherMarkup.match(/<(?:a|button)\b[^>]*site-nav__organization-link[^>]*>/);
     assert.ok(control, currentPath);
     assert.equal(/\bis-active\b/.test(control[0]), expectedActive, currentPath);
+    if (workspaces.length === 1) {
+      assert.match(switcherMarkup, /class="site-nav__workspace-label">Workspace<\/span>/);
+      assert.doesNotMatch(switcherMarkup, /data-workspace-switcher-toggle|data-workspace-switcher-menu|site-nav__workspace-switcher-chevron/);
+    } else {
+      assert.match(switcherMarkup, /class="site-nav__workspace-label">Workspaces<\/span>/);
+      assert.match(switcherMarkup, /data-workspace-switcher-toggle[\s\S]*?data-workspace-switcher-menu/);
+    }
   }
 
   for (const currentPath of [

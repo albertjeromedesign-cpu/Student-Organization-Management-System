@@ -227,6 +227,7 @@ test("only pending system administrators bypass activation during password login
     for (const [status, message] of [
       ["pending", /pending review or activation/],
       ["suspended", /account has been suspended/],
+      ["deleted", /account has been deleted/],
     ]) {
       accountStatus = status;
       accountRoles = status === "suspended" ? ["system_admin"] : [];
@@ -331,7 +332,7 @@ test("only pending system administrators bypass activation during password login
     assert.equal(invalidStatus, 401);
     assert.match(invalidMessage, /Invalid email address or password/);
     assert.equal(invalidSessionRegenerated, false);
-    assert.equal(auditEvents, 4);
+    assert.equal(auditEvents, 5);
   } finally {
     userService.findUserByEmail = originalFindUserByEmail;
     userService.getUserRoles = originalGetUserRoles;

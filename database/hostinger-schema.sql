@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `google_subject` VARCHAR(255) NULL,
   `google_profile_photo_url` TEXT NULL,
   `password_hash` VARCHAR(255) NOT NULL,
-  `account_status` ENUM('active', 'pending', 'suspended') NOT NULL DEFAULT 'active',
+  `account_status` ENUM('active', 'pending', 'suspended', 'deleted') NOT NULL DEFAULT 'active',
   `profile_photo_path` VARCHAR(80) NULL,
   `college_department_id` INT NULL,
   `email_verified_at` TIMESTAMP NULL DEFAULT NULL,
@@ -952,6 +952,7 @@ VALUES ('065_event_attendance_system');
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('066_retire_organization_audit_view_permission');
+
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('067_persist_event_attendance_qr_data');

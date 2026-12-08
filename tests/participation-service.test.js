@@ -1,36 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { pool } = require('../config/database');
-const { getUserParticipation } = require('../services/participation.service');
 const { showParticipation } = require('../controllers/participation.controller');
 
-test('participation query selects only the valid action for each registration configuration', async (t) => {
-  let executedSql;
-  let parameters;
-  const rows = [
-    { event_id: 10, participation_status: 'Registered' },
-    { event_id: 11, participation_status: 'Interested' },
-  ];
+test('standalone My Events controller uses the authenticated user and loads its page assets', async (t) => {
+  let statement;
   t.mock.method(pool, 'execute', async (sql, values) => {
-    executedSql = sql;
-    parameters = values;
-    return [rows];
-  });
-
-  assert.deepEqual(await getUserParticipation(42), rows);
-  assert.deepEqual(parameters, [42, 42]);
-  assert.match(executedSql, /WHEN er\.id IS NOT NULL THEN 'Registered'/);
-  assert.match(executedSql, /NOT \(e\.registration_opens_at IS NOT NULL AND e\.registration_closes_at IS NOT NULL\) AND ei\.id IS NOT NULL/);
-  assert.match(executedSql, /er\.status = 'registered'/);
-  assert.match(executedSql, /e\.status IN \('published', 'completed'\)/);
-  assert.match(executedSql, /EVENT_PUBLICATION_VISIBILITY_CONDITION|event_approved_proposal_documents/);
-  assert.doesNotMatch(executedSql, /event_attendance|attendance_status|checked_in_at/i);
-});
-
-test('participation controller always uses the authenticated session user ID', async (t) => {
-  let parameters;
-  t.mock.method(pool, 'execute', async (_sql, values) => {
-    parameters = values;
+    statement = { sql, values };
     return [[]];
   });
   let rendered;
@@ -43,15 +19,13 @@ test('participation controller always uses the authenticated session user ID', a
   );
 
   assert.equal(nextError, undefined);
-  assert.deepEqual(parameters, [42, 42]);
+  assert.deepEqual(statement.values, [42, 42, 42, 42, 42]);
+  assert.match(statement.sql, /event_attendance_records/);
   assert.equal(rendered.view, 'student/participation');
-  assert.deepEqual(rendered.locals.participationRecords, []);
-});
-
-test('participation query rejects an invalid user ID', async (t) => {
-  t.mock.method(pool, 'execute', async () => {
-    throw new Error('Database should not be queried for an invalid user ID.');
+  assert.deepEqual(rendered.locals.myEventsData, {
+    events: [],
+    summary: { totalEvents: 0, registered: 0, attended: 0 },
   });
-
-  await assert.rejects(getUserParticipation('not-a-user'), TypeError);
+  assert.deepEqual(rendered.locals.extraStyles, ['/css/student-my-events.css']);
+  assert.deepEqual(rendered.locals.extraScripts, ['/js/student-my-events.js']);
 });

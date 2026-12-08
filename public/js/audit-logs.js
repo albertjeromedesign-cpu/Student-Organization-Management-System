@@ -20,12 +20,12 @@
   document.addEventListener('click', (event) => {
     const trigger = event.target.closest('[data-audit-details-toggle]');
     if (!trigger) return;
-    const content = document.getElementById(trigger.getAttribute('aria-controls'));
-    if (!content) return;
+    const detailsRow = document.getElementById(trigger.getAttribute('aria-controls'));
+    if (!detailsRow) return;
     const expanded = trigger.getAttribute('aria-expanded') === 'true';
     trigger.setAttribute('aria-expanded', String(!expanded));
     trigger.classList.toggle('is-expanded', !expanded);
-    content.hidden = expanded;
+    detailsRow.hidden = expanded;
   });
 
   document.querySelectorAll('[data-audit-page-size-form] select[name="pageSize"]').forEach((select) => {

@@ -3,6 +3,7 @@ const authorizationPolicy = require('./organization-authorization-policy');
 const academicYearService = require('./organization-academic-year.service');
 const resourceYearService = require('./organization-resource-year.service');
 const auditService = require('./audit.service');
+const { notifyOrganizationFollowers } = require('./organization-follow.service');
 
 const ORGANIZATION_POST_PAGE_SIZE = 10;
 const MAX_POST_CONTENT_LENGTH = 5000;
@@ -255,6 +256,15 @@ async function createOrganizationPost({
       targetId: result.insertId,
       details: { organizationId, academicYearId, imageCount: imagePaths.length },
       ipAddress,
+      connection,
+    });
+    await notifyOrganizationFollowers({
+      organizationId,
+      contentType: 'post',
+      contentId: result.insertId,
+      contentTitle: content,
+      destinationPath: `/student/organizations/${organizationId}?postsPage=1#organization-post-${result.insertId}`,
+      excludeUserId: actorId,
       connection,
     });
     return { id: Number(result.insertId), academicYearId: Number(academicYearId) };

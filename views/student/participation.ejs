@@ -1,14 +1,156 @@
-<div class="workspace-page">
-  <header class="workspace-page__heading"><div><p class="eyebrow">Your activities</p><h1>My Events</h1><p>Events appear here when you register for a registration-required event or mark a no-registration event as Interested.</p></div><a class="button button--secondary" href="/student/activities">Browse activities</a></header>
-  <% if (participationRecords.length) { %>
-    <section class="workspace-grid workspace-grid--single">
-      <% participationRecords.forEach(function(record) { %>
-        <article class="bento-card workspace-panel">
-          <div class="workspace-panel__heading"><div><h2><a class="text-link" href="/student/activities/<%= record.event_id %>"><%= record.event_title %></a></h2><span class="caption"><%= record.organization_name %></span></div><span class="pill"><%= record.participation_status %></span></div>
-          <p><%= record.category || 'General' %> · <%= record.location %></p>
-          <p class="caption"><time datetime="<%= new Date(record.start_at).toISOString() %>"><%= new Date(record.start_at).toLocaleString() %></time></p>
-        </article>
+<%
+  const myEventsData = locals.myEventsData || {
+    events: [],
+    summary: { totalEvents: 0, registered: 0, attended: 0 },
+  };
+  const events = myEventsData.events || [];
+  const summary = myEventsData.summary || { totalEvents: 0, registered: 0, attended: 0 };
+%>
+<div class="workspace-page student-my-events" data-student-my-events>
+  <header class="workspace-page__heading student-my-events__heading">
+    <div>
+      <p class="eyebrow">Your activities</p>
+      <h1>My Events</h1>
+      <p>Review your registrations, interests, and saved attendance.</p>
+    </div>
+    <a class="button button--secondary button--small student-my-events__browse-link" href="/student/activities">Browse activities</a>
+  </header>
+
+  <section class="student-my-events__summary" aria-label="My Events summary">
+    <article class="student-my-events__summary-item">
+      <span>Total Events</span>
+      <strong><%= Number(summary.totalEvents || 0).toLocaleString() %></strong>
+    </article>
+    <article class="student-my-events__summary-item">
+      <span>Registered</span>
+      <strong><%= Number(summary.registered || 0).toLocaleString() %></strong>
+    </article>
+    <article class="student-my-events__summary-item">
+      <span>Attended</span>
+      <strong><%= Number(summary.attended || 0).toLocaleString() %></strong>
+    </article>
+  </section>
+
+  <div class="student-my-events__filters" role="group" aria-label="Filter My Events">
+    <button type="button" class="student-my-events__filter" data-my-events-filter="all" aria-pressed="true">All</button>
+    <button type="button" class="student-my-events__filter" data-my-events-filter="registered" aria-pressed="false">Registered</button>
+    <button type="button" class="student-my-events__filter" data-my-events-filter="interested" aria-pressed="false">Interested</button>
+    <button type="button" class="student-my-events__filter" data-my-events-filter="attended" aria-pressed="false">Attended</button>
+  </div>
+
+  <% if (events.length) { %>
+    <ul class="student-my-events__list" data-my-events-list>
+      <% events.forEach(function(event) { %>
+        <li
+          class="student-my-events__item"
+          data-event-registered="<%= event.isRegistered %>"
+          data-event-interested="<%= event.isInterested %>"
+          data-event-attended="<%= event.isAttended %>"
+        >
+          <article class="student-my-events__card">
+            <img
+              class="student-my-events__poster"
+              src="<%= event.poster_path || '/images/event-poster-placeholder.svg' %>"
+              alt="<%= event.poster_path ? `Poster for ${event.title}` : 'Event poster placeholder' %>"
+              loading="lazy"
+            >
+            <div class="student-my-events__body">
+              <div class="student-my-events__event-heading">
+                <div class="student-my-events__event-heading-copy">
+                  <div class="student-my-events__badges">
+                    <span class="student-my-events__organization-badge" title="<%= event.organization_name %>"><%= event.organization_abbreviation %></span>
+                    <span class="student-my-events__status student-my-events__status--<%= event.statusType %>"><%= event.statusLabel %></span>
+                  </div>
+                  <h2 class="student-my-events__title"><%= event.title %></h2>
+                  <p class="student-my-events__organization"><%= event.organization_name %></p>
+                </div>
+                <a class="student-my-events__action" href="/student/activities/<%= event.id %>?returnTo=<%= encodeURIComponent('/student/participation') %>">
+                  View Event Details
+                  <%- include('../partials/nav-icon', { name: 'arrow-right' }) %>
+                </a>
+              </div>
+              <div class="student-my-events__details">
+                <span>
+                  <%- include('../partials/nav-icon', { name: 'calendar' }) %>
+                  <span><%= event.dateLabel %></span>
+                </span>
+                <span>
+                  <%- include('../partials/nav-icon', { name: 'clock' }) %>
+                  <span><%= event.timeLabel %></span>
+                </span>
+                <% if (event.location) { %>
+                  <span>
+                    <%- include('../partials/nav-icon', { name: 'map-pin' }) %>
+                    <span><%= event.location %></span>
+                  </span>
+                <% } %>
+              </div>
+            </div>
+            <% if (event.attendance) { %>
+              <section class="student-my-events__attendance" aria-label="Attendance details for <%= event.title %>">
+                <button
+                  type="button"
+                  class="student-my-events__attendance-toggle"
+                  data-my-event-attendance-toggle
+                  aria-expanded="false"
+                  aria-controls="student-my-events-attendance-<%= event.id %>"
+                >
+                  <span>Attendance details</span>
+                  <span class="student-my-events__attendance-progress"><%= event.attendance.presentSessionCount %> of <%= event.attendance.expectedSessionCount %> sessions attended</span>
+                  <%- include('../partials/nav-icon', { name: 'chevron-down' }) %>
+                </button>
+                <div class="student-my-events__attendance-panel" id="student-my-events-attendance-<%= event.id %>" data-my-event-attendance-panel hidden>
+                  <% if (event.attendance.days.length > 1) { %>
+                    <div class="student-my-events__days" role="group" aria-label="Select attendance day">
+                      <% event.attendance.days.forEach(function(day, dayIndex) { %>
+                        <button
+                          type="button"
+                          class="student-my-events__day"
+                          data-my-event-attendance-day
+                          data-day-index="<%= dayIndex %>"
+                          data-date-key="<%= day.date %>"
+                          data-date-label="<%= day.dateLabel %>"
+                          aria-pressed="<%= dayIndex === 0 %>"
+                        >
+                          <span><%= day.label %></span>
+                          <time datetime="<%= day.date %>"><%= day.dateLabel %></time>
+                        </button>
+                      <% }) %>
+                    </div>
+                    <p class="student-my-events__selected-date">
+                      Selected date: <time datetime="<%= event.attendance.days[0].date %>" data-my-event-attendance-selected-date><%= event.attendance.days[0].dateLabel %></time>
+                    </p>
+                  <% } %>
+                  <% event.attendance.days.forEach(function(day, dayIndex) { %>
+                    <div class="student-my-events__day-panel" data-my-event-attendance-day-panel data-day-index="<%= dayIndex %>"<% if (dayIndex > 0) { %> hidden<% } %>>
+                      <% if (event.attendance.days.length === 1 && day.dateLabel) { %>
+                        <p class="student-my-events__single-date"><time datetime="<%= day.date %>"><%= day.dateLabel %></time></p>
+                      <% } %>
+                      <ul class="student-my-events__sessions">
+                        <% day.sessions.forEach(function(session) { %>
+                          <li>
+                            <span><%= session.label %></span>
+                            <span class="student-my-events__session-status student-my-events__session-status--<%= session.status %>"><%= session.statusLabel %></span>
+                          </li>
+                        <% }) %>
+                      </ul>
+                    </div>
+                  <% }) %>
+                </div>
+              </section>
+            <% } %>
+          </article>
+        </li>
       <% }) %>
+    </ul>
+    <p class="student-my-events__empty-filter" data-my-events-filter-empty role="status" hidden>
+      No events match this filter. Try another filter.
+    </p>
+  <% } else { %>
+    <section class="bento-card workspace-empty student-my-events__empty">
+      <h2>No events in My Events yet</h2>
+      <p>Registered events, events you mark as Interested, and saved attendance will appear here.</p>
+      <a class="button button--primary button--small" href="/student/activities">Browse activities</a>
     </section>
-  <% } else { %><section class="bento-card workspace-empty"><h2>No events in My Events yet</h2><p>Registered events and no-registration events you mark as Interested will appear here.</p></section><% } %>
+  <% } %>
 </div>

@@ -51,7 +51,7 @@
         <% const postTimestamp = formatPostTimestamp(post); %>
         <% const canManageThisPost = feedCanManage && (feedCanManageHistoricalPosts || Number(post.academic_year_id) === feedCurrentYearId); %>
         <% const postImages = getPostImages(post); %>
-        <article class="organization-feed__post" data-post-id="<%= post.id %>">
+        <article class="organization-feed__post" id="organization-post-<%= post.id %>" data-post-id="<%= post.id %>">
           <header class="organization-feed__post-header">
             <span class="organization-feed__publisher-avatar">
             <% if (organization.logo_path) { %>
