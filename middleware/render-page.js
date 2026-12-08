@@ -1,6 +1,7 @@
 const DEFAULT_DESCRIPTION =
   'CSPC ORBIT is a platform for CSPC Student Organizations at Camarines Sur Polytechnic Colleges, designed to help them coordinate responsibilities, organize information, and follow structured workflows.';
 const { resolveActiveNav } = require('../utils/navigation');
+const { recordStage } = require('./request-performance');
 
 const PUBLIC_PAGE_VIEWS = new Set([
   'pages/home',
@@ -24,7 +25,15 @@ const PUBLIC_PAGE_VIEWS = new Set([
 function renderPage(req, res, next) {
   const requestPath = req.path;
   res.renderPage = (view, options = {}, onError = next) => {
-      if (view.startsWith('pages/auth/') && options.hideChrome === undefined) options.hideChrome = true;
+    const renderStartedAt = process.hrtime.bigint();
+    let renderRecorded = false;
+    const recordRender = () => {
+      if (renderRecorded) return;
+      renderRecorded = true;
+      recordStage(req, 'render', renderStartedAt);
+    };
+
+    if (view.startsWith('pages/auth/') && options.hideChrome === undefined) options.hideChrome = true;
     const showPublicFooter = options.pageKind === 'public'
       ? true
       : options.pageKind === 'application'
@@ -47,9 +56,13 @@ function renderPage(req, res, next) {
     };
 
     res.render(view, locals, (viewError, body) => {
-      if (viewError) return onError(viewError);
+      if (viewError) {
+        recordRender();
+        return onError(viewError);
+      }
 
       res.render('layouts/main', { ...locals, body }, (layoutError, html) => {
+        recordRender();
         if (layoutError) return onError(layoutError);
         res.send(html);
       });

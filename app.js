@@ -4,6 +4,7 @@ const helmet = require('helmet');
 
 const { loadConfig } = require('./config/env');
 const { sessionMiddleware } = require('./config/session');
+const requestPerformance = require('./middleware/request-performance');
 const { csrfProtection, attachCsrfToken, handleCsrfError } = require('./middleware/csrf');
 const attachCurrentUser = require('./middleware/attach-current-user');
 const attachWorkspaceNavigation = require('./middleware/attach-workspace-navigation');
@@ -23,6 +24,8 @@ const devRoutes = require('./routes/dev.routes');
 
 const config = loadConfig();
 const app = express();
+
+app.use(requestPerformance.beginRequest);
 
 // Configure trusted reverse proxy narrowly if enabled
 if (config.trustProxy) {
@@ -62,6 +65,7 @@ app.use(
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+app.use(requestPerformance.trackRequest);
 app.use((req, res, next) => {
   res.set({
     'Cache-Control': 'no-store, no-cache, must-revalidate, private',
@@ -73,22 +77,23 @@ app.use((req, res, next) => {
 app.use(renderPage);
 
 // 1. Session store (persistent MySQL)
-app.use(sessionMiddleware);
+app.use(requestPerformance.measureMiddleware('session', sessionMiddleware));
 
 // 2. Load the authenticated user before CSRF checks so unauthenticated requests
 // to protected routes can be handled by those routes' authentication guards.
-app.use(attachCurrentUser);
-app.use(attachWorkspaceNavigation);
+app.use(requestPerformance.measureMiddleware('user_auth', attachCurrentUser));
+app.use(requestPerformance.measureMiddleware('workspace_navigation', attachWorkspaceNavigation));
 
 // 3. CSRF protection & token exposure to templates
 app.use(csrfProtection);
 app.use(attachCsrfToken);
 
 // 4. User authentication context & session flash consumer
-app.use(attachNotificationCount);
+app.use(requestPerformance.measureMiddleware('notification_navigation', attachNotificationCount));
 app.use(flashMiddleware);
 
 // 5. Application routes
+app.use(requestPerformance.startRoute);
 app.use(publicRoutes);
 app.use(authRoutes);
 app.use('/account', accountRoutes);
