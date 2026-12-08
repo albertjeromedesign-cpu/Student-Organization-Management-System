@@ -1108,6 +1108,37 @@ async function getOrganizationYearAdminData(organizationId, academicYearId) {
   };
 }
 
+async function listOrganizationMembersForAdmin(organizationId, academicYearId = null) {
+  const orgId = parseId(organizationId);
+  const yearId = academicYearId === null ? null : parseId(academicYearId);
+  if (!orgId || (academicYearId !== null && !yearId)) {
+    throw new DirectoryError('Organization or school year not found.', 404);
+  }
+
+  const [members] = await pool.execute(
+    `SELECT om.id AS membership_id, om.user_id,
+            u.first_name, u.middle_name, u.last_name, u.email,
+            om.membership_status,
+            p.title AS position_title, ym.id AS assignment_id, ym.position_id
+     FROM organization_members om
+     INNER JOIN users u ON u.id = om.user_id
+     LEFT JOIN organization_year_members ym
+       ON ym.organization_id = om.organization_id
+         AND ym.academic_year_id = ?
+         AND ym.user_id = om.user_id
+         AND ym.position_id IS NOT NULL
+     LEFT JOIN organization_year_positions p
+       ON p.id = ym.position_id
+         AND p.organization_id = ym.organization_id
+         AND p.academic_year_id = ym.academic_year_id
+     WHERE om.organization_id = ?
+     ORDER BY CASE WHEN p.id IS NULL THEN 1 ELSE 0 END,
+              p.sort_order, LOWER(u.last_name), LOWER(u.first_name), u.id`,
+    [yearId, orgId]
+  );
+  return members;
+}
+
 async function listOrganizationDirectoryYears(organizationId) {
   const orgId = parseId(organizationId);
   if (!orgId) return [];
@@ -1704,6 +1735,7 @@ module.exports = {
   deleteOrganizationAcademicYear,
   listDirectoryOrganizations,
   getOrganizationYearAdminData,
+  listOrganizationMembersForAdmin,
   listOrganizationDirectoryYears,
   getPublicOrganizationYearMembers,
   saveOrganizationYearPosition,

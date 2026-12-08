@@ -1485,6 +1485,7 @@ test('unassigning an officer preserves the directory entry and disables Manage P
   assert.match(update.sql, /WHERE id = \? AND organization_id = \? AND academic_year_id = \?/);
   assert.equal(statements.some((entry) => entry.sql.startsWith('DELETE FROM organization_year_members')), false);
   assert.equal(statements.some((entry) => entry.sql.includes('INSERT INTO organization_members')), false);
+  assert.equal(statements.some((entry) => entry.sql.includes('UPDATE organization_members')), false);
 
   const academicYear = { id: 12, name: '2026-2027', is_active: 1 };
   const html = await ejs.renderFile(
@@ -1496,12 +1497,26 @@ test('unassigning an officer preserves the directory entry and disables Manage P
       activeAcademicYearCount: 1,
       positions: [{ id: 9, title: 'President', is_active: 1 }],
       candidates: [],
+      members: [{
+        membership_id: 81,
+        user_id: 42,
+        first_name: 'Assigned',
+        last_name: 'Member',
+        email: 'member@example.test',
+        membership_status: 'active',
+        position_title: null,
+      }],
+      membershipAcademicYear: { id: 12, name: '2026-2027', is_active: 1 },
+      availableOrganizationPositions: [],
       directoryPath: '/admin/organizations/7/academic-years/12',
       csrfToken: 'test-token',
     }
   );
-  assert.match(html, /disabled title="Assign an active organization member before managing permissions."[\s\S]*?Manage Permission/);
+  assert.match(html, /disabled[\s\S]*?title="Assign an active organization member before managing permissions\."[\s\S]*?Manage Permissions/);
   assert.doesNotMatch(html, /\/members\/31\/permissions/);
+  const memberRows = Array.from(html.matchAll(/<tr data-unassigned-member-row[^>]*>([\s\S]*?)<\/tr>/g), (match) => match[1]);
+  assert.equal(memberRows.length, 1);
+  assert.match(memberRows[0], /Assigned Member[\s\S]*?<td><span class="muted-text">&mdash;<\/span><\/td>/);
 });
 
 test('unassignment rolls back if assignment history cannot be recorded', async (t) => {
@@ -2040,6 +2055,7 @@ test('legacy academic-year pages redirect into the Manage Members workflow', asy
   const adminRoutes = require('../routes/admin.routes');
   const administrator = {
     id: 5,
+    accountStatus: 'active',
     roles: ['system_admin'],
     permissions: ['system.organization_manage'],
     memberships: [],
@@ -2661,6 +2677,7 @@ test('authorized administrator can delete an unused academic year through its sc
   app.use((req, res, next) => {
     req.currentUser = {
       id: 5,
+      accountStatus: 'active',
       roles: ['system_admin'],
       permissions: ['system.organization_manage'],
     };
@@ -2705,6 +2722,7 @@ test('authorized administrator can save a position order through the protected r
   app.use((req, res, next) => {
     req.currentUser = {
       id: 5,
+      accountStatus: 'active',
       roles: ['system_admin'],
       permissions: ['system.organization_manage'],
     };
@@ -2749,6 +2767,7 @@ test('authorized administrator can save a template order through its separate pr
   app.use((req, res, next) => {
     req.currentUser = {
       id: 5,
+      accountStatus: 'active',
       roles: ['system_admin'],
       permissions: ['system.organization_manage'],
     };
@@ -2794,6 +2813,7 @@ test('authorized administrator can delete templates and unassigned yearly positi
   app.use((req, res, next) => {
     req.currentUser = {
       id: 5,
+      accountStatus: 'active',
       roles: ['system_admin'],
       permissions: ['system.organization_manage'],
     };

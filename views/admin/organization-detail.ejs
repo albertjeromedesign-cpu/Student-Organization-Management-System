@@ -1,7 +1,3 @@
-<% const activeAcademicYear = typeof academicYear === 'undefined' ? null : academicYear; %>
-<% const availableOrganizationPositions = typeof organizationPositions !== 'undefined' && Array.isArray(organizationPositions)
-  ? organizationPositions
-  : []; %>
 <div class="page-admin-organization-detail">
   <%- include('../organization/partials/branding-header', { organization, canManageBranding, brandingAction, brandingReturnTo: `/admin/organizations/${organization.id}` }) %>
   <header class="page-header admin-page-header">
@@ -11,6 +7,7 @@
     </div>
     <div class="form-actions">
       <a class="button button--secondary" href="/admin/organizations">Back to organizations</a>
+      <a class="button button--secondary" href="/admin/organizations/<%= organization.id %>/members">Manage Members</a>
       <% if (organization.organization_status === 'active') { %>
         <a class="button button--secondary" href="/organizations/<%= organization.id %>/workspace">Open Workspace</a>
       <% } %>
@@ -90,101 +87,5 @@
         <button type="submit" class="button button--primary">Save organization</button>
       </div>
     </form>
-  </section>
-
-  <section class="panel">
-    <div class="section-heading-row">
-      <div>
-        <p class="eyebrow">Membership updates</p>
-        <h2 class="card-title">Add member</h2>
-        <% if (activeAcademicYear) { %>
-          <p class="muted-text">Available positions for <%= activeAcademicYear.name %></p>
-        <% } %>
-      </div>
-    </div>
-
-    <form method="POST" action="/admin/organizations/<%= organization.id %>/members" class="stacked-form" data-member-search-form>
-      <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
-      <div class="admin-organization-member-form__fields">
-        <div class="field">
-          <label for="organization-member-account">Account Name</label>
-          <div class="admin-member-search" data-member-search
-            data-search-url="/admin/organizations/<%= organization.id %>/member-account-search">
-            <input id="organization-member-account" type="search" autocomplete="off"
-              role="combobox" aria-autocomplete="list" aria-expanded="false"
-              aria-controls="organization-member-account-results" required
-              data-member-search-input />
-            <input type="hidden" name="userId" data-selected-user-id />
-            <button type="button" class="admin-member-search__clear" data-clear-account hidden>
-              Clear selection
-            </button>
-            <div id="organization-member-account-results" class="admin-member-search__results"
-              role="listbox" aria-label="Matching accounts" aria-live="polite"
-              data-search-results hidden></div>
-          </div>
-          <span class="admin-member-search__status" data-search-status aria-live="polite"></span>
-        </div>
-        <label class="field">
-          <div class="admin-member-position__heading">
-            <span>Position</span>
-            <small class="admin-member-position__helper">Only unassigned positions are shown.</small>
-          </div>
-          <select name="positionId" required <%= availableOrganizationPositions.length ? '' : 'disabled' %>>
-            <option value="">Select an available position...</option>
-            <% availableOrganizationPositions.forEach(function(position) { %>
-              <option value="<%= position.id %>"><%= position.title %></option>
-            <% }); %>
-          </select>
-        </label>
-      </div>
-      <% if (!availableOrganizationPositions.length) { %>
-        <p class="empty-state-text">No available positions. All positions are currently assigned.</p>
-      <% } %>
-      <div class="form-actions admin-organization-member-form__actions">
-        <button type="submit" class="button button--primary" <%= availableOrganizationPositions.length ? '' : 'disabled' %>>
-          Add Member
-        </button>
-      </div>
-    </form>
-  </section>
-
-  <section class="panel">
-    <div class="section-heading-row">
-      <div>
-        <p class="eyebrow">Members</p>
-        <h2 class="card-title">Current roster</h2>
-      </div>
-    </div>
-
-    <% if (Array.isArray(members) && members.length) { %>
-      <div class="member-list">
-        <% members.forEach(function(member) { %>
-          <article class="membership-card">
-            <div>
-              <strong><%= member.full_name %></strong>
-              <div class="muted-text"><%= member.email %> · <%= member.position_title || 'Organization member' %></div>
-            </div>
-            <div class="membership-card__controls">
-              <form method="POST" action="/admin/organizations/<%= organization.id %>/members/<%= member.membership_id %>">
-                <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
-                <select name="status">
-                  <% ['active', 'pending', 'inactive', 'rejected'].forEach(function(status) { %>
-                    <option value="<%= status %>" <%= member.membership_status === status ? 'selected' : '' %>><%= status %></option>
-                  <% }); %>
-                </select>
-                <button type="submit" class="button button--secondary button--small">Save</button>
-              </form>
-              <form method="POST" action="/admin/organizations/<%= organization.id %>/members/<%= member.membership_id %>/remove" data-confirm-context="Remove member" data-confirm-title="Remove this member?" data-confirm-message="Remove <%= `${member.first_name} ${member.last_name}`.trim() %> from <%= organization.name %>?" data-confirm-label="Remove member" data-confirm-variant="danger">
-                <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
-                <button type="submit" class="button button--danger button--small">Remove</button>
-              </form>
-              <a class="button button--secondary button--small" href="/admin/organizations/<%= organization.id %>/members/<%= member.membership_id %>/permissions">Manage Permission</a>
-            </div>
-          </article>
-        <% }); %>
-      </div>
-    <% } else { %>
-      <p class="empty-state-text">No members have been assigned to this organization yet.</p>
-    <% } %>
   </section>
 </div>

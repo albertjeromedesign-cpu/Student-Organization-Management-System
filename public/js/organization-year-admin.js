@@ -491,27 +491,33 @@
     });
   });
 
-  const positionManagement = document.querySelector('[data-position-management]');
+  const positionManagement = document.querySelector?.('[data-position-management]');
   const positionSearch = positionManagement?.querySelector('[data-position-search]');
   const searchEmptyRow = positionManagement?.querySelector('[data-position-search-empty]');
   const getPositionRows = () => Array.from(
     positionManagement?.querySelectorAll('[data-position-row]') || []
   );
+  const getUnassignedMemberRows = () => Array.from(
+    positionManagement?.querySelectorAll('[data-unassigned-member-row]') || []
+  );
 
   function applyPositionSearch() {
     if (!positionSearch || !searchEmptyRow) return;
     const query = positionSearch.value.trim().toLocaleLowerCase();
-    const rows = getPositionRows();
+    const rows = [...getPositionRows(), ...getUnassignedMemberRows()];
     let visibleCount = 0;
 
     rows.forEach((row) => {
-      const searchText = `${row.dataset.positionTitle || ''} ${row.dataset.officerName || ''}`
-        .toLocaleLowerCase();
+      const searchText = row.dataset.memberName !== undefined
+        ? `${row.dataset.memberName || ''} ${row.dataset.memberEmail || ''}`.toLocaleLowerCase()
+        : `${row.dataset.positionTitle || ''} ${row.dataset.officerName || ''}`.toLocaleLowerCase();
       const matches = searchText.includes(query);
       row.hidden = !matches;
       if (matches) visibleCount += 1;
       if (!matches) {
-        const menuEntry = positionMenuEntries.find(({ toggle }) => toggle.closest('[data-position-row]') === row);
+        const menuEntry = positionMenuEntries.find(({ toggle }) => (
+          toggle.closest('[data-position-row], [data-unassigned-member-row]') === row
+        ));
         if (menuEntry && openPositionMenu === menuEntry) closePositionMenu(menuEntry);
       }
     });

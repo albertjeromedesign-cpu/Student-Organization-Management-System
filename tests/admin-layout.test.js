@@ -19,7 +19,7 @@ test('all administrator pages use their dedicated page layout classes', () => {
   };
   for (const [filename, className] of Object.entries(pageClasses)) {
     const template = fs.readFileSync(path.join(root, 'views', 'admin', filename), 'utf8');
-    assert.match(template, new RegExp(`<div class="${className}">`));
+    assert.match(template, new RegExp(`<div class="${className}"(?:\\s|>)`));
     assert.match(template, /<header class="page-header admin-page-header">/);
   }
 });
@@ -45,7 +45,7 @@ test('organization overview details use a responsive information layout', () => 
   assert.match(overview[0], /organization-overview-card__description"><dt>Description<\/dt>/);
   assert.match(css, /\.page-admin-organization-detail \.organization-overview-card__grid\s*\{\s*grid-template-columns: minmax\(0, 1fr\)/);
   assert.match(css, /@media \(max-width: 560px\)[\s\S]*?\.organization-overview-card__grid\s*\{\s*grid-template-columns: minmax\(0, 1fr\)/);
-  assert.match(css, /@media \(max-width: 560px\)[\s\S]*?\.organization-overview-card \.organization-overview-card__header\s*\{\s*flex-direction: row;/);
+  assert.match(css, /@media \(max-width: 560px\)[\s\S]*?\.page-admin-organization-detail\s+\.organization-overview-card\s+\.organization-overview-card__header\s*\{\s*flex-direction: row;/);
 });
 
 test('organization settings save action stays right-aligned at all viewport sizes', () => {
@@ -54,7 +54,7 @@ test('organization settings save action stays right-aligned at all viewport size
 
   assert.match(template, /action="\/admin\/organizations\/<%= organization\.id %>\/update"[\s\S]*?<div class="form-actions">[\s\S]*?<button type="submit" class="button button--primary">Save organization<\/button>/);
   assert.match(css, /\.page-admin-organization-detail form\[action\$="\/update"\] > \.form-actions\s*\{\s*justify-self: end;\s*justify-content: flex-end;\s*width: auto;/);
-  assert.match(css, /@media \(max-width: 760px\)[\s\S]*?\.page-admin-organization-detail form\[action\$="\/update"\] > \.form-actions > \.button\s*\{\s*flex: 0 0 auto;/);
+  assert.match(css, /@media \(max-width: 760px\)[\s\S]*?\.page-admin-organization-detail\s+form\[action\$="\/update"\]\s+>\s+\.form-actions\s+>\s+\.button\s*\{\s*flex: 0 0 auto;/);
 });
 
 test('system administrator dashboard separates snapshot and quick actions into responsive grids', () => {
@@ -174,6 +174,7 @@ test('organization year management forms, tables, and action groups stay aligned
   assert.match(catalog, /organization-year-admin__academic-years-table/);
   assert.match(catalog, /class="stacked-form organization-year-admin__academic-year-form"/);
   assert.match(catalog, /<label class="field organization-year-admin__position-source">[\s\S]*?<small class="organization-year-admin__field-help">The default template is preselected\.[\s\S]*?assignments remain blank\.<\/small>/);
+  assert.match(catalog, /\/admin\/organizations\/<%= selectedOrganizationId %>\/members\?academicYearId=<%= year\.id %>">Manage Members/);
   assert.match(yearDetail, /organization-year-admin__row-actions/);
   assert.match(organizationCss, /\.page-admin-organization-years \.table-scroll,[\s\S]*?overflow-x:\s*auto/);
   assert.match(organizationCss, /\.page-admin-organization-years > \.admin-page-header\s*\{[^}]*align-items:\s*center;[\s\S]*?border-bottom:\s*1px solid var\(--color-border\);/);

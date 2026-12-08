@@ -383,9 +383,9 @@ test('audit log page template renders filters, pagination, and before/after reco
   assert.equal((html.match(/class="panel audit-logs__module"/g) || []).length, 1);
   assert.match(html, /audit-log-filter-form__primary/);
   assert.match(html, /audit-log-filter-form__search-row[\s\S]*Apply filters/);
-  assert.equal((html.match(/data-audit-dropdown>/g) || []).length, 2);
-  assert.match(html, /role="listbox" aria-label="Activity type options"/);
-  assert.match(html, /data-lucide="circle-check"/);
+  assert.match(html, /<select name="scope" data-audit-scope>[\s\S]*?<option value="system"\s*>System-wide<\/option>[\s\S]*?<option value="organization" selected>Organization<\/option>[\s\S]*?<\/select>/);
+  assert.match(html, /<select name="action">[\s\S]*?<option value="" >All activity types<\/option>[\s\S]*?<option value="organization\.membership\.permission\.updated" selected>organization\.membership\.permission\.updated<\/option>[\s\S]*?<\/select>/);
+  assert.doesNotMatch(html, /data-audit-dropdown|audit-filter-select__|role="listbox"/);
   assert.match(html, /value="10" selected/);
   assert.equal((html.match(/name="pageSize"/g) || []).length, 1);
   assert.equal((html.match(/class="audit-logs__pagination"/g) || []).length, 1);

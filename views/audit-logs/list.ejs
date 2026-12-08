@@ -25,52 +25,20 @@
         <div class="audit-log-filter-form__primary">
           <label class="field audit-log-filter-form__field">
             <span>Scope</span>
-            <div class="audit-filter-select" data-audit-dropdown>
-              <select class="audit-filter-select__native" name="scope" data-audit-scope tabindex="-1" aria-hidden="true">
-                <option value="system" <%= filters.scope === 'system' ? 'selected' : '' %>>System-wide</option>
-                <option value="organization" <%= filters.scope === 'organization' ? 'selected' : '' %>>Organization</option>
-              </select>
-              <button class="audit-filter-select__trigger" type="button" role="combobox" aria-haspopup="listbox"
-                aria-expanded="false" aria-controls="audit-scope-options" aria-label="Scope">
-                <span data-audit-dropdown-value><%= filters.scope === 'organization' ? 'Organization' : 'System-wide' %></span>
-                <%- include('../partials/nav-icon', { name: 'chevron-down' }) %>
-              </button>
-              <div class="audit-filter-select__menu" id="audit-scope-options" role="listbox" aria-label="Scope options" hidden>
-                <button class="audit-filter-select__option" type="button" role="option" data-value="system">
-                  <span>System-wide</span><%- include('../partials/nav-icon', { name: 'circle-check' }) %>
-                </button>
-                <button class="audit-filter-select__option" type="button" role="option" data-value="organization">
-                  <span>Organization</span><%- include('../partials/nav-icon', { name: 'circle-check' }) %>
-                </button>
-              </div>
-            </div>
+            <select name="scope" data-audit-scope>
+              <option value="system" <%= filters.scope === 'system' ? 'selected' : '' %>>System-wide</option>
+              <option value="organization" <%= filters.scope === 'organization' ? 'selected' : '' %>>Organization</option>
+            </select>
           </label>
 
           <label class="field audit-log-filter-form__field">
             <span>Activity type</span>
-            <div class="audit-filter-select" data-audit-dropdown>
-              <select class="audit-filter-select__native" name="action" tabindex="-1" aria-hidden="true">
-                <option value="" <%= !filters.action ? 'selected' : '' %>>All activity types</option>
-                <% auditActions.forEach(function(action) { %>
-                  <option value="<%= action %>" <%= filters.action === action ? 'selected' : '' %>><%= action %></option>
-                <% }); %>
-              </select>
-              <button class="audit-filter-select__trigger" type="button" role="combobox" aria-haspopup="listbox"
-                aria-expanded="false" aria-controls="audit-action-options" aria-label="Activity type">
-                <span data-audit-dropdown-value><%= filters.action || 'All activity types' %></span>
-                <%- include('../partials/nav-icon', { name: 'chevron-down' }) %>
-              </button>
-              <div class="audit-filter-select__menu" id="audit-action-options" role="listbox" aria-label="Activity type options" hidden>
-                <button class="audit-filter-select__option" type="button" role="option" data-value="">
-                  <span>All activity types</span><%- include('../partials/nav-icon', { name: 'circle-check' }) %>
-                </button>
-                <% auditActions.forEach(function(action) { %>
-                  <button class="audit-filter-select__option" type="button" role="option" data-value="<%= action %>">
-                    <span><%= action %></span><%- include('../partials/nav-icon', { name: 'circle-check' }) %>
-                  </button>
-                <% }); %>
-              </div>
-            </div>
+            <select name="action">
+              <option value="" <%= !filters.action ? 'selected' : '' %>>All activity types</option>
+              <% auditActions.forEach(function(action) { %>
+                <option value="<%= action %>" <%= filters.action === action ? 'selected' : '' %>><%= action %></option>
+              <% }); %>
+            </select>
           </label>
 
           <label class="field audit-log-filter-form__field">

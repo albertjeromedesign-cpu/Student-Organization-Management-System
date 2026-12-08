@@ -50,9 +50,14 @@ async function showOrganizationMembers(req, res, next) {
         : null;
     }
 
-    const yearData = selectedAcademicYear
-      ? await directoryService.getOrganizationYearAdminData(organizationId, selectedAcademicYear.id)
-      : null;
+    const [yearData, members] = await Promise.all([
+      selectedAcademicYear
+        ? directoryService.getOrganizationYearAdminData(organizationId, selectedAcademicYear.id)
+        : Promise.resolve(null),
+      selectedAcademicYear
+        ? directoryService.listOrganizationMembersForAdmin(organizationId, selectedAcademicYear.id)
+        : Promise.resolve([]),
+    ]);
     const activePresidentAuthority = yearData
       ? await presidentAuthorityService.getActivePresidentAuthority({
         organizationId,
@@ -60,13 +65,14 @@ async function showOrganizationMembers(req, res, next) {
       })
       : null;
     return res.renderPage('admin/organization-members', {
-      pageTitle: `Manage Members | ${organization.name}`,
+      pageTitle: `Positions | ${organization.name}`,
       organization: yearData ? yearData.organization : organization,
       academicYears,
       academicYear: yearData ? yearData.academicYear : null,
       activeAcademicYearCount,
       positions: yearData ? yearData.positions : [],
       candidates: yearData ? yearData.candidates : [],
+      members,
       activePresidentAuthority,
       canManagePresidentAuthority: req.currentUser?.accountStatus === 'active'
         && req.currentUser.roles?.includes('system_admin') === true,

@@ -1189,36 +1189,14 @@ async function showOrganization(req, res, next) {
       }
     }
 
-    const { academicYear, positions } = await organizationAcademicYearService.listCurrentOrganizationYearPositions(orgId);
-    const [members] = await pool.execute(
-      `SELECT om.id AS membership_id, u.id AS user_id, CONCAT(u.first_name, ' ', u.last_name) AS full_name,
-              u.email, COALESCE(yearPosition.title, om.position_title) AS position_title,
-              om.membership_status
-       FROM organization_members om
-       INNER JOIN users u ON u.id = om.user_id
-       LEFT JOIN organization_year_members yearMember
-         ON yearMember.organization_id = om.organization_id
-         AND yearMember.user_id = om.user_id
-         AND yearMember.academic_year_id = ?
-       LEFT JOIN organization_year_positions yearPosition
-         ON yearPosition.id = yearMember.position_id
-         AND yearPosition.organization_id = yearMember.organization_id
-         AND yearPosition.academic_year_id = yearMember.academic_year_id
-       WHERE om.organization_id = ? ORDER BY u.last_name, u.first_name`,
-      [academicYear ? academicYear.id : null, orgId]
-    );
-
     res.renderPage('admin/organization-detail', {
       pageTitle: `${organization.name} | Details`,
       organization,
-      members,
-      academicYear,
-      organizationPositions: positions,
       collegeDepartments,
       canManageBranding: true,
       brandingAction: `/admin/organizations/${orgId}/branding`,
       extraStyles: ['/css/organization.css'],
-      extraScripts: ['/js/admin-organization-eligibility.js', '/js/admin-organization-member-search.js'],
+      extraScripts: ['/js/admin-organization-eligibility.js'],
     });
   } catch (err) {
     next(err);
@@ -1252,12 +1230,12 @@ async function addMembership(req, res, next) {
     });
 
     setFlash(req, 'success', 'Member added and position assigned.');
-    return res.redirect(`/admin/organizations/${orgId}`);
+    return res.redirect(`/admin/organizations/${orgId}/members`);
   } catch (err) {
     if (err instanceof MembershipWorkflowError) {
       const orgId = parsePositiveInteger(req.params.orgId);
       setFlash(req, 'error', err.message);
-      return res.redirect(`/admin/organizations/${orgId}`);
+      return res.redirect(`/admin/organizations/${orgId}/members`);
     }
     return next(err);
   }
@@ -1276,7 +1254,7 @@ async function updateMembership(req, res, next) {
     if (status) {
       if (!['active', 'pending', 'inactive', 'rejected'].includes(status)) {
         setFlash(req, 'error', 'Invalid membership status.');
-        return res.redirect(`/admin/organizations/${orgId}`);
+        return res.redirect(`/admin/organizations/${orgId}/members`);
       }
       updates.push('membership_status = ?');
       params.push(status);
@@ -1285,7 +1263,7 @@ async function updateMembership(req, res, next) {
 
     if (!updates.length) {
       setFlash(req, 'error', 'No membership updates were supplied.');
-      return res.redirect(`/admin/organizations/${orgId}`);
+      return res.redirect(`/admin/organizations/${orgId}/members`);
     }
 
     params.push(membershipId, orgId);
@@ -1314,7 +1292,7 @@ async function updateMembership(req, res, next) {
     transactionStarted = false;
 
     setFlash(req, 'success', 'Membership updated.');
-    return res.redirect(`/admin/organizations/${orgId}`);
+    return res.redirect(`/admin/organizations/${orgId}/members`);
   } catch (err) {
     if (transactionStarted && connection) await connection.rollback();
     return next(err);
@@ -1351,7 +1329,7 @@ async function removeMembership(req, res, next) {
     transactionStarted = false;
 
     setFlash(req, 'success', 'Membership removed.');
-    return res.redirect(`/admin/organizations/${orgId}`);
+    return res.redirect(`/admin/organizations/${orgId}/members`);
   } catch (err) {
     if (transactionStarted && connection) {
       await connection.rollback();

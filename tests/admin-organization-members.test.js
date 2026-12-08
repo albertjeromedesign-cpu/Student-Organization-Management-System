@@ -149,6 +149,7 @@ test('Manage Members selects only the requested organization academic year and i
         assigned_last_name: 'Officer',
       }], []];
     }
+    if (sql.includes('FROM organization_members om')) return [[], []];
     if (sql.includes('FROM organization_president_authorities a')) return [[], []];
     if (sql.startsWith('SELECT u.id, u.first_name')) return [[], []];
     throw new Error(`Unexpected Manage Members query: ${sql}`);
@@ -294,6 +295,7 @@ test('Manage Members does not choose an academic year automatically when multipl
     { id: 22, name: '2027-2028', start_year: 2027, end_year: 2028, is_active: 1 },
     { id: 12, name: '2026-2027', start_year: 2026, end_year: 2027, is_active: 1 },
   ];
+  let membershipListRequested = false;
   t.mock.method(pool, 'execute', async (sql) => {
     if (sql.includes('FROM organizations ORDER BY name')) {
       return [[{ id: 7, name: 'CSPC Council', organization_status: 'active' }], []];
@@ -302,6 +304,11 @@ test('Manage Members does not choose an academic year automatically when multipl
       return [years, []];
     }
     if (sql.includes('FROM organization_year_catalog oy')) return [years, []];
+    if (sql.includes('FROM organization_year_positions p')) return [[], []];
+    if (sql.includes('FROM organization_members om')) {
+      membershipListRequested = true;
+      return [[], []];
+    }
     throw new Error(`Unexpected multiple-active-years query: ${sql}`);
   });
 
@@ -313,6 +320,8 @@ test('Manage Members does not choose an academic year automatically when multipl
   const response = await request(app).get('/admin/organizations/7/members').expect(200);
   assert.equal(response.body.data.academicYear, null);
   assert.equal(response.body.data.activeAcademicYearCount, 2);
+  assert.deepEqual(response.body.data.members, []);
+  assert.equal(membershipListRequested, false);
 });
 
 test('Manage Members view uses the unified responsive positions card and row action menus', async () => {
@@ -349,6 +358,30 @@ test('Manage Members view uses the unified responsive positions card and row act
         middle_name: 'Chief Ethical Standards',
         last_name: 'Officer',
       }],
+      members: [{
+        membership_id: 501,
+        user_id: 44,
+        first_name: 'Demo',
+        middle_name: 'Chief Ethical Standards',
+        last_name: 'Officer',
+        email: 'demo@example.test',
+        membership_status: 'active',
+        position_title: 'Secretary',
+        assignment_id: 82,
+        position_id: 46,
+      }, {
+        membership_id: 502,
+        user_id: 47,
+        first_name: 'Riley',
+        last_name: 'Member',
+        email: 'riley@example.test',
+        membership_status: 'active',
+        position_title: null,
+        assignment_id: null,
+        position_id: null,
+      }],
+      membershipAcademicYear: { id: 10, name: '2025-2026', is_active: 1 },
+      availableOrganizationPositions: [{ id: 80, title: 'Member' }],
       directoryPath: '/admin/organizations/7/academic-years/12',
       csrfToken: 'test-token',
       canManagePresidentAuthority: true,
@@ -369,8 +402,8 @@ test('Manage Members view uses the unified responsive positions card and row act
     fs.readFile(path.join(root, 'public', 'js', 'president-authority-controls.js'), 'utf8'),
   ]);
 
-  assert.match(html, /<h1 class="page-title">Manage Members<\/h1>[\s\S]*?CSPC Council/);
-  assert.match(html, /href="\/admin\/organizations\/7">[\s\S]*?data-lucide="arrow-left"[\s\S]*?Back to Organization Overview<\/a>/);
+  assert.match(html, /<h1 class="page-title">Positions<\/h1>[\s\S]*?CSPC Council/);
+  assert.doesNotMatch(html, /Back to Organization Overview/);
   assert.match(html, /role="tab"[\s\S]*?2026-2027[\s\S]*?data-open-add-position-dialog="add-position-dialog"[\s\S]*?Add Position[\s\S]*?AY Actions[\s\S]*?Create Academic Year[\s\S]*?Delete Academic Year/);
   assert.match(html, /data-lucide="settings-2"[\s\S]*?AY Actions[\s\S]*?data-lucide="chevron-down"/);
   assert.match(html, /data-academic-year-delete[\s\S]*?data-academic-year-name="2026-2027"[\s\S]*?Delete Academic Year/);
@@ -383,15 +416,24 @@ test('Manage Members view uses the unified responsive positions card and row act
   assert.doesNotMatch(html, /organization-year-admin__active-year-controls/);
   assert.doesNotMatch(html, /organization-year-admin__add-position-trigger/);
   assert.equal((html.match(/data-open-add-position-dialog="add-position-dialog"/g) || []).length, 1);
-  assert.match(html, /data-position-management[\s\S]*?role="search" aria-label="Search positions"[\s\S]*?placeholder="Search position or officer\.\.\."[^>]*data-position-search[\s\S]*?<table/);
+  assert.match(html, /data-position-management[\s\S]*?role="search" aria-label="Search positions"[\s\S]*?placeholder="Search member or position\.\.\."[^>]*data-position-search[\s\S]*?<table/);
+  assert.match(html, /<h2 class="card-title">Existing Positions<\/h2>/);
+  assert.match(html, /<th scope="col">MEMBER<\/th><th scope="col">POSITION<\/th><th scope="col">ACTIONS<\/th>/);
+  assert.match(html, /data-adaptive-pagination-label="records"[\s\S]*?aria-label="Existing Positions"/);
+  assert.doesNotMatch(html, /Organization Members|organization-members-heading|data-member-search-form|Add member/);
+  const memberRows = Array.from(html.matchAll(/<tr data-unassigned-member-row[^>]*>([\s\S]*?)<\/tr>/g), (match) => match[1]);
+  assert.equal(memberRows.length, 1);
+  assert.match(memberRows[0], /Riley Member[\s\S]*?<td><span class="muted-text">&mdash;<\/span><\/td>/);
+  assert.match(memberRows[0], /disabled[\s\S]*?Assign an active position before managing permissions\./);
+  assert.ok(html.indexOf('data-unassigned-member-row') > html.lastIndexOf('data-position-row'));
+  assert.equal((html.match(/<table\b/g) || []).length, 1);
   assert.doesNotMatch(html, /Assignment|All Assignments|data-position-assignment-filter|data-assignment-state/);
   assert.doesNotMatch(html, /data-position-role-filter|data-position-status-filter|data-position-role=|data-position-status=/);
   assert.doesNotMatch(html, /organization-year-admin__role-badge|Executive Head|Executive Officer/);
-  assert.match(html, /<span class="muted-text">Not assigned<\/span>/);
+  assert.match(html, /<span class="muted-text">&mdash;<\/span>/);
   assert.match(html, /class="system-search-input organization-year-admin__position-search"/);
-  assert.match(html, /<th scope="col">POSITION<\/th><th scope="col">ASSIGNED OFFICER<\/th><th scope="col">ACTIONS<\/th>/);
-  assert.match(html, /data-adaptive-min-page-size="5" data-adaptive-pagination-label="positions"[\s\S]*?data-adaptive-pagination="on" aria-label="Manage Members"/);
-  assert.equal((html.match(/data-position-menu-toggle/g) || []).length, 2);
+  assert.match(html, /<th scope="col">MEMBER<\/th><th scope="col">POSITION<\/th><th scope="col">ACTIONS<\/th>/);
+  assert.equal((html.match(/data-position-menu-toggle/g) || []).length, 3);
   assert.equal((html.match(/data-position-menu-action/g) || []).length >= 6, true);
   assert.match(html, /data-lucide="more-horizontal"/);
   assert.doesNotMatch(html, /organization-year-admin__member-row-actions/);
@@ -401,7 +443,8 @@ test('Manage Members view uses the unified responsive positions card and row act
   assert.doesNotMatch(html, />Designate as President Authority</);
   assert.equal((html.match(/data-president-authority-indicator/g) || []).length, 1);
   assert.equal((html.match(/data-lucide="crown"/g) || []).length, 1);
-  assert.equal((html.match(/<td\b/g) || []).length, 7);
+  const positionTable = html.match(/<tbody data-position-list[\s\S]*?<\/tbody>/)[0];
+  assert.equal((positionTable.match(/<td\b/g) || []).length, 6);
   assert.match(html, /data-open-position-dialog="position-edit-45"[^>]*>[\s\S]*?Edit Position/);
   assert.match(html, /<dialog id="position-edit-45"[^>]*>[\s\S]*?name="title"[\s\S]*?Save[\s\S]*?Cancel/);
   assert.doesNotMatch(html, /name="membershipRole"|Membership role/);
@@ -418,7 +461,7 @@ test('Manage Members view uses the unified responsive positions card and row act
   assert.match(html, /aria-label="Close Add New Position dialog"[^>]*data-close-add-position-dialog>[\s\S]*?data-lucide="x"[\s\S]*?<\/button>/);
   assert.equal((html.match(/<table\b/g) || []).length, 1);
   assert.doesNotMatch(html, /Member name|Account information|Current position/);
-  assert.doesNotMatch(html, /href="\/admin\/organizations\/7\/members\/501\/permissions"/);
+  assert.match(html, /disabled[\s\S]*?Manage Permissions is available only in the active academic year\.[\s\S]*?Manage Permissions/);
   assert.match(html, /disabled\s+title="Manage Permissions is available only in the active academic year."[\s\S]*?Manage Permissions/);
   assert.match(organizationCss, /\.organization-year-admin__member-positions\s+\.organization-year-admin__positions-table\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*table-layout:\s*fixed/);
   assert.match(organizationCss, /\.page-admin-organization-members \.organization-year-admin__positions-card\s*\{[^}]*overflow:\s*visible;[^}]*border-radius:\s*var\(--radius-card\);[^}]*background:\s*var\(--color-surface\)/);
@@ -672,7 +715,7 @@ test('Create Academic Year opens its form dialog from the AY Actions menu', asyn
   assert.equal(close.disabled, true);
 });
 
-test('Manage Members search still filters positions and shows its empty state', async () => {
+test('Positions search filters assigned rows and unassigned members without changing their order', async () => {
   const script = await fs.readFile(
     path.join(root, 'public', 'js', 'organization-year-admin.js'),
     'utf8'
@@ -688,6 +731,9 @@ test('Manage Members search still filters positions and shows its empty state', 
     { dataset: { positionTitle: 'Governor', officerName: 'Alex' }, hidden: false },
     { dataset: { positionTitle: 'Vice Governor', officerName: 'Jordan' }, hidden: false },
   ];
+  const memberRows = [
+    { dataset: { memberName: 'Riley Young', memberEmail: 'riley@example.test' }, hidden: false },
+  ];
   const emptyRow = { hidden: true };
   const management = {
     querySelector(selector) {
@@ -697,7 +743,9 @@ test('Manage Members search still filters positions and shows its empty state', 
       }[selector] || null;
     },
     querySelectorAll(selector) {
-      return selector === '[data-position-row]' ? rows : [];
+      if (selector === '[data-position-row]') return rows;
+      if (selector === '[data-unassigned-member-row]') return memberRows;
+      return [];
     },
   };
   const document = {
@@ -722,11 +770,19 @@ test('Manage Members search still filters positions and shows its empty state', 
   inputHandler();
   assert.equal(rows[0].hidden, true);
   assert.equal(rows[1].hidden, false);
+  assert.equal(memberRows[0].hidden, true);
+  assert.equal(emptyRow.hidden, true);
+
+  search.value = 'riley';
+  inputHandler();
+  assert.equal(rows.every((row) => row.hidden), true);
+  assert.equal(memberRows[0].hidden, false);
   assert.equal(emptyRow.hidden, true);
 
   search.value = 'no match';
   inputHandler();
   assert.equal(rows.every((row) => row.hidden), true);
+  assert.equal(memberRows[0].hidden, true);
   assert.equal(emptyRow.hidden, false);
 });
 
@@ -1106,7 +1162,7 @@ test('existing member editing updates status without changing legacy membership 
   assert.equal(connection.committed, true);
   assert.equal(connection.rolledBack, false);
   assert.equal(connection.released, true);
-  assert.equal(res.redirectUrl, '/admin/organizations/7');
+  assert.equal(res.redirectUrl, '/admin/organizations/7/members');
 });
 
 test('adding a member creates an active membership and current-year position assignment atomically', async (t) => {
@@ -1159,7 +1215,7 @@ test('Add Member controller ignores submitted role and status and redirects with
   const membershipInsert = fake.statements.find(({ sql }) => sql.includes('INSERT INTO organization_members'));
   assert.match(membershipInsert.sql, /membership_status, joined_at/);
   assert.doesNotMatch(membershipInsert.sql, /membership_role|'member'/);
-  assert.equal(res.redirectUrl, '/admin/organizations/7');
+  assert.equal(res.redirectUrl, '/admin/organizations/7/members');
   assert.deepEqual(req.session.flash, {
     type: 'success',
     message: 'Member added and position assigned.',
@@ -1344,7 +1400,7 @@ test('autocomplete displays loading, empty, and server error states in the overl
   assert.equal(failed.results.children[0].textContent, 'Account service unavailable.');
 });
 
-test('organization detail renders only account search and position controls in the add form', async () => {
+test('Organization Overview retires roster and member-management UI but links to Manage Members', async () => {
   const viewPath = path.join(root, 'views', 'admin', 'organization-detail.ejs');
   const locals = {
     csrfToken: 'test-token',
@@ -1356,108 +1412,72 @@ test('organization detail renders only account search and position controls in t
       description: '',
       created_at: new Date('2024-01-01T00:00:00Z'),
     },
-    members: [{
-      membership_id: 2,
-      full_name: 'Avery Taylor',
-      first_name: 'Avery',
-      last_name: 'Taylor',
-      email: 'avery@example.test',
-      membership_role: 'member',
-      membership_status: 'active',
-      position_title: 'President',
-    }],
-    academicYear: { id: 12, name: '2025-2026' },
-    organizationPositions: [{ id: 5, title: 'President' }],
     collegeDepartments: [],
     canManageBranding: false,
     brandingAction: '',
   };
   const html = await ejs.renderFile(viewPath, locals);
-  const emptyHtml = await ejs.renderFile(viewPath, {
-    ...locals,
-    organizationPositions: [],
-  });
-  const addForm = html.match(/<form method="POST" action="\/admin\/organizations\/7\/members"[\s\S]*?<\/form>/)[0];
-  assert.match(addForm, /Account Name/);
-  assert.match(addForm, /Only unassigned positions are shown\./);
-  assert.match(addForm, /name="positionId"/);
-  assert.match(addForm, /Select an available position\.\.\./);
-  assert.match(addForm, /name="userId"/);
-  assert.doesNotMatch(addForm, /name="(?:role|status)"/);
-  assert.match(addForm, /data-search-results/);
-  assert.match(addForm, /member-account-search/);
-  assert.match(html, /Avery Taylor/);
-  assert.match(html, /President/);
-  assert.match(emptyHtml, /No available positions\. All positions are currently assigned\./);
-  assert.match(
-    emptyHtml.match(/<form method="POST" action="\/admin\/organizations\/7\/members"[\s\S]*?<\/form>/)[0],
-    /name="positionId" required disabled/
-  );
+  assert.match(html, /href="\/admin\/organizations\/7\/members">Manage Members<\/a>/);
+  assert.match(html, /Organization overview/);
+  assert.match(html, /Edit organization/);
+  assert.doesNotMatch(html, /Current roster|Membership updates|data-member-search-form|membership-card|Manage Permission/);
 });
 
-test('Add Member layout uses aligned 60/40 fields, right-aligned actions, and an overlay autocomplete', async () => {
-  const template = await fs.readFile(path.join(root, 'views', 'admin', 'organization-detail.ejs'), 'utf8');
-  const css = require('node:fs').readFileSync(path.join(root, 'public', 'css', 'organization.css'), 'utf8');
-  const fieldsRule = css.match(/\.page-admin-organization-detail \.admin-organization-member-form__fields\s*\{[^}]*\}/)[0];
-  const actionsRule = css.match(/\.page-admin-organization-detail \.admin-organization-member-form__actions\s*\{[^}]*\}/)[0];
-  const dropdownRule = css.match(/\.admin-member-search__results:not\(\[hidden\]\)\s*\{[^}]*\}/)[0];
-  const addForm = template.match(/data-member-search-form[\s\S]*?<\/form>/)[0];
-
-  assert.match(fieldsRule, /grid-template-columns:\s*minmax\(0, 3fr\)\s+minmax\(0, 2fr\)/);
-  assert.match(fieldsRule, /align-items:\s*start/);
-  assert.match(actionsRule, /justify-content:\s*flex-end/);
-  assert.match(css, /@media \(max-width: 760px\)[\s\S]*?admin-organization-member-form__fields\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
-  assert.match(dropdownRule, /position:\s*absolute/);
-  assert.match(dropdownRule, /z-index:\s*20/);
-  assert.match(dropdownRule, /right:\s*0/);
-  assert.match(dropdownRule, /left:\s*0/);
-  assert.ok(addForm.indexOf('admin-organization-member-form__fields') < addForm.indexOf('admin-organization-member-form__actions'));
+test('Positions page renders one Existing Positions table instead of separate member sections', async () => {
+  const viewPath = path.join(root, 'views', 'admin', 'organization-members.ejs');
+  const html = await ejs.renderFile(viewPath, {
+    organization: { id: 7, name: 'Campus Organization' },
+    academicYears: [],
+    academicYear: null,
+    activeAcademicYearCount: 1,
+    positions: [],
+    candidates: [],
+    members: [],
+    directoryPath: null,
+    csrfToken: 'test-token',
+  });
+  assert.match(html, /<h1 class="page-title">Positions<\/h1>/);
+  assert.match(html, /<h2 class="card-title">Existing Positions<\/h2>/);
+  assert.match(html, /aria-label="Existing Positions"/);
+  assert.equal((html.match(/<table\b/g) || []).length, 1);
+  assert.doesNotMatch(html, /Organization Members|Current roster|data-member-search-form|Membership updates|Add member/);
 });
 
-test('organization detail loads assigned position titles for the current year roster', async (t) => {
-  const seenQueries = [];
-  t.mock.method(pool, 'execute', async (sql, params = []) => {
-    seenQueries.push({ sql, params });
-    if (sql.includes('FROM organizations WHERE id = ?')) {
-      return [[{
-        id: 7,
-        name: 'Campus Organization',
-        organization_status: 'active',
-        join_eligibility: 'all_students',
-        created_at: new Date(),
-      }], []];
-    }
-    if (sql.includes('is_college_department = 1')) return [[], []];
-    if (sql.includes('FROM organization_year_catalog oy')) {
-      return [[{ id: 12, name: '2025-2026', start_year: 2025, end_year: 2026 }], []];
-    }
-    if (sql.includes('FROM organization_year_positions')) return [[{ id: 5, title: 'President', sort_order: 1 }], []];
-    if (sql.includes('LEFT JOIN organization_year_members yearMember')) {
-      assert.deepEqual(params, [12, 7]);
-      return [[{
-        membership_id: 31,
-        user_id: 17,
-        full_name: 'Avery Taylor',
-        email: 'avery@example.test',
-        membership_role: 'member',
-        position_title: 'President',
-        membership_status: 'active',
-      }], []];
-    }
-    throw new Error(`Unexpected query: ${sql}`);
+test('Positions member query includes unassigned memberships and sorts assigned members first', async (t) => {
+  const rows = [{
+    membership_id: 31,
+    user_id: 17,
+    first_name: 'Avery',
+    last_name: 'Taylor',
+    email: 'avery@example.test',
+    membership_status: 'active',
+    position_title: 'President',
+    assignment_id: 41,
+    position_id: 9,
+  }, {
+    membership_id: 32,
+    user_id: 18,
+    first_name: 'Riley',
+    last_name: 'Young',
+    email: 'riley@example.test',
+    membership_status: 'active',
+    position_title: null,
+    assignment_id: null,
+    position_id: null,
+  }];
+  let rosterQuery;
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    rosterQuery = { sql, params };
+    return [rows, []];
   });
 
-  let locals;
-  await adminController.showOrganization({ params: { orgId: '7' } }, {
-    renderPage(view, pageLocals) {
-      assert.equal(view, 'admin/organization-detail');
-      locals = pageLocals;
-    },
-    status() { return this; },
-  }, (error) => { throw error; });
-
-  assert.equal(locals.academicYear.name, '2025-2026');
-  assert.equal(locals.members[0].position_title, 'President');
-  assert.equal(locals.organizationPositions[0].id, 5);
-  assert.ok(seenQueries.some(({ sql }) => sql.includes('LEFT JOIN organization_year_positions yearPosition')));
+  const members = await directoryService.listOrganizationMembersForAdmin('7', '12');
+  assert.deepEqual(rosterQuery.params, [12, 7]);
+  assert.match(rosterQuery.sql, /FROM organization_members om[\s\S]*LEFT JOIN organization_year_members ym/);
+  assert.match(rosterQuery.sql, /ym\.position_id IS NOT NULL/);
+  assert.doesNotMatch(rosterQuery.sql, /INNER JOIN organization_year_members/);
+  assert.match(rosterQuery.sql, /ORDER BY CASE WHEN p\.id IS NULL THEN 1 ELSE 0 END,[\s\S]*p\.sort_order,[\s\S]*LOWER\(u\.last_name\), LOWER\(u\.first_name\), u\.id/);
+  assert.deepEqual(members.map((member) => member.membership_id), [31, 32]);
+  assert.equal(members[1].position_title, null);
+  assert.equal((members.filter((member) => member.membership_id === 32)).length, 1);
 });

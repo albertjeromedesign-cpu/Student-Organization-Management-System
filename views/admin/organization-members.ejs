@@ -1,5 +1,9 @@
 <% const activePresidentAuthority = locals.activePresidentAuthority || null; %>
 <% const canManagePresidentAuthority = locals.canManagePresidentAuthority === true; %>
+<% const members = Array.isArray(locals.members) ? locals.members : []; %>
+<% const unassignedMembers = members.filter(function(member) {
+  return member.position_id === null || member.position_id === undefined;
+}); %>
 <div class="page-admin-organization-members"
   <% if (academicYear) { %>
     data-president-authority-url="/admin/organizations/<%= organization.id %>/academic-years/<%= academicYear.id %>/president-authority"
@@ -11,11 +15,10 @@
   <% const markedActiveYearCount = typeof activeAcademicYearCount === 'undefined'
     ? academicYears.filter(function(year) { return Number(year.is_active) === 1; }).length
     : Number(activeAcademicYearCount); %>
-  <a class="organization-year-admin__back-link" href="/admin/organizations/<%= organization.id %>"><%- include('../partials/nav-icon', { name: 'arrow-left' }) %> Back to Organization Overview</a>
   <header class="page-header admin-page-header">
     <div>
       <p class="eyebrow">System Administrator</p>
-      <h1 class="page-title">Manage Members</h1>
+      <h1 class="page-title">Positions</h1>
       <p class="organization-year-admin__organization-name"><%= organization.name %></p>
     </div>
   </header>
@@ -97,19 +100,25 @@
     </p>
   <% } %>
   <section class="organization-year-admin__positions-card" data-position-management>
+    <div class="organization-year-admin__positions-heading">
+      <div>
+        <p class="eyebrow">Positions</p>
+        <h2 class="card-title">Existing Positions</h2>
+      </div>
+    </div>
     <div class="organization-year-admin__positions-toolbar" role="search" aria-label="Search positions">
       <label class="system-search-input organization-year-admin__position-search" for="position-search">
         <%- include('../partials/nav-icon', { name: 'search' }) %>
-        <span class="visually-hidden">Search positions or officers</span>
-        <input id="position-search" type="search" placeholder="Search position or officer..." autocomplete="off" data-position-search>
+        <span class="visually-hidden">Search members or positions</span>
+        <input id="position-search" type="search" placeholder="Search member or position..." autocomplete="off" data-position-search>
       </label>
     </div>
     <div class="table-scroll organization-year-admin__member-positions">
       <table class="data-table organization-year-admin__positions-table"
-        data-adaptive-min-page-size="5" data-adaptive-pagination-label="positions"
-        data-adaptive-pagination="on" aria-label="Manage Members">
+        data-adaptive-min-page-size="5" data-adaptive-pagination-label="records"
+        data-adaptive-pagination="on" aria-label="Existing Positions">
         <thead>
-          <tr><th scope="col">POSITION</th><th scope="col">ASSIGNED OFFICER</th><th scope="col">ACTIONS</th></tr>
+          <tr><th scope="col">MEMBER</th><th scope="col">POSITION</th><th scope="col">ACTIONS</th></tr>
         </thead>
         <tbody data-position-list
                data-csrf-token="<%= csrfToken %>"
@@ -139,10 +148,6 @@
             <tr data-position-row data-position-id="<%= position.id %>"
               data-position-title="<%= position.title %>" data-officer-name="<%= assignedName %>">
               <td>
-                <strong><%= position.title %></strong>
-                <% if (Number(position.is_active) !== 1) { %><span class="organization-year-admin__position-status">Inactive</span><% } %>
-              </td>
-              <td>
                 <% if (position.assignment_id) { %>
                   <div class="organization-year-admin__assigned-officer">
                     <strong><%= assignedName %></strong>
@@ -157,8 +162,12 @@
                     <% } %>
                   </div>
                 <% } else { %>
-                  <span class="muted-text">Not assigned</span>
+                  <span class="muted-text">&mdash;</span>
                 <% } %>
+              </td>
+              <td>
+                <strong><%= position.title %></strong>
+                <% if (Number(position.is_active) !== 1) { %><span class="organization-year-admin__position-status">Inactive</span><% } %>
               </td>
               <td class="organization-year-admin__actions-cell">
                 <button class="organization-year-admin__actions-trigger" type="button"
@@ -267,13 +276,40 @@
               </td>
             </tr>
           <% }); %>
-          <% if (!positions.length) { %>
+          <% if (!positions.length && !unassignedMembers.length) { %>
             <tr data-position-empty-row data-adaptive-pagination-empty><td colspan="3" class="empty-cell"><%= academicYear
-              ? 'No positions have been configured for this academic year.'
-              : (academicYears.length ? 'Select an academic year tab to manage its positions and officers.' : 'Create an academic year to manage positions and officers.') %></td></tr>
+              ? 'No positions or unassigned members are available for this academic year.'
+              : (academicYears.length ? 'Select an academic year tab to manage positions and members.' : 'Create an academic year to manage positions and members.') %></td></tr>
           <% } %>
+        </tbody>
+        <tbody data-unassigned-member-list>
+          <% unassignedMembers.forEach(function(member) {
+            const memberName = [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(' ');
+          %>
+            <tr data-unassigned-member-row
+              data-member-name="<%= memberName %>" data-member-email="<%= member.email %>">
+              <td class="organization-year-admin__unassigned-member">
+                <strong><%= memberName %></strong>
+                <small><%= member.email %></small>
+              </td>
+              <td><span class="muted-text">&mdash;</span></td>
+              <td class="organization-year-admin__actions-cell">
+                <button class="organization-year-admin__actions-trigger" type="button"
+                  aria-label="Actions for <%= memberName %>" aria-haspopup="menu" aria-expanded="false"
+                  aria-controls="member-actions-<%= member.membership_id %>" data-position-menu-toggle>
+                  <i data-lucide="more-horizontal" aria-hidden="true"></i>
+                </button>
+                <div id="member-actions-<%= member.membership_id %>" class="organization-year-admin__actions-menu"
+                  role="menu" aria-label="Actions for <%= memberName %>" popover="manual" data-position-menu>
+                  <button class="organization-year-admin__actions-item" type="button" role="menuitem" disabled
+                    title="Assign an active position before managing permissions."
+                    data-position-menu-action>Manage Permissions</button>
+                </div>
+              </td>
+            </tr>
+          <% }); %>
           <tr data-position-search-empty data-adaptive-pagination-empty hidden>
-            <td colspan="3" class="empty-cell">No positions match your search.</td>
+            <td colspan="3" class="empty-cell">No members or positions match your search.</td>
           </tr>
         </tbody>
       </table>
