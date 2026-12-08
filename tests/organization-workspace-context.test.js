@@ -348,3 +348,47 @@ test('workspace context loads on modules and skips event queries for users witho
   assert.deepEqual(res.locals.organizationWorkspaceContext.calendarCells, []);
   assert.equal(outsideWorkspaceRes.locals.organizationWorkspaceContext, undefined);
 });
+
+test('Events index defers its calendar context until the controller can await it with page data', async (t) => {
+  const queries = [];
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes('DATE_FORMAT(e.start_at')) {
+      return [[{ calendar_date: '2026-03-16', event_count: '1' }]];
+    }
+    if (sql.includes('SELECT e.id, e.title, e.start_at, e.location')) {
+      return [[{
+        id: 21,
+        title: 'Organization assembly',
+        start_at: new Date('2026-03-16T09:00:00Z'),
+        location: 'Main hall',
+      }]];
+    }
+    if (sql.includes('SELECT COUNT(*) AS draft_count')) return [[{ draft_count: '2' }]];
+    return [[]];
+  });
+  const req = {
+    method: 'GET',
+    path: '/7/events',
+    originalUrl: '/organizations/7/events?workspaceMonth=2026-03&workspaceDate=2026-03-16',
+    query: { workspaceMonth: '2026-03', workspaceDate: '2026-03-16' },
+    currentOrganization: { id: 7, name: 'College Council' },
+    currentMembership: { position_title: 'Secretary' },
+    currentOrganizationPermissions: ['organization.event_view'],
+    currentUser: { id: 55, permissions: ['organization.event_view'] },
+  };
+  const res = { locals: {} };
+  let nextCalled = false;
+  const middlewarePromise = loadWorkspaceContext(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, true);
+  assert.equal(queries.length, 3);
+  await middlewarePromise;
+  await req.organizationWorkspaceContextPromise;
+
+  assert.equal(res.locals.organizationWorkspaceContext.draftCount, 2);
+  assert.equal(res.locals.organizationWorkspaceContext.selectedDateEvents[0].id, 21);
+  assert.equal(res.locals.organizationWorkspaceContext.eventDates[0].event_count, '1');
+});

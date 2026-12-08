@@ -26,9 +26,8 @@ function baseLocals(req) {
     membership,
     organizationId: req.currentOrganization.id,
     isSystemAdmin,
-    canManageMembers: isSystemAdmin
-      || isPresidentAuthority
-      || permissions.has('organization.membership_manage'),
+    canManageMembers: !isSystemAdmin
+      && (isPresidentAuthority || permissions.has('organization.membership_manage')),
     canViewAuditLogs: canViewOrganizationAuditLogs({
       isSystemAdmin,
       permissions,

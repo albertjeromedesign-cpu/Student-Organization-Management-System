@@ -519,8 +519,9 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
 }
 
 async function getOrganizationEventFilterOptions(organizationId) {
-  const [organizationRows] = await pool.execute(
-    `SELECT DISTINCT participating_organization.id, participating_organization.name
+  const [organizationResult, categoryResult] = await Promise.all([
+    pool.execute(
+      `SELECT DISTINCT participating_organization.id, participating_organization.name
      FROM (
        SELECT e.organization_id AS organization_id
        FROM events e
@@ -548,10 +549,10 @@ async function getOrganizationEventFilterOptions(organizationId) {
      INNER JOIN organizations participating_organization
        ON participating_organization.id = event_organizations.organization_id
      ORDER BY participating_organization.name ASC, participating_organization.id ASC`,
-    [organizationId, organizationId, organizationId, organizationId]
-  );
-  const [categoryRows] = await pool.execute(
-    `SELECT DISTINCT e.category
+      [organizationId, organizationId, organizationId, organizationId]
+    ),
+    pool.execute(
+      `SELECT DISTINCT e.category
      FROM events e
      WHERE e.deleted_at IS NULL
        AND (
@@ -563,8 +564,11 @@ async function getOrganizationEventFilterOptions(organizationId) {
        )
        AND e.category IS NOT NULL AND TRIM(e.category) <> ''
      ORDER BY e.category ASC`,
-    [organizationId, organizationId]
-  );
+      [organizationId, organizationId]
+    ),
+  ]);
+  const organizationRows = organizationResult[0];
+  const categoryRows = categoryResult[0];
   return {
     organizations: organizationRows,
     categories: categoryRows.map(({ category }) => category),

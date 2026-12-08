@@ -5,7 +5,92 @@ const path = require('node:path');
 const ejs = require('ejs');
 const { pool } = require('../config/database');
 const { getDashboard } = require('../services/organization-workspace.service');
+const {
+  loadWorkspaceContext,
+  showWorkspace,
+} = require('../controllers/organization-workspace.controller');
 const root = path.join(__dirname, '..');
+
+test('workspace overview overlaps calendar-context and dashboard database reads', async (t) => {
+  const pendingQueries = [];
+  t.mock.method(pool, 'execute', (sql) => new Promise((resolve) => {
+    pendingQueries.push({
+      sql,
+      resolve: () => {
+        if (sql.includes('SELECT DATE_FORMAT(e.start_at')) {
+          resolve([[{ calendar_date: '2026-03-16', event_count: '2' }]]);
+        } else if (sql.includes('SELECT e.id, e.title, e.start_at, e.location')) {
+          resolve([[{
+            id: 21,
+            title: 'Organization assembly',
+            start_at: new Date('2026-03-16T09:00:00Z'),
+            location: 'Main hall',
+          }]]);
+        } else if (sql.includes('SELECT COUNT(*) AS draft_count')) {
+          resolve([[{ draft_count: '3' }]]);
+        } else if (sql.includes('COUNT(*) AS count')) {
+          resolve([[{ count: '4' }]]);
+        } else {
+          resolve([[]]);
+        }
+      },
+    });
+  }));
+
+  const req = {
+    method: 'GET',
+    path: '/7/workspace',
+    originalUrl: '/organizations/7/workspace?workspaceMonth=2026-03&workspaceDate=2026-03-16',
+    query: { workspaceMonth: '2026-03', workspaceDate: '2026-03-16' },
+    currentOrganization: { id: 7, name: 'Council', organization_status: 'active' },
+    currentMembership: { position_title: 'Secretary' },
+    currentOrganizationPermissions: [
+      'organization.membership_manage',
+      'organization.event_view',
+      'organization.document_view',
+    ],
+    currentUser: { id: 42, roles: ['student'], permissions: [] },
+    isSystemAdminForOrganization: false,
+    isPresidentAuthority: false,
+  };
+  let renderedPage;
+  const res = {
+    locals: {},
+    renderPage(view, locals) {
+      renderedPage = { view, locals };
+    },
+  };
+  let controllerPromise;
+
+  const middlewarePromise = loadWorkspaceContext(req, res, (error) => {
+    assert.ifError(error);
+    controllerPromise = showWorkspace(req, res, (controllerError) => {
+      assert.ifError(controllerError);
+    });
+  });
+
+  assert.equal(pendingQueries.length, 9);
+  assert.equal(
+    pendingQueries.filter(({ sql }) => sql.includes('SELECT DATE_FORMAT(e.start_at')).length,
+    1
+  );
+  assert.equal(
+    pendingQueries.filter(({ sql }) => sql.includes('COUNT(*) AS draft_count')).length,
+    1
+  );
+  assert.equal(
+    pendingQueries.filter(({ sql }) => sql.includes('COUNT(*) AS count')).length,
+    4
+  );
+
+  pendingQueries.forEach(({ resolve }) => resolve());
+  await Promise.all([middlewarePromise, controllerPromise]);
+
+  assert.equal(renderedPage.view, 'organization/workspace');
+  assert.equal(renderedPage.locals.counts.activeMembers, 4);
+  assert.equal(res.locals.organizationWorkspaceContext.draftCount, 3);
+  assert.equal(res.locals.organizationWorkspaceContext.selectedDateEvents[0].id, 21);
+});
 
 test('SSC and College Council dashboards run the same queries within their own organization IDs', async (t) => {
   const queriedOrganizationIds = [];

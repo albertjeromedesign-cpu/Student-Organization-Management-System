@@ -123,6 +123,7 @@ test('Workspace All Events controller forwards selected filters and scoped filte
   const academicYears = [{ id: 8, name: '2026-2027', is_active: 1 }];
   const academicYearLookups = [];
   const currentYearLookups = [];
+  const activeOrganizationLookups = [];
   const options = {
     organizations: [{ id: 9, name: 'Partner Organization' }],
     categories: ['Academic'],
@@ -144,7 +145,10 @@ test('Workspace All Events controller forwards selected filters and scoped filte
     };
   });
   t.mock.method(eventService, 'getOrganizationEventFilterOptions', async () => options);
-  t.mock.method(organizationService, 'listActiveOrganizations', async () => []);
+  t.mock.method(organizationService, 'listActiveOrganizations', async (organizationId) => {
+    activeOrganizationLookups.push(organizationId);
+    return [];
+  });
   t.mock.method(academicYearService, 'listOrganizationDirectoryYears', async (organizationId) => {
     academicYearLookups.push(organizationId);
     return academicYears;
@@ -157,12 +161,22 @@ test('Workspace All Events controller forwards selected filters and scoped filte
   let renderedView;
   let renderedLocals;
   let forwardedError;
+  let markContextReady;
+  let contextReady = false;
+  const organizationWorkspaceContextPromise = new Promise((resolve) => {
+    markContextReady = () => {
+      contextReady = true;
+      resolve();
+    };
+  });
 
-  await showEvents({
+  const renderPromise = showEvents({
     currentOrganization: { id: 7, name: 'Workspace Organization' },
     currentMembership: { membership_role: 'member', position_title: 'Member' },
     currentUser: { permissions: [] },
     isSystemAdminForOrganization: true,
+    currentOrganizationPermissions: [],
+    organizationWorkspaceContextPromise,
     originalUrl: '/organizations/7/events?search=campus&orgId=9',
     query: {
       page: '4',
@@ -181,7 +195,13 @@ test('Workspace All Events controller forwards selected filters and scoped filte
     forwardedError = error;
   });
 
+  assert.deepEqual(academicYearLookups, [7]);
+  assert.deepEqual(activeOrganizationLookups, []);
+  markContextReady();
+  await renderPromise;
+
   assert.equal(forwardedError, undefined);
+  assert.equal(contextReady, true);
   assert.equal(renderedView, 'organization/events');
   assert.deepEqual(listingArguments, [
     7,
@@ -201,6 +221,7 @@ test('Workspace All Events controller forwards selected filters and scoped filte
   assert.deepEqual(renderedLocals.academicYears, academicYears);
   assert.equal(renderedLocals.currentAcademicYearId, 2026);
   assert.deepEqual(academicYearLookups, [7]);
+  assert.deepEqual(activeOrganizationLookups, []);
   assert.equal(renderedLocals.extraScripts.includes('/js/organization-events-search.js'), true);
 
   let nonAdminLocals;
@@ -223,5 +244,25 @@ test('Workspace All Events controller forwards selected filters and scoped filte
   assert.deepEqual(nonAdminLocals.academicYears, []);
   assert.equal(nonAdminLocals.currentAcademicYearId, 2026);
   assert.deepEqual(academicYearLookups, [7]);
-  assert.deepEqual(currentYearLookups, [7, 7]);
+
+  const contextFailure = new Error('Workspace calendar query failed');
+  let contextForwardedError;
+  await showEvents({
+    currentOrganization: { id: 7, name: 'Workspace Organization' },
+    currentMembership: { membership_role: 'member', position_title: 'Member' },
+    currentUser: { permissions: [] },
+    currentOrganizationPermissions: ['organization.event_view'],
+    isSystemAdminForOrganization: false,
+    organizationWorkspaceContextPromise: Promise.reject(contextFailure),
+    originalUrl: '/organizations/7/events',
+    query: {},
+  }, {
+    renderPage() {
+      assert.fail('The Events page should not render when workspace context fails');
+    },
+  }, (error) => {
+    contextForwardedError = error;
+  });
+  assert.equal(contextForwardedError, contextFailure);
+  assert.deepEqual(currentYearLookups, [7, 7, 7]);
 });

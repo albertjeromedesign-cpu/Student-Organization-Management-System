@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const ejs = require('ejs');
 const express = require('express');
+const fsSync = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const session = require('express-session');
@@ -1445,7 +1446,9 @@ test('workspace event filter options come from scoped event organizations and ca
     return [[]];
   });
 
-  const options = await getOrganizationEventFilterOptions(7);
+  const optionsPromise = getOrganizationEventFilterOptions(7);
+  assert.equal(queries.length, 2);
+  const options = await optionsPromise;
   assert.deepEqual(options, {
     organizations: [
       { id: 7, name: 'Current Organization' },
@@ -1748,20 +1751,30 @@ test('organization event details render the primary and collaborating organizati
   assert.match(collaborativeHtml, /src="\/uploads\/primary\.svg"/);
   assert.match(collaborativeHtml, /src="\/uploads\/partner\.svg"/);
 
-  const [organizationStyles, studentEventStyles] = await Promise.all([
-    fs.readFile(path.join(__dirname, '..', 'public', 'css', 'organization.css'), 'utf8'),
-    fs.readFile(path.join(__dirname, '..', 'public', 'css', 'event-detail.css'), 'utf8'),
-  ]);
-  for (const stylesheet of [organizationStyles, studentEventStyles]) {
-    assert.match(
-      stylesheet,
-      /\.workspace-list\.event-organization-list\s*>\s*li\s*\{[^}]*justify-content:\s*flex-start;[^}]*align-items:\s*center;[^}]*gap:\s*12px;/s
-    );
-    assert.match(
-      stylesheet,
-      /\.event-organization-list__name\s*\{[^}]*overflow-wrap:\s*anywhere;/s
-    );
-  }
+  const organizationStyles = fsSync.readFileSync(
+    path.join(__dirname, '..', 'public', 'css', 'organization.css'),
+    'utf8'
+  );
+  const studentEventStyles = fsSync.readFileSync(
+    path.join(__dirname, '..', 'public', 'css', 'event-detail.css'),
+    'utf8'
+  );
+  assert.match(
+    organizationStyles,
+    /\.workspace-list\.event-organization-list\s*>\s*li\s*\{[^}]*justify-content:\s*flex-start;[^}]*align-items:\s*center;[^}]*gap:\s*12px;/s
+  );
+  assert.match(
+    organizationStyles,
+    /\.event-organization-list__name\s*\{[^}]*overflow-wrap:\s*anywhere;/s
+  );
+  assert.match(
+    studentEventStyles,
+    /\.public-event-detail__organizer-item\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*flex-start;[^}]*gap:\s*12px;/s
+  );
+  assert.match(
+    studentEventStyles,
+    /\.public-event-detail__organizer-name\s*\{[^}]*overflow-wrap:\s*anywhere;/s
+  );
 });
 
 test('event service rejects assigned members who lack explicit action permissions', async (t) => {
@@ -1844,9 +1857,10 @@ test('event direct URLs follow explicit permissions regardless of legacy positio
     if (sql.includes('FROM organizations WHERE id = ?')) {
       return [[{ id: Number(params[0]), name: 'Council', organization_status: 'active' }]];
     }
-    if (sql.includes('SELECT om.*, o.name AS organization_name')) {
+    if (sql.includes('SELECT om.id, om.organization_id, om.user_id')) {
       membershipChecks.push(Number(params[0]));
       return [[{
+        id: 1,
         organization_id: Number(params[0]),
         user_id: 33,
         membership_status: 'active',
@@ -1855,6 +1869,8 @@ test('event direct URLs follow explicit permissions regardless of legacy positio
         organization_status: 'active',
       }]];
     }
+    if (/SELECT om\.id\s+FROM organization_members om/.test(sql)) return [[{ id: 1 }]];
+    if (sql.includes('FROM organization_member_permission_overrides')) return [[]];
     if (sql.includes('SELECT e.id, e.organization_id, e.academic_year_id, e.created_by')) {
       return [[{
         id: 21,
@@ -1886,7 +1902,6 @@ test('event direct URLs follow explicit permissions regardless of legacy positio
     }
     if (sql.includes('FROM organization_documents d')) return [[]];
     if (sql.startsWith('SELECT COUNT(*) AS total FROM organization_members om')) return [[{ total: 0 }]];
-    if (sql.includes('SELECT om.id AS membership_id')) return [[]];
     if (sql.includes('SELECT e.id, e.organization_id')) {
       return [[{
         id: 21,
@@ -1913,6 +1928,9 @@ test('event direct URLs follow explicit permissions regardless of legacy positio
   });
   const listingConnectionCalls = [];
   const listingConnection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
     async execute(sql, params = []) {
       listingConnectionCalls.push({ sql, params });
       if (sql.includes('information_schema.COLUMNS')) {
@@ -2057,7 +2075,10 @@ test('event direct URLs follow explicit permissions regardless of legacy positio
   const proCalendar = await client.get('/organizations/7/calendar?month=2026-11').set('Accept', 'text/html');
   assert.equal(proCalendar.status, 200);
   assert.match(proCalendar.text, />Create Event</);
-  assert.match(proCalendar.text, /href="\/organizations\/7\/events\/new"[^>]*>.*Create Event<\/a>/);
+  assert.match(
+    proCalendar.text,
+    /href="\/organizations\/7\/events\/new"[^>]*>[\s\S]*?Create Event[\s\S]*?<\/a>/
+  );
   assert.doesNotMatch(proCalendar.text, /data-event-create-dialog|data-open-event-modal|event-create-dialog--create/);
   assert.match(proCalendar.text, /data-event-edit-dialog/);
   assert.match(proCalendar.text, /data-confirmation-dialog/);
@@ -2294,7 +2315,7 @@ test('event direct URLs follow explicit permissions regardless of legacy positio
   assert.equal(createInsert.params[5], eventFormBody.description);
   assert.equal(createInsert.params[12], null);
   assert.match(createInsert.sql, /capacity, waitlist_enabled,\s*registration_required/);
-  assert.match(createInsert.sql, /VALUES \([\s\S]*?, 0, \?, 'published'/);
+  assert.match(createInsert.sql, /VALUES \([\s\S]*?, 0, \?, \?, \?, 'published'/);
   const emptyDraftEdit = await submitEventForm(client, '/organizations/7/events/21/update', {
     _csrf: csrfToken,
     eventAction: 'draft',
@@ -2340,7 +2361,7 @@ test('event direct URLs follow explicit permissions regardless of legacy positio
     sql.includes('INSERT INTO events') && sql.includes("'published'") && params[3] === 'Registration timeframe event'
   );
   assert.equal(createWithTimeframe.params[13], 1);
-  assert.match(createWithTimeframe.sql, /VALUES \([\s\S]*?, 0, \?, 'published'/);
+  assert.match(createWithTimeframe.sql, /VALUES \([\s\S]*?, 0, \?, \?, \?, 'published'/);
 
   const proUpdateWithTimeframe = await submitEventForm(client, '/organizations/7/events/21/update', {
     ...eventFormBody,
@@ -2475,9 +2496,15 @@ test('direct event publication requests require active membership and explicit g
       if (sql.includes('FROM organization_permission_grants')) {
         return [[{ permission_key: params[1], effect: 'allow', expires_at: null }]];
       }
+      if (/SELECT om\.id\s+FROM organization_members om/.test(sql)) {
+        return positionsByOrganization.has(Number(params[0])) ? [[{ id: 1 }]] : [[]];
+      }
+      if (sql.includes('FROM organization_member_permission_overrides')) return [[]];
       if (sql.includes('FROM organization_members om')) {
         const positionTitle = positionsByOrganization.get(Number(params[0]));
-        return positionTitle ? [[{ membership_role: 'officer', position_title: positionTitle }]] : [[]];
+        return positionTitle
+          ? [[{ id: 1, membership_role: 'officer', position_title: positionTitle, membership_status: 'active' }]]
+          : [[]];
       }
       if (sql.includes('COALESCE(NULLIF(e.description, \'\'), e.summary) AS description')) {
         return [[{
@@ -2536,11 +2563,12 @@ test('direct event publication requests require active membership and explicit g
         organization_status: 'active',
       }]];
     }
-    if (sql.includes('SELECT om.*, o.name AS organization_name')) {
+    if (sql.includes('SELECT om.id, om.organization_id, om.user_id')) {
       membershipChecks.push(Number(params[0]));
       const positionTitle = positionsByOrganization.get(Number(params[0]));
       return positionTitle
         ? [[{
+          id: 1,
           organization_id: Number(params[0]),
           user_id: 33,
           membership_status: 'active',
@@ -2550,6 +2578,10 @@ test('direct event publication requests require active membership and explicit g
         }]]
         : [[]];
     }
+    if (/SELECT om\.id\s+FROM organization_members om/.test(sql)) {
+      return positionsByOrganization.has(Number(params[0])) ? [[{ id: 1 }]] : [[]];
+    }
+    if (sql.includes('FROM organization_member_permission_overrides')) return [[]];
     return [{ affectedRows: 1 }];
   });
 

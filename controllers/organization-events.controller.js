@@ -401,7 +401,7 @@ async function showEvents(req, res, next) {
     const eventPage = req.query.section === 'drafts' ? 'drafts' : 'all';
     const isAllEventsPage = eventPage === 'all';
     const draftFilters = isAllEventsPage ? null : normalizeDraftFilters(req.query);
-    const [eventListing, eligibleEventDocuments, activeOrganizations, eventFilterOptions, currentAcademicYear] = await Promise.all([
+    const [eventListing, eligibleEventDocuments, activeOrganizations, eventFilterOptions, currentAcademicYear, academicYears] = await Promise.all([
       isAllEventsPage
         ? listOrganizationEvents(req.currentOrganization.id, null, null, {
             page: req.query.page,
@@ -417,11 +417,15 @@ async function showEvents(req, res, next) {
             'draft'
           ),
       canEditEvents ? getEligibleEventDocuments(req.currentOrganization.id) : [],
-      listActiveOrganizations(),
+      canEditEvents ? listActiveOrganizations() : [],
       isAllEventsPage
         ? getOrganizationEventFilterOptions(req.currentOrganization.id)
         : Promise.resolve({ organizations: [], categories: [] }),
       getCurrentOrganizationYear(req.currentOrganization.id),
+      req.isSystemAdminForOrganization === true
+        ? listOrganizationDirectoryYears(req.currentOrganization.id)
+        : Promise.resolve([]),
+      req.organizationWorkspaceContextPromise || Promise.resolve(),
     ]);
     const listedEvents = isAllEventsPage
       ? eventListing.events
@@ -430,9 +434,6 @@ async function showEvents(req, res, next) {
       ...event,
       formValues: eventFormValues(event),
     }));
-    const academicYears = req.isSystemAdminForOrganization === true
-      ? await listOrganizationDirectoryYears(req.currentOrganization.id)
-      : [];
     return res.renderPage('organization/events', {
       ...locals,
       eventPage,

@@ -160,15 +160,20 @@ test('System Admin enters an organization workspace and opens a historical event
     if (sql.includes('FROM organizations WHERE id = ? LIMIT 1')) return [[organization]];
     if (sql.includes('FROM organization_members om') && sql.includes('WHERE om.organization_id = ? AND om.user_id = ?')) return [[]];
     if (sql.includes('FROM organizations') && sql.includes("organization_status = 'active'")) return [[organization]];
-    if (sql.includes('SELECT e.id, e.organization_id, e.created_by')) return [[historicalEvent]];
+    if (sql.includes('SELECT e.id, e.organization_id, e.academic_year_id, e.created_by')) {
+      return [[historicalEvent]];
+    }
     if (sql.includes('FROM event_review_history')) return [[]];
     if (sql.includes('SELECT o.id, o.name, o.logo_path')) return [[]];
     if (sql.includes('FROM organization_documents d LEFT JOIN users u')) return [[historicalLeadershipDocument]];
     if (sql.includes('FROM organization_meeting_minutes m')) return [[historicalMinutes]];
     if (sql.includes('SELECT id, name, description, logo_path, cover_path, organization_status FROM organizations')) return [[organization]];
     if (sql.includes('COUNT(*) AS count FROM organization_members')) return [[{ count: 4 }]];
+    if (sql.includes('COUNT(*) AS count FROM membership_applications')) return [[{ count: 0 }]];
     if (sql.includes('COUNT(*) AS count FROM events e')) return [[{ count: 0 }]];
     if (sql.includes('COUNT(*) AS count FROM organization_documents')) return [[{ count: 0 }]];
+    if (sql.includes('SELECT COUNT(*) AS total FROM membership_applications')) return [[{ total: 0 }]];
+    if (sql.includes('SELECT ma.id, ma.user_id, ma.message')) return [[]];
     if (sql.includes('SELECT e.id, e.title, e.poster_path')) return [[]];
     if (sql.includes('SELECT id, original_filename, visibility, updated_at')) return [[]];
     if (sql.includes('SELECT DATE_FORMAT')) return [[]];
@@ -202,11 +207,12 @@ test('System Admin enters an organization workspace and opens a historical event
   assert.deepEqual(workspaceResponse.body.locals.membership, {});
   assert.equal(workspaceResponse.body.locals.isSystemAdmin, true);
   assert.equal(workspaceResponse.body.locals.canManageMembers, false);
-  assert.equal(workspaceResponse.body.locals.canManageMembershipApplications, false);
-  await request(app)
+  assert.equal(workspaceResponse.body.locals.canManageMembershipApplications, true);
+  const applicationsResponse = await request(app)
     .get('/organizations/9/applications')
     .set('Accept', 'application/json')
-    .expect(403);
+    .expect(200);
+  assert.equal(applicationsResponse.body.view, 'organization/applications');
   assert.equal(
     queries.some(({ sql }) => sql.includes('WHERE om.organization_id = ? AND om.user_id = ?')),
     false
@@ -240,7 +246,10 @@ test('System Admin enters an organization workspace and opens a historical event
   assert.equal(eventResponse.body.locals.event.start_at, historicalEvent.start_at);
   assert.equal(eventResponse.body.locals.isSystemAdmin, true);
   assert.equal(eventResponse.body.locals.canEditEvent, true);
-  assert.equal(queries.some(({ sql }) => sql.includes('SELECT e.id, e.organization_id, e.created_by')), true);
+  assert.equal(
+    queries.some(({ sql }) => sql.includes('SELECT e.id, e.organization_id, e.academic_year_id, e.created_by')),
+    true
+  );
 
   const eventStatements = [];
   const eventConnection = {
@@ -249,6 +258,7 @@ test('System Admin enters an organization workspace and opens a historical event
       eventStatements.push({ sql, params });
       if (sql.includes("r.name = 'system_admin'")) return [[{ 1: 1 }]];
       if (sql.includes('FROM organizations') && sql.includes("organization_status = 'active'")) return [[organization]];
+      if (sql.includes('FROM organization_members om')) return [[]];
       if (sql.includes('SELECT id, title, status FROM events')) {
         return [[{ id: 72, title: historicalEvent.title, status: 'published' }]];
       }
@@ -266,9 +276,9 @@ test('System Admin enters an organization workspace and opens a historical event
     .expect(302)
     .expect('Location', '/organizations/9/events/72');
   assert.equal(cancelResponse.status, 302);
-  assert.ok(eventStatements.some(({ sql }) => sql.includes("UPDATE events SET status = 'cancelled'")));
-  assert.ok(eventStatements.some(({ sql }) => sql.includes('INSERT INTO event_review_history')));
-  assert.ok(eventStatements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')));
+  assert.equal(eventStatements.some(({ sql }) => sql.includes("UPDATE events SET status = 'cancelled'")), false);
+  assert.equal(eventStatements.some(({ sql }) => sql.includes('INSERT INTO event_review_history')), false);
+  assert.equal(eventStatements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')), false);
   assert.equal(eventStatements.some(({ sql }) => /DELETE FROM events\b/.test(sql)), false);
 });
 

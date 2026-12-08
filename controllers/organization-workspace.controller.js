@@ -113,6 +113,92 @@ function createWorkspaceContextHref(req) {
   };
 }
 
+function prepareOrganizationWorkspaceContext(req) {
+  const permissions = req.currentOrganizationPermissions || [];
+  const todayDate = currentDateString();
+  const currentMonth = todayDate.slice(0, 7);
+  let month = currentMonth;
+  let selectedDate = todayDate;
+  let context = {
+    month,
+    selectedDate,
+    eventDates: [],
+    selectedDateEvents: [],
+    draftCount: 0,
+    canViewEvents: permissions.includes('organization.event_view'),
+    calendarHref: `/organizations/${req.currentOrganization.id}/calendar`,
+  };
+
+  if (context.canViewEvents) {
+    month = normalizeCalendarMonth((req.query || {}).workspaceMonth || currentMonth);
+    if (!month) throw new WorkspaceError('Choose a valid calendar month.');
+
+    const requestedDate = (req.query || {}).workspaceDate;
+    selectedDate = requestedDate === undefined
+      ? (month === currentMonth ? todayDate : `${month}-01`)
+      : requestedDate;
+    if (!isValidDateString(selectedDate) || !selectedDate.startsWith(`${month}-`)) {
+      throw new WorkspaceError('Choose a valid date in the selected calendar month.');
+    }
+  }
+
+  return { permissions, todayDate, month, selectedDate, context };
+}
+
+async function buildOrganizationWorkspaceContext(req, preparedContext) {
+  const {
+    permissions,
+    todayDate,
+    month,
+    selectedDate,
+  } = preparedContext;
+  let { context } = preparedContext;
+
+  if (context.canViewEvents) {
+    context = await getOrganizationWorkspaceContext({
+      organizationId: req.currentOrganization.id,
+      permissions,
+      month,
+      selectedDate,
+    });
+  }
+
+  const eventCounts = new Map(
+    context.eventDates.map((item) => [item.calendar_date, Number(item.event_count)])
+  );
+  const getContextHref = createWorkspaceContextHref(req);
+  const calendarCells = context.canViewEvents
+    ? buildCalendarCells(month, []).map((cell) => {
+      if (!cell.isCurrentMonth) return null;
+      const eventCount = eventCounts.get(cell.date) || 0;
+      return {
+        ...cell,
+        eventCount,
+        isToday: cell.date === todayDate,
+        isSelected: cell.date === selectedDate,
+        href: getContextHref(month, cell.date),
+      };
+    })
+    : [];
+  const previousMonth = shiftCalendarMonth(month, -1);
+  const nextMonth = shiftCalendarMonth(month, 1);
+
+  return {
+    ...context,
+    organization: req.currentOrganization,
+    membership: req.currentMembership || {},
+    todayDate,
+    monthLabel: new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }),
+    calendarCells,
+    previousMonthHref: getContextHref(previousMonth, `${previousMonth}-01`),
+    nextMonthHref: getContextHref(nextMonth, `${nextMonth}-01`),
+  };
+}
+
 async function loadWorkspaceContext(req, res, next) {
   if (req.method !== 'GET' || req.path.endsWith('.csv')
       || !/(?:^|\/)(?:workspace|minutes|members|applications|calendar|events|documents|audit-logs)(?:\/|$)/.test(req.path)
@@ -120,6 +206,9 @@ async function loadWorkspaceContext(req, res, next) {
     return next();
   }
 
+  const isWorkspaceOverview = /^\/\d+\/workspace\/?$/.test(req.path);
+  const isEventsIndex = /^\/\d+\/events\/?$/.test(req.path);
+  const shouldDeferContext = isWorkspaceOverview || isEventsIndex;
   const isDocumentsPage = req.method === 'GET'
     && /^\/organizations\/\d+\/documents\/?$/.test((req.originalUrl || '').split('?')[0]);
   const finishDiagnostic = isDocumentsPage
@@ -128,75 +217,15 @@ async function loadWorkspaceContext(req, res, next) {
   let outcome = 'success';
 
   try {
-    const permissions = req.currentOrganizationPermissions || [];
-    const todayDate = currentDateString();
-    const currentMonth = todayDate.slice(0, 7);
-    let month = currentMonth;
-    let selectedDate = todayDate;
-    let context = {
-      month,
-      selectedDate,
-      eventDates: [],
-      selectedDateEvents: [],
-      draftCount: 0,
-      canViewEvents: permissions.includes('organization.event_view'),
-      calendarHref: `/organizations/${req.currentOrganization.id}/calendar`,
-    };
-
-    if (context.canViewEvents) {
-      month = normalizeCalendarMonth(req.query.workspaceMonth || currentMonth);
-      if (!month) throw new WorkspaceError('Choose a valid calendar month.');
-
-      const requestedDate = req.query.workspaceDate;
-      selectedDate = requestedDate === undefined
-        ? (month === currentMonth ? todayDate : `${month}-01`)
-        : requestedDate;
-      if (!isValidDateString(selectedDate) || !selectedDate.startsWith(`${month}-`)) {
-        throw new WorkspaceError('Choose a valid date in the selected calendar month.');
-      }
-
-      context = await getOrganizationWorkspaceContext({
-        organizationId: req.currentOrganization.id,
-        permissions,
-        month,
-        selectedDate,
+    const preparedContext = prepareOrganizationWorkspaceContext(req);
+    const contextPromise = buildOrganizationWorkspaceContext(req, preparedContext);
+    if (shouldDeferContext) {
+      req.organizationWorkspaceContextPromise = contextPromise.then((context) => {
+        res.locals.organizationWorkspaceContext = context;
       });
+      return next();
     }
-
-    const eventCounts = new Map(
-      context.eventDates.map((item) => [item.calendar_date, Number(item.event_count)])
-    );
-    const getContextHref = createWorkspaceContextHref(req);
-    const calendarCells = context.canViewEvents
-      ? buildCalendarCells(month, []).map((cell) => {
-        if (!cell.isCurrentMonth) return null;
-        const eventCount = eventCounts.get(cell.date) || 0;
-        return {
-          ...cell,
-          eventCount,
-          isToday: cell.date === todayDate,
-          isSelected: cell.date === selectedDate,
-          href: getContextHref(month, cell.date),
-        };
-      })
-      : [];
-    const previousMonth = shiftCalendarMonth(month, -1);
-    const nextMonth = shiftCalendarMonth(month, 1);
-
-    res.locals.organizationWorkspaceContext = {
-      ...context,
-      organization: req.currentOrganization,
-      membership: req.currentMembership || {},
-      todayDate,
-      monthLabel: new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, {
-        month: 'long',
-        year: 'numeric',
-        timeZone: 'UTC',
-      }),
-      calendarCells,
-      previousMonthHref: getContextHref(previousMonth, `${previousMonth}-01`),
-      nextMonthHref: getContextHref(nextMonth, `${nextMonth}-01`),
-    };
+    res.locals.organizationWorkspaceContext = await contextPromise;
     return next();
   } catch (error) {
     outcome = 'error';
@@ -428,12 +457,15 @@ async function downloadMeetingMinutesDocument(req, res, next) {
 
 async function showWorkspace(req, res, next) {
   try {
-    const dashboard = await getDashboard(
-      req.currentOrganization.id,
-      req.currentOrganizationPermissions || [],
-      req.isSystemAdminForOrganization === true,
-      req.isPresidentAuthority === true
-    );
+    const [dashboard] = await Promise.all([
+      getDashboard(
+        req.currentOrganization.id,
+        req.currentOrganizationPermissions || [],
+        req.isSystemAdminForOrganization === true,
+        req.isPresidentAuthority === true
+      ),
+      req.organizationWorkspaceContextPromise || Promise.resolve(),
+    ]);
     res.renderPage('organization/workspace', {
       ...baseLocals(req),
       ...dashboard,
