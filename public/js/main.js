@@ -59,7 +59,6 @@
     var workspaceSidebar = document.querySelector('.workspace-shell > .workspace-nav');
     var workspaceSidebarParent = workspaceSidebar && workspaceSidebar.parentElement;
     var workspaceSidebarPlaceholder = null;
-    var mobileMainHeading = nav.querySelector('[data-mobile-main-heading]');
     var mobileSidebarSlot = nav.querySelector('[data-mobile-sidebar-slot]');
 
     function syncProfileMenuLocation() {
@@ -78,7 +77,7 @@
     }
 
     function syncWorkspaceSidebarLocation() {
-      if (!workspaceSidebar || !workspaceSidebarParent || !mobileMainHeading || !mobileSidebarSlot) return;
+      if (!workspaceSidebar || !workspaceSidebarParent || !mobileSidebarSlot) return;
 
       if (mobileNavigation.matches) {
         if (!workspaceSidebarPlaceholder) {
@@ -89,7 +88,6 @@
           mobileSidebarSlot.appendChild(workspaceSidebar);
         }
         mobileSidebarSlot.hidden = false;
-        mobileMainHeading.hidden = false;
         return;
       }
 
@@ -99,7 +97,6 @@
         workspaceSidebarPlaceholder = null;
       }
       mobileSidebarSlot.hidden = true;
-      mobileMainHeading.hidden = true;
     }
 
     syncProfileMenuLocation();
@@ -148,15 +145,10 @@
       if (!open) closeDropdowns();
       nav.classList.toggle('is-open', open);
       toggle.setAttribute('aria-expanded', String(open));
+      toggle.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
       header.classList.toggle('is-menu-open', open);
       document.body.classList.toggle('has-mobile-navigation-open', open && mobileNavigation.matches);
 
-      if (open && mobileNavigation.matches) {
-        var firstMenuControl = nav.querySelector(
-          '.site-nav__list > li > .site-nav__link, .site-nav__group-details > .site-nav__workspace-trigger, .site-nav__organization-switcher > .site-nav__workspace-switcher-trigger'
-        );
-        if (firstMenuControl) firstMenuControl.focus();
-      }
     }
 
     function syncNavigationLocations() {
@@ -185,7 +177,9 @@
     }
 
     toggle.addEventListener('click', function () {
-      setMenu(toggle.getAttribute('aria-expanded') !== 'true');
+      var isOpen = toggle.getAttribute('aria-expanded') === 'true';
+      setMenu(!isOpen);
+      if (isOpen) toggle.focus();
     });
 
     document.addEventListener('keydown', function (event) {

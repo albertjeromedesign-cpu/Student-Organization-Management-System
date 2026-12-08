@@ -502,6 +502,10 @@ html[data-theme="dark"] .brand__orbit-logo--dark {
   line-height: 1.2;
 }
 
+.brand__subtitle--mobile {
+  display: none;
+}
+
 .brand__name {
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -521,6 +525,14 @@ html[data-theme="dark"] .brand__orbit-logo--dark {
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+.site-nav__settings-identity {
+  display: none;
+}
+
+.theme-selector__label--mobile {
+  display: none;
 }
 
 .site-nav__account-start {

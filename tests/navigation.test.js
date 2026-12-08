@@ -222,6 +222,7 @@ test('shared system type branding stays compact and on one line responsively', a
   const brandPath = path.join(root, 'views', 'partials', 'logo-branded.ejs');
 
   assert.match(brand, /<span class="brand__subtitle">Student Organization Management System<\/span>/);
+  assert.match(brand, /<span class="brand__subtitle brand__subtitle--mobile">CSPC Student Organizations<\/span>/);
   assert.doesNotMatch(brand, /ssc-logo/i);
   assert.doesNotMatch(brand, /logo-mark|orbitLogo/);
   for (const template of [header, footer, login, register]) {
@@ -239,10 +240,42 @@ test('shared system type branding stays compact and on one line responsively', a
   assert.match(componentCss, /html\[data-theme="dark"\] \.brand__orbit-logo--dark/);
   assert.match(componentCss, /\.brand__orbit-logo\s*\{[^}]*width:\s*40px;[^}]*height:\s*40px;[^}]*object-fit:\s*contain;/);
   assert.match(componentCss, /\.brand__subtitle\s*\{[^}]*font-size:\s*9px;[^}]*line-height:\s*1\.1;[^}]*white-space:\s*nowrap;/);
+  assert.match(componentCss, /\.brand__subtitle--mobile\s*\{\s*display:\s*none;/);
+  assert.match(componentCss, /\.theme-selector__label--mobile\s*\{\s*display:\s*none;/);
+  assert.match(responsiveCss, /\.site-header__bar > \.brand \.brand__subtitle--mobile\s*\{\s*display:\s*block;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/);
   assert.match(responsiveCss, /\.brand__text\s*\{\s*max-width:\s*none;/);
   assert.doesNotMatch(responsiveCss, /\.site-header__bar \.brand__subtitle\s*\{\s*display:\s*none;/);
   assert.doesNotMatch(responsiveCss, /^\s*\.brand__subtitle\s*\{\s*display:\s*none;/m);
   assert.ok(head.indexOf('/js/theme-init.js') < head.indexOf('/css/components.css'));
+});
+
+test('mobile navbar keeps the hamburger, centered brand, and profile avatar in separate grid areas', async () => {
+  const header = await ejs.renderFile(path.join(root, 'views', 'partials', 'header.ejs'), {
+    currentUser: {
+      accountStatus: 'active',
+      firstName: 'Test',
+      lastName: 'User',
+      roles: ['student'],
+      permissions: [],
+    },
+    activeNav: 'dashboard',
+    currentPath: '/student/dashboard',
+    csrfToken: 'test-token',
+  });
+  const navbar = header.match(/<div class="site-header__bar">([\s\S]*?)<\/div>\s*<\/div>\s*<\/header>/)?.[1];
+  const navigation = header.match(/<nav id="site-nav"[\s\S]*?<\/nav>/)?.[0];
+  const responsiveCss = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
+
+  assert.ok(navbar);
+  assert.ok(navigation);
+  assert.match(responsiveCss, /grid-template-columns:\s*48px minmax\(0,\s*1fr\) 48px;[\s\S]*?grid-template-areas:\s*"menu brand profile"/);
+  assert.match(responsiveCss, /\.site-header__bar > \.nav-toggle\s*\{[^}]*grid-area:\s*menu;/);
+  assert.match(responsiveCss, /\.site-header__bar > \.brand\s*\{[^}]*grid-area:\s*brand;[^}]*width:\s*100%;[^}]*min-width:\s*0;/);
+  assert.match(responsiveCss, /\.site-header__profile\s*\{[^}]*grid-area:\s*profile;[^}]*justify-self:\s*end;/);
+  assert.match(navbar, /data-nav="dashboard" aria-current="page"/);
+  assert.match(header, /brand__subtitle brand__subtitle--mobile">CSPC Student Organizations/);
+  assert.doesNotMatch(navigation, /site-nav__profile-avatar|site-nav__settings-item/);
+  assert.match(header, /site-header__profile[\s\S]*?site-nav__profile-avatar/);
 });
 
 test('shared shell and mobile navigation use full-width unified surfaces', () => {
@@ -255,7 +288,22 @@ test('shared shell and mobile navigation use full-width unified surfaces', () =>
   assert.match(baseCss, /body\s*\{[^}]*width:\s*100%;[^}]*background:\s*var\(--color-page\);/);
   assert.match(layoutCss, /\.site-header\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*width:\s*100%;[^}]*backdrop-filter:\s*blur/);
   assert.match(responsiveCss, /body\.has-mobile-navigation-open::before\s*\{[^}]*position:\s*fixed;[^}]*background:\s*rgb\(2 6 23 \/ 80%\);[^}]*backdrop-filter:\s*blur/);
-  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open\s*\{[^}]*position:\s*fixed;[^}]*top:\s*var\(--header-height\);[^}]*bottom:\s*0;[^}]*background:\s*var\(--color-header-surface\);/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open\s*\{[^}]*position:\s*fixed;[^}]*top:\s*var\(--header-height\);[^}]*bottom:\s*0;[^}]*background-color:\s*var\(--color-surface\);/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open\s*\{[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;/);
+  assert.match(responsiveCss, /\.site-header\.is-menu-open \.site-header__bar > \.site-nav\.is-open\s*\{[^}]*display:\s*flex;[^}]*height:\s*calc\(100dvh - var\(--header-height\)\);[^}]*max-height:\s*none;/);
+  assert.doesNotMatch(responsiveCss, /site-nav__mobile-header|site-nav__mobile-close/);
+  assert.doesNotMatch(componentCss + responsiveCss, /site-nav__mobile-section-label/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open > \.site-nav__list\s*\{\s*flex:\s*1 0 auto;/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__theme-item\s*\{[^}]*margin-top:\s*auto;/);
+  assert.doesNotMatch(componentCss + responsiveCss, /site-nav__mobile-logout/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__link\[aria-current="page"\][\s\S]*?\{\s*border:\s*0;[^}]*background:\s*var\(--color-brand-soft\);[^}]*border-radius:\s*12px;[^}]*color:\s*var\(--color-brand\);/);
+  assert.match(responsiveCss, /html\[data-theme="dark"\] \.site-header__bar > \.site-nav\.is-open \.site-nav__link\[aria-current="page"\][\s\S]*?\{\s*background:\s*rgb\(59 130 246 \/ 15%\);[^}]*color:\s*#60a5fa;/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__list > li > \.site-nav__link,[\s\S]*?min-height:\s*44px;[^}]*gap:\s*8px;[^}]*padding:\s*8px 12px;[^}]*color:\s*var\(--color-text\);/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__theme-item \.theme-selector__options\s*\{[^}]*min-width:\s*0;[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__theme-item \.theme-selector__option\s*\{[^}]*min-width:\s*0;[^}]*padding-inline:\s*4px;/);
+  assert.match(responsiveCss, /padding:\s*12px[\s\S]{0,160}?max\(16px,\s*env\(safe-area-inset-bottom\)\)[\s\S]{0,100}?overflow-y:\s*auto;/);
+  assert.match(responsiveCss, /\.site-header__profile \.site-nav__settings-identity\s*\{\s*display:\s*flex;[^}]*align-items:\s*center;[^}]*gap:\s*10px;/);
+  assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__theme-item \.theme-selector__label--mobile\s*\{[^}]*position:\s*static;[^}]*width:\s*auto;[^}]*height:\s*auto;/);
   assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__list > li > \.site-nav__link,[\s\S]*?\{\s*display:\s*flex;[^}]*background:\s*transparent;/);
   assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__link--cta\s*\{[^}]*width:\s*100%;|\.site-nav__link--cta\s*\{[^}]*background:\s*var\(--color-action-primary\)/);
   assert.match(responsiveCss, /\.site-header__bar > \.site-nav\.is-open \.site-nav__theme-item\s*\{[^}]*border-top:\s*1px solid/);
@@ -574,7 +622,8 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.doesNotMatch(authenticatedHomeHtml, /data-nav="signin"|data-nav="register"|href="\/admin"/);
   const authenticatedNavHtml = authenticatedHomeHtml.match(/<nav id="site-nav"[\s\S]*?<\/nav>/)?.[0];
   assert.ok(authenticatedNavHtml);
-  assert.doesNotMatch(authenticatedNavHtml, /site-nav__settings-item|data-nav="profile"|ACCOUNT|SUPPORT &amp; INFORMATION|Sign Out/);
+  assert.doesNotMatch(authenticatedNavHtml, /site-nav__settings-item|data-nav="profile"|ACCOUNT|SUPPORT &amp; INFORMATION/);
+  assert.doesNotMatch(authenticatedNavHtml, /site-nav__mobile-logout|Sign Out/);
   assert.match(authenticatedNavHtml, /data-site-profile-placeholder/);
   assert.match(authenticatedHomeHtml, /site-header__profile-list[\s\S]*?site-nav__settings-item[\s\S]*?data-nav="profile"/);
   assert.match(authenticatedHomeHtml, /class="[^"]*site-nav__settings-menu[\s\S]*?action="\/logout" method="POST"[\s\S]*?data-lucide="log-out"[\s\S]*?Sign Out/);
@@ -690,7 +739,7 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.match(mainScript, /workspaceSidebarParent\.insertBefore\(workspaceSidebar, workspaceSidebarPlaceholder\)/);
   assert.match(mainScript, /window\.addEventListener\('resize', syncNavigationLocations\)/);
   assert.match(mainScript, /document\.body\.classList\.toggle\('has-mobile-navigation-open', open && mobileNavigation\.matches\)/);
-  assert.match(mainScript, /if \(firstMenuControl\) firstMenuControl\.focus\(\)/);
+  assert.doesNotMatch(mainScript, /data-mobile-nav-close|closeMenuButton/);
   assert.match(adminHtml, /href="\/admin"[^>]*data-nav="admin-dashboard"/);
   assert.match(adminHomeHtml, /<header class="site-header site-header--landing">/);
   assert.doesNotMatch(adminHomeHtml, /data-nav="dashboard"/);
@@ -744,11 +793,19 @@ test('primary navigation exposes role-appropriate destinations and route state',
   assert.ok(studentHtml.indexOf('<li class="site-nav__theme-item">') > studentHtml.indexOf('data-site-profile-placeholder'));
   const studentNavHtml = studentHtml.match(/<nav id="site-nav"[\s\S]*?<\/nav>/)?.[0];
   assert.ok(studentNavHtml);
-  assert.doesNotMatch(studentNavHtml, /site-nav__settings-item|data-nav="profile"|ACCOUNT|SUPPORT &amp; INFORMATION|Sign Out/);
+  assert.doesNotMatch(studentNavHtml, /site-nav__settings-item|data-nav="profile"|ACCOUNT|SUPPORT &amp; INFORMATION/);
+  assert.match(studentNavHtml, /^<nav[^>]*>\s*<ul class="site-nav__list/);
+  assert.doesNotMatch(studentNavHtml, /MAIN MENU|Navigation<\/|site-nav__mobile-section-label/);
+  assert.doesNotMatch(studentNavHtml, /<h2|data-mobile-nav-close|site-nav__mobile-header|site-nav__mobile-close|brand__orbit-logo/);
+  assert.doesNotMatch(studentNavHtml, /site-nav__mobile-logout|Sign Out/);
+  assert.doesNotMatch(studentNavHtml, /site-nav__profile-avatar|site-nav__settings-heading/);
   assert.match(studentHtml, /site-header__profile-list[\s\S]*?site-nav__settings-item[\s\S]*?data-nav="profile"/);
   assert.match(studentHtml, /<li class="site-nav__theme-item">[\s\S]*?<\/li>\s*<\/ul>/);
   assert.match(adminHtml, /<li class="site-nav__theme-item">[\s\S]*?<\/li>\s*<\/ul>/);
-  assert.match(studentHtml, /<h2 class="site-nav__mobile-section-title" data-mobile-main-heading hidden>Main Navigation<\/h2>/);
+  assert.match(studentHtml, /<button class="nav-toggle"[^>]*aria-controls="site-nav"/);
+  assert.equal((studentHtml.match(/<button[^>]*aria-controls="site-nav"/g) || []).length, 1);
+  assert.doesNotMatch(studentNavHtml, /data-mobile-nav-close|site-nav__mobile-close|aria-label="Close navigation"/);
+  assert.doesNotMatch(studentHtml, /site-nav__mobile-section-label|MAIN MENU/);
   assert.match(studentHtml, /<li[^>]*data-mobile-sidebar-slot[^>]*>\s*<\/li>/);
   assert.match(studentHtml, /class="site-nav__account-item site-nav__organization-switcher[^"]*"[\s\S]*?<\/li>\s*<li[^>]*data-mobile-sidebar-slot/);
   const workspaceShellLayout = fs.readFileSync(path.join(root, 'views', 'layouts', 'main.ejs'), 'utf8');
@@ -1548,7 +1605,7 @@ test('global Workspaces navigation is active only on organization workspace rout
   await assertWorkspaceActive('/admin/users', false, [workspace], ['system_admin']);
 });
 
-test('workspace dropdown remains open through navbar click handling and closes consistently', () => {
+test('mobile drawer and workspace dropdown controls open and close consistently', () => {
   function createEventTarget(tagName) {
     const listeners = new Map();
     const attributes = {};
@@ -1613,8 +1670,8 @@ test('workspace dropdown remains open through navbar click handling and closes c
       search: '',
     },
     localStorage: { setItem() {} },
-    matchMedia() {
-      return Object.assign(createEventTarget(), { matches: false });
+    matchMedia(query) {
+      return Object.assign(createEventTarget(), { matches: query === '(max-width: 1024px)' });
     },
   });
   const header = Object.assign(createEventTarget('header'), {
@@ -1641,6 +1698,9 @@ test('workspace dropdown remains open through navbar click handling and closes c
     },
     setAttribute(name, value) {
       this.attributes[name] = value;
+    },
+    focus() {
+      this.focused = true;
     },
   });
   const switcherRoot = Object.assign(createEventTarget('li'), {
@@ -1690,6 +1750,7 @@ test('workspace dropdown remains open through navbar click handling and closes c
   const outside = createEventTarget('div');
 
   nav.parentElement = header;
+  navToggle.parentElement = header;
   switcherRoot.parentElement = nav;
   button.parentElement = switcherRoot;
   menu.parentElement = switcherRoot;
@@ -1709,7 +1770,9 @@ test('workspace dropdown remains open through navbar click handling and closes c
     if (selector === 'a') return hasAncestor(node, selectedLink) ? selectedLink : null;
     if (selector === 'summary') return hasAncestor(node, summary) ? summary : null;
     if (selector === 'button, input[type="submit"], [role="menuitem"]') {
-      return hasAncestor(node, button) ? button : null;
+      if (hasAncestor(node, button)) return button;
+      if (hasAncestor(node, navToggle)) return navToggle;
+      return null;
     }
     if (selector === '[data-workspace-switcher-toggle]') {
       return hasAncestor(node, button) ? button : null;
@@ -1726,7 +1789,7 @@ test('workspace dropdown remains open through navbar click handling and closes c
     return null;
   }
 
-  [button, selectedLink, summary, outside].forEach((element) => {
+  [button, navToggle, selectedLink, summary, details, outside].forEach((element) => {
     element.closest = function (selector) {
       return closest(this, selector);
     };
@@ -1783,6 +1846,17 @@ test('workspace dropdown remains open through navbar click handling and closes c
   assert.equal(menu.hidden, true, 'Escape closes the menu');
   assert.equal(button.getAttribute('aria-expanded'), 'false');
   assert.equal(button.focused, true);
+
+  click(navToggle);
+  assert.equal(nav.classList.contains('is-open'), true);
+  assert.equal(navToggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(document.body.classList.contains('has-mobile-navigation-open'), true);
+
+  click(navToggle);
+  assert.equal(nav.classList.contains('is-open'), false);
+  assert.equal(navToggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(document.body.classList.contains('has-mobile-navigation-open'), false);
+  assert.equal(navToggle.focused, true);
 });
 
 test('an authenticated SSC-only account can use the existing student portal route', async (t) => {
@@ -1839,7 +1913,7 @@ test('SSC and College Council share all permission-eligible workspace navigation
   assert.doesNotMatch(collegeCouncilHtml, /Governance Overview|SSC Overview/);
 });
 
-test('profile editing remains available and sign out is confined to the settings dropdown', async () => {
+test('profile editing and logout stay in the avatar menu, not the mobile drawer', async () => {
   const headerFile = path.join(root, 'views', 'partials', 'header.ejs');
   const profileFile = path.join(root, 'views', 'student', 'profile.ejs');
   const roles = [
@@ -1857,6 +1931,9 @@ test('profile editing remains available and sign out is confined to the settings
       csrfToken: 'test-token',
     });
     assert.match(headerHtml, /class="[^"]*site-nav__settings-menu[\s\S]*?<form action="\/logout" method="POST" class="site-nav__settings-logout-form">[\s\S]*?name="_csrf" value="test-token"[\s\S]*?data-lucide="log-out"[\s\S]*?Sign Out[\s\S]*?<\/form>/, userRoles.join(', '));
+    const navigationHtml = headerHtml.match(/<nav id="site-nav"[\s\S]*?<\/nav>/)?.[0];
+    assert.ok(navigationHtml, userRoles.join(', '));
+    assert.doesNotMatch(navigationHtml, /site-nav__mobile-logout|Sign Out/, userRoles.join(', '));
     assert.equal((headerHtml.match(/action="\/logout"/g) || []).length, 1, userRoles.join(', '));
     if (userRoles.includes('system_admin')) {
       assert.doesNotMatch(headerHtml, /href="\/student\/profile"[^>]*data-nav="profile"/, userRoles.join(', '));

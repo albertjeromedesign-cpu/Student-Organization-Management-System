@@ -46,7 +46,6 @@
       </button>
 
       <nav id="site-nav" class="site-nav<% if (isHomepage && !locals.currentUser) { %> site-nav--landing-guest<% } %>"<% if (!navigationUser) { %> data-guest-navigation<% } %> aria-label="Primary">
-        <h2 class="site-nav__mobile-section-title" data-mobile-main-heading hidden>Main Navigation</h2>
         <% if (isHomepage && !isSystemAdmin) { %>
           <% if (!locals.currentUser) { %>
             <div class="site-nav__primary site-nav__primary--guest">

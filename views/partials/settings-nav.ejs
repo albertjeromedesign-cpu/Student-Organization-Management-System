@@ -1,4 +1,27 @@
 <li class="site-nav__account-item site-nav__settings-item">
+  <%
+    const settingsNameParts = [navigationUser.firstName, navigationUser.middleName, navigationUser.lastName]
+      .filter(function(part) { return typeof part === 'string' && part.trim(); });
+    const settingsDisplayName = typeof navigationUser.fullName === 'string' && navigationUser.fullName.trim()
+      ? navigationUser.fullName
+      : settingsNameParts.join(' ') || navigationUser.username || 'Account';
+    const settingsRoleLabels = {
+      student: 'Student',
+      organization_member: 'Organization Member',
+      system_admin: 'System Admin'
+    };
+    const settingsDisplayRole = (Array.isArray(navigationUser.roles) ? navigationUser.roles : [])
+      .map(function(role) {
+        const roleName = String(role);
+        return Object.prototype.hasOwnProperty.call(settingsRoleLabels, roleName)
+          ? settingsRoleLabels[roleName]
+          : roleName.split('_').map(function(part) {
+            return part.charAt(0).toUpperCase() + part.slice(1);
+          }).join(' ');
+      })
+      .filter(Boolean)
+      .join(' · ');
+  %>
   <details class="site-nav__settings-details"<% if (['profile', 'settings-password-security', 'settings-help-support', 'settings-privacy-policy'].includes(activeNav)) { %> open<% } %>>
     <summary class="site-nav__link site-nav__profile-link site-nav__settings-trigger" aria-label="Settings" title="Settings">
       <span class="site-nav__profile-avatar" aria-hidden="true">
@@ -11,6 +34,20 @@
       </span>
     </summary>
     <div class="site-nav__workspace-menu site-nav__group-menu site-nav__settings-menu" aria-label="Settings">
+      <div class="site-nav__settings-identity">
+        <span class="site-nav__settings-identity-avatar" aria-hidden="true">
+          <% if (navigationUser.profilePhotoUrl) { %>
+            <img data-profile-photo-image src="<%= navigationUser.profilePhotoUrl %>" alt="">
+            <span data-profile-photo-initials hidden><%= accountInitials %></span>
+          <% } else { %>
+            <span><%= accountInitials %></span>
+          <% } %>
+        </span>
+        <span class="site-nav__settings-identity-copy">
+          <strong><%= settingsDisplayName %></strong>
+          <% if (settingsDisplayRole) { %><span><%= settingsDisplayRole %></span><% } %>
+        </span>
+      </div>
       <section class="site-nav__settings-section" aria-labelledby="settings-account-heading">
         <h2 class="site-nav__settings-heading" id="settings-account-heading">ACCOUNT</h2>
         <a class="site-nav__settings-link site-nav__link" href="<%= profileHref %>" data-nav="profile"<% if (activeNav === 'profile') { %> aria-current="page"<% } %>>
