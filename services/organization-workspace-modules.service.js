@@ -265,11 +265,132 @@ async function getMeetingMinutesDocument(organizationId, actorId, minutesId) {
   return { ...rows[0], filePath };
 }
 
+async function deleteMeetingMinutes({ organizationId, actorId, minutesId, ipAddress }) {
+  let connection;
+  let transactionStarted = false;
+  let originalFilePath = null;
+  let stagedFilePath = null;
+  let fileStaged = false;
+
+  try {
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    transactionStarted = true;
+    await requireMeetingMinutesAccess(connection, organizationId, actorId, 'manage', true);
+
+    const [rows] = await connection.execute(
+      `SELECT id, academic_year_id, title, meeting_date, document_path, original_filename, file_size
+       FROM organization_meeting_minutes
+       WHERE id = ? AND organization_id = ?
+       LIMIT 1 FOR UPDATE`,
+      [minutesId, organizationId]
+    );
+    if (!rows.length) throw new WorkspaceError('Meeting minutes not found.', 404);
+    const minutes = rows[0];
+
+    if (minutes.document_path) {
+      originalFilePath = await resolveStoredDocumentPath(
+        minutes.document_path,
+        minutes.original_filename
+      );
+      stagedFilePath = path.join(path.dirname(originalFilePath), `.deleting-${randomUUID()}`);
+      try {
+        await fs.rename(originalFilePath, stagedFilePath);
+        fileStaged = true;
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+
+    const [deleteResult] = await connection.execute(
+      'DELETE FROM organization_meeting_minutes WHERE id = ? AND organization_id = ?',
+      [minutesId, organizationId]
+    );
+    if (deleteResult.affectedRows !== 1) {
+      throw new WorkspaceError('Meeting minutes not found.', 404);
+    }
+
+    await logAuditEvent({
+      actorUserId: actorId,
+      action: 'organization.minutes.deleted',
+      targetType: 'organization_meeting_minutes',
+      targetId: minutesId,
+      details: {
+        organizationId,
+        academicYearId: minutes.academic_year_id,
+        title: minutes.title,
+        meetingDate: minutes.meeting_date,
+        originalFilename: minutes.original_filename,
+        fileSize: minutes.file_size,
+      },
+      ipAddress,
+      connection,
+    });
+    await connection.commit();
+    transactionStarted = false;
+  } catch (error) {
+    let rollbackError = null;
+    if (connection && transactionStarted) {
+      try {
+        await connection.rollback();
+      } catch (caughtRollbackError) {
+        rollbackError = caughtRollbackError;
+        console.error('[organization-minutes] Failed to roll back meeting-minutes deletion.', {
+          minutesId,
+          errorCode: caughtRollbackError.code,
+        });
+      }
+    }
+
+    if (fileStaged) {
+      try {
+        await fs.rename(stagedFilePath, originalFilePath);
+        fileStaged = false;
+      } catch (restoreError) {
+        console.error('[organization-minutes] Failed to restore a meeting-minutes file after deletion rollback.', {
+          minutesId,
+          errorCode: restoreError.code,
+        });
+        throw new WorkspaceError(
+          'Meeting minutes deletion failed and the uploaded document could not be restored. Contact an administrator.',
+          500
+        );
+      }
+    }
+
+    if (rollbackError) throw rollbackError;
+    if (error.code === 'ER_ROW_IS_REFERENCED_2' || error.errno === 1451) {
+      throw new WorkspaceError('This meeting record is referenced by another record and cannot be deleted.', 409);
+    }
+    throw error;
+  } finally {
+    if (connection) connection.release();
+  }
+
+  if (fileStaged) {
+    try {
+      await fs.unlink(stagedFilePath);
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        console.error('[organization-minutes] Failed to remove a staged deleted minutes file.', {
+          minutesId,
+          errorCode: error.code,
+        });
+        throw new WorkspaceError(
+          'Meeting minutes were deleted, but the uploaded document could not be removed. Contact an administrator.',
+          500
+        );
+      }
+    }
+  }
+}
+
 module.exports = {
   listMeetingMinutes,
   listMeetingMinutesForAuthorizedRequest,
   getMeetingMinutes,
   createMeetingMinutes,
+  deleteMeetingMinutes,
   verifyMeetingMinutesManage,
   getMeetingMinutesDocument,
   validateMeetingMinutesUpload,

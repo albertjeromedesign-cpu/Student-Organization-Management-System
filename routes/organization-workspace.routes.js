@@ -37,6 +37,7 @@ router.post('/:organizationId/posts/:postId/delete', feedController.deletePost);
 router.get('/:organizationId/minutes', requireUserPermission('organization.minutes_view'), controller.showMeetingMinutes);
 router.get('/:organizationId/minutes/new', requireUserPermission('organization.minutes_view'), requireUserPermission('organization.minutes_manage'), controller.showNewMeetingMinutes);
 router.post('/:organizationId/minutes', requireUserPermission('organization.minutes_view'), requireUserPermission('organization.minutes_manage'), controller.requireMeetingMinutesManage, controller.uploadMeetingMinutes);
+router.post('/:organizationId/minutes/:minutesId/delete', requireUserPermission('organization.minutes_view'), requireUserPermission('organization.minutes_manage'), controller.requireMeetingMinutesManage, controller.processMeetingMinutesDelete);
 router.get('/:organizationId/minutes/:minutesId/document/download', requireUserPermission('organization.minutes_view'), controller.downloadMeetingMinutesDocument);
 router.get('/:organizationId/minutes/:minutesId/document', requireUserPermission('organization.minutes_view'), controller.openMeetingMinutesDocument);
 router.get('/:organizationId/minutes/:minutesId', requireUserPermission('organization.minutes_view'), controller.showMeetingMinutesDetail);

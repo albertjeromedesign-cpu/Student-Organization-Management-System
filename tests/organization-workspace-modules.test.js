@@ -23,6 +23,7 @@ const {
   listMeetingMinutesForAuthorizedRequest,
   getMeetingMinutes,
   createMeetingMinutes,
+  deleteMeetingMinutes,
   verifyMeetingMinutesManage,
   getMeetingMinutesDocument,
   validateMeetingMinutesUpload,
@@ -116,6 +117,36 @@ function mockConnection(t, {
     release: () => steps.push('release'),
   };
   t.mock.method(pool, 'getConnection', async () => connection);
+  return { calls, steps, connection };
+}
+
+function makeMinutesDeleteConnection({ minutes, deleteError = null, canView = true, canManage = true }) {
+  const calls = [];
+  const steps = [];
+  const connection = {
+    beginTransaction: async () => steps.push('begin'),
+    execute: async (sql, params = []) => {
+      calls.push({ sql, params });
+      if (sql.includes("r.name = 'system_admin'")) return [[]];
+      if (sql.includes('FROM organization_members om')) return [[{ id: 1, user_id: 54 }]];
+      if (sql.includes('FROM organization_permission_grants')) {
+        const allowed = params[1] === MINUTES_VIEW ? canView : canManage;
+        return [allowed
+          ? [{ permission_key: params[1], effect: 'allow', expires_at: null }]
+          : []];
+      }
+      if (sql.startsWith('DELETE FROM organization_meeting_minutes')) {
+        if (deleteError) throw deleteError;
+        return [{ affectedRows: 1 }];
+      }
+      if (sql.includes('FROM organization_meeting_minutes')) return [[minutes]];
+      if (sql.includes('INSERT INTO audit_logs')) return [{ affectedRows: 1 }];
+      return [[]];
+    },
+    commit: async () => steps.push('commit'),
+    rollback: async () => steps.push('rollback'),
+    release: () => steps.push('release'),
+  };
   return { calls, steps, connection };
 }
 
@@ -403,6 +434,88 @@ test('upload is denied when view permission is disabled even if manage permissio
     verifyMeetingMinutesManage(7, 88),
     (error) => error.status === 403,
   );
+});
+
+test('meeting-minutes deletion checks manage permission, removes the scoped record and its file transactionally', async (t) => {
+  const storageDirectory = loadConfig().documents.storagePath;
+  await fs.mkdir(storageDirectory, { recursive: true });
+  const storedFilename = `minutes-delete-${randomUUID()}.pdf`;
+  const storedFilePath = path.join(storageDirectory, storedFilename);
+  await fs.writeFile(storedFilePath, '%PDF-1.7');
+  const fake = makeMinutesDeleteConnection({
+    minutes: {
+      ...sourceMinutes,
+      academic_year_id: 2026,
+      document_path: storedFilename,
+      original_filename: 'official-minutes.pdf',
+      file_size: 8,
+    },
+  });
+  t.mock.method(pool, 'getConnection', async () => fake.connection);
+
+  try {
+    await deleteMeetingMinutes({
+      organizationId: 7,
+      minutesId: 31,
+      actorId: 54,
+      ipAddress: '127.0.0.1',
+    });
+
+    assert.deepEqual(fake.steps, ['begin', 'commit', 'release']);
+    const deleteQuery = fake.calls.find(({ sql }) => sql.startsWith('DELETE FROM organization_meeting_minutes'));
+    assert.ok(deleteQuery);
+    assert.match(deleteQuery.sql, /WHERE id = \? AND organization_id = \?/);
+    assert.deepEqual(deleteQuery.params, [31, 7]);
+    assert.deepEqual(
+      fake.calls.filter(({ sql }) => sql.includes('FROM organization_permission_grants'))
+        .map(({ params }) => params[1]),
+      [MINUTES_VIEW, 'organization.minutes_manage']
+    );
+    const auditQuery = fake.calls.find(({ sql }) => sql.includes('INSERT INTO audit_logs'));
+    assert.equal(auditQuery.params[1], 'organization.minutes.deleted');
+    await assert.rejects(fs.access(storedFilePath), { code: 'ENOENT' });
+  } finally {
+    await fs.unlink(storedFilePath).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+  }
+});
+
+test('meeting-minutes deletion restores the uploaded file when the database rejects deletion', async (t) => {
+  const storageDirectory = loadConfig().documents.storagePath;
+  await fs.mkdir(storageDirectory, { recursive: true });
+  const storedFilename = `minutes-delete-rollback-${randomUUID()}.pdf`;
+  const storedFilePath = path.join(storageDirectory, storedFilename);
+  await fs.writeFile(storedFilePath, '%PDF-1.7');
+  const deleteError = Object.assign(new Error('referenced meeting record'), {
+    code: 'ER_ROW_IS_REFERENCED_2',
+  });
+  const fake = makeMinutesDeleteConnection({
+    minutes: {
+      ...sourceMinutes,
+      document_path: storedFilename,
+      original_filename: 'official-minutes.pdf',
+    },
+    deleteError,
+  });
+  t.mock.method(pool, 'getConnection', async () => fake.connection);
+
+  try {
+    await assert.rejects(
+      deleteMeetingMinutes({
+        organizationId: 7,
+        minutesId: 31,
+        actorId: 54,
+      }),
+      (error) => error.status === 409
+    );
+    assert.deepEqual(fake.steps, ['begin', 'rollback', 'release']);
+    await fs.access(storedFilePath);
+  } finally {
+    await fs.unlink(storedFilePath).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+  }
 });
 
 test('other recorded organization positions can view shared minutes without upload access', async (t) => {
@@ -908,7 +1021,7 @@ test('direct HTTP requests cannot bypass minutes or branding permission checks',
   assert.equal(deniedEdit.status, 404);
   assert.equal(deniedCorrection.status, 404);
   assert.equal(deniedUpdate.status, 404);
-  assert.equal(unavailableMinutesDelete.status, 404);
+  assert.equal(unavailableMinutesDelete.status, 403);
   currentPermissions = ['organization.document_manage'];
   const documentPermissionCannotManageBranding = await request(app).post('/organizations/7/branding/logo').type('form');
   assert.equal(documentPermissionCannotManageBranding.status, 403);
@@ -1028,6 +1141,7 @@ test('minutes upload page and route authorization depend on permissions, not pos
   const otherPositionPage = await request(app).get('/organizations/7/minutes');
   assert.equal(otherPositionPage.status, 200);
   assert.equal(otherPositionPage.body.locals.canManageMinutes, true);
+  assert.deepEqual(otherPositionPage.body.locals.extraStyles, ['/css/organization-minutes.css']);
   const otherPositionForm = await request(app).get('/organizations/7/minutes/new');
   assert.equal(otherPositionForm.status, 200);
   assert.equal(otherPositionForm.body.view, 'organization/minutes-form');
@@ -1054,6 +1168,7 @@ test('minutes upload page and route authorization depend on permissions, not pos
   assert.equal((await request(app).get('/organizations/7/minutes/31/edit')).status, 404);
   assert.equal((await request(app).post('/organizations/7/minutes/31/update')).status, 404);
   assert.equal((await request(app).get('/organizations/7/minutes/31/correct')).status, 404);
+  assert.equal((await request(app).post('/organizations/7/minutes/31/delete')).status, 403);
 });
 
 test('workspace navigation and minutes render from the existing organization context', async () => {
@@ -1228,26 +1343,73 @@ test('workspace navigation and minutes render from the existing organization con
   assert.doesNotMatch(detail, /Initial record/);
   const meetings = await ejs.renderFile(path.join(root, 'views', 'organization', 'minutes.ejs'), {
     ...common,
+    isSystemAdmin: true,
+    academicYears: [{ id: 2026, name: '2026-2027' }],
     minutes: [{
       id: 31,
       title: 'Council meeting',
       meeting_date: '2026-06-15',
+      created_at: new Date('2026-06-16T10:00:00Z'),
+      academic_year_id: 2026,
       document_path: 'stored.pdf',
-      original_filename: 'official-minutes.pdf',
+      original_filename: 'official-minutes-with-a-deliberately-long-filename.pdf',
       creator_name: 'Minutes Uploader',
       correction_of_id: null,
     }],
   });
   assert.match(meetings, /Uploaded by|Minutes Uploader/);
   assert.match(meetings, /Upload official minutes/);
-  assert.match(meetings, /Open document/);
-  assert.match(meetings, /Download document/);
+  assert.match(meetings, /class="organization-minutes__main-row"/);
+  assert.match(meetings, /class="organization-minutes__information"/);
+  assert.match(meetings, /class="organization-minutes__actions"/);
+  assert.match(meetings, /Open<\/span>/);
+  assert.match(meetings, /Download<\/span>/);
+  for (const icon of ['external-link', 'download', 'trash-2']) {
+    assert.equal((meetings.match(new RegExp(`data-lucide="${icon}"`, 'g')) || []).length, 1);
+  }
+  assert.match(meetings, /\/organizations\/7\/minutes\/31\/delete/);
+  assert.match(meetings, /data-confirm-title="Delete this meeting record\?"/);
+  assert.match(meetings, /title="official-minutes-with-a-deliberately-long-filename\.pdf"/);
+  assert.match(meetings, /class="organization-minutes__year-row"/);
+  assert.match(meetings, /name="academicYearId"/);
+  assert.match(meetings, /data-adaptive-pagination-footer/);
+  assert.match(meetings, /data-adaptive-pagination-label="meetings"/);
   assert.match(meetings, /data-meeting-minutes-search/);
   assert.match(meetings, /placeholder="Search meeting minutes"/);
-  assert.match(meetings, /data-meeting-search-text="Council meeting official-minutes\.pdf 2026-06-15 June 15, 2026 Minutes Uploader/);
+  assert.match(meetings, /data-meeting-search-text="Council meeting official-minutes-with-a-deliberately-long-filename\.pdf 2026-06-15 June 15, 2026 Minutes Uploader/);
   assert.match(meetings, /data-meeting-minutes-empty hidden>No meeting minutes match your search\./);
   assert.match(meetings, /data-searchable-meeting-minute/);
-  assert.doesNotMatch(meetings, /\/edit|\/correct|Add correction/);
+  assert.doesNotMatch(meetings, /View details|\/edit|\/correct|Add correction/);
+  assert.doesNotMatch(meetings, /data-meeting-minutes-search-results/);
+
+  const officerMeetings = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'minutes.ejs'),
+    {
+      ...common,
+      isSystemAdmin: false,
+      academicYears: [],
+      minutes: [{
+        id: 31,
+        title: 'Council meeting',
+        meeting_date: '2026-06-15',
+        document_path: 'stored.pdf',
+        original_filename: 'official-minutes.pdf',
+        creator_name: 'Minutes Uploader',
+      }],
+    }
+  );
+  assert.doesNotMatch(officerMeetings, /Academic year|academicYearId|resources\/minutes\/31\/academic-year/);
+
+  const minutesStyles = await fs.readFile(
+    path.join(root, 'public', 'css', 'organization-minutes.css'),
+    'utf8'
+  );
+  assert.match(minutesStyles, /organization-minutes__main-row\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*space-between/s);
+  assert.match(minutesStyles, /organization-minutes__information\s*\{[^}]*flex:\s*1;[^}]*min-width:\s*0/s);
+  assert.match(minutesStyles, /text-overflow:\s*ellipsis/);
+  assert.match(minutesStyles, /organization-minutes__actions\s*\{[^}]*flex:\s*0 0 auto/s);
+  assert.match(minutesStyles, /organization-minutes__footer > \.adaptive-table-pagination\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*space-between/s);
+  assert.match(minutesStyles, /@media \(max-width: 640px\)[\s\S]*organization-minutes__main-row[\s\S]*min-width:\s*560px/);
   const readOnlyMeetings = await ejs.renderFile(
     path.join(root, 'views', 'organization', 'minutes.ejs'),
     { ...common, canManageMinutes: false, minutes: [] }
@@ -1323,7 +1485,6 @@ test('meeting minutes live search debounces and restores records when cleared', 
       listeners[event] = callback;
     },
   };
-  const results = { textContent: '' };
   const emptyState = { hidden: true };
   let timerId = 0;
   const timers = new Map();
@@ -1332,7 +1493,6 @@ test('meeting minutes live search debounces and restores records when cleared', 
       addEventListener: (_event, callback) => callback(),
       querySelector: (selector) => ({
         '[data-meeting-minutes-search]': search,
-        '[data-meeting-minutes-search-results]': results,
         '[data-meeting-minutes-empty]': emptyState,
       })[selector] || null,
       querySelectorAll: (selector) =>
@@ -1353,7 +1513,6 @@ test('meeting minutes live search debounces and restores records when cleared', 
   assert.equal(timers.get(timerId).delay, 300);
   timers.get(timerId).callback();
   assert.deepEqual(minutes.map((minute) => minute.hidden), [false, true]);
-  assert.equal(results.textContent, '1 matching meeting');
   assert.equal(emptyState.hidden, true);
 
   search.value = '2026-05-02';
@@ -1365,13 +1524,11 @@ test('meeting minutes live search debounces and restores records when cleared', 
   listeners.input();
   timers.get(timerId).callback();
   assert.deepEqual(minutes.map((minute) => minute.hidden), [true, true]);
-  assert.equal(results.textContent, '0 matching meetings');
   assert.equal(emptyState.hidden, false);
 
   search.value = '';
   listeners.input();
   timers.get(timerId).callback();
   assert.deepEqual(minutes.map((minute) => minute.hidden), [false, false]);
-  assert.equal(results.textContent, '2 meetings');
   assert.equal(emptyState.hidden, true);
 });

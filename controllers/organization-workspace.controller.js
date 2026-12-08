@@ -24,6 +24,7 @@ const {
   listMeetingMinutesForAuthorizedRequest,
   getMeetingMinutes,
   createMeetingMinutes,
+  deleteMeetingMinutes,
   verifyMeetingMinutesManage,
   getMeetingMinutesDocument,
   validateMeetingMinutesUpload,
@@ -315,6 +316,7 @@ async function showMeetingMinutes(req, res, next) {
       ...baseLocals(req),
       minutes,
       academicYears,
+      extraStyles: ['/css/organization-minutes.css'],
       extraScripts: ['/js/organization-minutes-search.js'],
       pageTitle: `Meeting Minutes | ${req.currentOrganization.name}`,
     });
@@ -420,6 +422,21 @@ async function processMeetingMinutesUpload(req, res, next) {
         errors: { minutesDocument: error.message },
       });
     }
+    return handleError(req, res, next, error);
+  }
+}
+
+async function processMeetingMinutesDelete(req, res, next) {
+  try {
+    await deleteMeetingMinutes({
+      organizationId: req.currentOrganization.id,
+      minutesId: idOr404(req.params.minutesId, 'Meeting minutes'),
+      actorId: req.currentUser.id,
+      ipAddress: req.ip,
+    });
+    setFlash(req, 'success', 'Meeting minutes deleted.');
+    return res.redirect(`/organizations/${req.currentOrganization.id}/minutes`);
+  } catch (error) {
     return handleError(req, res, next, error);
   }
 }
@@ -846,6 +863,7 @@ module.exports = {
   requireMeetingMinutesManage,
   showMeetingMinutesDetail,
   uploadMeetingMinutes,
+  processMeetingMinutesDelete,
   openMeetingMinutesDocument,
   downloadMeetingMinutesDocument,
   showMembers,

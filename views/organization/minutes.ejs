@@ -5,63 +5,96 @@
   { id: 'meeting-minutes-year-filter', name: 'year', label: 'Meeting year', value: 'all', resetValue: 'all', local: 'year', options: [{ value: 'all', label: 'All years' }, ...minuteYears.map(function(year) { return { value: year, label: year }; })] },
   { id: 'meeting-minutes-uploader-filter', name: 'uploader', label: 'Uploaded by', value: 'all', resetValue: 'all', local: 'uploader', options: [{ value: 'all', label: 'Anyone' }, ...minuteUploaders.map(function(uploader) { return { value: uploader, label: uploader }; })] },
 ]; %>
-<div class="workspace-page workspace-page--with-nav">
+<div class="workspace-page workspace-page--with-nav organization-minutes-page">
   <header class="workspace-page__heading">
     <div><p class="eyebrow"><%= organization.name %></p><h1>Meetings</h1><p>Official meeting minutes uploaded for this organization.</p></div>
     <% if (canManageMinutes) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/minutes/new">Upload official minutes</a><% } %>
   </header>
   <% if (minutes.length) { %>
-    <section class="bento-card workspace-panel">
-      <div class="organization-document-toolbar organization-minutes-search">
+    <section class="organization-minutes-records" data-adaptive-pagination-card>
+      <div class="organization-minutes__search">
         <%- include('../partials/live-search-controls', {
           searchId: 'organization-minutes-search',
           searchName: 'minutesSearch',
           searchLabel: 'Search meeting minutes',
           searchPlaceholder: 'Search meeting minutes',
           searchDataAttribute: 'data-meeting-minutes-search',
-          searchDescribedBy: 'organization-minutes-search-results',
           searchFilters: minuteSearchFilters,
         }) %>
-        <div class="organization-document-toolbar__meta">
-          <span id="organization-minutes-search-results" class="caption" role="status" aria-live="polite" data-meeting-minutes-search-results><%= minutes.length %> <%= minutes.length === 1 ? 'meeting' : 'meetings' %></span>
-        </div>
       </div>
-      <div class="workspace-table-wrap">
-        <table class="workspace-table">
-          <thead><tr><th scope="col">Meeting</th><th scope="col">Meeting date</th><th scope="col">Academic year</th><th scope="col">Document</th><th scope="col">Uploaded by</th><th scope="col">Actions</th></tr></thead>
+      <div class="workspace-table-wrap organization-minutes__table-wrap">
+        <table class="workspace-table organization-minutes__table" aria-label="Meeting minutes records" data-adaptive-pagination-label="meetings">
+          <thead class="visually-hidden"><tr><th scope="col">Meeting minutes</th></tr></thead>
           <tbody>
             <% minutes.forEach(function(item) { %>
               <% const meetingDate = item.meeting_date instanceof Date ? item.meeting_date.toISOString().slice(0, 10) : String(item.meeting_date).slice(0, 10); %>
               <% const meetingDateLabel = new Date(`${meetingDate}T00:00:00`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }); %>
-              <tr data-searchable-meeting-minute data-meeting-date-year="<%= meetingDate.slice(0, 4) %>" data-meeting-uploader="<%= item.creator_name || 'Former account' %>" data-meeting-search-text="<%= [item.title, item.original_filename || 'Legacy text record', meetingDate, meetingDateLabel, item.creator_name || 'Former account', item.created_at || '', item.updated_at || ''].join(' ') %>">
-                <td><strong><%= item.title %></strong></td>
-                <td><%= meetingDate %></td>
-                <td><%= (academicYears.find(function(year) { return Number(year.id) === Number(item.academic_year_id); }) || {}).name || (item.academic_year_id ? 'Unavailable' : 'Unassigned') %></td>
-                <td><%= item.original_filename || 'Legacy text record' %></td>
-                <td><%= item.creator_name || 'Former account' %></td>
+              <% const documentName = item.original_filename || item.title || 'Legacy text record'; %>
+              <% const uploadedDate = item.created_at ? new Date(item.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : 'Upload date unavailable'; %>
+              <tr data-searchable-meeting-minute data-meeting-date-year="<%= meetingDate.slice(0, 4) %>" data-meeting-uploader="<%= item.creator_name || 'Former account' %>" data-meeting-search-text="<%= [item.title, documentName, meetingDate, meetingDateLabel, item.creator_name || 'Former account', item.created_at || '', item.updated_at || ''].join(' ') %>">
                 <td>
-                  <div class="workspace-actions">
-                    <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/minutes/<%= item.id %>">View details</a>
-                    <% if (item.document_path) { %>
-                      <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/minutes/<%= item.id %>/document">Open document</a>
-                      <a class="button button--secondary button--small" href="/organizations/<%= organization.id %>/minutes/<%= item.id %>/document/download">Download document</a>
-                    <% } %>
+                  <article class="organization-minutes__record">
+                    <div class="organization-minutes__main-row">
+                      <div class="organization-minutes__information">
+                        <%- include('../partials/nav-icon', { name: 'file-text' }) %>
+                        <div class="organization-minutes__file-details">
+                          <h2 class="organization-minutes__filename" title="<%= documentName %>"><%= documentName %></h2>
+                          <p class="organization-minutes__metadata">
+                            <span title="<%= item.title %>"><%= item.title %></span>
+                            <span>Meeting date: <%= meetingDate %></span>
+                            <span>Uploaded <%= uploadedDate %> by <%= item.creator_name || 'Former account' %></span>
+                          </p>
+                        </div>
+                      </div>
+                      <div class="organization-minutes__actions" aria-label="Actions">
+                        <% if (item.document_path) { %>
+                          <a class="button button--secondary button--small organization-minutes__action" href="/organizations/<%= organization.id %>/minutes/<%= item.id %>/document" aria-label="Open <%= documentName %>" title="Open document">
+                            <%- include('../partials/nav-icon', { name: 'external-link' }) %><span>Open</span>
+                          </a>
+                          <a class="button button--secondary button--small organization-minutes__action" href="/organizations/<%= organization.id %>/minutes/<%= item.id %>/document/download" aria-label="Download <%= documentName %>" title="Download document">
+                            <%- include('../partials/nav-icon', { name: 'download' }) %><span>Download</span>
+                          </a>
+                        <% } else { %>
+                          <button class="button button--secondary button--small organization-minutes__action" type="button" disabled aria-label="Open unavailable: no document attached" title="No document attached">
+                            <%- include('../partials/nav-icon', { name: 'external-link' }) %><span>Open</span>
+                          </button>
+                          <button class="button button--secondary button--small organization-minutes__action" type="button" disabled aria-label="Download unavailable: no document attached" title="No document attached">
+                            <%- include('../partials/nav-icon', { name: 'download' }) %><span>Download</span>
+                          </button>
+                        <% } %>
+                        <% if (canManageMinutes) { %>
+                          <form action="/organizations/<%= organization.id %>/minutes/<%= item.id %>/delete" method="POST" data-confirm-context="Delete meeting minutes" data-confirm-title="Delete this meeting record?" data-confirm-message="Permanently delete “<%= item.title %>” and its uploaded document? This cannot be undone." data-confirm-label="Delete" data-confirm-variant="danger">
+                            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                            <button class="button button--secondary button--small organization-minutes__delete" type="submit" aria-label="Delete <%= item.title %>" title="Delete meeting record">
+                              <%- include('../partials/nav-icon', { name: 'trash-2' }) %>
+                            </button>
+                          </form>
+                        <% } else { %>
+                          <button class="button button--secondary button--small organization-minutes__delete" type="button" disabled aria-label="Delete unavailable: meeting minutes management permission required" title="Meeting minutes management permission required">
+                            <%- include('../partials/nav-icon', { name: 'trash-2' }) %>
+                          </button>
+                        <% } %>
+                      </div>
+                    </div>
                     <% if (isSystemAdmin) { %>
-                      <form action="/organizations/<%= organization.id %>/resources/minutes/<%= item.id %>/academic-year" method="POST">
-                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                        <label class="sr-only" for="minutes-year-<%= item.id %>">Assign academic year for <%= item.title %></label>
-                        <select id="minutes-year-<%= item.id %>" name="academicYearId" required><% academicYears.forEach(function(year) { %><option value="<%= year.id %>" <%= Number(item.academic_year_id) === Number(year.id) ? 'selected' : '' %>><%= year.name %></option><% }) %></select>
-                        <button class="button button--secondary button--small" type="submit"><%= item.academic_year_id ? 'Save year' : 'Assign year' %></button>
-                      </form>
+                      <div class="organization-minutes__year-row">
+                        <form class="organization-minutes__year-form" action="/organizations/<%= organization.id %>/resources/minutes/<%= item.id %>/academic-year" method="POST">
+                          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                          <label for="minutes-year-<%= item.id %>">Academic year</label>
+                          <select id="minutes-year-<%= item.id %>" name="academicYearId" required><% academicYears.forEach(function(year) { %><option value="<%= year.id %>" <%= Number(item.academic_year_id) === Number(year.id) ? 'selected' : '' %>><%= year.name %></option><% }) %></select>
+                          <button class="button button--secondary button--small" type="submit"><%= item.academic_year_id ? 'Save year' : 'Assign year' %></button>
+                        </form>
+                      </div>
                     <% } %>
-                  </div>
+                  </article>
                 </td>
               </tr>
             <% }) %>
           </tbody>
         </table>
       </div>
-      <p class="workspace-empty organization-minutes-search__empty" data-meeting-minutes-empty hidden>No meeting minutes match your search.</p>
+      <p class="organization-minutes__empty" data-meeting-minutes-empty hidden>No meeting minutes match your search.</p>
+      <div class="organization-minutes__footer" data-adaptive-pagination-footer></div>
     </section>
   <% } else { %>
     <section class="bento-card workspace-empty">
