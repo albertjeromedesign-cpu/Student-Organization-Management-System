@@ -131,6 +131,14 @@ test('official meeting minutes validation requires a title and actual date', () 
 
 test('organization calendar month navigation reuses an organization-scoped event query', async (t) => {
   let captured;
+  const connection = {
+    execute: (sql, ...args) => sql.includes('information_schema.COLUMNS')
+      ? Promise.resolve([[{ database_name: 'test', events_object_type: 'BASE TABLE' }]])
+      : pool.execute(sql, ...args),
+    release() {},
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(console, 'info', () => {});
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     if (sql.includes('SELECT ec.event_id, o.id')) return [[]];
     captured = { sql, params };

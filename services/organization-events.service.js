@@ -444,8 +444,7 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
     queryParams = [...params, ORGANIZATION_EVENT_PAGE_SIZE, offset];
     limitClause = ' LIMIT ? OFFSET ?';
   }
-  const [rows] = await pool.execute(
-    `SELECT e.id, e.organization_id, e.academic_year_id, e.title,
+  const eventQuery = `SELECT e.id, e.organization_id, e.academic_year_id, e.title,
             COALESCE(NULLIF(e.description, ''), e.summary) AS description,
             e.poster_path, e.location, e.category, e.start_at, e.end_at,
             e.registration_opens_at, e.registration_closes_at, e.capacity,
@@ -469,9 +468,52 @@ async function listOrganizationEvents(organizationId, month = null, statusFilter
      LEFT JOIN organization_documents approved_document ON approved_document.id = event_document.document_id
        AND approved_document.organization_id = event_document.organization_id
      WHERE ${whereClause}
-     ORDER BY ${orderBy}${limitClause}`,
-    queryParams
-  );
+     ORDER BY ${orderBy}${limitClause}`;
+  const connection = await pool.getConnection();
+  let rows;
+  try {
+    let diagnosticRows;
+    try {
+      [diagnosticRows] = await connection.execute(
+        `SELECT DATABASE() AS database_name,
+                CURRENT_USER() AS current_user_name,
+                @@hostname AS hostname,
+                @@port AS port,
+                CONNECTION_ID() AS connection_id,
+                EXISTS (
+                  SELECT 1 FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = DATABASE()
+                    AND TABLE_NAME = 'events'
+                    AND COLUMN_NAME = 'academic_year_id'
+                ) AS has_academic_year_id,
+                (
+                  SELECT TABLE_TYPE FROM information_schema.TABLES
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'events'
+                  LIMIT 1
+                ) AS events_object_type`
+      );
+    } catch (error) {
+      console.error('[organization-events-diagnostic] Diagnostic query failed:', {
+        code: error.code,
+        message: error.message,
+      });
+    }
+    if (diagnosticRows) {
+      console.info('[organization-events-diagnostic]', diagnosticRows[0]);
+    }
+
+    try {
+      [rows] = await connection.execute(eventQuery, queryParams);
+    } catch (error) {
+      console.error('[organization-events-diagnostic] Event SELECT failed:', {
+        code: error.code,
+        message: error.message,
+      });
+      throw error;
+    }
+  } finally {
+    connection.release();
+  }
   const events = await attachOrganizationEventCollaborators(rows);
   return pageDetails ? { ...pageDetails, events } : events;
 }

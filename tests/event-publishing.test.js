@@ -186,6 +186,18 @@ function mockConnection(t, connection, mockFileAccess = true) {
   }
 }
 
+function mockListingConnection(t) {
+  const connection = {
+    execute: (sql, ...args) => sql.includes('information_schema.COLUMNS')
+      ? Promise.resolve([[{ database_name: 'test', events_object_type: 'BASE TABLE' }]])
+      : pool.execute(sql, ...args),
+    release() {},
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(console, 'info', () => {});
+  return connection;
+}
+
 function submitEventForm(client, url, body) {
   const form = client.post(url).set('Accept', 'text/html');
   for (const [key, value] of Object.entries(body)) {
@@ -1135,6 +1147,7 @@ test('eligible document selector returns every active document for the organizat
 test('organization calendar query includes owner-scoped drafts for the requested month', async (t) => {
   let query = '';
   let params = [];
+  mockListingConnection(t);
   t.mock.method(pool, 'execute', async (sql, values) => {
     if (sql.includes('SELECT ec.event_id, o.id')) return [[]];
     query = sql;
@@ -1167,6 +1180,7 @@ test('organization calendar query includes owner-scoped drafts for the requested
 test('organization event list applies an exact draft status filter in SQL', async (t) => {
   let query = '';
   let params = [];
+  mockListingConnection(t);
   t.mock.method(pool, 'execute', async (sql, values) => {
     if (sql.includes('SELECT ec.event_id, o.id')) return [[]];
     query = sql;
@@ -1186,9 +1200,117 @@ test('organization event list applies an exact draft status filter in SQL', asyn
   assert.deepEqual(params, [7, 7]);
 });
 
+test('organization event listing runs its temporary diagnostic and event SELECT on one connection', async (t) => {
+  const calls = [];
+  let released = false;
+  const diagnostic = {
+    database_name: 'orbit',
+    current_user: 'app@%',
+    hostname: 'mysql-1',
+    port: 3306,
+    connection_id: 42,
+    has_academic_year_id: 1,
+    events_object_type: 'BASE TABLE',
+  };
+  const connection = {
+    async execute(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes('information_schema.COLUMNS')) return [[diagnostic]];
+      return [[]];
+    },
+    release() {
+      released = true;
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  const diagnosticLogs = [];
+  t.mock.method(console, 'info', (...args) => diagnosticLogs.push(args));
+
+  const events = await listOrganizationEvents(7);
+
+  assert.deepEqual(events, []);
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].sql, /DATABASE\(\).*CURRENT_USER\(\).*@@hostname.*@@port.*CONNECTION_ID\(\)/s);
+  assert.match(calls[0].sql, /information_schema\.COLUMNS[\s\S]*academic_year_id/);
+  assert.match(calls[0].sql, /TABLE_TYPE[\s\S]*information_schema\.TABLES/);
+  assert.match(calls[1].sql, /SELECT e\.id, e\.organization_id, e\.academic_year_id/);
+  assert.deepEqual(calls[1].params, [7, 7]);
+  assert.deepEqual(diagnosticLogs, [['[organization-events-diagnostic]', diagnostic]]);
+  assert.equal(released, true);
+});
+
+test('organization event listing proceeds when its temporary diagnostic query fails', async (t) => {
+  const calls = [];
+  let released = false;
+  const diagnosticError = Object.assign(new Error('Metadata access denied'), {
+    code: 'ER_ACCESS_DENIED_ERROR',
+  });
+  const connection = {
+    async execute(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes('information_schema.COLUMNS')) throw diagnosticError;
+      return [[]];
+    },
+    release() {
+      released = true;
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  const errorLogs = [];
+  t.mock.method(console, 'error', (...args) => errorLogs.push(args));
+  t.mock.method(console, 'info', () => {});
+
+  const events = await listOrganizationEvents(7);
+
+  assert.deepEqual(events, []);
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].sql, /information_schema\.COLUMNS/);
+  assert.match(calls[1].sql, /SELECT e\.id, e\.organization_id, e\.academic_year_id/);
+  assert.deepEqual(calls[1].params, [7, 7]);
+  assert.deepEqual(errorLogs, [[
+    '[organization-events-diagnostic] Diagnostic query failed:',
+    { code: 'ER_ACCESS_DENIED_ERROR', message: 'Metadata access denied' },
+  ]]);
+  assert.equal(released, true);
+});
+
+test('organization event listing logs only SQL error details and releases its connection on failure', async (t) => {
+  const calls = [];
+  let released = false;
+  const sqlError = Object.assign(new Error("Unknown column 'e.academic_year_id'"), {
+    code: 'ER_BAD_FIELD_ERROR',
+  });
+  const connection = {
+    async execute(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes('information_schema.COLUMNS')) return [[{ database_name: 'orbit' }]];
+      throw sqlError;
+    },
+    release() {
+      released = true;
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  const diagnosticLogs = [];
+  t.mock.method(console, 'info', (...args) => diagnosticLogs.push(args));
+  const errorLogs = [];
+  t.mock.method(console, 'error', (...args) => errorLogs.push(args));
+
+  await assert.rejects(listOrganizationEvents(7), (error) => error === sqlError);
+
+  assert.equal(calls.length, 2);
+  assert.deepEqual(diagnosticLogs, [['[organization-events-diagnostic]', { database_name: 'orbit' }]]);
+  assert.deepEqual(errorLogs, [[
+    '[organization-events-diagnostic] Event SELECT failed:',
+    { code: 'ER_BAD_FIELD_ERROR', message: "Unknown column 'e.academic_year_id'" },
+  ]]);
+  assert.equal(released, true);
+});
+
 test('organization event listing paginates filtered results by five and clamps invalid pages', async (t) => {
   let totalCount = 12;
   const queries = [];
+  mockListingConnection(t);
   const allEvents = Array.from({ length: 12 }, (_, index) => ({
     id: index + 1,
     organization_id: 7,
@@ -1239,6 +1361,7 @@ test('organization event listing paginates filtered results by five and clamps i
 
 test('workspace event search combines filters before five-item pagination and sorts safely', async (t) => {
   const queries = [];
+  mockListingConnection(t);
   t.mock.method(pool, 'execute', async (sql, params = []) => {
     queries.push({ sql, params });
     if (sql.includes('COUNT(*) AS total')) return [[{ total: 12 }]];
@@ -1788,6 +1911,27 @@ test('event direct URLs follow explicit permissions regardless of legacy positio
     if (sql.includes('FROM events e')) return [[]];
     return [{ affectedRows: 1 }];
   });
+  const listingConnectionCalls = [];
+  const listingConnection = {
+    async execute(sql, params = []) {
+      listingConnectionCalls.push({ sql, params });
+      if (sql.includes('information_schema.COLUMNS')) {
+        return [[{
+          database_name: 'test',
+          current_user_name: 'test@localhost',
+          hostname: 'mysql-test',
+          port: 3306,
+          connection_id: 1,
+          has_academic_year_id: 1,
+          events_object_type: 'BASE TABLE',
+        }]];
+      }
+      return pool.execute(sql, params);
+    },
+    release() {},
+  };
+  t.mock.method(pool, 'getConnection', async () => listingConnection);
+  t.mock.method(console, 'info', () => {});
 
   const app = express();
   app.set('view engine', 'ejs');
@@ -1817,6 +1961,10 @@ test('event direct URLs follow explicit permissions regardless of legacy positio
   assignedPermissions = ['organization.event_view', 'organization.event_delete'];
   const calendar = await client.get('/organizations/7/calendar').set('Accept', 'text/html');
   assert.equal(calendar.status, 200);
+  assert.ok(listingConnectionCalls.some(({ sql }) => sql.includes('information_schema.COLUMNS')));
+  assert.ok(listingConnectionCalls.some(({ sql }) =>
+    sql.includes('SELECT e.id, e.organization_id, e.academic_year_id')
+  ));
   assert.match(calendar.text, /Organization Calendar/);
   const currentMonthLabel = new Date().toLocaleDateString(undefined, {
     month: 'long',
