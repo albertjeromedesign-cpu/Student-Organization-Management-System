@@ -34,6 +34,14 @@
     Showing <%= Number(rangeStart) || 0 %>-<%= Number(rangeEnd) || 0 %> of <%= Number(totalCount) || 0 %>
   </p>
   <div class="table-pagination__controls">
+    <% if (locals.pageSizeOptions && locals.pageSizeForm && locals.pageSizeId) { %>
+      <label class="table-pagination__page-size" for="<%= pageSizeId %>">
+        <span>Rows per page</span>
+        <select id="<%= pageSizeId %>" name="pageSize" form="<%= pageSizeForm %>">
+          <% pageSizeOptions.forEach(function(size) { %><option value="<%= size %>" <%= Number(pageSize) === size ? 'selected' : '' %>><%= size %></option><% }) %>
+        </select>
+      </label>
+    <% } %>
     <% if (paginationCurrentPage > 1) { %>
       <a class="table-pagination__arrow" data-live-search-page aria-label="Previous page" href="<%= pageHref(paginationCurrentPage - 1) %>"><%- include('nav-icon', { name: 'chevron-left' }) %></a>
     <% } else { %>

@@ -21,7 +21,7 @@ function attendancePageOptions(req, data, overrides = {}) {
     ...data,
     organization: req.currentOrganization,
     csrfToken: req.csrfToken(),
-    qrDataUrl: null,
+    qrDataUrl: data.qrDataUrl || null,
     extraStyles: ['/css/organization.css', '/css/event-attendance.css'],
     extraScripts: ['/js/event-attendance-management.js'],
     pageTitle: `Manage Attendance | ${data.event.title || 'Event'} | ${req.currentOrganization.name}`,

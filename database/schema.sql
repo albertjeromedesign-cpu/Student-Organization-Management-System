@@ -731,6 +731,7 @@ CREATE TABLE IF NOT EXISTS `event_attendance_qr_tokens` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
   `session_id` BIGINT NOT NULL,
   `token_hash` CHAR(64) NOT NULL,
+  `qr_data_ciphertext` MEDIUMBLOB NULL,
   `created_by_user_id` BIGINT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `expires_at` DATETIME NULL,
@@ -948,3 +949,6 @@ VALUES ('065_event_attendance_system');
 
 INSERT IGNORE INTO `schema_migrations` (`migration_key`)
 VALUES ('066_retire_organization_audit_view_permission');
+
+INSERT IGNORE INTO `schema_migrations` (`migration_key`)
+VALUES ('067_persist_event_attendance_qr_data');

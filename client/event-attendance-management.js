@@ -57,7 +57,10 @@ function showGeneratedAttendanceQr(form, dataUrl) {
     figure.append(caption);
   }
   caption.textContent = 'Students can scan this code with their phone camera or the built-in scanner.';
-  if (!existingFigure) panel.insertBefore(figure, form);
+  if (!existingFigure) {
+    const insertionPoint = form.closest('.event-attendance-session-actions') || form;
+    insertionPoint.parentElement.insertBefore(figure, insertionPoint);
+  }
   const button = form.querySelector('button[type="submit"]');
   if (button) button.textContent = 'Regenerate QR code';
   const note = panel.querySelector('.workspace-note');

@@ -1,6 +1,13 @@
-const { createHash, randomBytes } = require('crypto');
+const {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  hkdfSync,
+  randomBytes,
+} = require('crypto');
 const QRCode = require('qrcode');
 const { pool } = require('../config/database');
+const { loadConfig } = require('../config/env');
 const { logAuditEvent } = require('./audit.service');
 const {
   hasOrganizationPermission,
@@ -17,6 +24,16 @@ const {
 
 const ATTENDANCE_PERMISSION = 'organization.event_attendance_manage';
 const PAGE_SIZE_OPTIONS = Object.freeze([10, 25, 50, 100]);
+const QR_DATA_CIPHER_VERSION = 1;
+const QR_DATA_IV_LENGTH = 12;
+const QR_DATA_TAG_LENGTH = 16;
+const QR_DATA_KEY = Buffer.from(hkdfSync(
+  'sha256',
+  loadConfig().session.secret,
+  Buffer.from('cspc-orbit-attendance-qr-v1'),
+  Buffer.from('qr-data'),
+  32,
+));
 
 class EventAttendanceError extends Error {
   constructor(message, status = 400) {
@@ -61,6 +78,33 @@ function normalizeSinceId(value) {
 
 function tokenHash(token) {
   return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+function encryptQrDataUrl(dataUrl) {
+  const iv = randomBytes(QR_DATA_IV_LENGTH);
+  const cipher = createCipheriv('aes-256-gcm', QR_DATA_KEY, iv);
+  const ciphertext = Buffer.concat([cipher.update(dataUrl, 'utf8'), cipher.final()]);
+  return Buffer.concat([
+    Buffer.from([QR_DATA_CIPHER_VERSION]),
+    iv,
+    cipher.getAuthTag(),
+    ciphertext,
+  ]);
+}
+
+function decryptQrDataUrl(encryptedData) {
+  const payload = Buffer.isBuffer(encryptedData) ? encryptedData : Buffer.from(encryptedData);
+  const headerLength = 1 + QR_DATA_IV_LENGTH + QR_DATA_TAG_LENGTH;
+  if (payload.length <= headerLength || payload[0] !== QR_DATA_CIPHER_VERSION) {
+    throw new Error('Stored attendance QR data is invalid.');
+  }
+
+  const iv = payload.subarray(1, 1 + QR_DATA_IV_LENGTH);
+  const tag = payload.subarray(1 + QR_DATA_IV_LENGTH, headerLength);
+  const ciphertext = payload.subarray(headerLength);
+  const decipher = createDecipheriv('aes-256-gcm', QR_DATA_KEY, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
 }
 
 function isStudentAccount(user) {
@@ -162,7 +206,14 @@ async function listOrCreateEventSessions(connection, event) {
   let [sessions] = await connection.execute(
     `SELECT id, event_id, session_key, session_type, session_date,
             scheduled_start_at, scheduled_end_at, status, is_legacy_import,
-            opened_at, opened_by_user_id, closed_at, closed_by_user_id
+            opened_at, opened_by_user_id, closed_at, closed_by_user_id,
+            (SELECT MAX(qr.created_at)
+             FROM event_attendance_qr_tokens qr
+             WHERE qr.session_id = event_attendance_sessions.id
+               AND event_attendance_sessions.status = 'open'
+               AND qr.revoked_at IS NULL
+               AND (qr.expires_at IS NULL OR qr.expires_at > CURRENT_TIMESTAMP)
+            ) AS active_qr_created_at
      FROM event_attendance_sessions
      WHERE event_id = ?
      ORDER BY session_date IS NULL DESC, session_date ASC,
@@ -188,7 +239,14 @@ async function listOrCreateEventSessions(connection, event) {
     [sessions] = await connection.execute(
       `SELECT id, event_id, session_key, session_type, session_date,
               scheduled_start_at, scheduled_end_at, status, is_legacy_import,
-              opened_at, opened_by_user_id, closed_at, closed_by_user_id
+              opened_at, opened_by_user_id, closed_at, closed_by_user_id,
+              (SELECT MAX(qr.created_at)
+               FROM event_attendance_qr_tokens qr
+               WHERE qr.session_id = event_attendance_sessions.id
+                 AND event_attendance_sessions.status = 'open'
+                 AND qr.revoked_at IS NULL
+                 AND (qr.expires_at IS NULL OR qr.expires_at > CURRENT_TIMESTAMP)
+              ) AS active_qr_created_at
        FROM event_attendance_sessions
        WHERE event_id = ?
        ORDER BY session_date IS NULL DESC, session_date ASC,
@@ -833,6 +891,21 @@ function sessionSelection(sessions, requestedId) {
   return sessions.find((session) => session.id === requested) || sessions[0] || null;
 }
 
+function attendancePageSessionSelection(sessions, requestedId) {
+  const requestedSession = typeof requestedId === 'string' && /^\d+$/.test(requestedId)
+    ? sessions.find((session) => session.id === requestedId)
+    : null;
+  if (requestedSession) return requestedSession;
+
+  const activeQrSessions = sessions.filter((session) => session.active_qr_created_at);
+  if (!activeQrSessions.length) return sessions[0] || null;
+  return activeQrSessions.reduce((latest, candidate) => {
+    const latestCreatedAt = new Date(latest.active_qr_created_at).getTime();
+    const candidateCreatedAt = new Date(candidate.active_qr_created_at).getTime();
+    return candidateCreatedAt > latestCreatedAt ? candidate : latest;
+  });
+}
+
 function normalizeTableDay(query, event, selectedSession, sessions) {
   if (event.attendance_frequency === 'once_per_event') return 'event';
   const requested = typeof query.tableDay === 'string' ? query.tableDay : '';
@@ -895,7 +968,7 @@ async function getAttendanceManagementPageData(organizationId, eventId, actorId,
     connection.release();
   }
 
-  const selectedSession = sessionSelection(sessions, query.sessionId);
+  const selectedSession = attendancePageSessionSelection(sessions, query.sessionId);
   const registrationRequired = isRegistrationRequired(eventData);
   const tableDay = normalizeTableDay(query, eventData, selectedSession, sessions);
   const tableSessions = sessionsForTable(sessions, eventData, tableDay);
@@ -904,6 +977,10 @@ async function getAttendanceManagementPageData(organizationId, eventId, actorId,
   const pageSize = normalizePageSize(query.pageSize);
   const page = normalizePage(query.page);
   const registeredCount = registrationRequired ? await getRegistrationCount(event) : 0;
+  const canRestoreQr = selectedSession
+    && selectedSession.status === 'open'
+    && !selectedSession.is_legacy_import
+    && eventData.status === 'published';
   const [eventSummary, summary, dailyBreakdown, table, sessionLogs, activeQrRows] = await Promise.all([
     getEventAttendanceSummary(event, registrationRequired, registeredCount),
     getSessionSummary(selectedSession, registrationRequired, registeredCount),
@@ -919,9 +996,9 @@ async function getAttendanceManagementPageData(organizationId, eventId, actorId,
       pageSize,
     }),
     selectedSession ? getSessionLogs(selectedSession.id, '0', 20) : Promise.resolve([]),
-    selectedSession
+    canRestoreQr
       ? pool.execute(
-        `SELECT id FROM event_attendance_qr_tokens
+        `SELECT qr_data_ciphertext FROM event_attendance_qr_tokens
          WHERE session_id = ? AND revoked_at IS NULL
            AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
          LIMIT 1`,
@@ -929,6 +1006,10 @@ async function getAttendanceManagementPageData(organizationId, eventId, actorId,
       )
       : Promise.resolve([[]]),
   ]);
+  const activeQr = activeQrRows[0]?.[0] || null;
+  const qrDataUrl = activeQr?.qr_data_ciphertext
+    ? decryptQrDataUrl(activeQr.qr_data_ciphertext)
+    : null;
 
   return {
     event: eventData,
@@ -948,7 +1029,8 @@ async function getAttendanceManagementPageData(organizationId, eventId, actorId,
     status,
     tableDay,
     sessionLogs,
-    qrActive: Boolean(activeQrRows[0]?.length),
+    qrActive: Boolean(activeQr),
+    qrDataUrl,
   };
 }
 
@@ -1094,18 +1176,19 @@ async function generateAttendanceQr({
     }
 
     token = randomBytes(32).toString('base64url');
-    const [result] = await connection.execute(
-      `INSERT INTO event_attendance_qr_tokens (session_id, token_hash, created_by_user_id)
-       VALUES (?, ?, ?)`,
-      [session, tokenHash(token), actor],
-    );
-    tokenId = String(result.insertId);
     const checkInUrl = new URL(`/student/attendance/check-in/${token}`, checkInOrigin).toString();
     dataUrl = await QRCode.toDataURL(checkInUrl, {
       errorCorrectionLevel: 'M',
       margin: 2,
       scale: 6,
     });
+    const [result] = await connection.execute(
+      `INSERT INTO event_attendance_qr_tokens
+         (session_id, token_hash, qr_data_ciphertext, created_by_user_id)
+       VALUES (?, ?, ?, ?)`,
+      [session, tokenHash(token), encryptQrDataUrl(dataUrl), actor],
+    );
+    tokenId = String(result.insertId);
     await logAuditEvent({
       actorUserId: actor,
       action: wasRegenerated

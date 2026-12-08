@@ -6,6 +6,8 @@ const test = require('node:test');
 const root = path.join(__dirname, '..');
 const migrationPath = path.join(root, 'database/migrations/065_event_attendance_system.sql');
 const migration = fs.readFileSync(migrationPath, 'utf8');
+const qrPersistenceMigrationPath = path.join(root, 'database/migrations/067_persist_event_attendance_qr_data.sql');
+const qrPersistenceMigration = fs.readFileSync(qrPersistenceMigrationPath, 'utf8');
 
 function createTableBlock(sql, tableName) {
   const escapedName = tableName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -38,10 +40,16 @@ test('attendance migration retains unique keys and restrictive history foreign k
   assert.match(migration, /CONSTRAINT `fk_event_attendance_records_session`[\s\S]*?ON DELETE RESTRICT/);
 });
 
+test('QR persistence migration adds only the nullable encrypted payload column', () => {
+  assert.doesNotMatch(qrPersistenceMigration, /\bDROP\s+TABLE\b|\bDELETE\s+FROM\b|\bTRUNCATE\b/i);
+  assert.match(qrPersistenceMigration, /information_schema\.COLUMNS[\s\S]*?COLUMN_NAME = 'qr_data_ciphertext'/);
+  assert.match(qrPersistenceMigration, /ADD COLUMN `qr_data_ciphertext` MEDIUMBLOB NULL/);
+  assert.match(qrPersistenceMigration, /VALUES \('067_persist_event_attendance_qr_data'\)/);
+});
+
 test('canonical schemas match migration attendance table definitions', () => {
   const tables = [
     'event_attendance_sessions',
-    'event_attendance_qr_tokens',
     'event_attendance_records',
   ];
   for (const relativePath of ['database/schema.sql', 'database/hostinger-schema.sql']) {
@@ -53,6 +61,18 @@ test('canonical schemas match migration attendance table definitions', () => {
         `${relativePath} definition for ${tableName} should match migration 065`,
       );
     }
+    const qrTokenSchema = createTableBlock(schema, 'event_attendance_qr_tokens');
+    const qrTokenSchemaAtMigration065 = qrTokenSchema.replace(
+      '`token_hash` CHAR(64) NOT NULL, `qr_data_ciphertext` MEDIUMBLOB NULL,',
+      '`token_hash` CHAR(64) NOT NULL,',
+    );
+    assert.equal(
+      qrTokenSchemaAtMigration065,
+      createTableBlock(migration, 'event_attendance_qr_tokens'),
+      `${relativePath} QR-token definition should differ from migration 065 only by the persistence column`,
+    );
+    assert.match(qrTokenSchema, /`qr_data_ciphertext` MEDIUMBLOB NULL/);
     assert.match(schema, /VALUES \('065_event_attendance_system'\)/);
+    assert.match(schema, /VALUES \('067_persist_event_attendance_qr_data'\)/);
   }
 });
