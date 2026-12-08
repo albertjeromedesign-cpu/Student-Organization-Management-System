@@ -2,8 +2,17 @@ const { pool } = require('../config/database');
 
 const NOTIFICATION_PAGE_SIZE = 10;
 const MAX_NOTIFICATION_ID = 9223372036854775807n;
+const SLOW_NAVIGATION_DIAGNOSTIC_MS = 3;
 
 class InvalidNotificationCursorError extends TypeError {}
+
+function elapsedMilliseconds(startedAt) {
+  return Number(process.hrtime.bigint() - startedAt) / 1e6;
+}
+
+function roundedDuration(milliseconds) {
+  return Number.isFinite(milliseconds) ? Number(milliseconds.toFixed(2)) : null;
+}
 
 /**
  * Creates a notification for a specific user.
@@ -56,33 +65,76 @@ async function createNotification({
 
 async function getNotificationNavigationData(userId, { limit = 5 } = {}) {
   const safeLimit = Math.min(10, Math.max(1, parseInt(limit, 10) || 5));
-  const [rows] = await pool.execute(
-    `SELECT recent.id, recent.type, recent.title, recent.message, recent.target_type,
-            recent.target_id, recent.destination_path, recent.read_at, recent.created_at,
-            unread.unread_count
-     FROM (
-       SELECT COUNT(*) AS unread_count
-       FROM notifications
-       WHERE user_id = ? AND read_at IS NULL
-     ) unread
-     LEFT JOIN (
-       SELECT id, type, title, message, target_type, target_id, destination_path, read_at, created_at
-       FROM notifications
-       WHERE user_id = ?
-       ORDER BY created_at DESC, id DESC
-       LIMIT ?
-     ) recent ON 1 = 1
-     ORDER BY recent.created_at DESC, recent.id DESC`,
-    [userId, userId, safeLimit]
-  );
+  const totalStartedAt = process.hrtime.bigint();
+  let connection;
+  let acquisitionMs;
+  let queryMs;
+  let resultProcessingMs;
+  let outcome = 'success';
 
-  const notifications = rows
-    .filter((row) => row.id !== null)
-    .map(({ unread_count: _unreadCount, ...notification }) => notification);
-  return {
-    notifications,
-    unreadCount: Number(rows[0]?.unread_count || 0),
-  };
+  try {
+    const acquisitionStartedAt = process.hrtime.bigint();
+    try {
+      connection = await pool.getConnection();
+    } finally {
+      acquisitionMs = elapsedMilliseconds(acquisitionStartedAt);
+    }
+
+    const queryStartedAt = process.hrtime.bigint();
+    let rows;
+    try {
+      [rows] = await connection.execute(
+        `SELECT recent.id, recent.type, recent.title, recent.message, recent.target_type,
+                recent.target_id, recent.destination_path, recent.read_at, recent.created_at,
+                unread.unread_count
+         FROM (
+           SELECT COUNT(*) AS unread_count
+           FROM notifications
+           WHERE user_id = ? AND read_at IS NULL
+         ) unread
+         LEFT JOIN (
+           SELECT id, type, title, message, target_type, target_id, destination_path, read_at, created_at
+           FROM notifications
+           WHERE user_id = ?
+           ORDER BY created_at DESC, id DESC
+           LIMIT ?
+         ) recent ON 1 = 1
+         ORDER BY recent.created_at DESC, recent.id DESC`,
+        [userId, userId, safeLimit]
+      );
+    } finally {
+      queryMs = elapsedMilliseconds(queryStartedAt);
+    }
+
+    const processingStartedAt = process.hrtime.bigint();
+    try {
+      const notifications = rows
+        .filter((row) => row.id !== null)
+        .map(({ unread_count: _unreadCount, ...notification }) => notification);
+      return {
+        notifications,
+        unreadCount: Number(rows[0]?.unread_count || 0),
+      };
+    } finally {
+      resultProcessingMs = elapsedMilliseconds(processingStartedAt);
+    }
+  } catch (error) {
+    outcome = 'error';
+    throw error;
+  } finally {
+    if (connection) connection.release();
+
+    const totalMs = elapsedMilliseconds(totalStartedAt);
+    if (totalMs >= SLOW_NAVIGATION_DIAGNOSTIC_MS) {
+      console.warn('[notification-navigation-diagnostic]', {
+        connection_acquisition_ms: roundedDuration(acquisitionMs),
+        query_execution_ms: roundedDuration(queryMs),
+        result_processing_ms: roundedDuration(resultProcessingMs),
+        total_ms: roundedDuration(totalMs),
+        outcome,
+      });
+    }
+  }
 }
 
 function validateNotificationCursor(cursor) {

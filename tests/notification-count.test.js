@@ -51,21 +51,27 @@ test('unread count endpoint fetches the current authenticated user count from My
 
 test('recent notification navigation data is limited and scoped to the current user', async (t) => {
   const calls = [];
-  t.mock.method(pool, 'execute', async (query, parameters) => {
-    calls.push({ query, parameters });
-    return [[{
-      id: 9,
-      type: 'event',
-      title: 'Update',
-      message: 'A new event',
-      target_type: null,
-      target_id: null,
-      destination_path: null,
-      read_at: null,
-      created_at: '2026-01-01 10:00:00',
-      unread_count: '2',
-    }]];
-  });
+  let releaseCount = 0;
+  t.mock.method(pool, 'getConnection', async () => ({
+    execute: async (query, parameters) => {
+      calls.push({ query, parameters });
+      return [[{
+        id: 9,
+        type: 'event',
+        title: 'Update',
+        message: 'A new event',
+        target_type: null,
+        target_id: null,
+        destination_path: null,
+        read_at: null,
+        created_at: '2026-01-01 10:00:00',
+        unread_count: '2',
+      }]];
+    },
+    release() {
+      releaseCount += 1;
+    },
+  }));
 
   const data = await getNotificationNavigationData(27, { limit: 5 });
 
@@ -84,29 +90,86 @@ test('recent notification navigation data is limited and scoped to the current u
     unreadCount: 2,
   });
   assert.equal(calls.length, 1);
+  assert.equal(releaseCount, 1);
   assert.match(calls[0].query, /WHERE user_id = \? AND read_at IS NULL/);
   assert.match(calls[0].query, /LEFT JOIN/);
   assert.deepEqual(calls[0].parameters, [27, 27, 5]);
 });
 
 test('notification navigation retains unread count when there are no recent rows', async (t) => {
-  t.mock.method(pool, 'execute', async () => [[{
-    id: null,
-    type: null,
-    title: null,
-    message: null,
-    target_type: null,
-    target_id: null,
-    destination_path: null,
-    read_at: null,
-    created_at: null,
-    unread_count: '3',
-  }]]);
+  t.mock.method(pool, 'getConnection', async () => ({
+    execute: async () => [[{
+      id: null,
+      type: null,
+      title: null,
+      message: null,
+      target_type: null,
+      target_id: null,
+      destination_path: null,
+      read_at: null,
+      created_at: null,
+      unread_count: '3',
+    }]],
+    release() {},
+  }));
 
   assert.deepEqual(await getNotificationNavigationData(27), {
     notifications: [],
     unreadCount: 3,
   });
+});
+
+test('slow notification navigation logs timings without notification or user data', async (t) => {
+  let releaseCount = 0;
+  let diagnostic;
+  t.mock.method(console, 'warn', (...args) => { diagnostic = args; });
+  t.mock.method(pool, 'getConnection', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 8));
+    return {
+      execute: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 8));
+        return [[{
+          id: 4,
+          type: 'event',
+          title: 'private notification title',
+          message: 'private notification message',
+          target_type: null,
+          target_id: null,
+          destination_path: null,
+          read_at: null,
+          created_at: '2026-01-01 10:00:00',
+          unread_count: '1',
+        }]];
+      },
+      release() {
+        releaseCount += 1;
+      },
+    };
+  });
+
+  await getNotificationNavigationData(73124);
+
+  assert.equal(releaseCount, 1);
+  assert.equal(diagnostic[0], '[notification-navigation-diagnostic]');
+  assert.ok(diagnostic[1].connection_acquisition_ms >= 3);
+  assert.ok(diagnostic[1].query_execution_ms >= 3);
+  assert.ok(diagnostic[1].total_ms >= diagnostic[1].connection_acquisition_ms);
+  assert.equal(diagnostic[1].outcome, 'success');
+  assert.doesNotMatch(JSON.stringify(diagnostic), /73124|private notification/);
+});
+
+test('notification navigation releases its connection and propagates query failures', async (t) => {
+  const queryError = new Error('query failed');
+  let releaseCount = 0;
+  t.mock.method(pool, 'getConnection', async () => ({
+    execute: async () => { throw queryError; },
+    release() {
+      releaseCount += 1;
+    },
+  }));
+
+  await assert.rejects(getNotificationNavigationData(27), (error) => error === queryError);
+  assert.equal(releaseCount, 1);
 });
 
 test('recent notifications endpoint reuses the authenticated request data and disables caching', async () => {
