@@ -71,8 +71,11 @@
   </div>
   <fieldset class="workspace-field workspace-field--wide event-attendance-settings">
     <legend>Event Attendance</legend>
+    <input type="hidden" name="attendanceEnabledDefault" value="0">
     <label class="event-attendance-settings__toggle" for="<%= eventFieldId('attendance-enabled') %>">
-      <input id="<%= eventFieldId('attendance-enabled') %>" type="checkbox" name="attendanceEnabled" value="1" <%= values.attendanceEnabled ? 'checked' : '' %>>
+      <input id="<%= eventFieldId('attendance-enabled') %>" type="checkbox" name="attendanceEnabled" value="1" <%= values.attendanceEnabledDefault !== undefined
+      ? (values.attendanceEnabled === '1' || values.attendanceEnabled === 1 ? 'checked' : '')
+        : (values.attendanceEnabled ? 'checked' : '') %>>
       <span>Enable QR code attendance check-in</span>
     </label>
     <div class="workspace-field">

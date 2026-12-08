@@ -164,6 +164,17 @@ function eventFormValues(event) {
   };
 }
 
+function submittedAttendanceEnabled(input) {
+  const value = input.attendanceEnabled !== undefined
+    ? input.attendanceEnabled
+    : input.attendanceEnabledDefault;
+  return value === true
+    || value === 1
+    || value === '1'
+    || value === 'true'
+    || value === 'on';
+}
+
 function validatedEvent(input) {
   const result = validateEvent(input);
   const attendanceFrequency = typeof input.attendanceFrequency === 'string'
@@ -172,9 +183,7 @@ function validatedEvent(input) {
   if (!ATTENDANCE_FREQUENCIES.includes(attendanceFrequency)) {
     result.errors.attendanceFrequency = 'Select a valid attendance frequency.';
   }
-  const attendanceEnabled = input.attendanceEnabled === '1'
-    || input.attendanceEnabled === 'true'
-    || input.attendanceEnabled === 'on';
+  const attendanceEnabled = submittedAttendanceEnabled(input);
   if (
     attendanceEnabled
     && ATTENDANCE_FREQUENCIES.includes(attendanceFrequency)

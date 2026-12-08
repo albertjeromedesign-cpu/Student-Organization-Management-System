@@ -933,6 +933,7 @@ test('valid event creation publishes with attendance enabled or disabled, indepe
           registrationClosesAt: scenario.registration ? '2026-11-09T17:00' : '',
           capacity: '',
           attendanceEnabled: scenario.attendance ? '1' : '',
+          attendanceEnabledDefault: '0',
           attendanceFrequency: 'once_per_event',
         };
         const validation = validatedEvent(formValues);
@@ -956,6 +957,54 @@ test('valid event creation publishes with attendance enabled or disabled, indepe
         assert.equal(insert.params[12], null);
       }
     );
+  }
+});
+
+test('event edits preserve the enabled attendance setting and persist an explicit disable', async (t) => {
+  const { validatedEvent } = require('../controllers/organization-events.controller');
+  for (const attendanceEnabled of [true, false]) {
+    await t.test(attendanceEnabled ? 'unrelated edit keeps attendance enabled' : 'unchecked edit disables attendance', async (subtest) => {
+      const { connection, statements } = createConnection({
+        editableEventRows: [{
+          id: 21,
+          organization_id: 7,
+          academic_year_id: 2026,
+          status: 'published',
+          poster_path: null,
+          attendance_enabled: 1,
+          attendance_frequency: 'once_per_event',
+          start_at: '2026-11-10 09:00:00',
+          end_at: '2026-11-10 10:00:00',
+        }],
+      });
+      mockConnection(subtest, connection);
+
+      const validation = validatedEvent({
+        title: 'Student Forum',
+        description: 'A detailed forum description.',
+        proposedLocation: 'Academic Hall',
+        category: 'Academic',
+        proposedStartAt: '2026-11-10T09:00',
+        proposedEndAt: '2026-11-10T10:00',
+        registrationOpensAt: '',
+        registrationClosesAt: '',
+        capacity: '',
+        attendanceEnabled: attendanceEnabled ? '1' : undefined,
+        attendanceEnabledDefault: '0',
+        attendanceFrequency: 'once_per_event',
+      });
+
+      await saveOrganizationEvent({
+        organizationId: 7,
+        eventId: 21,
+        actorId: 33,
+        values: validation.values,
+        approvedEventDocumentId: '52',
+      });
+
+      const update = statements.find(({ sql }) => sql.includes('UPDATE events SET title'));
+      assert.equal(update.params[10], attendanceEnabled ? 1 : 0);
+    });
   }
 });
 
