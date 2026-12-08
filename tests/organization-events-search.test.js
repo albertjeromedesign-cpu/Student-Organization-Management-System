@@ -7,6 +7,9 @@ const vm = require('node:vm');
 function createSearchHarness() {
   const formListeners = {};
   const searchListeners = {};
+  const documentListeners = {};
+  const windowListeners = {};
+  const actionMenus = [];
   const timers = new Map();
   const submissions = [];
   let nextTimerId = 1;
@@ -40,12 +43,23 @@ function createSearchHarness() {
   const document = {
     addEventListener(type, callback) {
       if (type === 'DOMContentLoaded') callback();
+      else documentListeners[type] = callback;
     },
     querySelector(selector) {
       return selector === '[data-organization-events-search]' ? form : null;
     },
+    querySelectorAll(selector) {
+      return selector === '.organization-event-actions[open]'
+        ? actionMenus.filter((details) => details.open)
+        : [];
+    },
   };
   const window = {
+    innerWidth: 1024,
+    innerHeight: 768,
+    addEventListener(type, callback) {
+      windowListeners[type] = callback;
+    },
     clearTimeout(id) {
       timers.delete(id);
     },
@@ -66,9 +80,46 @@ function createSearchHarness() {
     controls,
     form,
     formListeners,
+    documentListeners,
     searchListeners,
     submissions,
     timers,
+    windowListeners,
+    createActionMenu() {
+      const style = {
+        removeProperty(name) {
+          delete this[name];
+        },
+      };
+      const trigger = {
+        focused: false,
+        focus() {
+          this.focused = true;
+        },
+      };
+      const menu = {
+        style,
+        removeAttribute(name) {
+          delete this[name];
+        },
+      };
+      const details = {
+        open: false,
+        matches(selector) {
+          return selector === '.organization-event-actions';
+        },
+        contains(target) {
+          return target === trigger || target === menu || target?.inside === true;
+        },
+        querySelector(selector) {
+          if (selector === '.organization-event-actions__menu') return menu;
+          if (selector === '.organization-event-actions__trigger') return trigger;
+          return null;
+        },
+      };
+      actionMenus.push(details);
+      return details;
+    },
     runNextTimer() {
       const [id, timer] = timers.entries().next().value;
       timers.delete(id);
@@ -113,6 +164,36 @@ test('Workspace All Events search debounces typing and retains filters and sorti
   });
   assert.equal(new URL(harness.form.action).search, '');
   assert.equal(Object.prototype.hasOwnProperty.call(harness.controls, 'page'), false);
+});
+
+test('Workspace All Events action menus close after selection, outside click, or Escape', () => {
+  const harness = createSearchHarness();
+  const menu = harness.createActionMenu();
+  menu.open = true;
+  harness.documentListeners.click({
+    target: {
+      closest() {
+        return null;
+      },
+    },
+  });
+  assert.equal(menu.open, false);
+
+  menu.open = true;
+  harness.documentListeners.keydown({ key: 'Escape' });
+  assert.equal(menu.open, false);
+  assert.equal(menu.querySelector('.organization-event-actions__trigger').focused, true);
+
+  menu.open = true;
+  const selectedAction = { inside: true };
+  harness.documentListeners.click({
+    target: {
+      closest() {
+        return selectedAction;
+      },
+    },
+  });
+  assert.equal(menu.open, false);
 });
 
 test('Workspace All Events controller forwards selected filters and scoped filter options', async (t) => {

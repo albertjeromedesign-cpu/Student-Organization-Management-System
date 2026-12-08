@@ -1,4 +1,5 @@
 <div class="system-search-controls" data-system-search-controls>
+  <% const activeFilterCount = Number.isSafeInteger(locals.activeFilterCount) ? locals.activeFilterCount : 0; %>
   <div class="system-search-controls__row">
     <label class="system-search-input" for="<%= locals.searchId %>">
       <%- include('nav-icon', { name: 'search' }) %>
@@ -10,7 +11,7 @@
         <summary class="system-search-filter__trigger">
           <%- include('nav-icon', { name: 'list-filter' }) %>
           <span>Filter</span>
-          <span class="system-search-filter__active" data-live-search-filter-count hidden></span>
+          <span class="system-search-filter__active" data-live-search-filter-count<% if (!activeFilterCount) { %> hidden<% } %>><%= activeFilterCount || '' %></span>
         </summary>
         <div class="system-search-filter__panel">
           <% (locals.searchFilters || []).forEach(function(filter) { %>

@@ -233,12 +233,15 @@ test('All Events cards render the requested information and preserve published a
   assert.doesNotMatch(card, /action="\/organizations\/3\/events\/64\/delete"/);
 
   let lastActionIndex = -1;
-  for (const label of ['Details', 'Edit Event', 'Manage Registrations', 'Cancel Event']) {
-    const actionIndex = card.indexOf(`>${label}</`);
+  for (const label of ['Manage Event', 'Details', 'Manage Registrations', 'Cancel Event']) {
+    const actionIndex = card.indexOf(label);
     assert.ok(actionIndex > lastActionIndex, `${label} should retain the requested action order`);
     lastActionIndex = actionIndex;
   }
-  assert.doesNotMatch(card, /<svg\b|class="nav-icon"|organization-event-card__action-icon/);
+  assert.match(card, /data-lucide="calendar-days"/);
+  assert.match(card, /data-lucide="clock"/);
+  assert.match(card, /data-lucide="map-pin"/);
+  assert.doesNotMatch(card, /organization-event-card__action-icon/);
   assert.match(card, /href="\/organizations\/3\/events\/64"/);
   assert.match(card, /data-update-url="\/organizations\/3\/events\/64\/update"/);
   assert.match(card, /href="\/organizations\/3\/events\/64\/registrations"/);
@@ -247,26 +250,23 @@ test('All Events cards render the requested information and preserve published a
   const styles = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'organization.css'), 'utf8');
   const cardLayout = styles.match(/\.workspace-page--with-nav \.workspace-panel\.organization-event-card\s*\{([^}]*)\}/);
   const informationRule = styles.match(/\.organization-event-card__information\s*\{([^}]*)\}/);
-  const actionItemRule = styles.match(/\.organization-event-card__actions > a,[\s\S]*?\{([^}]*)\}/);
   const actionRules = [...styles.matchAll(/\.organization-event-card__actions\s*\{([^}]*)\}/g)]
     .map((match) => match[1]);
   assert.ok(cardLayout);
   assert.ok(informationRule);
-  assert.ok(actionItemRule);
-  assert.match(cardLayout[1], /align-items:\s*stretch/);
-  assert.match(cardLayout[1], /min-height:\s*284px/);
-  assert.match(styles, /\.organization-event-card__poster-wrap\s*\{[^}]*height:\s*100%[^}]*align-items:\s*stretch/);
-  assert.match(styles, /\.organization-event-card__poster\s*\{[^}]*height:\s*100%[^}]*object-fit:\s*cover/);
-  assert.match(informationRule[1], /height:\s*100%/);
+  assert.match(cardLayout[1], /align-items:\s*center/);
+  assert.match(cardLayout[1], /grid-template-columns:\s*minmax\(112px,\s*160px\)\s+minmax\(0,\s*1fr\)\s+auto/);
+  assert.match(cardLayout[1], /min-height:\s*0/);
+  assert.match(styles, /\.organization-event-card__poster-wrap\s*\{[^}]*aspect-ratio:\s*4\s*\/\s*3/);
+  assert.match(styles, /\.organization-event-card__poster\s*\{[^}]*object-fit:\s*contain/);
+  assert.doesNotMatch(informationRule[1], /height:\s*100%/);
   assert.match(informationRule[1], /justify-content:\s*center/);
-  assert.match(informationRule[1], /gap:\s*12px/);
-  assert.doesNotMatch(informationRule[1], /justify-content:\s*space-between/);
-  assert.ok(actionRules.length >= 2);
-  assert.match(actionRules[0], /justify-content:\s*center/);
-  assert.match(actionRules[0], /gap:\s*10px/);
-  assert.match(actionItemRule[1], /max-width:\s*none/);
-  assert.match(styles, /\.workspace-page--with-nav \.organization-event-card__actions \.button\s*\{[^}]*min-height:\s*42px/);
-  assert.ok(actionRules.every((rule) => !/\bborder(?:-(?:left|top))?\s*:/.test(rule)));
+  assert.match(informationRule[1], /gap:\s*10px/);
+  assert.ok(actionRules.length >= 1);
+  assert.match(actionRules[0], /justify-content:\s*flex-end/);
+  assert.match(actionRules[0], /gap:\s*8px/);
+  assert.match(styles, /\.workspace-page--with-nav \.workspace-filter\.organization-events-search--all\s*\{[^}]*border:\s*0/);
+  assert.match(styles, /\.organization-event-actions__menu\[data-fixed\]\s*\{[^}]*position:\s*fixed/);
 });
 
 test('Manage Attendance renders only for authorized users on published attendance-enabled events', async () => {
@@ -296,7 +296,7 @@ test('Manage Attendance renders only for authorized users on published attendanc
   });
 
   const enabledHtml = await render(event, true);
-  assert.match(enabledHtml, /href="\/organizations\/3\/events\/64\/attendance">Manage Attendance<\/a>/);
+  assert.match(enabledHtml, /href="\/organizations\/3\/events\/64\/attendance"[^>]*>[\s\S]*?Manage Attendance[\s\S]*?<\/a>/);
   assert.doesNotMatch(await render({ ...event, attendance_enabled: 0 }, true), /Manage Attendance/);
   assert.doesNotMatch(await render({ ...event, status: 'draft' }, true), /Manage Attendance/);
   assert.doesNotMatch(await render(event, false), /Manage Attendance/);
@@ -401,13 +401,13 @@ test('All Events marks non-current and unassigned events read-only while preserv
     assert.match(card, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     const actions = card.match(/<div class="organization-event-card__actions">([\s\S]*?)<\/div>/)?.[1];
     assert.ok(actions);
-    assert.match(actions, />Details</);
+    assert.match(actions, />Details<\/a>/);
     assert.doesNotMatch(actions, /Edit Event|Manage Registrations|Cancel Event|Publish event|\/delete|\/cancel/);
   }
-  assert.match(cardFor('Current-year event'), /Edit Event/);
+  assert.match(cardFor('Current-year event'), /Manage Event/);
   assert.match(cardFor('Current-year event'), /Manage Registrations/);
   assert.match(cardFor('Current-year event'), /Cancel Event/);
-  assert.match(cardFor('Current collaborator event'), /href="\/organizations\/3\/events\/5\/edit">Edit Event/);
+  assert.match(cardFor('Current collaborator event'), /href="\/organizations\/3\/events\/5\/edit">Manage Event/);
   assert.doesNotMatch(cardFor('Current-year event'), /Read-only/);
 
   const adminHtml = await render(true);
@@ -416,7 +416,7 @@ test('All Events marks non-current and unassigned events read-only while preserv
   )].map((match) => match[1]).find((card) => card.includes('Previous collaborator event'));
   assert.ok(adminPreviousCard);
   assert.doesNotMatch(adminPreviousCard, /Read-only/);
-  assert.match(adminPreviousCard, /Edit Event/);
+  assert.match(adminPreviousCard, /Manage Event/);
 });
 
 test('Event Details displays the saved Academic Year or Unassigned and hides out-of-year mutations', async () => {

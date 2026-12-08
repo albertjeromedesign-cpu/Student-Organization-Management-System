@@ -256,6 +256,7 @@ test('event list only exposes registration management for users with event-view 
       organization_id: 9,
       title: 'Arts Night',
       location: 'Main Hall',
+      academic_year_id: 2026,
       start_at: new Date('2026-10-24T10:00:00Z'),
       status: 'published',
       poster_path: null,
@@ -267,6 +268,7 @@ test('event list only exposes registration management for users with event-view 
     canDeleteEvent: false,
     canSubmitEvent: false,
     canCancelEvent: false,
+    currentAcademicYearId: 2026,
   };
 
   const authorizedHtml = await ejs.renderFile(viewPath, {
@@ -278,7 +280,7 @@ test('event list only exposes registration management for users with event-view 
     canManageRegistrations: false,
   });
 
-  assert.match(authorizedHtml, /href="\/organizations\/9\/events\/22\/registrations">Manage Registrations<\/a>/);
+  assert.match(authorizedHtml, /href="\/organizations\/9\/events\/22\/registrations"[^>]*>[\s\S]*?Manage Registrations[\s\S]*?<\/a>/);
   assert.doesNotMatch(unauthorizedHtml, /Manage Registrations/);
 });
 
@@ -289,6 +291,7 @@ test('Organization Workspace calendar links to details while All Events retains 
     organization_id: 9,
     title: 'Arts Night',
     location: 'Main Hall',
+    academic_year_id: 2026,
     start_at: new Date('2026-10-24T10:00:00Z'),
     end_at: new Date('2026-10-24T11:00:00Z'),
     calendar_date: '2026-10-24',
@@ -309,6 +312,7 @@ test('Organization Workspace calendar links to details while All Events retains 
     previousMonth: '2026-09',
     nextMonth: '2026-11',
     canViewEvents: true,
+    currentAcademicYearId: 2026,
     canCreateEvent: false,
     canEditEvent: false,
     canDeleteEvent: false,
