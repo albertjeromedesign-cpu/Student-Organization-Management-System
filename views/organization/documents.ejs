@@ -1,8 +1,10 @@
 <% const formatDocumentSize = function(bytes) { const size = Number(bytes) || 0; if (size >= 1048576) return `${(size / 1048576).toFixed(1)} MB`; if (size >= 1024) return `${(size / 1024).toFixed(0)} KB`; return `${size} B`; }; %>
-<% const formatDocumentDate = function(document) { return new Date(document.updated_at || document.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); }; %>
-<% const formatDocumentUploadDate = function(document) { return new Date(document.created_at || document.updated_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); }; %>
+<% const documentDateOptions = { year: 'numeric', month: 'short', day: 'numeric' }; const documentDateFormatter = new Intl.DateTimeFormat('en-US', documentDateOptions); const formatDocumentDateValue = function(value) { const date = new Date(value); return Number.isNaN(date.getTime()) ? date.toLocaleDateString('en-US', documentDateOptions) : documentDateFormatter.format(date); }; %>
+<% const formatDocumentDate = function(document) { return formatDocumentDateValue(document.updated_at || document.created_at); }; %>
+<% const formatDocumentUploadDate = function(document) { return formatDocumentDateValue(document.created_at || document.updated_at); }; %>
 <% const formatDocumentTimestamp = function(document) { const date = new Date(document.created_at || document.updated_at); return Number.isNaN(date.getTime()) ? '' : date.toISOString(); }; %>
 <% const isSystemAdmin = locals.isSystemAdmin === true; const academicYears = Array.isArray(locals.academicYears) ? locals.academicYears : []; %>
+<% const documentCategoryByValue = new Map(documentCategories.map(function(category) { return [category.value, category]; })); const documentCategoryStats = new Map(documentCategories.map(function(category) { return [category.value, { count: 0, size: 0 }]; })); let totalDocumentSize = 0; documents.forEach(function(document) { const size = Number(document.file_size || 0); totalDocumentSize += size; const stats = documentCategoryStats.get(document.category); if (stats) { stats.count += 1; stats.size += size; } }); %>
 <% const documentSearchFilters = [
   { id: 'organization-document-category-filter', name: 'category', label: 'Folder / Category', value: 'all', resetValue: 'all', dataAttribute: 'data-document-category-filter', local: 'category', options: [{ value: 'all', label: 'All folders' }, ...documentCategories.map(function(category) { return { value: category.value, label: category.label }; })] },
   { id: 'organization-document-type-filter', name: 'type', label: 'File Type', value: 'all', resetValue: 'all', dataAttribute: 'data-document-type-filter', local: 'type', options: [{ value: 'all', label: 'All file types' }, { value: 'pdf', label: 'PDF' }, { value: 'image', label: 'Images' }, { value: 'word', label: 'Word documents' }, { value: 'spreadsheet', label: 'Spreadsheets' }, { value: 'other', label: 'Other' }] },
@@ -13,7 +15,7 @@
     <h1>Documents</h1>
     <% if (canUploadDocuments) { %>
       <details class="organization-document-upload" id="organization-document-upload">
-        <summary class="button button--primary"><%- include('../partials/nav-icon', { name: 'plus' }) %>New</summary>
+        <summary class="button button--primary"><i class="nav-icon" data-lucide="plus" aria-hidden="true" focusable="false"></i>New</summary>
         <form class="workspace-form organization-document-upload__form" action="/organizations/<%= organization.id %>/documents" method="POST" enctype="multipart/form-data">
           <h2>Upload a document</h2>
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -52,19 +54,19 @@
     <div class="organization-document-folders">
       <button class="organization-document-folder is-selected" type="button" data-document-category-filter="all" aria-pressed="true">
         <span class="organization-document-folder__icon" aria-hidden="true">
-          <%- include('../partials/nav-icon', { name: 'folder-open' }) %>
+          <i class="nav-icon" data-lucide="folder-open" aria-hidden="true" focusable="false"></i>
         </span>
         <span class="organization-document-folder__name">All Files</span>
-        <span class="organization-document-folder__meta"><%= documents.length %> <%= documents.length === 1 ? 'file' : 'files' %> · <%= formatDocumentSize(documents.reduce(function(total, document) { return total + Number(document.file_size || 0); }, 0)) %></span>
+        <span class="organization-document-folder__meta"><%= documents.length %> <%= documents.length === 1 ? 'file' : 'files' %> · <%= formatDocumentSize(totalDocumentSize) %></span>
       </button>
       <% documentCategories.forEach(function(category) { %>
-        <% const folderDocuments = documents.filter(function(document) { return document.category === category.value; }); %>
+        <% const folderStats = documentCategoryStats.get(category.value); %>
         <button class="organization-document-folder" type="button" data-document-category-filter="<%= category.value %>" aria-pressed="false">
           <span class="organization-document-folder__icon" aria-hidden="true">
-            <%- include('../partials/nav-icon', { name: 'folder-open' }) %>
+            <i class="nav-icon" data-lucide="folder-open" aria-hidden="true" focusable="false"></i>
           </span>
           <span class="organization-document-folder__name"><%= category.label %></span>
-          <span class="organization-document-folder__meta"><%= folderDocuments.length %> <%= folderDocuments.length === 1 ? 'file' : 'files' %> · <%= formatDocumentSize(folderDocuments.reduce(function(total, document) { return total + Number(document.file_size || 0); }, 0)) %></span>
+          <span class="organization-document-folder__meta"><%= folderStats.count %> <%= folderStats.count === 1 ? 'file' : 'files' %> · <%= formatDocumentSize(folderStats.size) %></span>
         </button>
       <% }); %>
     </div>
@@ -77,7 +79,7 @@
         <% documents.slice(0, 3).forEach(function(document) { %>
           <a class="organization-document-recent__item" href="/organizations/<%= organization.id %>/documents/<%= document.id %>">
             <span class="organization-document-recent__icon" aria-hidden="true">
-              <%- include('../partials/nav-icon', { name: 'file-text' }) %>
+              <i class="nav-icon" data-lucide="file-text" aria-hidden="true" focusable="false"></i>
             </span>
             <span class="organization-document-recent__details">
               <strong><%= document.original_filename %></strong>
@@ -107,13 +109,13 @@
           </thead>
           <tbody>
             <% documents.forEach(function(document) { %>
-              <% const documentCategory = documentCategories.find(function(category) { return category.value === document.category; }); %>
+              <% const documentCategory = documentCategoryByValue.get(document.category); %>
               <% const categoryClass = documentCategory ? documentCategory.value : 'uncategorized'; %>
               <tr id="document-<%= document.id %>" data-searchable-document data-document-category="<%= categoryClass %>" data-document-mime-type="<%= document.mime_type %>" data-document-uploaded-at="<%= formatDocumentTimestamp(document) %>" data-document-search-text="<%= [document.original_filename, document.description || ''].join(' ') %>">
                 <td data-label="Name">
                   <a class="organization-document-table__name" href="/organizations/<%= organization.id %>/documents/<%= document.id %>">
                     <span class="organization-document-table__icon" aria-hidden="true">
-                      <%- include('../partials/nav-icon', { name: 'file-text' }) %>
+                      <i class="nav-icon" data-lucide="file-text" aria-hidden="true" focusable="false"></i>
                     </span>
                     <span><strong><%= document.original_filename %></strong><% if (document.description) { %><small><%= document.description %></small><% } %></span>
                   </a>

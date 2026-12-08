@@ -757,7 +757,18 @@ test("organization document workspace renders real category folders, recent file
   assert.match(html, /organization-document-section__title" id="organization-document-files-title" data-document-files-title>All Files/);
   const folderGrid = html.match(/class="organization-document-folders">([\s\S]*?)<\/div>/)?.[1] || "";
   assert.equal((folderGrid.match(/class="organization-document-folder(?: is-selected)?"/g) || []).length, 4);
+  assert.equal((html.match(/data-lucide="folder-open"/g) || []).length, DOCUMENT_CATEGORIES.length + 1);
+  assert.equal(
+    (html.match(/data-lucide="file-text"/g) || []).length,
+    documents.length + Math.min(documents.length, 3),
+  );
   assert.match(folderGrid, /class="organization-document-folder is-selected" type="button" data-document-category-filter="all" aria-pressed="true">[\s\S]*?<span class="organization-document-folder__name">All Files<\/span>[\s\S]*?<span class="organization-document-folder__meta">3 files · 3 KB<\/span>/);
+  assert.match(folderGrid, /data-document-category-filter="treasurer_files"[\s\S]*?<span class="organization-document-folder__meta">1 file · 1 KB<\/span>/);
+  const dateOptions = { year: "numeric", month: "short", day: "numeric" };
+  const expectedUploadDate = new Date(documents[0].created_at).toLocaleDateString("en-US", dateOptions);
+  const expectedUpdatedDate = new Date(documents[0].updated_at).toLocaleDateString("en-US", dateOptions);
+  assert.ok(html.includes(`<span>${expectedUploadDate} · 1 KB</span>`));
+  assert.ok(html.includes(`<td data-label="Updated">${expectedUpdatedDate}</td>`));
   assert.match(
     html,
     /data-document-category-filter="treasurer_files" aria-pressed="false">[\s\S]*?Treasurer Files/,

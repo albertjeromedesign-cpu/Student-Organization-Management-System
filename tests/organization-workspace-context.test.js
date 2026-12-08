@@ -199,7 +199,7 @@ test('workspace context keeps an organization overview visible without event per
     {
       context: {
         organization: { name: 'College Council' },
-        membership: { membership_role: 'member' },
+        membership: { membership_role: 'member', position_title: 'Treasurer' },
         canViewEvents: false,
       },
     }
@@ -208,7 +208,7 @@ test('workspace context keeps an organization overview visible without event per
   assert.match(html, /<aside class="workspace-context"/);
   assert.match(html, /Organization overview/);
   assert.match(html, /College Council/);
-  assert.match(html, /member/);
+  assert.match(html, /Treasurer/);
   assert.doesNotMatch(html, /Calendar/);
 });
 
@@ -240,6 +240,12 @@ test('calendar context preserves the current page query while changing month and
   assert.match(context.previousMonthHref, /workspaceMonth=2026-02/);
   assert.match(context.nextMonthHref, /workspaceMonth=2026-04/);
   assert.match(selectedCell.href, /workspaceDate=2026-03-16/);
+  for (const cell of context.calendarCells.filter(Boolean)) {
+    const url = new URL(cell.href, 'http://orbit.test');
+    assert.equal(url.searchParams.get('tab'), 'overview');
+    assert.equal(url.searchParams.get('workspaceMonth'), '2026-03');
+    assert.equal(url.searchParams.get('workspaceDate'), cell.date);
+  }
 });
 
 test('right-side calendar renders only valid dates from the selected month', async (t) => {

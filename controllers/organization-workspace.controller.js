@@ -103,11 +103,13 @@ function isValidDateString(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-function workspaceContextHref(req, month, date) {
+function createWorkspaceContextHref(req) {
   const url = new URL(req.originalUrl, 'http://cspc-orbit.local');
-  url.searchParams.set('workspaceMonth', month);
-  url.searchParams.set('workspaceDate', date);
-  return `${url.pathname}${url.search}`;
+  return (month, date) => {
+    url.searchParams.set('workspaceMonth', month);
+    url.searchParams.set('workspaceDate', date);
+    return `${url.pathname}${url.search}`;
+  };
 }
 
 async function loadWorkspaceContext(req, res, next) {
@@ -163,6 +165,7 @@ async function loadWorkspaceContext(req, res, next) {
     const eventCounts = new Map(
       context.eventDates.map((item) => [item.calendar_date, Number(item.event_count)])
     );
+    const getContextHref = createWorkspaceContextHref(req);
     const calendarCells = context.canViewEvents
       ? buildCalendarCells(month, []).map((cell) => {
         if (!cell.isCurrentMonth) return null;
@@ -172,10 +175,12 @@ async function loadWorkspaceContext(req, res, next) {
           eventCount,
           isToday: cell.date === todayDate,
           isSelected: cell.date === selectedDate,
-          href: workspaceContextHref(req, month, cell.date),
+          href: getContextHref(month, cell.date),
         };
       })
       : [];
+    const previousMonth = shiftCalendarMonth(month, -1);
+    const nextMonth = shiftCalendarMonth(month, 1);
 
     res.locals.organizationWorkspaceContext = {
       ...context,
@@ -188,8 +193,8 @@ async function loadWorkspaceContext(req, res, next) {
         timeZone: 'UTC',
       }),
       calendarCells,
-      previousMonthHref: workspaceContextHref(req, shiftCalendarMonth(month, -1), `${shiftCalendarMonth(month, -1)}-01`),
-      nextMonthHref: workspaceContextHref(req, shiftCalendarMonth(month, 1), `${shiftCalendarMonth(month, 1)}-01`),
+      previousMonthHref: getContextHref(previousMonth, `${previousMonth}-01`),
+      nextMonthHref: getContextHref(nextMonth, `${nextMonth}-01`),
     };
     return next();
   } catch (error) {
