@@ -160,6 +160,207 @@
     });
   });
 
+  const addMemberButtons = document.querySelectorAll('[data-open-add-member-dialog]');
+  addMemberButtons.forEach((button) => {
+    const dialog = document.getElementById(button.dataset.openAddMemberDialog);
+    const form = dialog?.querySelector('[data-add-member-form]');
+    const search = dialog?.querySelector('[data-add-member-search]');
+    const input = dialog?.querySelector('[data-add-member-search-input]');
+    const results = dialog?.querySelector('[data-add-member-results]');
+    const selectedId = dialog?.querySelector('[data-add-member-user-id]');
+    const status = dialog?.querySelector('[data-add-member-status]');
+    const submitButton = dialog?.querySelector('[data-submit-add-member]');
+    const cancelButton = dialog?.querySelector('[data-cancel-add-member]');
+    const closeButton = dialog?.querySelector('[data-close-add-member-dialog]');
+    const positionSelect = dialog?.querySelector('[data-add-member-position]');
+    const positionStatus = dialog?.querySelector('[data-add-member-position-status]');
+    if (!dialog || typeof dialog.showModal !== 'function' || !form || !search || !input
+      || !results || !selectedId || !status || !submitButton || !cancelButton || !closeButton) {
+      return;
+    }
+
+    let debounceTimer = null;
+    let activeRequest = null;
+    let accounts = [];
+    let activeIndex = -1;
+
+    const closeResults = () => {
+      results.hidden = true;
+      results.replaceChildren();
+      activeIndex = -1;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+    };
+
+    const showResultsMessage = (message) => {
+      results.replaceChildren();
+      const item = document.createElement('div');
+      item.className = 'organization-year-admin__add-member-result-message';
+      item.setAttribute('role', 'status');
+      item.textContent = message;
+      results.append(item);
+      results.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+    };
+
+    const selectAccount = (account) => {
+      selectedId.value = account.id;
+      input.value = account.fullName;
+      input.setCustomValidity('');
+      submitButton.disabled = false;
+      status.textContent = [
+        account.studentNumber ? `Student number: ${account.studentNumber}` : '',
+        account.departmentName || '',
+      ].filter(Boolean).join(' · ');
+      closeResults();
+    };
+
+    const renderAccounts = (items) => {
+      accounts = Array.isArray(items) ? items : [];
+      activeIndex = -1;
+      results.replaceChildren();
+      if (!accounts.length) {
+        showResultsMessage('No eligible students found.');
+        return;
+      }
+      accounts.forEach((account, index) => {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.id = `add-member-student-option-${index}`;
+        option.className = 'organization-year-admin__add-member-result';
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-selected', 'false');
+        const name = document.createElement('strong');
+        name.textContent = account.fullName;
+        const details = document.createElement('span');
+        details.textContent = [
+          account.studentNumber || '',
+          account.departmentName || '',
+        ].filter(Boolean).join(' · ');
+        option.append(name, details);
+        option.addEventListener('mousedown', (event) => event.preventDefault());
+        option.addEventListener('click', () => selectAccount(account));
+        results.append(option);
+      });
+      results.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+    };
+
+    const searchAccounts = async (term) => {
+      if (activeRequest) activeRequest.abort();
+      const request = new AbortController();
+      activeRequest = request;
+      showResultsMessage('Searching students…');
+      try {
+        const response = await fetch(`${search.dataset.searchUrl}?q=${encodeURIComponent(term)}`, {
+          headers: { Accept: 'application/json' },
+          signal: request.signal,
+        });
+        const payload = await response.json();
+        if (activeRequest !== request) return;
+        if (!response.ok) throw new Error(payload.message || 'Student search failed.');
+        renderAccounts(payload.accounts);
+      } catch (error) {
+        if (error.name === 'AbortError' || activeRequest !== request) return;
+        showResultsMessage(error.message || 'Student search failed. Try again.');
+      }
+    };
+
+    input.addEventListener('input', () => {
+      selectedId.value = '';
+      submitButton.disabled = true;
+      status.textContent = '';
+      input.setCustomValidity('');
+      if (activeRequest) activeRequest.abort();
+      window.clearTimeout(debounceTimer);
+      const term = input.value.trim();
+      if (term.length < 2) {
+        closeResults();
+        return;
+      }
+      debounceTimer = window.setTimeout(() => searchAccounts(term), 250);
+    });
+
+    input.addEventListener('keydown', (event) => {
+      const options = Array.from(results.querySelectorAll('[role="option"]'));
+      if (event.key === 'ArrowDown' && options.length) {
+        event.preventDefault();
+        activeIndex = Math.min(activeIndex + 1, options.length - 1);
+      } else if (event.key === 'ArrowUp' && options.length) {
+        event.preventDefault();
+        activeIndex = Math.max(activeIndex - 1, 0);
+      } else if (event.key === 'Enter' && activeIndex >= 0 && accounts[activeIndex]) {
+        event.preventDefault();
+        selectAccount(accounts[activeIndex]);
+        return;
+      } else if (event.key === 'Escape') {
+        closeResults();
+        return;
+      } else {
+        return;
+      }
+      options.forEach((option, index) => {
+        const active = index === activeIndex;
+        option.setAttribute('aria-selected', String(active));
+        if (active) {
+          input.setAttribute('aria-activedescendant', option.id);
+          option.scrollIntoView({ block: 'nearest' });
+        }
+      });
+    });
+
+    positionSelect?.addEventListener('change', () => {
+      const selected = positionSelect.options[positionSelect.selectedIndex];
+      if (positionStatus) positionStatus.textContent = positionSelect.value ? selected.textContent : '—';
+    });
+
+    const closeDialog = () => {
+      if (form.dataset.submitting !== 'true') dialog.close();
+    };
+
+    button.addEventListener('click', () => {
+      if (!dialog.open) dialog.showModal();
+      input.focus();
+    });
+    cancelButton.addEventListener('click', closeDialog);
+    closeButton.addEventListener('click', closeDialog);
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) closeDialog();
+    });
+    dialog.addEventListener('cancel', (event) => {
+      if (form.dataset.submitting === 'true') event.preventDefault();
+    });
+    dialog.addEventListener('close', () => {
+      if (form.dataset.submitting !== 'true') {
+        form.reset();
+        selectedId.value = '';
+        submitButton.disabled = true;
+        status.textContent = '';
+        closeResults();
+        if (positionStatus) positionStatus.textContent = '—';
+      }
+      button.focus();
+    });
+    form.addEventListener('submit', (event) => {
+      if (!selectedId.value) {
+        event.preventDefault();
+        input.setCustomValidity('Select a student from the search results.');
+        input.reportValidity();
+        input.focus();
+        return;
+      }
+      if (form.dataset.submitting === 'true') {
+        event.preventDefault();
+        return;
+      }
+      form.dataset.submitting = 'true';
+      submitButton.disabled = true;
+      cancelButton.disabled = true;
+      closeButton.disabled = true;
+      submitButton.setAttribute('aria-busy', 'true');
+    });
+  });
+
   const positionDialogButtons = document.querySelectorAll('[data-open-position-dialog]');
   positionDialogButtons.forEach((button) => {
     const dialog = document.getElementById(button.dataset.openPositionDialog);

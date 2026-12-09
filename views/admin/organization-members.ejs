@@ -42,11 +42,18 @@
 
     <div class="organization-year-admin__member-header-actions">
       <% if (academicYear) { %>
+        <button class="button button--secondary" type="button"
+          data-open-add-member-dialog="add-member-dialog" aria-haspopup="dialog">
+          <%- include('../partials/nav-icon', { name: 'user-plus' }) %> Add Member
+        </button>
         <button class="button button--primary" type="button"
           data-open-add-position-dialog="add-position-dialog" aria-haspopup="dialog">
           <%- include('../partials/nav-icon', { name: 'plus' }) %> Add Position
         </button>
       <% } else { %>
+        <button class="button button--secondary" type="button" disabled title="Create or select an academic year first.">
+          <%- include('../partials/nav-icon', { name: 'user-plus' }) %> Add Member
+        </button>
         <button class="button button--primary" type="button" disabled title="Create or select an academic year first.">
           <%- include('../partials/nav-icon', { name: 'plus' }) %> Add Position
         </button>
@@ -351,6 +358,81 @@
   <p class="organization-year-admin__reorder-status" role="status" aria-live="polite" data-president-authority-status hidden></p>
 
   <% if (academicYear) { %>
+    <% const availablePositions = positions.filter(function(position) {
+      return Number(position.is_active) === 1 && !position.assignment_id;
+    }); %>
+    <dialog id="add-member-dialog" class="organization-year-admin__add-member-dialog"
+      aria-labelledby="add-member-dialog-title">
+      <form class="organization-year-admin__add-member-form" method="POST"
+        action="/admin/organizations/<%= organization.id %>/members"
+        data-add-member-form>
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="academicYearId" value="<%= academicYear.id %>">
+        <input type="hidden" name="userId" value="" data-add-member-user-id>
+        <button class="organization-year-admin__add-position-close" type="button"
+          aria-label="Close Add Organization Member dialog" data-close-add-member-dialog>
+          <%- include('../partials/nav-icon', { name: 'x' }) %>
+        </button>
+        <h2 id="add-member-dialog-title" class="card-title">Add Organization Member</h2>
+        <p class="organization-year-admin__add-member-context">
+          <strong><%= organization.name %></strong><span><%= academicYear.name %></span>
+        </p>
+
+        <div class="organization-year-admin__add-member-search" data-add-member-search
+          data-search-url="/admin/organizations/<%= organization.id %>/member-account-search">
+          <label class="field" for="add-member-student-search">
+            <span>Search student</span>
+            <input id="add-member-student-search" type="search" autocomplete="off"
+              placeholder="Search by name or student number"
+              role="combobox" aria-autocomplete="list" aria-expanded="false"
+              aria-controls="add-member-student-results" data-add-member-search-input>
+          </label>
+          <div id="add-member-student-results" class="organization-year-admin__add-member-results"
+            role="listbox" aria-label="Eligible students" hidden data-add-member-results></div>
+          <p class="organization-year-admin__add-member-status" role="status" aria-live="polite"
+            data-add-member-status></p>
+        </div>
+
+        <div class="organization-year-admin__add-member-position">
+          <% if (availablePositions.length) { %>
+            <h3>Assign Position (Optional)</h3>
+            <p class="muted-text">You can assign an available position now or add this student as a member without a position.</p>
+            <label class="field">
+              <span>Position</span>
+              <select name="positionId" data-add-member-position>
+                <option value="">No position</option>
+                <% availablePositions.forEach(function(position) { %>
+                  <option value="<%= position.id %>"><%= position.title %></option>
+                <% }); %>
+              </select>
+            </label>
+            <p class="organization-year-admin__add-member-position-status">
+              Position: <strong data-add-member-position-status><%= '—' %></strong>
+            </p>
+          <% } else { %>
+            <h3>No Available Position</h3>
+            <p class="organization-year-admin__add-member-no-position">
+              There are currently no unoccupied positions for this organization and academic year.
+              You can still add this student as an active member without an assigned position.
+            </p>
+            <input type="hidden" name="positionId" value="">
+            <p class="organization-year-admin__add-member-position-status">Position: <strong>&mdash;</strong></p>
+          <% } %>
+        </div>
+
+        <div class="organization-year-admin__add-member-information">
+          <h3>Membership Information</h3>
+          <p>The selected student will become an active member of this organization. Position assignment is optional and does not automatically grant President Authority.</p>
+        </div>
+
+        <div class="organization-year-admin__add-member-actions">
+          <button class="button button--secondary" type="button" data-cancel-add-member>Cancel</button>
+          <button class="button button--primary" type="submit" data-submit-add-member disabled>
+            <%- include('../partials/nav-icon', { name: 'user-plus' }) %> Add Member
+          </button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="add-position-dialog" class="organization-year-admin__add-position-dialog" aria-labelledby="add-position-dialog-title">
       <form class="organization-year-admin__add-position-form" method="POST" action="<%= directoryPath %>/positions" data-add-position-form>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">

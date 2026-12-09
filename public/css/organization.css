@@ -1225,6 +1225,139 @@ button.president-authority-control:focus-visible {
   background: rgb(16 24 40 / 48%);
 }
 
+.organization-year-admin__add-member-dialog {
+  box-sizing: border-box;
+  width: min(620px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: min(90vh, 760px);
+  max-height: min(90dvh, 760px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-dialog);
+}
+
+.organization-year-admin__add-member-dialog::backdrop {
+  background: rgb(16 24 40 / 48%);
+}
+
+.organization-year-admin__add-member-form {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  margin: 0;
+  padding: 20px;
+}
+
+.organization-year-admin__add-member-form > h2 {
+  margin: 0;
+  padding-right: 40px;
+}
+
+.organization-year-admin__add-member-context {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -6px 0 2px;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.organization-year-admin__add-member-search,
+.organization-year-admin__add-member-position,
+.organization-year-admin__add-member-information {
+  min-width: 0;
+}
+
+.organization-year-admin__add-member-position,
+.organization-year-admin__add-member-information {
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.organization-year-admin__add-member-position h3,
+.organization-year-admin__add-member-information h3 {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+}
+
+.organization-year-admin__add-member-position p,
+.organization-year-admin__add-member-information p {
+  margin: 0 0 8px;
+}
+
+.organization-year-admin__add-member-no-position {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.organization-year-admin__add-member-position-status {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.organization-year-admin__add-member-results {
+  z-index: 20;
+  display: grid;
+  max-height: 220px;
+  margin-top: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-dialog);
+}
+
+.organization-year-admin__add-member-result {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.organization-year-admin__add-member-result:last-child {
+  border-bottom: 0;
+}
+
+.organization-year-admin__add-member-result:hover,
+.organization-year-admin__add-member-result[aria-selected="true"] {
+  background: var(--color-surface-hover);
+}
+
+.organization-year-admin__add-member-result span,
+.organization-year-admin__add-member-result-message,
+.organization-year-admin__add-member-status {
+  color: var(--color-text-muted);
+  font-size: 0.825rem;
+}
+
+.organization-year-admin__add-member-result-message {
+  padding: 12px;
+}
+
+.organization-year-admin__add-member-status {
+  min-height: 18px;
+  margin: 6px 0 0;
+}
+
+.organization-year-admin__add-member-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
 .organization-year-admin__add-position-form {
   position: relative;
   box-sizing: border-box;
@@ -4164,6 +4297,20 @@ button.president-authority-control:focus-visible {
     width: calc(100vw - 24px);
     max-width: calc(100vw - 24px);
     max-height: calc(100dvh - 24px);
+  }
+
+  .organization-year-admin__add-member-dialog {
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+
+  .organization-year-admin__add-member-form {
+    padding: 16px;
+  }
+
+  .organization-year-admin__add-member-context {
+    display: grid;
   }
 
   .organization-year-admin__add-position-form > h2,

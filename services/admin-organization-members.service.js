@@ -46,35 +46,59 @@ async function searchOrganizationAccounts({ organizationId, query }) {
 
   const likeSearch = `%${search}%`;
   const [rows] = await pool.execute(
-    `SELECT u.id, CONCAT_WS(' ', u.first_name, u.last_name) AS full_name, u.email
+    `SELECT u.id, u.student_id,
+            CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name) AS full_name,
+            u.email, department.name AS department_name
      FROM users u
+     LEFT JOIN organizations department ON department.id = u.college_department_id
      WHERE u.account_status = 'active'
        AND (
-         CONCAT_WS(' ', u.first_name, u.last_name) LIKE ?
+         CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name) LIKE ?
          OR u.email LIKE ?
+         OR u.student_id LIKE ?
        )
+         AND EXISTS (
+           SELECT 1
+           FROM user_roles ur
+           INNER JOIN roles r ON r.id = ur.role_id
+           WHERE ur.user_id = u.id AND r.name = 'student'
+         )
        AND NOT EXISTS (
          SELECT 1 FROM organization_members om
          WHERE om.organization_id = ? AND om.user_id = u.id
+           AND om.membership_status = 'active'
        )
-     ORDER BY u.last_name, u.first_name, u.id
+     ORDER BY LOWER(u.last_name), LOWER(u.first_name), u.id
      LIMIT ${ACCOUNT_SEARCH_LIMIT}`,
-    [likeSearch, likeSearch, orgId]
+    [likeSearch, likeSearch, likeSearch, orgId]
   );
   return rows.map((row) => ({
     id: String(row.id),
     fullName: row.full_name,
     email: row.email,
+    ...(row.student_id ? { studentNumber: row.student_id } : {}),
+    ...(row.department_name ? { departmentName: row.department_name } : {}),
   }));
 }
 
-async function createOrganizationMembership({ organizationId, userId, positionId, actorId }) {
+async function createOrganizationMembership({
+  organizationId,
+  academicYearId = null,
+  userId,
+  positionId = null,
+  actorId,
+}) {
   const orgId = parseOrganizationId(organizationId);
   const user = parseDatabaseId(userId);
-  const position = parseDatabaseId(positionId);
+  const position = positionId === null || positionId === undefined || positionId === ''
+    ? null
+    : parseDatabaseId(positionId);
+  const selectedAcademicYear = academicYearId === null || academicYearId === undefined || academicYearId === ''
+    ? null
+    : parseDatabaseId(academicYearId);
   const actor = parseDatabaseId(actorId);
-  if (!orgId || !user || !position || !actor) {
-    throw new MembershipWorkflowError('Choose an account and an available organization position.');
+  if (!orgId || !user || (positionId && !position) || (academicYearId && !selectedAcademicYear) || !actor) {
+    throw new MembershipWorkflowError('Choose an account and a valid student before adding the organization member.');
   }
 
   const connection = await pool.getConnection();
@@ -96,74 +120,115 @@ async function createOrganizationMembership({ organizationId, userId, positionId
     );
     if (!users.length) throw new MembershipWorkflowError('Select an existing active account.', 404);
 
-    academicYear = await getCurrentOrganizationYear(orgId, connection, true);
+    if (selectedAcademicYear) {
+      const [selectedYears] = await connection.execute(
+        `SELECT y.id, COALESCE(oy.display_name, y.name) AS name,
+                y.start_year, y.end_year, oy.is_active
+         FROM organization_year_catalog oy
+         INNER JOIN organization_academic_years y ON y.id = oy.academic_year_id
+         WHERE oy.organization_id = ? AND oy.academic_year_id = ?
+         LIMIT 1 FOR UPDATE`,
+        [orgId, selectedAcademicYear]
+      );
+      academicYear = selectedYears.length ? selectedYears[0] : null;
+    } else {
+      academicYear = await getCurrentOrganizationYear(orgId, connection, true);
+    }
     if (!academicYear) {
       throw new MembershipWorkflowError('This organization has no active school year. Configure one before adding members.', 409);
     }
 
     const [memberships] = await connection.execute(
-      `SELECT id FROM organization_members
+      `SELECT id, membership_status FROM organization_members
        WHERE organization_id = ? AND user_id = ?
        LIMIT 1 FOR UPDATE`,
       [orgId, user]
     );
-    if (memberships.length) {
+    if (memberships.length && (memberships[0].membership_status || 'active') === 'active') {
       throw new MembershipWorkflowError('This account already has a membership in the organization.', 409);
     }
 
-    const positionRow = await validateNewOrganizationYearMemberAssignment(connection, {
-      organizationId: orgId,
-      academicYearId: academicYear.id,
-      userId: user,
-      positionId: position,
-    });
-    positionTitle = positionRow.title;
+    let positionTitle = null;
+    let positionRow = null;
+    if (position) {
+      positionRow = await validateNewOrganizationYearMemberAssignment(connection, {
+        organizationId: orgId,
+        academicYearId: academicYear.id,
+        userId: user,
+        positionId: position,
+      });
+      positionTitle = positionRow.title;
+    }
 
-    const [membershipResult] = await connection.execute(
-      `INSERT INTO organization_members
-         (organization_id, user_id, membership_status, joined_at)
-       VALUES (?, ?, 'active', CURRENT_TIMESTAMP)`,
-      [orgId, user]
-    );
-    const assignmentId = await insertNewOrganizationYearMemberAssignment(connection, {
-      organizationId: orgId,
-      academicYearId: academicYear.id,
-      userId: user,
-      positionId: position,
-      actorId: actor,
-    });
+    let membershipResult;
+    let membershipId;
+    if (memberships.length) {
+      const [reactivation] = await connection.execute(
+        `UPDATE organization_members
+         SET membership_status = 'active', academic_year_deactivated_id = NULL,
+             joined_at = COALESCE(joined_at, CURRENT_TIMESTAMP)
+         WHERE id = ? AND organization_id = ? AND membership_status <> 'active'`,
+        [memberships[0].id, orgId]
+      );
+      if (Number(reactivation.affectedRows) !== 1) {
+        throw new MembershipWorkflowError('This student membership changed while submitting. Refresh and try again.', 409);
+      }
+      membershipId = memberships[0].id;
+      membershipResult = { insertId: membershipId };
+    } else {
+      [membershipResult] = await connection.execute(
+        `INSERT INTO organization_members
+           (organization_id, user_id, membership_status, joined_at)
+         VALUES (?, ?, 'active', CURRENT_TIMESTAMP)`,
+        [orgId, user]
+      );
+      membershipId = membershipResult.insertId;
+    }
+
+    let assignmentId = null;
+    if (position) {
+      assignmentId = await insertNewOrganizationYearMemberAssignment(connection, {
+        organizationId: orgId,
+        academicYearId: academicYear.id,
+        userId: user,
+        positionId: position,
+        actorId: actor,
+      });
+    }
 
     await syncOrganizationMemberRole(connection, user);
     await logAuditEvent({
       actorUserId: actor,
       action: 'admin.membership.added',
       targetType: 'membership',
-      targetId: membershipResult.insertId,
+      targetId: membershipId,
       details: {
         organizationId: orgId,
         userId: user,
         role: 'member',
         status: 'active',
-        membershipId: String(membershipResult.insertId),
-        positionId: position,
+        membershipId: String(membershipId),
+        positionId: position || null,
         academicYearId: String(academicYear.id),
-        positionTitle,
+        positionTitle: positionTitle || null,
       },
       connection,
     });
-    await logAuditEvent({
-      actorUserId: actor,
-      action: 'organization.directory.member_assigned',
-      targetType: 'organization_year_member',
-      targetId: assignmentId,
-      details: {
-        organizationId: orgId,
-        academicYearId: String(academicYear.id),
-        userId: user,
-        positionId: position,
-      },
-      connection,
-    });
+    if (assignmentId) {
+      await logAuditEvent({
+        actorUserId: actor,
+        action: 'organization.directory.member_assigned',
+        targetType: 'organization_year_member',
+        targetId: assignmentId,
+        details: {
+          organizationId: orgId,
+          academicYearId: String(academicYear.id),
+          userId: user,
+          positionId: position,
+        },
+        connection,
+      });
+    }
     await connection.commit();
     return { userId: user, academicYearId: String(academicYear.id), positionTitle };
   } catch (error) {

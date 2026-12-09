@@ -50,8 +50,10 @@ function createConnection(options = {}) {
         }], []];
       }
       if (sql.includes('FROM organization_president_authorities a')) return [[], []];
-      if (sql.includes('SELECT id FROM organization_members')) {
-        return [options.membershipExists ? [{ id: 31 }] : [], []];
+      if (sql.includes('SELECT id, membership_status FROM organization_members')) {
+        return [options.membershipExists
+          ? [{ id: 31, membership_status: options.membershipStatus || 'active' }]
+          : [], []];
       }
       if (sql.includes('FROM organization_year_catalog') && sql.includes('is_active = 1')) {
         return [options.activeYearExists === false ? [] : [{ id: 1 }], []];
@@ -1303,13 +1305,13 @@ test('account search supports partial names and email, excludes current members,
   assert.deepEqual(byEmail, byName);
   const searchQueries = queries.filter(({ sql }) => sql.includes('CONCAT_WS'));
   assert.equal(searchQueries.length, 2);
-  assert.match(searchQueries[0].sql, /CONCAT_WS\(' ', u\.first_name, u\.last_name\) LIKE \?/);
+  assert.match(searchQueries[0].sql, /CONCAT_WS\(' ', u\.first_name, u\.middle_name, u\.last_name\) LIKE \?/);
   assert.match(searchQueries[0].sql, /u\.email LIKE \?/);
+  assert.match(searchQueries[0].sql, /u\.student_id LIKE \?/);
   assert.match(searchQueries[0].sql, /NOT EXISTS[\s\S]*organization_members/);
   assert.match(searchQueries[0].sql, /LIMIT 10/);
-  assert.deepEqual(searchQueries[0].params, ['%Avery%', '%Avery%', 7]);
-  assert.deepEqual(searchQueries[1].params, ['%example.test%', '%example.test%', 7]);
-  assert.doesNotMatch(searchQueries[0].sql, /password|student_id|username/i);
+  assert.deepEqual(searchQueries[0].params, ['%Avery%', '%Avery%', '%Avery%', 7]);
+  assert.deepEqual(searchQueries[1].params, ['%example.test%', '%example.test%', '%example.test%', 7]);
 });
 
 test('account search returns no results for short or unmatched queries', async (t) => {
@@ -1459,6 +1461,43 @@ test('adding a member creates an active membership and current-year position ass
   assert.equal(fake.connection.rolledBack, false);
   assert.equal(fake.connection.released, true);
   assert.ok(fake.statements.findIndex(({ sql }) => sql === 'COMMIT') > fake.statements.findIndex(({ sql }) => sql.includes('INSERT INTO audit_logs')));
+});
+
+test('adding a member without a position creates only membership and leaves no assignment', async (t) => {
+  const fake = createConnection();
+  t.mock.method(pool, 'getConnection', async () => fake.connection);
+
+  const result = await memberService.createOrganizationMembership({
+    organizationId: '7',
+    userId: '17',
+    positionId: null,
+    actorId: 1,
+  });
+
+  assert.equal(result.positionTitle, null);
+  assert.equal(fake.statements.some(({ sql }) => sql.includes('INSERT INTO organization_members')), true);
+  assert.equal(fake.statements.some(({ sql }) => sql.includes('INSERT INTO organization_year_members')), false);
+  assert.equal(fake.connection.committed, true);
+  assert.equal(fake.connection.rolledBack, false);
+});
+
+test('an inactive membership is reactivated without creating or changing another organization membership', async (t) => {
+  const fake = createConnection({ membershipExists: true, membershipStatus: 'inactive' });
+  t.mock.method(pool, 'getConnection', async () => fake.connection);
+
+  await memberService.createOrganizationMembership({
+    organizationId: '7',
+    userId: '17',
+    positionId: null,
+    actorId: 1,
+  });
+
+  const reactivation = fake.statements.find(({ sql }) =>
+    sql.includes("SET membership_status = 'active'")
+  );
+  assert.ok(reactivation);
+  assert.doesNotMatch(reactivation.sql, /INSERT INTO organization_members/);
+  assert.equal(fake.connection.committed, true);
 });
 
 test('Add Member controller ignores submitted role and status and redirects with success', async (t) => {

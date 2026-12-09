@@ -1252,14 +1252,17 @@ async function searchOrganizationMemberAccounts(req, res, next) {
 async function addMembership(req, res, next) {
   try {
     const orgId = parsePositiveInteger(req.params.orgId);
-    await createOrganizationMembership({
+    const result = await createOrganizationMembership({
       organizationId: orgId,
+      academicYearId: req.body && req.body.academicYearId,
       userId: req.body && req.body.userId,
       positionId: req.body && req.body.positionId,
       actorId: req.currentUser.id,
     });
 
-    setFlash(req, 'success', 'Member added and position assigned.');
+    setFlash(req, 'success', result.positionTitle
+      ? 'Member added and position assigned.'
+      : 'Member added successfully.');
     return res.redirect(`/admin/organizations/${orgId}/members`);
   } catch (err) {
     if (err instanceof MembershipWorkflowError) {
