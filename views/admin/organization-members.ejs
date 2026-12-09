@@ -266,14 +266,16 @@
                 <form class="organization-year-admin__position-edit-form" method="POST" action="<%= directoryPath %>/positions/<%= position.id %>">
                   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                   <input type="hidden" name="returnTo" value="members">
-                  <h2 id="position-edit-title-<%= position.id %>" class="card-title">Edit Position</h2>
+                  <div class="organization-year-admin__dialog-heading">
+                    <h2 id="position-edit-title-<%= position.id %>" class="card-title">Edit Position</h2>
+                  </div>
                   <label class="field">
                     <span>Position name</span>
                     <input type="text" name="title" maxlength="100" value="<%= position.title %>" required>
                   </label>
                   <div class="organization-year-admin__position-dialog-actions">
-                    <button class="button button--primary button--small" type="submit">Save</button>
-                    <button class="button button--secondary button--small" type="button" data-close-position-dialog>Cancel</button>
+                    <button class="button button--primary" type="submit">Save</button>
+                    <button class="button button--secondary" type="button" data-close-position-dialog>Cancel</button>
                   </div>
                 </form>
               </dialog>
@@ -283,8 +285,10 @@
                     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                     <input type="hidden" name="returnTo" value="members">
                     <input type="hidden" name="positionId" value="<%= position.id %>">
-                    <h2 id="officer-assignment-title-<%= position.id %>" class="card-title"><%= position.assignment_id ? 'Change Officer' : 'Assign Officer' %></h2>
-                    <p class="muted-text"><%= position.title %> · <%= organization.name %></p>
+                    <div class="organization-year-admin__dialog-heading">
+                      <h2 id="officer-assignment-title-<%= position.id %>" class="card-title"><%= position.assignment_id ? 'Change Officer' : 'Assign Officer' %></h2>
+                      <p class="muted-text"><%= position.title %> · <%= organization.name %></p>
+                    </div>
                     <div class="field organization-year-admin__member-picker" data-member-picker>
                       <label for="position-assignee-<%= position.id %>">Officer</label>
                       <input id="position-assignee-<%= position.id %>" type="text" autocomplete="off" placeholder="Type a member name" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="position-assignee-options-<%= position.id %>" data-assignee-search value="<%= position.assignment_id ? [position.assigned_first_name, position.assigned_middle_name, position.assigned_last_name].filter(Boolean).join(' ') : '' %>">

@@ -1198,22 +1198,56 @@ button.president-authority-control:focus-visible {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
-  gap: 12px;
+  gap: 16px;
   margin: 0;
-  padding: 22px;
+  padding: 24px;
 }
 
-.organization-year-admin__officer-dialog
-  .organization-year-admin__assignment-form
-  > h2,
-.organization-year-admin__officer-dialog
-  .organization-year-admin__assignment-form
-  > p {
+.organization-year-admin__position-edit-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
   margin: 0;
+  padding: 24px;
+}
+
+.organization-year-admin__dialog-heading {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.organization-year-admin__dialog-heading > h2,
+.organization-year-admin__dialog-heading > p {
+  margin: 0;
+  text-align: left;
+}
+
+.organization-year-admin__position-edit-form > .field {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  text-align: left;
+}
+
+.organization-year-admin__position-edit-form > .field > span,
+.organization-year-admin__officer-dialog
+  .organization-year-admin__member-picker
+  > label {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  font-weight: 600;
 }
 
 .organization-year-admin__officer-dialog
   .organization-year-admin__member-picker {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
   width: 100%;
 }
 
@@ -1223,19 +1257,37 @@ button.president-authority-control:focus-visible {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
+  min-height: 44px;
 }
 
-.organization-year-admin__officer-dialog-actions {
+.organization-year-admin__position-edit-form .field input,
+.organization-year-admin__position-edit-form .field select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.organization-year-admin__officer-dialog-actions,
+.organization-year-admin__position-dialog-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
+  margin: 0;
+}
+
+.organization-year-admin__officer-dialog-actions > .button,
+.organization-year-admin__position-dialog-actions > .button {
+  min-height: 44px;
 }
 
 .organization-year-admin__officer-dialog
   .organization-year-admin__unassign-form {
   margin: 0;
-  padding: 0 22px 22px;
+  padding: 16px 24px 24px;
+  border-top: 1px solid var(--color-border);
 }
 
 .organization-year-admin__position-dialog {
@@ -1255,31 +1307,6 @@ button.president-authority-control:focus-visible {
 
 .organization-year-admin__position-dialog::backdrop {
   background: rgb(16 24 40 / 48%);
-}
-
-.organization-year-admin__position-edit-form {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-  padding: 22px;
-}
-
-.organization-year-admin__position-edit-form > h2 {
-  margin: 0;
-}
-
-.organization-year-admin__position-edit-form .field input,
-.organization-year-admin__position-edit-form .field select {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-}
-
-.organization-year-admin__position-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .organization-year-admin__add-position-trigger {
@@ -4359,18 +4386,16 @@ button.president-authority-control:focus-visible {
     padding-inline: 4px;
   }
 
-  .organization-year-admin__position-edit-form {
-    padding: 18px;
-  }
-
   .organization-year-admin__officer-dialog
-    .organization-year-admin__assignment-form {
+    .organization-year-admin__assignment-form,
+  .organization-year-admin__position-edit-form {
+    gap: 14px;
     padding: 18px;
   }
 
   .organization-year-admin__officer-dialog
     .organization-year-admin__unassign-form {
-    padding: 0 18px 18px;
+    padding: 14px 18px 18px;
   }
 
   .organization-year-admin__add-position-form {
