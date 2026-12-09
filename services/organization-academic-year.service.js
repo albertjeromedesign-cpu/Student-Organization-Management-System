@@ -447,7 +447,7 @@ async function assertActiveOrganizationYearPositionAvailable(
 
 async function validateNewOrganizationYearMemberAssignment(
   connection,
-  { organizationId, academicYearId, userId, positionId }
+  { organizationId, academicYearId, userId, positionId, existingAssignmentId = null }
 ) {
   const orgId = parseId(organizationId);
   const yearId = parseId(academicYearId);
@@ -473,7 +473,11 @@ async function validateNewOrganizationYearMemberAssignment(
      LIMIT 1 FOR UPDATE`,
     [orgId, yearId, user]
   );
-  if (existingAssignments.length) {
+  if (
+    existingAssignments.length
+    && !(existingAssignmentId && existingAssignments.length === 1
+      && Number(existingAssignments[0].id) === Number(existingAssignmentId))
+  ) {
     throw new DirectoryError('This person already has a position assignment for the current school year.', 409);
   }
 
@@ -482,6 +486,7 @@ async function validateNewOrganizationYearMemberAssignment(
       organizationId: orgId,
       academicYearId: yearId,
       positionId: position,
+      ignoreAssignmentId: existingAssignmentId,
     });
   } catch (error) {
     if (!(error instanceof DirectoryError)) throw error;
@@ -496,11 +501,20 @@ async function insertNewOrganizationYearMemberAssignment(
   connection,
   { organizationId, academicYearId, userId, positionId, actorId }
 ) {
+  const [orderRows] = await connection.execute(
+    `SELECT COALESCE(MAX(display_order), -1) AS max_order
+     FROM organization_year_members
+     WHERE organization_id = ? AND academic_year_id = ?`,
+    [organizationId, academicYearId]
+  );
+  const maxOrder = Number(orderRows[0]?.max_order);
+  const displayOrder = Number.isSafeInteger(maxOrder) && maxOrder >= -1 ? maxOrder + 1 : 0;
   const [result] = await connection.execute(
     `INSERT INTO organization_year_members
-       (organization_id, academic_year_id, user_id, position_id, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [organizationId, academicYearId, userId, positionId, actorId, actorId]
+       (organization_id, academic_year_id, user_id, position_id,
+        display_order, created_by, updated_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [organizationId, academicYearId, userId, positionId, displayOrder, actorId, actorId]
   );
   return result.insertId;
 }
@@ -1051,6 +1065,7 @@ async function getOrganizationYearAdminData(organizationId, academicYearId) {
     pool.execute(
       `SELECT p.id, p.title, p.sort_order, p.is_active,
               m.id AS assignment_id, m.user_id AS assigned_user_id, m.is_listed,
+              m.display_order AS member_display_order,
               m.profile_image_path,
               u.google_subject AS assigned_google_subject,
               u.google_profile_photo_url AS assigned_google_profile_photo_url,
@@ -1068,7 +1083,8 @@ async function getOrganizationYearAdminData(organizationId, academicYearId) {
            AND assignedMembership.membership_status = 'active'
            AND u.account_status = 'active'
        WHERE p.organization_id = ? AND p.academic_year_id = ?
-       ORDER BY p.sort_order, p.id`,
+       ORDER BY CASE WHEN m.user_id IS NULL THEN 1 ELSE 0 END,
+                m.display_order, p.sort_order, p.id`,
       [orgId, yearId]
     ),
     pool.execute(
@@ -1119,22 +1135,23 @@ async function listOrganizationMembersForAdmin(organizationId, academicYearId = 
     `SELECT om.id AS membership_id, om.user_id,
             u.first_name, u.middle_name, u.last_name, u.email,
             om.membership_status,
-            p.title AS position_title, ym.id AS assignment_id, ym.position_id
+            p.title AS position_title, ym.id AS assignment_id, ym.position_id,
+            ym.display_order
      FROM organization_members om
      INNER JOIN users u ON u.id = om.user_id
      LEFT JOIN organization_year_members ym
        ON ym.organization_id = om.organization_id
          AND ym.academic_year_id = ?
          AND ym.user_id = om.user_id
-         AND ym.position_id IS NOT NULL
      LEFT JOIN organization_year_positions p
        ON p.id = ym.position_id
          AND p.organization_id = ym.organization_id
          AND p.academic_year_id = ym.academic_year_id
      WHERE om.organization_id = ?
        AND om.membership_status = 'active'
-     ORDER BY CASE WHEN p.id IS NULL THEN 1 ELSE 0 END,
-              p.sort_order, LOWER(u.last_name), LOWER(u.first_name), u.id`,
+     ORDER BY CASE WHEN ym.position_id IS NULL THEN 1 ELSE 0 END,
+              ym.display_order, p.sort_order,
+              LOWER(u.last_name), LOWER(u.first_name), u.id`,
     [yearId, orgId]
   );
   return members;
@@ -1323,6 +1340,132 @@ async function reorderOrganizationYearPositions({ organizationId, academicYearId
     targetType: 'organization_year_catalog',
     details: { organizationId: orgId, academicYearId: yearId, positionIds: orderedIds },
   });
+}
+
+async function reorderOrganizationYearMembers({
+  organizationId,
+  academicYearId,
+  assignedUserIds,
+  unassignedUserIds,
+  actorId,
+}) {
+  const orgId = parseId(organizationId);
+  const yearId = parseId(academicYearId);
+  const actor = parseId(actorId);
+  if (
+    !orgId || !yearId || !actor
+    || !Array.isArray(assignedUserIds) || !Array.isArray(unassignedUserIds)
+    || assignedUserIds.length > 1000 || unassignedUserIds.length > 1000
+  ) {
+    throw new DirectoryError('Member order is invalid.');
+  }
+  const orderedAssignedIds = assignedUserIds.map(parseId);
+  const orderedUnassignedIds = unassignedUserIds.map(parseId);
+  const allOrderedIds = [...orderedAssignedIds, ...orderedUnassignedIds];
+  if (
+    allOrderedIds.some((id) => !id)
+    || new Set(allOrderedIds).size !== allOrderedIds.length
+  ) {
+    throw new DirectoryError('Member order contains invalid or duplicate members.');
+  }
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [organizationYears] = await connection.execute(
+      `SELECT id FROM organization_year_catalog
+       WHERE organization_id = ? AND academic_year_id = ? LIMIT 1 FOR UPDATE`,
+      [orgId, yearId]
+    );
+    if (!organizationYears.length) {
+      throw new DirectoryError('Academic year is not available for this organization.', 404);
+    }
+
+    const [members] = await connection.execute(
+      `SELECT om.user_id, ym.id AS year_member_id, ym.position_id
+       FROM organization_members om
+       LEFT JOIN organization_year_members ym
+         ON ym.organization_id = om.organization_id
+          AND ym.academic_year_id = ? AND ym.user_id = om.user_id
+       WHERE om.organization_id = ? AND om.membership_status = 'active'
+       ORDER BY om.user_id
+       FOR UPDATE`,
+      [yearId, orgId]
+    );
+    const assignedIds = members
+      .filter((member) => member.position_id !== null && member.position_id !== undefined)
+      .map((member) => Number(member.user_id));
+    const unassignedIds = members
+      .filter((member) => member.position_id === null || member.position_id === undefined)
+      .map((member) => Number(member.user_id));
+    const sameIds = (submitted, current) => (
+      submitted.length === current.length
+      && submitted.every((id) => current.includes(id))
+    );
+    if (
+      !sameIds(orderedAssignedIds, assignedIds)
+      || !sameIds(orderedUnassignedIds, unassignedIds)
+    ) {
+      throw new DirectoryError('The member list changed. Refresh the page and try again.', 409);
+    }
+
+    const memberByUserId = new Map(
+      members.map((member) => [Number(member.user_id), member])
+    );
+    for (const [index, userId] of orderedAssignedIds.entries()) {
+      const member = memberByUserId.get(userId);
+      await connection.execute(
+        `UPDATE organization_year_members
+         SET display_order = ?, updated_by = ?
+         WHERE id = ? AND organization_id = ? AND academic_year_id = ?
+           AND user_id = ? AND position_id IS NOT NULL`,
+        [index, actor, member.year_member_id, orgId, yearId, userId]
+      );
+    }
+    for (const [index, userId] of orderedUnassignedIds.entries()) {
+      const member = memberByUserId.get(userId);
+      if (member.year_member_id) {
+        await connection.execute(
+          `UPDATE organization_year_members
+           SET display_order = ?, updated_by = ?
+           WHERE id = ? AND organization_id = ? AND academic_year_id = ?
+             AND user_id = ? AND position_id IS NULL`,
+          [index, actor, member.year_member_id, orgId, yearId, userId]
+        );
+      } else {
+        await connection.execute(
+          `INSERT INTO organization_year_members
+             (organization_id, academic_year_id, user_id, position_id,
+              display_order, created_by, updated_by)
+           VALUES (?, ?, ?, NULL, ?, ?, ?)`,
+          [orgId, yearId, userId, index, actor, actor]
+        );
+      }
+    }
+
+    await logAuditEvent({
+      actorUserId: actor,
+      action: 'organization.directory.members_reordered',
+      targetType: 'organization_year_catalog',
+      details: {
+        organizationId: orgId,
+        academicYearId: yearId,
+        assignedUserIds: orderedAssignedIds,
+        unassignedUserIds: orderedUnassignedIds,
+      },
+      connection,
+    });
+    await connection.commit();
+  } catch (error) {
+    try {
+      await connection.rollback();
+    } catch (rollbackError) {
+      console.error('[organization-directory] Failed to roll back member reordering.', rollbackError);
+    }
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 async function deleteOrganizationYearPosition({ organizationId, academicYearId, positionId, actorId }) {
@@ -1741,6 +1884,7 @@ module.exports = {
   getPublicOrganizationYearMembers,
   saveOrganizationYearPosition,
   reorderOrganizationYearPositions,
+  reorderOrganizationYearMembers,
   deleteOrganizationYearPosition,
   setOrganizationYearPositionActive,
   saveOrganizationYearMember,

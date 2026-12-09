@@ -33,6 +33,11 @@ function mockOrganizationAuthorization(t, membershipRole, positionTitle, {
   hasPermission = true,
 } = {}) {
   t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('SELECT academic_year_id')
+      && sql.includes('FROM organization_year_catalog')
+      && sql.includes('is_active = 1')) {
+      return [[{ academic_year_id: 2026 }]];
+    }
     if (sql.includes('FROM organization_year_catalog oy')) {
       return [[{ id: 2026, name: '2026-2027', start_year: 2026, end_year: 2027 }]];
     }
@@ -117,6 +122,11 @@ function createStatusConnection(t, {
     rollback: async () => { rolledBack = true; },
     release: () => {},
     execute: async (sql, params = []) => {
+      if (sql.includes('SELECT academic_year_id')
+        && sql.includes('FROM organization_year_catalog')
+        && sql.includes('is_active = 1')) {
+        return [[{ academic_year_id: 2026 }]];
+      }
       if (sql.includes('FROM organizations') && sql.includes('WHERE id = ?')) {
         return [[{
           id: params[0],

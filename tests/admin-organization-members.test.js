@@ -58,8 +58,11 @@ function createConnection(options = {}) {
       if (sql.includes('FROM organization_year_catalog') && sql.includes('is_active = 1')) {
         return [options.activeYearExists === false ? [] : [{ id: 1 }], []];
       }
+      if (sql.includes('SELECT COALESCE(MAX(display_order)')) {
+        return [[{ max_order: options.maxDisplayOrder === undefined ? -1 : options.maxDisplayOrder }], []];
+      }
       if (sql.includes('FROM organization_year_members') && sql.includes('user_id = ?')) {
-        return [options.userAssignmentExists ? [{ id: 33 }] : [], []];
+        return [options.userAssignmentExists ? [{ id: 33, position_id: 8 }] : [], []];
       }
       if (sql.includes('FROM organization_year_positions')) {
         return [options.positionExists === false ? [] : [{ id: 5, title: 'President' }], []];
@@ -85,8 +88,103 @@ function createConnection(options = {}) {
   return { connection, statements };
 }
 
+function createMemberOrderConnection({ memberships, yearMembers, validYears, failUpdate = false, failAudit = false }) {
+  const state = {
+    memberships: memberships.map((member) => ({ ...member })),
+    yearMembers: yearMembers.map((member) => ({ ...member })),
+  };
+  const statements = [];
+  let snapshot = null;
+  const connection = {
+    committed: false,
+    rolledBack: false,
+    released: false,
+    async beginTransaction() {
+      snapshot = {
+        memberships: state.memberships.map((member) => ({ ...member })),
+        yearMembers: state.yearMembers.map((member) => ({ ...member })),
+      };
+    },
+    async commit() {
+      this.committed = true;
+    },
+    async rollback() {
+      this.rolledBack = true;
+      state.memberships = snapshot.memberships;
+      state.yearMembers = snapshot.yearMembers;
+    },
+    release() {
+      this.released = true;
+    },
+    async execute(sql, params = []) {
+      statements.push({ sql, params: [...params] });
+      if (sql.includes('FROM organization_year_catalog')) {
+        return [validYears.some((year) => year.organizationId === Number(params[0])
+          && year.academicYearId === Number(params[1]))
+          ? [{ id: Number(params[1]) }]
+          : [], []];
+      }
+      if (sql.includes('SELECT om.user_id')) {
+        const [academicYearId, organizationId] = params.map(Number);
+        const rows = state.memberships
+          .filter((member) => member.organizationId === organizationId && member.status === 'active')
+          .map((member) => {
+            const yearMember = state.yearMembers.find((item) =>
+              item.organizationId === organizationId
+              && item.academicYearId === academicYearId
+              && item.userId === member.userId
+            );
+            return {
+              user_id: member.userId,
+              year_member_id: yearMember ? yearMember.id : null,
+              position_id: yearMember ? yearMember.positionId : null,
+            };
+          });
+        return [rows, []];
+      }
+      if (sql.startsWith('UPDATE organization_year_members')) {
+        if (failUpdate) throw new Error('member order update failed');
+        const [displayOrder, actorId, id, organizationId, academicYearId, userId] = params;
+        const row = state.yearMembers.find((member) =>
+          member.id === Number(id)
+          && member.organizationId === Number(organizationId)
+          && member.academicYearId === Number(academicYearId)
+          && member.userId === Number(userId)
+        );
+        if (row) {
+          row.displayOrder = Number(displayOrder);
+          row.updatedBy = Number(actorId);
+        }
+        return [{ affectedRows: row ? 1 : 0 }, []];
+      }
+      if (sql.startsWith('INSERT INTO organization_year_members')) {
+        const [organizationId, academicYearId, userId, displayOrder, createdBy, updatedBy] = params;
+        const row = {
+          id: Math.max(0, ...state.yearMembers.map((member) => member.id)) + 1,
+          organizationId: Number(organizationId),
+          academicYearId: Number(academicYearId),
+          userId: Number(userId),
+          positionId: null,
+          displayOrder: Number(displayOrder),
+          createdBy: Number(createdBy),
+          updatedBy: Number(updatedBy),
+        };
+        state.yearMembers.push(row);
+        return [{ insertId: row.id }, []];
+      }
+      if (sql.includes('INSERT INTO audit_logs')) {
+        if (failAudit) throw new Error('member order audit failed');
+        return [{ insertId: 99 }, []];
+      }
+      throw new Error(`Unexpected member order query: ${sql}`);
+    },
+  };
+  return { connection, state, statements };
+}
+
 function makeSearchApp(user) {
   const app = express();
+  app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
   app.use((req, res, next) => {
     req.currentUser = { accountStatus: 'active', ...user };
@@ -276,12 +374,13 @@ test('Manage Members selects only the requested organization academic year and i
   assert.equal(historicalPage.body.data.activePresidentAuthority, null);
   assert.deepEqual(authorityScopes[1], { organizationId: '7', academicYearId: 10 });
   const memberDirectoryQueries = membershipListQueries.filter((sql) =>
-    sql.includes('ORDER BY CASE WHEN p.id IS NULL')
+    sql.includes('ORDER BY CASE WHEN ym.position_id IS NULL')
   );
   assert.equal(memberDirectoryQueries.length, 2);
   assert.ok(memberDirectoryQueries.every((sql) => sql.includes("om.membership_status = 'active'")));
   assert.deepEqual(defaultPage.body.data.extraScripts, [
     '/js/organization-year-admin.js',
+    '/js/organization-member-sort.js',
     '/js/president-authority-controls.js',
   ]);
   assert.deepEqual(selectedIds, [12, 10]);
@@ -481,6 +580,11 @@ test('President Authority crowns require an active assignment and active members
   );
   assert.equal(adminIndicators.length, 2);
   assert.equal(adminIndicators.filter((indicator) => !/\shidden\b/.test(indicator)).length, 1);
+  const inactiveMemberRow = adminHtml.match(
+    /<tr data-position-row data-position-id="46"[\s\S]*?<\/tr>/
+  )?.[0];
+  assert.ok(inactiveMemberRow);
+  assert.doesNotMatch(inactiveMemberRow, /data-member-order-row|data-member-order-handle/);
 
   const undesignatedHtml = await render(true);
   const undesignatedControls = Array.from(
@@ -1453,7 +1557,7 @@ test('adding a member creates an active membership and current-year position ass
   assert.match(membershipInsert.sql, /membership_status, joined_at/);
   assert.doesNotMatch(membershipInsert.sql, /membership_role|'member'/);
   assert.deepEqual(membershipInsert.params, [7, '17']);
-  assert.deepEqual(assignmentInsert.params, [7, 12, '17', '5', '1', '1']);
+  assert.deepEqual(assignmentInsert.params, [7, 12, '17', '5', 0, '1', '1']);
   assert.equal(fake.statements.some(({ sql }) => /ON DUPLICATE KEY UPDATE/.test(sql)), false);
   assert.equal(fake.statements.some(({ sql }) => sql.includes('INSERT IGNORE INTO user_roles')), true);
   assert.equal(auditInserts.length, 2);
@@ -1463,8 +1567,8 @@ test('adding a member creates an active membership and current-year position ass
   assert.ok(fake.statements.findIndex(({ sql }) => sql === 'COMMIT') > fake.statements.findIndex(({ sql }) => sql.includes('INSERT INTO audit_logs')));
 });
 
-test('adding a member without a position creates only membership and leaves no assignment', async (t) => {
-  const fake = createConnection();
+test('adding a member without a position appends it to the saved order deterministically', async (t) => {
+  const fake = createConnection({ maxDisplayOrder: 4 });
   t.mock.method(pool, 'getConnection', async () => fake.connection);
 
   const result = await memberService.createOrganizationMembership({
@@ -1476,7 +1580,12 @@ test('adding a member without a position creates only membership and leaves no a
 
   assert.equal(result.positionTitle, null);
   assert.equal(fake.statements.some(({ sql }) => sql.includes('INSERT INTO organization_members')), true);
-  assert.equal(fake.statements.some(({ sql }) => sql.includes('INSERT INTO organization_year_members')), false);
+  const yearMemberInsert = fake.statements.find(({ sql }) =>
+    sql.includes('INSERT INTO organization_year_members')
+  );
+  assert.ok(yearMemberInsert);
+  assert.match(yearMemberInsert.sql, /position_id,\s*display_order/);
+  assert.deepEqual(yearMemberInsert.params, [7, 12, '17', null, 5, '1', '1']);
   assert.equal(fake.connection.committed, true);
   assert.equal(fake.connection.rolledBack, false);
 });
@@ -1781,10 +1890,171 @@ test('Positions member query includes unassigned memberships and sorts assigned 
   const members = await directoryService.listOrganizationMembersForAdmin('7', '12');
   assert.deepEqual(rosterQuery.params, [12, 7]);
   assert.match(rosterQuery.sql, /FROM organization_members om[\s\S]*LEFT JOIN organization_year_members ym/);
-  assert.match(rosterQuery.sql, /ym\.position_id IS NOT NULL/);
   assert.doesNotMatch(rosterQuery.sql, /INNER JOIN organization_year_members/);
-  assert.match(rosterQuery.sql, /ORDER BY CASE WHEN p\.id IS NULL THEN 1 ELSE 0 END,[\s\S]*p\.sort_order,[\s\S]*LOWER\(u\.last_name\), LOWER\(u\.first_name\), u\.id/);
+  assert.match(rosterQuery.sql, /ORDER BY CASE WHEN ym\.position_id IS NULL THEN 1 ELSE 0 END,[\s\S]*ym\.display_order,[\s\S]*LOWER\(u\.last_name\), LOWER\(u\.first_name\), u\.id/);
   assert.deepEqual(members.map((member) => member.membership_id), [31, 32]);
   assert.equal(members[1].position_title, null);
   assert.equal((members.filter((member) => member.membership_id === 32)).length, 1);
+});
+
+test('member ordering persists independently within assigned and unassigned groups and stays scope-isolated', async (t) => {
+  const fake = createMemberOrderConnection({
+    validYears: [{ organizationId: 7, academicYearId: 12 }, { organizationId: 7, academicYearId: 13 }],
+    memberships: [
+      { organizationId: 7, userId: 11, status: 'active' },
+      { organizationId: 7, userId: 12, status: 'active' },
+      { organizationId: 7, userId: 13, status: 'active' },
+      { organizationId: 7, userId: 14, status: 'active' },
+      { organizationId: 8, userId: 81, status: 'active' },
+      { organizationId: 7, userId: 91, status: 'active' },
+    ],
+    yearMembers: [
+      { id: 101, organizationId: 7, academicYearId: 12, userId: 11, positionId: 201, displayOrder: 0 },
+      { id: 102, organizationId: 7, academicYearId: 12, userId: 12, positionId: 202, displayOrder: 1 },
+      { id: 103, organizationId: 7, academicYearId: 12, userId: 13, positionId: null, displayOrder: 0 },
+      { id: 801, organizationId: 8, academicYearId: 12, userId: 81, positionId: null, displayOrder: 7 },
+      { id: 901, organizationId: 7, academicYearId: 13, userId: 91, positionId: null, displayOrder: 4 },
+    ],
+  });
+  t.mock.method(pool, 'getConnection', async () => fake.connection);
+
+  await directoryService.reorderOrganizationYearMembers({
+    organizationId: 7,
+    academicYearId: 12,
+    assignedUserIds: ['12', '11'],
+    unassignedUserIds: ['14', '13', '91'],
+    actorId: 1,
+  });
+
+  assert.equal(fake.connection.committed, true);
+  assert.equal(fake.connection.rolledBack, false);
+  const reorderedYearMembers = fake.state.yearMembers.filter((member) =>
+    member.organizationId === 7 && member.academicYearId === 12
+  );
+  assert.deepEqual(
+    reorderedYearMembers.filter((member) => member.positionId !== null)
+      .sort((left, right) => left.displayOrder - right.displayOrder)
+      .map((member) => [member.userId, member.positionId, member.displayOrder]),
+    [[12, 202, 0], [11, 201, 1]]
+  );
+  assert.deepEqual(
+    reorderedYearMembers.filter((member) => member.positionId === null)
+      .sort((left, right) => left.displayOrder - right.displayOrder)
+      .map((member) => [member.userId, member.displayOrder]),
+    [[14, 0], [13, 1], [91, 2]]
+  );
+  assert.deepEqual(
+    fake.state.yearMembers.filter((member) => member.organizationId !== 7 || member.academicYearId !== 12)
+      .map((member) => [member.organizationId, member.academicYearId, member.userId, member.displayOrder]),
+    [[8, 12, 81, 7], [7, 13, 91, 4]]
+  );
+  assert.ok(fake.state.yearMembers.some((member) =>
+    member.organizationId === 7 && member.academicYearId === 12 && member.userId === 14
+      && member.positionId === null
+  ));
+
+  const listQuery = { rows: null, sql: null };
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    listQuery.sql = sql;
+    const [academicYearId, organizationId] = params.map(Number);
+    listQuery.rows = fake.state.memberships
+      .filter((member) => member.organizationId === organizationId && member.status === 'active')
+      .map((member) => {
+        const yearMember = fake.state.yearMembers.find((item) =>
+          item.organizationId === organizationId
+          && item.academicYearId === academicYearId
+          && item.userId === member.userId
+        );
+        return {
+          user_id: member.userId,
+          position_id: yearMember ? yearMember.positionId : null,
+          display_order: yearMember ? yearMember.displayOrder : null,
+        };
+      })
+      .sort((left, right) => {
+        const groupOrder = Number(left.position_id === null) - Number(right.position_id === null);
+        return groupOrder || (left.display_order ?? 0) - (right.display_order ?? 0);
+      });
+    return [listQuery.rows, []];
+  });
+  const listed = await directoryService.listOrganizationMembersForAdmin(7, 12);
+  assert.deepEqual(listed.map((member) => Number(member.user_id)), [12, 11, 14, 13, 91]);
+  assert.match(listQuery.sql, /ym\.display_order/);
+  assert.match(listQuery.sql, /ORDER BY CASE WHEN ym\.position_id IS NULL THEN 1 ELSE 0 END,[\s\S]*ym\.display_order/);
+});
+
+test('member order rejects duplicate, missing, and foreign-scope users and rolls back database failures', async (t) => {
+  const base = {
+    validYears: [{ organizationId: 7, academicYearId: 12 }],
+    memberships: [
+      { organizationId: 7, userId: 11, status: 'active' },
+      { organizationId: 7, userId: 12, status: 'active' },
+    ],
+    yearMembers: [
+      { id: 101, organizationId: 7, academicYearId: 12, userId: 11, positionId: 201, displayOrder: 0 },
+      { id: 102, organizationId: 7, academicYearId: 12, userId: 12, positionId: null, displayOrder: 0 },
+    ],
+  };
+  for (const invalidOrder of [
+    { assignedUserIds: [11, 11], unassignedUserIds: [12], status: 400 },
+    { assignedUserIds: [11], unassignedUserIds: [], status: 409 },
+    { assignedUserIds: [11, 99], unassignedUserIds: [12], status: 409 },
+    { assignedUserIds: [11, 12], unassignedUserIds: [], status: 409 },
+  ]) {
+    const fake = createMemberOrderConnection(base);
+    t.mock.method(pool, 'getConnection', async () => fake.connection);
+    const { status, ...submittedOrder } = invalidOrder;
+    await assert.rejects(
+      directoryService.reorderOrganizationYearMembers({
+        organizationId: 7,
+        academicYearId: 12,
+        ...submittedOrder,
+        actorId: 1,
+      }),
+      { status }
+    );
+    if (status === 409) assert.equal(fake.connection.rolledBack, true);
+    assert.deepEqual(fake.state.yearMembers.map((member) => member.displayOrder), [0, 0]);
+  }
+
+  const failing = createMemberOrderConnection({ ...base, failUpdate: true });
+  t.mock.method(pool, 'getConnection', async () => failing.connection);
+  await assert.rejects(
+    directoryService.reorderOrganizationYearMembers({
+      organizationId: 7,
+      academicYearId: 12,
+      assignedUserIds: [11],
+      unassignedUserIds: [12],
+      actorId: 1,
+    }),
+    /member order update failed/
+  );
+  assert.equal(failing.connection.rolledBack, true);
+  assert.deepEqual(failing.state.yearMembers.map((member) => member.displayOrder), [0, 0]);
+});
+
+test('member ordering route requires organization-management permission', async () => {
+  const response = await request(makeSearchApp({
+    id: 1,
+    roles: ['student'],
+    permissions: [],
+  })).post('/admin/organizations/7/academic-years/12/members/reorder')
+    .send({ assignedUserIds: [], unassignedUserIds: [] });
+
+  assert.equal(response.status, 403);
+});
+
+test('member drag uses a detached, opaque full-row overlay and preserves a placeholder', async () => {
+  const [sorter, styles] = await Promise.all([
+    fs.readFile(path.join(root, 'client', 'organization-member-sort.js'), 'utf8'),
+    fs.readFile(path.join(root, 'public', 'css', 'organization.css'), 'utf8'),
+  ]);
+
+  assert.match(sorter, /fallbackOnBody:\s*true/);
+  assert.match(sorter, /fallbackClass:\s*'organization-member-drag-overlay'/);
+  assert.match(sorter, /styleDetachedPreview\(event\.item,\s*preview\)/);
+  assert.match(sorter, /preview\.inert\s*=\s*true/);
+  assert.match(styles, /\.organization-member-drag-overlay\s*\{[^}]*z-index:\s*2147483647 !important;[^}]*background-color:\s*var\(--color-surface,\s*#fff\) !important;[^}]*opacity:\s*1 !important;[^}]*scale:\s*1\.03;/);
+  assert.match(styles, /\.organization-member-drag-overlay > td\s*\{[^}]*display:\s*block !important/);
+  assert.match(styles, /\.page-admin-organization-members \[data-member-order-row\]\.sortable-ghost\s*\{[^}]*outline:\s*1px dashed/);
 });

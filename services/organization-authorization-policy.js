@@ -58,15 +58,65 @@ async function hasActivePresidentAuthority(executor, {
     return false;
   }
   const [rows] = await executor.execute(
-    `SELECT id
-     FROM organization_president_authorities
-     WHERE organization_id = ? AND academic_year_id = ? AND user_id = ?
-       AND ended_at IS NULL AND revoked_at IS NULL
+    `SELECT authority.id
+     FROM organization_president_authorities authority
+     INNER JOIN organizations authority_org
+       ON authority_org.id = authority.organization_id
+      AND authority_org.organization_status = 'active'
+     INNER JOIN organization_year_catalog authority_year
+       ON authority_year.organization_id = authority.organization_id
+      AND authority_year.academic_year_id = authority.academic_year_id
+      AND authority_year.is_active = 1
+     INNER JOIN organization_members active_member
+       ON active_member.id = authority.membership_id
+      AND active_member.organization_id = authority.organization_id
+      AND active_member.user_id = authority.user_id
+      AND active_member.membership_status = 'active'
+     INNER JOIN users active_user
+       ON active_user.id = authority.user_id AND active_user.account_status = 'active'
+     INNER JOIN organization_year_members active_assignment
+       ON active_assignment.id = authority.assignment_id
+      AND active_assignment.organization_id = authority.organization_id
+      AND active_assignment.academic_year_id = authority.academic_year_id
+      AND active_assignment.user_id = authority.user_id
+      AND active_assignment.position_id IS NOT NULL
+     INNER JOIN organization_year_positions active_position
+       ON active_position.id = active_assignment.position_id
+      AND active_position.organization_id = active_assignment.organization_id
+      AND active_position.academic_year_id = active_assignment.academic_year_id
+      AND active_position.is_active = 1
+     WHERE authority.organization_id = ? AND authority.academic_year_id = ?
+       AND authority.user_id = ?
+       AND authority.ended_at IS NULL AND authority.revoked_at IS NULL
      LIMIT 1
      ${lock ? 'FOR UPDATE' : ''}`,
     [Number(organizationId), Number(academicYearId), Number(userId)]
   );
   return rows.length > 0;
+}
+
+async function hasCurrentPresidentAuthority(executor, {
+  userId,
+  organizationId,
+  lock = false,
+}) {
+  if (!isValidPositiveId(userId) || !isValidPositiveId(organizationId)) return false;
+  const [years] = await executor.execute(
+    `SELECT academic_year_id
+     FROM organization_year_catalog
+     WHERE organization_id = ? AND is_active = 1
+     ORDER BY academic_year_id DESC
+     LIMIT 2
+     ${lock ? 'FOR UPDATE' : ''}`,
+    [Number(organizationId)]
+  );
+  if (years.length !== 1) return false;
+  return hasActivePresidentAuthority(executor, {
+    userId,
+    organizationId,
+    academicYearId: years[0].academic_year_id,
+    lock,
+  });
 }
 
 async function getOrganizationPermissionGrants(executor, organizationId, {
@@ -112,6 +162,11 @@ async function hasOrganizationPermission(executor, {
     lock
   );
   if (!membershipId) return false;
+  if (await hasCurrentPresidentAuthority(executor, {
+    userId,
+    organizationId,
+    lock,
+  })) return true;
 
   const grants = await getOrganizationPermissionGrants(executor, organizationId, {
     lock,
@@ -146,6 +201,9 @@ async function getEffectiveOrganizationPermissions(executor, userId, organizatio
   }
   const membershipId = await getActiveOrganizationMembershipId(executor, userId, organizationId);
   if (!membershipId) return [];
+  if (await hasCurrentPresidentAuthority(executor, { userId, organizationId })) {
+    return [...ORGANIZATION_PERMISSION_KEYS];
+  }
 
   const grants = await getOrganizationPermissionGrants(executor, organizationId);
   const [overrides] = await executor.execute(

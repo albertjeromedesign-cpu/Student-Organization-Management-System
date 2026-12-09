@@ -294,6 +294,7 @@ CREATE TABLE IF NOT EXISTS `organization_year_members` (
   `academic_year_id` BIGINT NOT NULL,
   `user_id` BIGINT NULL,
   `position_id` BIGINT NULL,
+  `display_order` INT NOT NULL DEFAULT 0,
   `profile_image_path` VARCHAR(500) NULL,
   `is_listed` TINYINT(1) NOT NULL DEFAULT 1,
   `created_by` BIGINT NULL,
@@ -303,6 +304,7 @@ CREATE TABLE IF NOT EXISTS `organization_year_members` (
   UNIQUE KEY `uq_org_year_member` (`organization_id`, `academic_year_id`, `user_id`),
   UNIQUE KEY `uq_org_year_member_scope` (`id`, `organization_id`, `academic_year_id`, `user_id`),
   INDEX `idx_org_year_members_sort` (`organization_id`, `academic_year_id`, `position_id`),
+  INDEX `idx_org_year_members_display_order` (`organization_id`, `academic_year_id`, `display_order`),
   CONSTRAINT `fk_org_year_member_position_scope`
     FOREIGN KEY (`position_id`, `organization_id`, `academic_year_id`)
     REFERENCES `organization_year_positions` (`id`, `organization_id`, `academic_year_id`) ON DELETE RESTRICT,

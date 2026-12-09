@@ -3,6 +3,7 @@ const test = require('node:test');
 const { pool } = require('../config/database');
 const requireOrganizationMembership = require('../middleware/require-organization-membership');
 const { getPublicOrganizationYearMembers } = require('../services/organization-academic-year.service');
+const { ORGANIZATION_PERMISSION_KEYS } = require('../config/permission-keys');
 
 function installDatabaseMock(t, {
   userId = 44,
@@ -23,6 +24,10 @@ function installDatabaseMock(t, {
     if (sql.includes('FROM organizations WHERE id = ?')) {
       return [[{ id: 7, organization_status: organizationStatus }]];
     }
+    if (sql.includes('FROM organization_members om')
+      && sql.includes("u.account_status = 'active'")) {
+      return [[{ id: 71 }]];
+    }
     if (sql.includes('FROM organization_members om')) {
       return [membershipRows || [{
         organization_id: 7,
@@ -30,6 +35,13 @@ function installDatabaseMock(t, {
         membership_status: 'active',
         position_title: oldPositionTitle,
       }]];
+    }
+    if (sql.includes('SELECT academic_year_id')
+      && sql.includes('FROM organization_year_catalog')
+      && sql.includes('is_active = 1')) {
+      return currentYearId === null
+        ? [[]]
+        : [[{ academic_year_id: currentYearId }]];
     }
     if (sql.includes('FROM organization_year_catalog oy')) {
       return currentYearId === null
@@ -214,6 +226,11 @@ test('President Authority is attached only for the active organization and acade
     const result = await checkWorkspaceAccess();
     assert.equal(result.nextCalled, true);
     assert.equal(result.req.isPresidentAuthority, expected);
+    if (expected) {
+      assert.deepEqual(result.req.currentOrganizationPermissions, [...ORGANIZATION_PERMISSION_KEYS]);
+    } else {
+      assert.deepEqual(result.req.currentOrganizationPermissions, []);
+    }
     t.mock.restoreAll();
   }
 });

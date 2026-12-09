@@ -82,6 +82,7 @@ async function showOrganizationMembers(req, res, next) {
       extraStyles: ['/css/organization.css'],
       extraScripts: [
         '/js/organization-year-admin.js',
+        '/js/organization-member-sort.js',
         '/js/president-authority-controls.js',
       ],
     });

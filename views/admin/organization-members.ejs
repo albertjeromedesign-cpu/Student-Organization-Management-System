@@ -123,11 +123,16 @@
     <div class="table-scroll organization-year-admin__member-positions">
       <table class="data-table organization-year-admin__positions-table"
         data-adaptive-min-page-size="5" data-adaptive-pagination-label="records"
-        data-adaptive-pagination="on" aria-label="Existing Positions">
+        data-adaptive-pagination="on" aria-label="Existing Positions"
+        <% if (academicYear) { %>
+          data-member-order-url="<%= directoryPath %>/members/reorder"
+          data-member-order-csrf-token="<%= csrfToken %>"
+        <% } %>>
         <thead>
           <tr><th scope="col">MEMBER</th><th scope="col">POSITION</th><th scope="col">ACTIONS</th></tr>
         </thead>
         <tbody data-position-list
+               data-member-order-group="assigned"
                data-csrf-token="<%= csrfToken %>"
                data-empty-message="No positions have been configured for this academic year."
                data-empty-colspan="3">
@@ -157,9 +162,20 @@
               && String(activePresidentAuthority.user_id) === String(position.assigned_user_id);
           %>
             <tr data-position-row data-position-id="<%= position.id %>"
+              <% if (position.assignment_id && position.assigned_user_id && position.assigned_membership_id) { %>
+                data-member-order-row data-member-order-id="<%= position.assigned_user_id %>"
+              <% } %>
               data-position-title="<%= position.title %>" data-officer-name="<%= assignedName %>">
               <td>
-                <% if (position.assignment_id) { %>
+                <% if (position.assignment_id && position.assigned_user_id) { %>
+                  <% if (position.assigned_membership_id) { %>
+                    <button class="organization-year-admin__member-order-handle" type="button"
+                      aria-label="Reorder <%= assignedName %>" aria-keyshortcuts="ArrowUp ArrowDown"
+                      title="Drag to reorder, or use the arrow keys"
+                      data-member-order-handle>
+                      <%- include('../partials/nav-icon', { name: 'grip-vertical' }) %>
+                    </button>
+                  <% } %>
                   <div class="organization-year-admin__assigned-officer">
                     <strong><%= assignedName %></strong>
                     <% if (Number(position.is_active) === 1 && position.assignment_id
@@ -307,13 +323,20 @@
               : (academicYears.length ? 'Select an academic year tab to manage positions and members.' : 'Create an academic year to manage positions and members.') %></td></tr>
           <% } %>
         </tbody>
-        <tbody data-unassigned-member-list>
+        <tbody data-unassigned-member-list data-member-order-group="unassigned">
           <% unassignedMembers.forEach(function(member) {
             const memberName = [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(' ');
           %>
-            <tr data-unassigned-member-row
+            <tr data-unassigned-member-row data-member-order-row
+              data-member-order-id="<%= member.user_id %>"
               data-member-name="<%= memberName %>" data-member-email="<%= member.email %>">
               <td class="organization-year-admin__unassigned-member">
+                <button class="organization-year-admin__member-order-handle" type="button"
+                  aria-label="Reorder <%= memberName %>" aria-keyshortcuts="ArrowUp ArrowDown"
+                  title="Drag to reorder, or use the arrow keys"
+                  data-member-order-handle>
+                  <%- include('../partials/nav-icon', { name: 'grip-vertical' }) %>
+                </button>
                 <strong><%= memberName %></strong>
                 <small><%= member.email %></small>
               </td>

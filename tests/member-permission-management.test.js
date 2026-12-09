@@ -23,6 +23,13 @@ function workspacePermissionQuery(sql, params, options, statements) {
   if (sql.includes("r.name = 'system_admin'")) {
     return [options.systemAdminUserIds.includes(Number(params[0])) ? [{ 1: 1 }] : []];
   }
+  if (sql.includes('SELECT academic_year_id')
+    && sql.includes('FROM organization_year_catalog')
+    && sql.includes('is_active = 1')) {
+    return [options.activeYear
+      ? [{ academic_year_id: options.activeAcademicYearId }]
+      : []];
+  }
   if (sql.includes('FROM organization_members om') && sql.includes('INNER JOIN organizations o')) {
     const [organizationId, userId] = params.map(Number);
     if (organizationId !== 7) return [[]];
@@ -845,7 +852,7 @@ test('President Authority permits peer permission delegation but rejects self pe
   assert.equal(page.isPresident, false);
   assert.equal(page.isSelfTarget, false);
   const presidentPermissions = await getEffectiveOrganizationPermissions(pool, 5, 7);
-  assert.equal(presidentPermissions.includes('organization.membership_manage'), false);
+  assert.deepEqual(presidentPermissions, [...ORGANIZATION_PERMISSION_KEYS]);
   t.mock.restoreAll();
 
   let fixture = createWorkspacePermissionConnection(options);

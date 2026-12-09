@@ -148,14 +148,34 @@ async function createOrganizationMembership({
       throw new MembershipWorkflowError('This account already has a membership in the organization.', 409);
     }
 
+    const [yearMembers] = await connection.execute(
+      `SELECT id, position_id FROM organization_year_members
+       WHERE organization_id = ? AND academic_year_id = ? AND user_id = ?
+       LIMIT 1 FOR UPDATE`,
+      [orgId, academicYear.id, user]
+    );
+    const existingYearMember = yearMembers[0] || null;
+
     let positionTitle = null;
     let positionRow = null;
     if (position) {
+      if (
+        existingYearMember
+        && existingYearMember.position_id !== null
+        && existingYearMember.position_id !== undefined
+        && Number(existingYearMember.position_id) !== Number(position)
+      ) {
+        throw new MembershipWorkflowError(
+          'This person already has a position assignment for the selected academic year. Change it from the position actions instead.',
+          409
+        );
+      }
       positionRow = await validateNewOrganizationYearMemberAssignment(connection, {
         organizationId: orgId,
         academicYearId: academicYear.id,
         userId: user,
         positionId: position,
+        existingAssignmentId: existingYearMember ? existingYearMember.id : null,
       });
       positionTitle = positionRow.title;
     }
@@ -185,8 +205,16 @@ async function createOrganizationMembership({
       membershipId = membershipResult.insertId;
     }
 
-    let assignmentId = null;
-    if (position) {
+    let assignmentId = existingYearMember ? Number(existingYearMember.id) : null;
+    if (position && existingYearMember && !existingYearMember.position_id) {
+      await connection.execute(
+        `UPDATE organization_year_members
+         SET position_id = ?, is_listed = 1, updated_by = ?
+         WHERE id = ? AND organization_id = ? AND academic_year_id = ?
+           AND user_id = ? AND position_id IS NULL`,
+        [position, actor, existingYearMember.id, orgId, academicYear.id, user]
+      );
+    } else if (!existingYearMember) {
       assignmentId = await insertNewOrganizationYearMemberAssignment(connection, {
         organizationId: orgId,
         academicYearId: academicYear.id,
@@ -214,7 +242,7 @@ async function createOrganizationMembership({
       },
       connection,
     });
-    if (assignmentId) {
+    if (assignmentId && position) {
       await logAuditEvent({
         actorUserId: actor,
         action: 'organization.directory.member_assigned',

@@ -894,6 +894,87 @@
   overflow-wrap: anywhere;
 }
 
+.organization-year-admin__member-order-handle {
+  display: inline-grid;
+  width: 28px;
+  height: 32px;
+  flex: 0 0 28px;
+  place-items: center;
+  margin-right: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.organization-year-admin__member-order-handle:hover,
+.organization-year-admin__member-order-handle:focus-visible {
+  background: var(--color-surface-secondary);
+  color: var(--color-text);
+}
+
+.organization-year-admin__member-order-handle:active {
+  cursor: grabbing;
+}
+
+.organization-year-admin__member-order-handle .nav-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.page-admin-organization-members [data-member-order-row] {
+  transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.page-admin-organization-members [data-member-order-row].sortable-ghost {
+  outline: 1px dashed var(--color-text-muted);
+  outline-offset: -5px;
+  background: var(--color-surface-secondary);
+  color: transparent;
+  opacity: 0.3;
+}
+
+.page-admin-organization-members [data-member-order-row].sortable-ghost > * {
+  visibility: hidden;
+}
+
+.page-admin-organization-members [data-member-order-row].member-order-drop-target {
+  background: var(--color-surface-secondary);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+.organization-member-drag-overlay {
+  z-index: 2147483647 !important;
+  display: grid !important;
+  align-items: stretch;
+  box-sizing: border-box !important;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-inner);
+  background-color: var(--color-surface, #fff) !important;
+  box-shadow: 0 18px 34px rgb(20 32 52 / 28%), 0 5px 12px rgb(20 32 52 / 16%);
+  opacity: 1 !important;
+  pointer-events: none !important;
+  scale: 1.03;
+  transition: none !important;
+  will-change: transform, scale;
+}
+
+.organization-member-drag-overlay > td {
+  display: block !important;
+  min-width: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+
+.page-admin-organization-members .organization-year-admin__unassigned-member {
+  vertical-align: middle;
+}
+
 .organization-year-admin__position-status {
   display: inline-flex;
   width: fit-content;
@@ -2034,9 +2115,14 @@ button.president-authority-control:focus-visible {
   .organization-year-admin__position-card,
   .organization-year-admin__position-drag-overlay,
   .organization-year-admin__position-drag-overlay--active,
-  .organization-year-admin__position-drag-overlay--settling {
+  .organization-year-admin__position-drag-overlay--settling,
+  .page-admin-organization-members [data-member-order-row] {
     transition: none;
     will-change: auto;
+  }
+
+  .page-admin-organization-members .sortable-fallback {
+    transform: none;
   }
 }
 

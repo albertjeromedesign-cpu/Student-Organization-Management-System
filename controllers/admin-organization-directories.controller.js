@@ -215,6 +215,24 @@ async function reorderPositions(req, res, next) {
   }
 }
 
+async function reorderMembers(req, res, next) {
+  try {
+    await directoryService.reorderOrganizationYearMembers({
+      organizationId: req.params.orgId,
+      academicYearId: req.params.academicYearId,
+      assignedUserIds: req.body?.assignedUserIds,
+      unassignedUserIds: req.body?.unassignedUserIds,
+      actorId: req.currentUser.id,
+    });
+    return res.json({ message: 'Member order saved.' });
+  } catch (error) {
+    if (error instanceof directoryService.DirectoryError) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    return next(error);
+  }
+}
+
 async function deletePosition(req, res, next) {
   try {
     const result = await directoryService.deleteOrganizationYearPosition({
@@ -284,6 +302,7 @@ module.exports = {
   showOrganizationAcademicYear,
   savePosition,
   reorderPositions,
+  reorderMembers,
   deletePosition,
   setPositionActive,
   saveMember,

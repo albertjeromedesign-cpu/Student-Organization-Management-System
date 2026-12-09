@@ -189,6 +189,11 @@ router.post(
   organizationDirectoriesController.reorderPositions
 );
 router.post(
+  '/organizations/:orgId/academic-years/:academicYearId/members/reorder',
+  canManageOrganizations,
+  organizationDirectoriesController.reorderMembers
+);
+router.post(
   '/organizations/:orgId/academic-years/:academicYearId/positions/:positionId/delete',
   canManageOrganizations,
   organizationDirectoriesController.deletePosition
