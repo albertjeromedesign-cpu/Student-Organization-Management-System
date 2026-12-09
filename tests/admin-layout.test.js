@@ -148,11 +148,16 @@ test('Users Management opens the selected user in a protected edit modal and con
   assert.match(html, /Manage account details and settings/);
   assert.match(html, /data-user-edit-update="status"/);
   assert.match(html, /data-user-edit-update="department"/);
+  assert.match(html, /data-user-edit-update="student-role"/);
+  assert.match(html, /Only the Student role can be manually managed here/);
+  assert.match(html, /data-student-role-control/);
   assert.match(html, /data-admin-user-delete/);
   assert.match(html, /Delete User Account/);
   assert.doesNotMatch(html, /Current status:|Current assigned college department/);
   assert.doesNotMatch(html, /System Roles|Assign system roles|name="roles"/);
   assert.match(script, /X-Requested-With/);
+  assert.match(script, /studentRoleEnabled/);
+  assert.match(script, /studentRoleCheckbox\.checked = hasStudentRole/);
   assert.match(script, /Discard unsaved changes/);
   assert.match(css, /\.page-admin-users \.system-search-filter__panel\s*\{[^}]*right:\s*0;[^}]*left:\s*auto;/);
   assert.match(css, /@media \(max-width: 640px\)[\s\S]*?\.page-admin-users \.system-search-filter__panel\s*\{[^}]*width:\s*min\(320px,\s*calc\(100vw - 48px\)\)/);

@@ -1019,6 +1019,179 @@ test('Add Position modal opens, closes without saving, and blocks repeated submi
   assert.equal(preventedCount, 2);
 });
 
+test('officer account dropdown opens only on interaction and resets between dialog sessions', async () => {
+  const script = await fs.readFile(
+    path.join(root, 'public', 'js', 'organization-year-admin.js'),
+    'utf8'
+  );
+  const documentHandlers = {};
+  const dialogHandlers = {};
+  const buttonHandlers = {};
+  let explicitFocusCount = 0;
+
+  function createElement() {
+    const handlers = {};
+    return {
+      attributes: {},
+      classList: {
+        remove() {},
+        toggle() {},
+      },
+      style: {},
+      addEventListener(name, handler) {
+        (handlers[name] ||= []).push(handler);
+      },
+      dispatch(name, event = {}) {
+        event.target ||= this;
+        (handlers[name] || []).forEach((handler) => handler(event));
+      },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      getAttribute(name) { return this.attributes[name] || null; },
+      removeAttribute(name) { delete this.attributes[name]; },
+      contains(target) { return target === this; },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+    };
+  }
+
+  const input = createElement();
+  input.value = 'Current Officer';
+  input.setAttribute('aria-controls', 'officer-options');
+  input.getBoundingClientRect = () => ({ width: 300, left: 20, bottom: 120, top: 80 });
+  input.focus = () => {
+    explicitFocusCount += 1;
+    input.dispatch('focus');
+  };
+  input.setCustomValidity = () => {};
+  input.reportValidity = () => {};
+  const selectedId = createElement();
+  selectedId.value = '17';
+  const feedback = createElement();
+  feedback.textContent = '';
+  const options = [
+    Object.assign(createElement(), {
+      id: 'officer-option-18',
+      dataset: { userName: 'Avery Taylor', userId: '18' },
+      hidden: false,
+    }),
+    Object.assign(createElement(), {
+      id: 'officer-option-19',
+      dataset: { userName: 'Jordan Avery', userId: '19' },
+      hidden: false,
+    }),
+  ];
+  const noResults = createElement();
+  noResults.hidden = true;
+  const popup = createElement();
+  popup.id = 'officer-options';
+  popup.hidden = true;
+  popup.offsetHeight = 120;
+  popup.querySelector = (selector) => selector === '[data-member-no-results]' ? noResults : null;
+  popup.querySelectorAll = (selector) => selector === '[data-member-option]' ? options : [];
+  popup.contains = (target) => target === popup || options.includes(target);
+
+  const form = createElement();
+  form.dataset = {};
+  form.reset = () => {
+    input.value = 'Current Officer';
+    selectedId.value = '17';
+  };
+  const picker = createElement();
+  picker.closest = (selector) => selector === 'form' ? form : (selector === 'dialog' ? dialog : null);
+  picker.querySelector = (selector) => ({
+    '[data-assignee-search]': input,
+    '[data-assignee-id]': selectedId,
+    '[data-assignee-feedback]': feedback,
+    '[role="listbox"]': popup,
+  }[selector] || null);
+  picker.contains = (target) => [picker, input, selectedId, feedback].includes(target);
+
+  const dialog = createElement();
+  dialog.open = false;
+  dialog.showModal = () => {
+    dialog.open = true;
+    input.dispatch('focus');
+  };
+  dialog.close = () => {
+    dialog.open = false;
+    (dialogHandlers.close || []).forEach((handler) => handler());
+  };
+  dialog.addEventListener = (name, handler) => {
+    (dialogHandlers[name] ||= []).push(handler);
+  };
+  dialog.querySelector = (selector) => ({
+    '[data-position-assignment]': form,
+    '[data-assignee-search]': input,
+  }[selector] || null);
+  dialog.querySelectorAll = () => [];
+  dialog.appendChild = () => {};
+
+  const button = createElement();
+  button.dataset = { openOfficerDialog: 'officer-dialog' };
+  button.addEventListener = (name, handler) => {
+    (buttonHandlers[name] ||= []).push(handler);
+  };
+  const document = {
+    body: { appendChild() {} },
+    addEventListener(name, handler) {
+      (documentHandlers[name] ||= []).push(handler);
+    },
+    querySelector() { return null; },
+    querySelectorAll(selector) {
+      if (selector === '[data-open-officer-dialog]') return [button];
+      if (selector === '[data-member-picker]') return [picker];
+      return [];
+    },
+    getElementById(id) { return id === 'officer-dialog' ? dialog : popup; },
+  };
+  const window = {
+    innerWidth: 1024,
+    innerHeight: 768,
+    addEventListener() {},
+  };
+
+  vm.runInNewContext(script, { document, window, console });
+
+  assert.equal(popup.hidden, true);
+  assert.equal(input.getAttribute('aria-expanded'), 'false');
+  assert.equal(input.value, 'Current Officer');
+
+  buttonHandlers.click[0]();
+  assert.equal(dialog.open, true);
+  assert.equal(explicitFocusCount, 0);
+  assert.equal(popup.hidden, true);
+
+  documentHandlers.pointerdown[1]({ target: input });
+  input.dispatch('click');
+  assert.equal(popup.hidden, false);
+  input.value = 'Taylor';
+  input.dispatch('input');
+  assert.equal(options[0].hidden, false);
+  assert.equal(options[1].hidden, true);
+  assert.equal(popup.hidden, false);
+
+  popup.dispatch('click', { target: { closest: () => options[0] } });
+  assert.equal(popup.hidden, true);
+  assert.equal(input.value, 'Avery Taylor');
+  assert.equal(selectedId.value, '18');
+
+  input.dispatch('click');
+  documentHandlers.pointerdown[1]({ target: createElement() });
+  assert.equal(popup.hidden, true);
+  input.dispatch('click');
+  const escapeEvent = { key: 'Escape', preventDefault() { this.defaultPrevented = true; } };
+  input.dispatch('keydown', escapeEvent);
+  assert.equal(escapeEvent.defaultPrevented, true);
+  assert.equal(popup.hidden, true);
+
+  dialog.close();
+  assert.equal(input.value, 'Current Officer');
+  assert.equal(selectedId.value, '17');
+  buttonHandlers.click[0]();
+  assert.equal(popup.hidden, true);
+  assert.equal(input.getAttribute('aria-expanded'), 'false');
+});
+
 test('Create Academic Year opens its form dialog from the AY Actions menu', async () => {
   const script = await fs.readFile(
     path.join(root, 'public', 'js', 'organization-year-admin.js'),

@@ -210,3 +210,47 @@ test('password visibility changes the same icon independently without changing v
   assert.equal(inputs.get('confirmNewPassword').type, 'text');
   assert.deepEqual(replacements, ['eye', 'eye-off', 'eye', 'eye', 'eye', 'eye', 'eye']);
 });
+
+test('registration composes the fixed CSPC domain on input, clear, and submit', () => {
+  const script = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'auth-form.js'), 'utf8');
+  const prefixListeners = new Map();
+  const formListeners = new Map();
+  const prefixInput = {
+    value: 'jamie',
+    dataset: { emailDomain: 'my.cspc.edu.ph' },
+    closest() { return form; },
+    addEventListener(type, handler) {
+      prefixListeners.set(type, handler);
+    },
+  };
+  const completeEmail = { value: '' };
+  const form = {
+    querySelector(selector) {
+      return selector === '[data-complete-email]' ? completeEmail : null;
+    },
+    addEventListener(type, handler) {
+      formListeners.set(type, handler);
+    },
+  };
+  const document = {
+    querySelectorAll(selector) {
+      if (selector === '[data-email-prefix]') return [prefixInput];
+      return [];
+    },
+  };
+
+  vm.runInNewContext(script, { document, window: {} });
+  assert.equal(completeEmail.value, 'jamie@my.cspc.edu.ph');
+
+  prefixInput.value = '';
+  prefixListeners.get('input')();
+  assert.equal(completeEmail.value, '');
+
+  prefixInput.value = 'jamie.student';
+  prefixListeners.get('input')();
+  assert.equal(completeEmail.value, 'jamie.student@my.cspc.edu.ph');
+
+  prefixInput.value = 'updated.prefix';
+  formListeners.get('submit')();
+  assert.equal(completeEmail.value, 'updated.prefix@my.cspc.edu.ph');
+});

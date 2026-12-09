@@ -665,6 +665,60 @@ body:has(.page-auth--register) > main.container--app {
   padding: 8px 12px;
 }
 
+.auth-register__form .auth-register__email-control {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  cursor: text;
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
+}
+
+.auth-register__form .auth-register__email-control:focus-within {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-focus);
+}
+
+.auth-register__form .form-group--error .auth-register__email-control {
+  border-color: var(--color-danger);
+}
+
+.auth-register__form .auth-register__email-prefix {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  box-shadow: none;
+}
+
+.auth-register__form .auth-register__email-prefix:focus,
+.auth-register__form .auth-register__email-prefix:focus-visible {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+}
+
+.auth-register__form .auth-register__email-prefix::placeholder {
+  color: var(--color-text-subtle);
+}
+
+.auth-register__form .auth-register__email-suffix {
+  flex: 0 0 auto;
+  color: var(--color-text);
+  font-size: var(--text-small);
+  white-space: nowrap;
+  user-select: none;
+}
+
 .auth-register__form select.form-input {
   min-height: 44px;
   padding: 8px 12px;
@@ -2808,6 +2862,38 @@ main > [class^="page-admin-"] {
 
 .page-admin-users .admin-user-edit-form[data-user-edit-update="department"] select {
   width: min(360px, 100%);
+}
+
+.page-admin-users .admin-user-edit-form[data-user-edit-update="student-role"] {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.page-admin-users .admin-user-edit-student-role-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.page-admin-users .admin-user-edit-student-role-control input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-brand);
+}
+
+.page-admin-users .admin-user-edit-student-role-state {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: 400;
+}
+
+.page-admin-users .admin-user-edit-form[data-user-edit-update="student-role"] > .form-hint {
+  margin: 0;
 }
 
 .page-admin-users .admin-user-edit-form__feedback {

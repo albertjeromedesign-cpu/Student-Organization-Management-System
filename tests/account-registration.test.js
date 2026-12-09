@@ -1,4 +1,7 @@
 const assert = require('node:assert/strict');
+const ejs = require('ejs');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 const { pool } = require('../config/database');
 const { createStudentUser } = require('../services/user.service');
@@ -133,7 +136,7 @@ test('registration submits the selected College Department ID through account cr
         firstName: 'Jamie',
         middleName: '',
         lastName: 'Student',
-        email: 'jamie@example.test',
+        email: 'jamie@my.cspc.edu.ph',
         studentId: '2026-001',
         collegeDepartmentId: '6',
         password: 'StrongPass123',
@@ -150,9 +153,110 @@ test('registration submits the selected College Department ID through account cr
 
     const userInsert = statements.find(({ sql }) => sql.startsWith('INSERT INTO users'));
     assert.equal(redirect, '/login?registered=1');
+    assert.equal(userInsert.params[3], 'jamie@my.cspc.edu.ph');
     assert.equal(userInsert.params[6], 6);
   } finally {
     pool.execute = originalExecute;
     pool.getConnection = originalGetConnection;
   }
+});
+
+test('standard registration rejects non-CSPC email domains before account lookup', async (t) => {
+  t.mock.method(pool, 'execute', async () => [[], []]);
+  let connectionAttempts = 0;
+  t.mock.method(pool, 'getConnection', async () => {
+    connectionAttempts += 1;
+    throw new Error('Invalid email submissions must not create an account.');
+  });
+
+  for (const email of ['jamie@example.com', 'jamie@cspc.edu.ph']) {
+    let responseStatus;
+    let rendered;
+    await authController.processRegister({
+      body: {
+        firstName: 'Jamie',
+        lastName: 'Student',
+        email,
+        collegeDepartmentId: '6',
+        password: 'StrongPass123',
+        confirmPassword: 'StrongPass123',
+      },
+      session: {},
+    }, {
+      status(code) { responseStatus = code; return this; },
+      renderPage(view, locals) { rendered = { view, locals }; },
+    }, (error) => { throw error; });
+
+    assert.equal(responseStatus, 400);
+    assert.equal(rendered.view, 'pages/auth/register');
+    assert.match(rendered.locals.errors.email, /my\.cspc\.edu\.ph/);
+  }
+  assert.equal(connectionAttempts, 0);
+});
+
+test('registration keeps duplicate-email protection for the fixed CSPC domain', async (t) => {
+  t.mock.method(turnstileService, 'verifyTurnstileToken', async () => true);
+  let connectionAttempts = 0;
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.startsWith('SELECT * FROM users WHERE email = ?')) {
+      assert.equal(params[0], 'jamie@my.cspc.edu.ph');
+      return [[{ id: 12, email: params[0] }], []];
+    }
+    return [[], []];
+  });
+  t.mock.method(pool, 'getConnection', async () => {
+    connectionAttempts += 1;
+    throw new Error('A duplicate email must not create another account.');
+  });
+
+  let responseStatus;
+  let rendered;
+  await authController.processRegister({
+    body: {
+      firstName: 'Jamie',
+      lastName: 'Student',
+      email: 'jamie@my.cspc.edu.ph',
+      studentId: '2026-001',
+      collegeDepartmentId: '6',
+      password: 'StrongPass123',
+      confirmPassword: 'StrongPass123',
+      'cf-turnstile-response': 'test-token',
+    },
+    session: {},
+  }, {
+    status(code) { responseStatus = code; return this; },
+    renderPage(view, locals) { rendered = { view, locals }; },
+  }, (error) => { throw error; });
+
+  assert.equal(responseStatus, 409);
+  assert.equal(rendered.view, 'pages/auth/register');
+  assert.equal(rendered.locals.values.email, 'jamie@my.cspc.edu.ph');
+  assert.match(rendered.locals.errors.email, /already registered/);
+  assert.equal(connectionAttempts, 0);
+});
+
+test('registration email renders as a prefix and fixed suffix in one input container', async () => {
+  const viewPath = path.join(__dirname, '..', 'views', 'pages', 'auth', 'register.ejs');
+  const html = await ejs.renderFile(viewPath, {
+    errors: {},
+    values: { email: 'jamie@my.cspc.edu.ph' },
+    googleRegistration: false,
+    collegeDepartments: [],
+    csrfToken: 'test-token',
+    turnstileConfigured: false,
+    turnstileSiteKey: '',
+  });
+  const authFormScript = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'auth-form.js'), 'utf8');
+  const styles = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'pages.css'), 'utf8');
+
+  assert.match(html, /class="auth-register__email-control form-input"/);
+  assert.match(html, /id="email-prefix"[\s\S]*?placeholder="Enter email prefix"[\s\S]*?value="jamie"/);
+  assert.match(html, /class="auth-register__email-suffix">@my\.cspc\.edu\.ph<\/span>/);
+  assert.match(html, /type="hidden"[\s\S]*?name="email"[\s\S]*?value="jamie@my\.cspc\.edu\.ph"/);
+  assert.ok(html.includes('pattern="[^@\\s]+"'));
+  assert.equal((html.match(/name="email"/g) || []).length, 1);
+  assert.match(authFormScript, /prefixInput\.addEventListener\('input', syncCompleteEmail\)/);
+  assert.match(authFormScript, /form\.addEventListener\('submit', syncCompleteEmail\)/);
+  assert.match(styles, /\.auth-register__form \.auth-register__email-control:focus-within/);
+  assert.match(styles, /\.auth-register__form \.auth-register__email-suffix[\s\S]*?white-space:\s*nowrap/);
 });

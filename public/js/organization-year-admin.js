@@ -404,7 +404,6 @@
     });
     button.addEventListener('click', () => {
       if (!dialog.open) dialog.showModal();
-      dialog.querySelector('[data-assignee-search]')?.focus();
     });
     dialog.querySelectorAll('[data-close-officer-dialog]').forEach((closeButton) => {
       closeButton.addEventListener('click', () => {
@@ -459,6 +458,17 @@
       }
     }
 
+    function resetPicker() {
+      matches = [];
+      options.forEach((option) => {
+        option.hidden = true;
+        option.setAttribute('aria-selected', 'false');
+        option.classList.remove('organization-year-admin__member-suggestion--active');
+      });
+      if (noResults) noResults.hidden = true;
+      setOpen(false);
+    }
+
     function setActive(index) {
       activeIndex = index;
       matches.forEach((option, optionIndex) => {
@@ -502,10 +512,10 @@
       setOpen(false);
     }
 
+    resetPicker();
+    dialog?.addEventListener('close', resetPicker);
+    input.addEventListener('click', () => setOpen(true));
     input.addEventListener('input', filterOptions);
-    input.addEventListener('focus', () => {
-      if (input.value.trim()) filterOptions(false);
-    });
     input.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowDown' && matches.length) {
         event.preventDefault();

@@ -211,7 +211,7 @@ test("auth pages expose only the site key and render a gated widget", async (t) 
   assert.equal(loginLocals.turnstileConfigured, true);
   assert.equal(loginLocals.turnstileSiteKey, "public-test-site-key");
   assert.equal(Object.hasOwn(loginLocals, "turnstileSecretKey"), false);
-  assert.ok(loginLocals.extraScripts.includes("/js/auth-form.js?v=20261203-1"));
+  assert.ok(loginLocals.extraScripts.includes("/js/auth-form.js?v=20261209-1"));
   assert.ok(loginLocals.extraScripts.includes(
     "https://challenges.cloudflare.com/turnstile/v0/api.js",
   ));
@@ -409,7 +409,7 @@ test("missing Turnstile tokens block login and both password and Google registra
       body: {
         firstName: "Test",
         lastName: "Student",
-        email: "student@example.test",
+        email: "student@my.cspc.edu.ph",
         studentId: "2026-001",
         collegeDepartmentId: "2",
         password: "StrongPass123",

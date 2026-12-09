@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  STUDENT_EMAIL_DOMAIN,
   normalizeEmail,
   isValidEmail,
   validateRegistrationData,
@@ -23,6 +24,35 @@ test('Email normalization and validation', async (t) => {
     assert.strictEqual(isValidEmail('@domain.com'), false);
     assert.strictEqual(isValidEmail(''), false);
     assert.strictEqual(isValidEmail(null), false);
+  });
+
+  await t.test('registration can require the fixed CSPC student email domain', () => {
+    const registration = {
+      firstName: 'Juan',
+      lastName: 'Dela Cruz',
+      email: `juan@${STUDENT_EMAIL_DOMAIN}`,
+      collegeDepartmentId: '6',
+      password: 'ValidPassword2026!',
+      confirmPassword: 'ValidPassword2026!',
+    };
+    assert.equal(
+      validateRegistrationData(registration, { emailDomain: STUDENT_EMAIL_DOMAIN }).isValid,
+      true
+    );
+    for (const email of ['juan@cspc.edu.ph', 'juan@example.com']) {
+      const result = validateRegistrationData(
+        { ...registration, email },
+        { emailDomain: STUDENT_EMAIL_DOMAIN }
+      );
+      assert.equal(result.isValid, false);
+      assert.match(result.errors.email, /my\.cspc\.edu\.ph/);
+    }
+    const invalidPrefix = validateRegistrationData(
+      { ...registration, email: 'juan' },
+      { emailDomain: STUDENT_EMAIL_DOMAIN }
+    );
+    assert.equal(invalidPrefix.isValid, false);
+    assert.match(invalidPrefix.errors.email, /valid email/);
   });
 });
 

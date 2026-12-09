@@ -1,6 +1,7 @@
 const { validatePasswordPolicy } = require('./password');
 
 const EMAIL_REGEX = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+const STUDENT_EMAIL_DOMAIN = 'my.cspc.edu.ph';
 
 function normalizeEmail(email) {
   if (typeof email !== 'string') return '';
@@ -26,13 +27,16 @@ function validateRegistrationData({
   collegeDepartmentId,
   password,
   confirmPassword,
-}, { requirePassword = true } = {}) {
+}, { requirePassword = true, emailDomain = null } = {}) {
   const errors = {};
 
   const cleanFirstName = typeof firstName === 'string' ? firstName.trim() : '';
   const cleanMiddleName = typeof middleName === 'string' ? middleName.trim() : '';
   const cleanLastName = typeof lastName === 'string' ? lastName.trim() : '';
   const cleanEmail = normalizeEmail(email);
+  const requiredEmailDomain = typeof emailDomain === 'string'
+    ? emailDomain.trim().toLowerCase().replace(/^@/, '')
+    : '';
   const cleanStudentId = typeof studentId === 'string' ? studentId.trim() : '';
   const cleanCollegeDepartmentId = typeof collegeDepartmentId === 'string' || typeof collegeDepartmentId === 'number'
     ? String(collegeDepartmentId).trim()
@@ -60,6 +64,11 @@ function validateRegistrationData({
     errors.email = 'Email address is required.';
   } else if (!isValidEmail(cleanEmail)) {
     errors.email = 'Please provide a valid email address.';
+  } else if (
+    requiredEmailDomain
+    && cleanEmail.slice(cleanEmail.lastIndexOf('@') + 1) !== requiredEmailDomain
+  ) {
+    errors.email = `Use an email address ending in @${requiredEmailDomain}.`;
   }
 
   if (cleanStudentId && cleanStudentId.length > 50) {
@@ -121,6 +130,7 @@ function sanitizeReturnUrl(rawUrl, defaultUrl = '/student/profile') {
 }
 
 module.exports = {
+  STUDENT_EMAIL_DOMAIN,
   normalizeEmail,
   isValidEmail,
   validateRegistrationData,

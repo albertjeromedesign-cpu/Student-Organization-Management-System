@@ -62,7 +62,7 @@ router.get('/users/:userId', canViewUsers, controller.showUser);
 router.post('/users/:userId/delete', canManageUsers, controller.deleteUser);
 router.post('/users/:userId/status', canManageUsers, controller.updateUserStatus);
 router.post('/users/:userId/college-department', canManageUsers, controller.updateUserCollegeDepartment);
-router.post('/users/:userId/role', canManageUsers, controller.updateUserRole);
+router.post('/users/:userId/role', canManageUsers, controller.updateStudentRole);
 router.post('/users/:userId/permissions', requireUserPermission('system.permission_manage'), controller.updateUserPermissions);
 router.post('/users/:userId/memberships', canManageUsers, controller.addUserMembership);
 router.post('/users/:userId/memberships/:membershipId', canManageUsers, controller.updateUserMembership);

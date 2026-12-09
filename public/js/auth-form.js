@@ -46,6 +46,24 @@
     if (form) setTurnstileState(form, '', 'Security check failed to load. Please try again.');
   };
 
+  document.querySelectorAll('[data-email-prefix]').forEach(function (prefixInput) {
+    var form = prefixInput.closest('form');
+    var completeEmail = form && form.querySelector('[data-complete-email]');
+    if (!completeEmail) return;
+
+    function syncCompleteEmail() {
+      var prefix = prefixInput.value.trim();
+      completeEmail.value = prefix
+        ? prefix + '@' + prefixInput.dataset.emailDomain
+        : '';
+    }
+
+    prefixInput.addEventListener('input', syncCompleteEmail);
+    prefixInput.addEventListener('change', syncCompleteEmail);
+    form.addEventListener('submit', syncCompleteEmail);
+    syncCompleteEmail();
+  });
+
   document.querySelectorAll('.auth-form').forEach(function (form) {
     form.addEventListener('submit', function (event) {
       if (form.hasAttribute('data-turnstile-form')) {

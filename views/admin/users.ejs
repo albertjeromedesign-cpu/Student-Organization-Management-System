@@ -160,6 +160,27 @@
         </dl>
       </section>
 
+      <section class="admin-user-edit-section" data-user-edit-student-role>
+        <h3>System Role</h3>
+        <form class="admin-user-edit-form admin-user-edit-student-role-form" data-user-edit-update="student-role" method="POST">
+          <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+          <input type="hidden" name="studentRoleEnabled" value="false" data-student-role-value>
+          <label class="admin-user-edit-student-role-control">
+            <input type="checkbox" data-student-role-control data-user-edit-dirty aria-describedby="admin-user-edit-student-role-help">
+            <span>Student</span>
+            <span class="admin-user-edit-student-role-state" data-student-role-state>Disabled</span>
+          </label>
+          <p class="form-hint" id="admin-user-edit-student-role-help">
+            Only the Student role can be manually managed here. Other system roles are assigned automatically based on account access and organization membership.
+          </p>
+          <button class="button button--secondary" type="submit">Update Student Role</button>
+          <p class="admin-user-edit-form__feedback" role="status" aria-live="polite" hidden></p>
+        </form>
+        <p class="form-hint" data-student-role-readonly hidden>
+          Student role: <strong data-student-role-readonly-state></strong>
+        </p>
+      </section>
+
       <section class="admin-user-edit-section">
         <h3>Account Status</h3>
         <form class="admin-user-edit-form" data-user-edit-update="status" method="POST">

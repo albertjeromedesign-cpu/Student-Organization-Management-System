@@ -2,7 +2,6 @@
 const { pool } = require('../config/database');
 const { logAuditEvent } = require('../services/audit.service');
 const { createNotification } = require('../services/notification.service');
-const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
 const { userHasPermission } = require('../utils/permissions');
 const { syncOrganizationMemberRole } = require('../services/system-role.service');
 const organizationAcademicYearService = require('../services/organization-academic-year.service');
@@ -173,7 +172,7 @@ async function loadUserEditData(userId) {
   const user = await getUserDetail(userId);
   if (!user) return null;
 
-  const [collegeDepartments, councilAffiliations] = await Promise.all([
+  const [collegeDepartments, councilAffiliations, studentRoleRows] = await Promise.all([
     listCollegeDepartments(),
     pool.execute(
       `SELECT DISTINCT o.id
@@ -185,11 +184,20 @@ async function loadUserEditData(userId) {
          AND o.is_college_department = 1`,
       [userId]
     ),
+    pool.execute(
+      `SELECT 1
+       FROM user_roles ur
+       INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'student'
+       WHERE ur.user_id = ?
+       LIMIT 1`,
+      [userId]
+    ),
   ]);
   return {
     user,
     collegeDepartments,
     hasAmbiguousCollegeDepartment: councilAffiliations[0].length > 1,
+    hasStudentRole: studentRoleRows[0].length > 0,
   };
 }
 
@@ -336,6 +344,7 @@ async function getUserEditData(req, res, next) {
         collegeDepartmentId: userEditData.user.college_department_id,
         collegeDepartmentName: userEditData.user.college_department_name,
       },
+      hasStudentRole: userEditData.hasStudentRole,
       collegeDepartments: userEditData.collegeDepartments,
       hasAmbiguousCollegeDepartment: userEditData.hasAmbiguousCollegeDepartment,
       accountStatuses: VALID_ACCOUNT_STATUSES,
@@ -767,21 +776,32 @@ async function updateUserStatus(req, res, next) {
   }
 }
 
-async function updateUserRole(req, res, next) {
+async function updateStudentRole(req, res, next) {
   let connection;
   let transactionStarted = false;
   try {
     const userId = Number(req.params.userId);
-    const incoming = Array.isArray(req.body.roles) ? req.body.roles : (req.body.role ? [req.body.role] : []);
-    if (incoming.includes('system_admin')) {
-      setFlash(req, 'error', 'System Admin access is managed by the existing system-role model and cannot be assigned manually.');
-      return res.redirect(`/admin/users/${userId}`);
+    if (!hasPermission(req, 'system.user_manage')) {
+      return respondToUserSettings(req, res, {
+        status: 403,
+        type: 'error',
+        message: 'You are not authorized to manage user accounts.',
+      });
     }
-    if (!incoming.length || incoming.some((role) => typeof role !== 'string' || !SYSTEM_ROLE_NAMES.includes(role)) ||
-        new Set(incoming).size !== incoming.length) {
-      setFlash(req, 'error', 'Select valid system roles without duplicates.');
-      return res.redirect(`/admin/users/${userId}`);
+
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    const bodyKeys = Object.keys(body);
+    if (
+      bodyKeys.some((key) => key !== '_csrf' && key !== 'studentRoleEnabled')
+      || (body.studentRoleEnabled !== 'true' && body.studentRoleEnabled !== 'false')
+    ) {
+      return respondToUserSettings(req, res, {
+        status: 400,
+        type: 'error',
+        message: 'Only an explicit Student role change is accepted here.',
+      });
     }
+    const studentRoleEnabled = body.studentRoleEnabled === 'true';
 
     connection = await pool.getConnection();
     await connection.beginTransaction();
@@ -794,99 +814,69 @@ async function updateUserRole(req, res, next) {
     if (!targetRows.length) {
       await connection.rollback();
       transactionStarted = false;
-      setFlash(req, 'error', 'User not found.');
-      return res.redirect('/admin/users');
+      return respondToUserSettings(req, res, {
+        status: 404,
+        type: 'error',
+        message: 'User not found.',
+        redirectUrl: '/admin/users',
+      });
     }
     if (targetRows[0].account_status === 'deleted') {
       await connection.rollback();
       transactionStarted = false;
-      setFlash(req, 'error', 'Roles cannot be changed for a deleted account.');
-      return res.redirect(`/admin/users/${userId}`);
+      return respondToUserSettings(req, res, {
+        status: 409,
+        type: 'error',
+        message: 'Roles cannot be changed for a deleted account.',
+      });
     }
 
-    const [allRoles] = await connection.execute('SELECT id, name FROM roles WHERE name IN (?)', [incoming]);
-    if (allRoles.length !== incoming.length) {
-      await connection.rollback();
-      transactionStarted = false;
-      setFlash(req, 'error', 'One or more selected roles do not exist.');
-      return res.redirect(`/admin/users/${userId}`);
-    }
-
-    const selectedRoleNames = allRoles.map((role) => role.name);
-    const [activeMembershipRows] = await connection.execute(
-      `SELECT 1
-       FROM organization_members om
-       INNER JOIN organizations o ON o.id = om.organization_id
-       WHERE om.user_id = ? AND om.membership_status = 'active'
-         AND o.organization_status = 'active'
-       LIMIT 1 FOR UPDATE`,
-      [userId]
+    const [studentRoleRows] = await connection.execute(
+      `SELECT id FROM roles WHERE name = 'student' LIMIT 1`
     );
-    if (Boolean(activeMembershipRows.length) !== selectedRoleNames.includes('organization_member')) {
-      await connection.rollback();
-      transactionStarted = false;
-      setFlash(
-        req,
-        'error',
-        activeMembershipRows.length
-          ? 'Organization Member is assigned automatically while an active organization membership exists.'
-          : 'Organization Member can only be assigned to a user with an active organization membership.'
-      );
-      return res.redirect(`/admin/users/${userId}`);
-    }
-    const [currentRoleRows] = await connection.execute(
-      `SELECT r.name FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ?`,
-      [userId]
-    );
-    const currentRoleNames = currentRoleRows.map((row) => row.name);
-    const [activeAdminRows] = await connection.execute(
-      `SELECT u.id
-       FROM users u
-       INNER JOIN user_roles ur ON ur.user_id = u.id
-       INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'system_admin'
-       WHERE u.account_status = 'active'
-       ORDER BY u.id
-       FOR UPDATE`
-    );
-
-    if (targetRows[0].account_status === 'active' &&
-        currentRoleNames.includes('system_admin') &&
-        !selectedRoleNames.includes('system_admin') &&
-        activeAdminRows.length === 1 &&
-        Number(activeAdminRows[0].id) === userId) {
-      await connection.rollback();
-      transactionStarted = false;
-      setFlash(req, 'error', 'You cannot remove the last system administrator.');
-      return res.redirect(`/admin/users/${userId}`);
+    if (!studentRoleRows.length) {
+      throw new Error('The student system role is missing; apply the system role migration.');
     }
 
-    await connection.execute('DELETE FROM user_roles WHERE user_id = ?', [userId]);
-    const roleAssignments = allRoles.map((role) => [userId, role.id]);
-    if (roleAssignments.length) {
+    const [currentStudentRoleRows] = await connection.execute(
+      `SELECT ur.role_id
+       FROM user_roles ur
+       WHERE ur.user_id = ? AND ur.role_id = ?
+       FOR UPDATE`,
+      [userId, studentRoleRows[0].id]
+    );
+    const hasStudentRole = currentStudentRoleRows.length > 0;
+    if (studentRoleEnabled && !hasStudentRole) {
       await connection.execute(
-        'INSERT INTO user_roles (user_id, role_id) VALUES ?',
-        [roleAssignments]
+        'INSERT IGNORE INTO user_roles (user_id, role_id, assigned_by) VALUES (?, ?, ?)',
+        [userId, studentRoleRows[0].id, req.currentUser.id]
+      );
+    } else if (!studentRoleEnabled && hasStudentRole) {
+      await connection.execute(
+        `DELETE ur FROM user_roles ur
+         INNER JOIN roles r ON r.id = ur.role_id AND r.name = 'student'
+         WHERE ur.user_id = ?`,
+        [userId]
       );
     }
 
-    await logAuditEvent({
-      actorUserId: req.currentUser.id,
-      action: 'admin.user.role_updated',
-      targetType: 'user',
-      targetId: userId,
-      details: { roles: selectedRoleNames },
-      connection,
-    });
+    if (studentRoleEnabled !== hasStudentRole) {
+      await logAuditEvent({
+        actorUserId: req.currentUser.id,
+        action: 'admin.user.role_updated',
+        targetType: 'user',
+        targetId: userId,
+        details: { role: 'student', enabled: studentRoleEnabled },
+        connection,
+      });
+    }
     await connection.commit();
     transactionStarted = false;
 
-    if (Number(req.currentUser.id) === userId && !selectedRoleNames.includes('system_admin')) {
-      req.session.destroy(() => res.redirect('/login?role_change=applied'));
-      return;
-    }
-
-    setFlash(req, 'success', 'System roles updated.');
-    return res.redirect(`/admin/users/${userId}`);
+    return respondToUserSettings(req, res, {
+      message: `Student role ${studentRoleEnabled ? 'enabled' : 'disabled'}.`,
+      data: { studentRoleEnabled },
+    });
   } catch (err) {
     if (connection && transactionStarted) {
       try {
@@ -1620,7 +1610,7 @@ module.exports = {
   updateUserCollegeDepartment,
   deleteUser,
   updateUserStatus,
-  updateUserRole,
+  updateStudentRole,
   updateUserPermissions,
   addUserMembership,
   updateUserMembership,

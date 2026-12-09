@@ -46,10 +46,15 @@
     }
 
     function isDirty() {
-      return Array.from(content.querySelectorAll('[data-user-edit-update] select'))
-        .some(function (select) {
+      return Array.from(content.querySelectorAll('[data-user-edit-update]')).some(function (form) {
+        var changedSelect = Array.from(form.querySelectorAll('select')).some(function (select) {
           return select.value !== select.dataset.initialValue;
         });
+        var changedCheckbox = Array.from(form.querySelectorAll('[data-user-edit-dirty]')).some(function (checkbox) {
+          return String(checkbox.checked) !== checkbox.dataset.initialChecked;
+        });
+        return changedSelect || changedCheckbox;
+      });
     }
 
     function hasPendingOperation() {
@@ -68,7 +73,7 @@
         return await window.OrbitConfirm.confirm({
           context: 'Edit user',
           title: 'Discard unsaved changes?',
-          message: 'Your account status or department selection has not been updated.',
+          message: 'Your account status, department, or Student Role selection has not been updated.',
           confirmLabel: 'Discard changes',
           variant: 'danger',
         });
@@ -153,10 +158,28 @@
         sections.querySelector('[data-user-edit-department-warning]').hidden = false;
       }
 
+      var studentRoleForm = sections.querySelector('[data-user-edit-update="student-role"]');
+      var studentRoleCheckbox = sections.querySelector('[data-student-role-control]');
+      var studentRoleValue = sections.querySelector('[data-student-role-value]');
+      var studentRoleState = sections.querySelector('[data-student-role-state]');
+      var studentRoleReadonly = sections.querySelector('[data-student-role-readonly]');
+      var studentRoleReadonlyState = sections.querySelector('[data-student-role-readonly-state]');
+      var hasStudentRole = Boolean(data.hasStudentRole);
+      studentRoleCheckbox.checked = hasStudentRole;
+      studentRoleCheckbox.dataset.initialChecked = String(hasStudentRole);
+      studentRoleValue.value = String(hasStudentRole);
+      studentRoleState.textContent = hasStudentRole ? 'Enabled' : 'Disabled';
+      studentRoleReadonlyState.textContent = hasStudentRole ? 'Enabled' : 'Disabled';
+      studentRoleCheckbox.addEventListener('change', function () {
+        studentRoleValue.value = String(studentRoleCheckbox.checked);
+        studentRoleState.textContent = studentRoleCheckbox.checked ? 'Enabled' : 'Disabled';
+      });
+
       if (!data.canManageUsers) {
         sections.querySelectorAll('[data-user-edit-update]').forEach(function (form) {
           form.remove();
         });
+        studentRoleReadonly.hidden = false;
       }
       if (!data.canManageUsers || user.accountStatus === 'deleted' || Number(user.id) === Number(dialog.dataset.currentUserId)) {
         sections.querySelector('[data-user-edit-danger-zone]').remove();
@@ -170,6 +193,13 @@
       if (statusForm) statusForm.action = '/admin/users/' + encodeURIComponent(user.id) + '/status';
       if (departmentForm) {
         departmentForm.action = '/admin/users/' + encodeURIComponent(user.id) + '/college-department';
+      }
+      if (user.accountStatus === 'deleted' && studentRoleForm) {
+        studentRoleForm.remove();
+        studentRoleReadonly.hidden = false;
+      }
+      if (studentRoleForm) {
+        studentRoleForm.action = '/admin/users/' + encodeURIComponent(user.id) + '/role';
       }
       var deleteForm = sections.querySelector('[data-admin-user-delete]');
       if (deleteForm) {
@@ -249,13 +279,14 @@
       if (updatePending) return;
       var button = form.querySelector('button[type="submit"]');
       var select = form.querySelector('select');
-      if (!button || !select) return;
+      var studentRoleCheckbox = form.querySelector('[data-student-role-control]');
+      if (!button || (!select && !studentRoleCheckbox)) return;
 
       var body = new URLSearchParams(new FormData(form));
       updatePending = true;
       var originalLabel = button.textContent.trim();
       var updateControls = Array.from(content.querySelectorAll(
-        'form[data-user-edit-update] button[type="submit"], form[data-user-edit-update] select'
+        'form[data-user-edit-update] button[type="submit"], form[data-user-edit-update] select, form[data-user-edit-update] [data-student-role-control]'
       ));
       updateControls.forEach(function (control) {
         control.dataset.wasDisabled = String(control.disabled);
@@ -282,16 +313,23 @@
           currentUser.accountStatus = data.accountStatus;
           setStatusBadge(headerStatus, data.accountStatus);
           select.value = data.accountStatus;
-        } else {
+        } else if (form.dataset.userEditUpdate === 'department') {
           currentUser.collegeDepartmentId = data.collegeDepartmentId;
           currentUser.collegeDepartmentName = data.collegeDepartmentName;
           select.value = String(data.collegeDepartmentId);
           content.querySelector('.admin-user-edit-current-department')?.remove();
+        } else if (form.dataset.userEditUpdate === 'student-role') {
+          currentUser.hasStudentRole = data.studentRoleEnabled;
+          studentRoleCheckbox.checked = data.studentRoleEnabled;
+          studentRoleCheckbox.dataset.initialChecked = String(data.studentRoleEnabled);
+          form.querySelector('[data-student-role-value]').value = String(data.studentRoleEnabled);
+          form.querySelector('[data-student-role-state]').textContent = data.studentRoleEnabled ? 'Enabled' : 'Disabled';
         }
-        select.dataset.initialValue = select.value;
+        if (select) select.dataset.initialValue = select.value;
         setFormFeedback(form, data.message || 'Updated successfully.', false);
         if (!Object.prototype.hasOwnProperty.call(data, 'accountStatus') &&
             !Object.prototype.hasOwnProperty.call(data, 'collegeDepartmentName') &&
+            !Object.prototype.hasOwnProperty.call(data, 'studentRoleEnabled') &&
             data.redirectUrl) {
           window.location.assign(data.redirectUrl);
         }

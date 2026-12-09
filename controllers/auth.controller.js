@@ -25,6 +25,7 @@ const {
   listCollegeDepartments,
 } = require("../services/college-department.service");
 const {
+  STUDENT_EMAIL_DOMAIN,
   normalizeEmail,
   validateRegistrationData,
   sanitizeReturnUrl,
@@ -34,7 +35,7 @@ const turnstileService = require("../services/turnstile.service");
 const config = loadConfig();
 const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js";
-const AUTH_FORM_SCRIPT_URL = "/js/auth-form.js?v=20261203-1";
+const AUTH_FORM_SCRIPT_URL = "/js/auth-form.js?v=20261209-1";
 const LOGIN_EXTRA_STYLES = [
   "/css/crt-warp.css",
   "/css/auth-login-controls.css?v=20261203-1",
@@ -475,7 +476,10 @@ async function processRegister(req, res, next) {
           lastName: req.body.lastName || googleRegistration.lastName,
         }
       : req.body,
-    { requirePassword: !validGoogleRegistration },
+    {
+      requirePassword: !validGoogleRegistration,
+      emailDomain: validGoogleRegistration ? null : STUDENT_EMAIL_DOMAIN,
+    },
   );
   if (validGoogleRegistration) {
     validation.values.googleRegistration = true;

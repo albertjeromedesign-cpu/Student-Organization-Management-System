@@ -99,18 +99,49 @@
           <legend class="auth-register__legend">Academic Details</legend>
           <div class="form-row auth-register__email-row">
             <div class="form-group<% if (locals.errors && locals.errors.email) { %> form-group--error<% } %>">
-              <label for="email" class="form-label">Email Address <span class="required-mark" aria-hidden="true">*</span></label>
-              <input
-                type="email"
-                id="email"
-                name="email"
-                class="form-input"
-                required
-                autocomplete="email"
-                placeholder="e.g. juan.delacruz@cspc.edu.ph"
-                value="<%= (locals.values && locals.values.email) ? locals.values.email : '' %>"
-                <% if (locals.googleRegistration) { %>readonly<% } %>
-              >
+              <% const registrationEmail = locals.values && typeof locals.values.email === 'string' ? locals.values.email : ''; %>
+              <% const registrationEmailPrefix = registrationEmail.split('@')[0]; %>
+              <label for="<%= locals.googleRegistration ? 'email' : 'email-prefix' %>" class="form-label">Email Address <span class="required-mark" aria-hidden="true">*</span></label>
+              <% if (locals.googleRegistration) { %>
+                <input
+                  type="email"
+                  id="email"
+                  name="email"
+                  class="form-input"
+                  required
+                  autocomplete="email"
+                  value="<%= registrationEmail %>"
+                  readonly
+                >
+              <% } else { %>
+                <div class="auth-register__email-control form-input">
+                  <input
+                    type="text"
+                    id="email-prefix"
+                    class="auth-register__email-prefix"
+                    required
+                    autocomplete="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    inputmode="email"
+                    maxlength="240"
+                    pattern="[^@\s]+"
+                    title="Enter only the part before @my.cspc.edu.ph."
+                    placeholder="Enter email prefix"
+                    value="<%= registrationEmailPrefix %>"
+                    data-email-prefix
+                    data-email-domain="my.cspc.edu.ph"
+                  >
+                  <span class="auth-register__email-suffix">@my.cspc.edu.ph</span>
+                </div>
+                <input
+                  type="hidden"
+                  id="email"
+                  name="email"
+                  value="<%= registrationEmailPrefix ? `${registrationEmailPrefix}@my.cspc.edu.ph` : '' %>"
+                  data-complete-email
+                >
+              <% } %>
               <% if (locals.errors && locals.errors.email) { %>
                 <p class="form-error" role="alert"><%= errors.email %></p>
               <% } %>

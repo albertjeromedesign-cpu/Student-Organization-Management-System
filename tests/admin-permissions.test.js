@@ -14,7 +14,7 @@ const {
   getUserEditData,
   removeMembership,
   updateUserCollegeDepartment,
-  updateUserRole,
+  updateStudentRole,
   updateUserPermissions,
   updateUserStatus,
 } = require('../controllers/admin.controller');
@@ -35,6 +35,7 @@ test('user detail omits manual role and permission editors while retaining accou
     if (sql.includes('SELECT name FROM organizations WHERE id = ?')) return [[{ name: 'School of Education' }], []];
     if (sql.includes('SELECT id, name') && sql.includes('is_college_department = 1')) return [[{ id: 6, name: 'College of Computer Studies – Student Council' }], []];
     if (sql.includes('SELECT DISTINCT o.id')) return [[], []];
+    if (sql.includes('FROM user_roles ur')) return [[], []];
     throw new Error(`Unexpected user-detail query: ${sql}`);
   });
 
@@ -93,6 +94,7 @@ test('authorized user edit-data loader returns modal-safe user and department da
       return [[{ id: 6, name: 'School of Education' }], []];
     }
     if (sql.includes('SELECT DISTINCT o.id')) return [[{ id: 6 }, { id: 7 }], []];
+    if (sql.includes('FROM user_roles ur')) return [[{ 1: 1 }], []];
     throw new Error(`Unexpected edit-data query: ${sql}`);
   });
 
@@ -123,6 +125,7 @@ test('authorized user edit-data loader returns modal-safe user and department da
     collegeDepartmentName: 'School of Education',
   });
   assert.equal(responseBody.hasAmbiguousCollegeDepartment, true);
+  assert.equal(responseBody.hasStudentRole, true);
   assert.equal(responseBody.canManageUsers, true);
   assert.equal(Object.prototype.hasOwnProperty.call(responseBody.user, 'roleNames'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(responseBody.user, 'password_hash'), false);
@@ -281,75 +284,8 @@ test('admin department update rejects inactive or non-council organizations with
   }
 });
 
-test('role assignment rejects legacy role names before opening a transaction', async () => {
-  const originalGetConnection = pool.getConnection;
-  let connectionAttempts = 0;
-  pool.getConnection = async () => {
-    connectionAttempts += 1;
-    throw new Error('Legacy role names must be rejected before database access.');
-  };
-  const req = {
-    params: { userId: '42' },
-    body: { roles: ['ssc_admin'] },
-    currentUser: { id: 1 },
-    session: {},
-  };
-  let redirect;
-  try {
-    await updateUserRole(req, { redirect: (path) => { redirect = path; } }, (error) => { throw error; });
-    assert.equal(redirect, '/admin/users/42');
-    assert.equal(req.session.flash.type, 'error');
-    assert.equal(connectionAttempts, 0);
-  } finally {
-    pool.getConnection = originalGetConnection;
-  }
-});
-
-test('organization_member cannot be assigned without an active organization membership', async () => {
-  const originalGetConnection = pool.getConnection;
-  let committed = false;
-  let rolledBack = false;
-  const statements = [];
-  const connection = {
-    beginTransaction: async () => {},
-    execute: async (sql) => {
-      statements.push(sql);
-      if (sql.includes('SELECT account_status')) return [[{ account_status: 'active' }], []];
-      if (sql.startsWith('SELECT id, name FROM roles')) {
-        return [[
-          { id: 1, name: 'student' },
-          { id: 2, name: 'organization_member' },
-        ], []];
-      }
-      if (sql.includes('FROM organization_members om')) return [[], []];
-      return [{ affectedRows: 1 }, []];
-    },
-    commit: async () => { committed = true; },
-    rollback: async () => { rolledBack = true; },
-    release: () => {},
-  };
-  pool.getConnection = async () => connection;
-  const req = {
-    params: { userId: '42' },
-    body: { roles: ['student', 'organization_member'] },
-    currentUser: { id: 1 },
-    session: {},
-  };
-  let redirect;
-  try {
-    await updateUserRole(req, { redirect: (path) => { redirect = path; } }, (error) => { throw error; });
-    assert.equal(redirect, '/admin/users/42');
-    assert.equal(req.session.flash.type, 'error');
-    assert.equal(committed, false);
-    assert.equal(rolledBack, true);
-    assert.equal(statements.some((sql) => sql.startsWith('DELETE FROM user_roles')), false);
-  } finally {
-    pool.getConnection = originalGetConnection;
-  }
-});
-
-test('ordinary role assignment is transactional and never inserts implicit permissions', async () => {
-  const originalGetConnection = pool.getConnection;
+function createRoleUpdateConnection(initialRoles = [], accountStatus = 'active') {
+  const roles = new Set(initialRoles);
   const statements = [];
   let committed = false;
   let rolledBack = false;
@@ -357,62 +293,196 @@ test('ordinary role assignment is transactional and never inserts implicit permi
     beginTransaction: async () => {},
     execute: async (sql, params = []) => {
       statements.push({ sql, params });
-      if (sql.includes('SELECT account_status')) return [[{ account_status: 'active' }], []];
-      if (sql.startsWith('SELECT id, name FROM roles')) return [[{ id: 4, name: 'student' }], []];
-      if (sql.includes('FROM organization_members om')) return [[], []];
-      if (sql.startsWith('SELECT r.name')) return [[], []];
-      if (sql.startsWith('SELECT permission_key')) return [[], []];
-      if (sql.startsWith('SELECT u.id')) return [[], []];
+      if (sql.includes('SELECT account_status FROM users')) return [[{ account_status: accountStatus }], []];
+      if (sql.includes("SELECT id FROM roles WHERE name = 'student'")) return [[{ id: 4 }], []];
+      if (sql.includes('SELECT ur.role_id')) return [roles.has('student') ? [{ role_id: 4 }] : [], []];
+      if (sql.startsWith('INSERT IGNORE INTO user_roles')) roles.add('student');
+      if (sql.startsWith('DELETE ur FROM user_roles')) roles.delete('student');
       return [{ affectedRows: 1 }, []];
     },
     commit: async () => { committed = true; },
     rollback: async () => { rolledBack = true; },
     release: () => {},
   };
-  pool.getConnection = async () => connection;
+  return {
+    connection,
+    roles,
+    statements,
+    get committed() { return committed; },
+    get rolledBack() { return rolledBack; },
+  };
+}
 
+function createRoleUpdateRequest(body, currentUser = {
+  id: 1,
+  accountStatus: 'active',
+  roles: ['system_admin'],
+}) {
+  return {
+    params: { userId: '42' },
+    body,
+    currentUser,
+    session: {},
+    get(name) { return name === 'X-Requested-With' ? 'XMLHttpRequest' : undefined; },
+  };
+}
+
+test('admin can add the Student role without replacing other roles', async () => {
+  const originalGetConnection = pool.getConnection;
+  const state = createRoleUpdateConnection(['organization_member', 'system_admin']);
+  pool.getConnection = async () => state.connection;
+  let responseBody;
+  let responseStatus;
   try {
-    let redirect;
-    let forwardedError;
-    await updateUserRole({
-      params: { userId: '42' },
-      body: { roles: ['student'] },
-      currentUser: { id: 1 },
-      session: {},
-    }, { redirect: (path) => { redirect = path; } }, (error) => { forwardedError = error; });
+    await updateStudentRole(createRoleUpdateRequest({ studentRoleEnabled: 'true' }), {
+      status(code) { responseStatus = code; return this; },
+      json(body) { responseBody = body; return this; },
+    }, (error) => { throw error; });
 
-    assert.equal(forwardedError, undefined);
-    assert.equal(redirect, '/admin/users/42');
-    assert.equal(committed, true);
-    assert.equal(rolledBack, false);
-    assert.ok(statements.some(({ sql }) => sql.startsWith('DELETE FROM user_roles')));
-    assert.ok(statements.some(({ sql }) => sql.startsWith('INSERT INTO user_roles')));
-    assert.equal(statements.some(({ sql }) => sql.startsWith('INSERT INTO user_permissions')), false);
-    assert.ok(statements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')));
+    assert.equal(responseStatus, 200);
+    assert.equal(responseBody.success, true);
+    assert.equal(responseBody.studentRoleEnabled, true);
+    assert.deepEqual([...state.roles].sort(), ['organization_member', 'student', 'system_admin']);
+    assert.ok(state.statements.some(({ sql, params }) =>
+      sql.startsWith('INSERT IGNORE INTO user_roles') && params[0] === 42 && params[1] === 4 && params[2] === 1
+    ));
+    const auditInsert = state.statements.find(({ sql }) => sql.includes('INSERT INTO audit_logs'));
+    assert.ok(auditInsert);
+    assert.equal(auditInsert.params[1], 'admin.user.role_updated');
+    assert.deepEqual(JSON.parse(auditInsert.params[4]), { role: 'student', enabled: true });
+    assert.equal(state.committed, true);
+    assert.equal(state.rolledBack, false);
   } finally {
     pool.getConnection = originalGetConnection;
   }
 });
 
-test('manual System Admin role assignment is rejected before opening a transaction', async () => {
+test('admin can remove only the Student role while preserving automatic and admin roles', async () => {
+  const originalGetConnection = pool.getConnection;
+  const state = createRoleUpdateConnection(['student', 'organization_member', 'system_admin']);
+  pool.getConnection = async () => state.connection;
+  let responseBody;
+  try {
+    await updateStudentRole(createRoleUpdateRequest({ studentRoleEnabled: 'false' }), {
+      status() { return this; },
+      json(body) { responseBody = body; return this; },
+    }, (error) => { throw error; });
+
+    assert.equal(responseBody.success, true);
+    assert.equal(responseBody.studentRoleEnabled, false);
+    assert.deepEqual([...state.roles].sort(), ['organization_member', 'system_admin']);
+    assert.ok(state.statements.some(({ sql }) =>
+      sql.startsWith('DELETE ur FROM user_roles') && sql.includes("r.name = 'student'")
+    ));
+    assert.equal(state.statements.some(({ sql }) => sql.startsWith('DELETE FROM user_roles WHERE user_id')), false);
+    const auditInsert = state.statements.find(({ sql }) => sql.includes('INSERT INTO audit_logs'));
+    assert.ok(auditInsert);
+    assert.deepEqual(JSON.parse(auditInsert.params[4]), { role: 'student', enabled: false });
+    assert.equal(state.committed, true);
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
+test('repeated Student role enablement does not create duplicate assignments or audit a change', async () => {
+  const originalGetConnection = pool.getConnection;
+  const state = createRoleUpdateConnection(['student', 'organization_member']);
+  pool.getConnection = async () => state.connection;
+  let responseBody;
+  try {
+    await updateStudentRole(createRoleUpdateRequest({ studentRoleEnabled: 'true' }), {
+      status() { return this; },
+      json(body) { responseBody = body; return this; },
+    }, (error) => { throw error; });
+
+    assert.equal(responseBody.studentRoleEnabled, true);
+    assert.deepEqual([...state.roles].sort(), ['organization_member', 'student']);
+    assert.equal(state.statements.some(({ sql }) => sql.startsWith('INSERT IGNORE INTO user_roles')), false);
+    assert.equal(state.statements.some(({ sql }) => sql.includes('INSERT INTO audit_logs')), false);
+    assert.equal(state.committed, true);
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
+test('role endpoint rejects other roles, unknown fields, and invalid Student values', async () => {
   const originalGetConnection = pool.getConnection;
   let connectionAttempts = 0;
   pool.getConnection = async () => {
     connectionAttempts += 1;
-    throw new Error('System Admin must not be assigned manually.');
+    throw new Error('Invalid role payloads must be rejected before database access.');
   };
-  const req = {
-    params: { userId: '42' },
-    body: { roles: ['system_admin'] },
-    currentUser: { id: 1 },
-    session: {},
-  };
-  let redirect;
+  const payloads = [
+    { role: 'organization_member' },
+    { role: 'system_admin' },
+    { role: 'unknown_role' },
+    { roles: ['student'] },
+    { studentRoleEnabled: 'organization_member' },
+    { studentRoleEnabled: 'true', extraRole: 'system_admin' },
+  ];
   try {
-    await updateUserRole(req, { redirect: (path) => { redirect = path; } }, (error) => { throw error; });
-    assert.equal(redirect, '/admin/users/42');
-    assert.match(req.session.flash.message, /cannot be assigned manually/);
+    for (const body of payloads) {
+      const req = createRoleUpdateRequest(body);
+      let responseStatus;
+      let responseBody;
+      await updateStudentRole(req, {
+        status(code) { responseStatus = code; return this; },
+        json(data) { responseBody = data; return this; },
+      }, (error) => { throw error; });
+      assert.equal(responseStatus, 400);
+      assert.equal(responseBody.success, false);
+      assert.match(responseBody.message, /Only an explicit Student role change/);
+    }
     assert.equal(connectionAttempts, 0);
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
+test('unauthorized users cannot modify the Student role', async () => {
+  const originalGetConnection = pool.getConnection;
+  let connectionAttempts = 0;
+  pool.getConnection = async () => {
+    connectionAttempts += 1;
+    throw new Error('Unauthorized users must be rejected before database access.');
+  };
+  let responseStatus;
+  let responseBody;
+  try {
+    await updateStudentRole(createRoleUpdateRequest({ studentRoleEnabled: 'true' }, {
+      id: 2,
+      accountStatus: 'active',
+      roles: ['student'],
+    }), {
+      status(code) { responseStatus = code; return this; },
+      json(body) { responseBody = body; return this; },
+    }, (error) => { throw error; });
+
+    assert.equal(responseStatus, 403);
+    assert.equal(responseBody.success, false);
+    assert.equal(connectionAttempts, 0);
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
+test('deleted accounts cannot have the Student role changed', async () => {
+  const originalGetConnection = pool.getConnection;
+  const state = createRoleUpdateConnection(['student'], 'deleted');
+  pool.getConnection = async () => state.connection;
+  let responseStatus;
+  let responseBody;
+  try {
+    await updateStudentRole(createRoleUpdateRequest({ studentRoleEnabled: 'false' }), {
+      status(code) { responseStatus = code; return this; },
+      json(body) { responseBody = body; return this; },
+    }, (error) => { throw error; });
+
+    assert.equal(responseStatus, 409);
+    assert.equal(responseBody.success, false);
+    assert.deepEqual([...state.roles], ['student']);
+    assert.equal(state.committed, false);
+    assert.equal(state.rolledBack, true);
   } finally {
     pool.getConnection = originalGetConnection;
   }
