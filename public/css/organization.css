@@ -998,6 +998,10 @@
   gap: 2px;
 }
 
+.organization-year-admin__actions-menu > form {
+  margin: 0;
+}
+
 .organization-year-admin__actions-item {
   display: flex;
   width: 100%;

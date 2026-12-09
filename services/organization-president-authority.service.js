@@ -426,6 +426,83 @@ async function revokePresidentAuthority(input) {
   });
 }
 
+async function revokeActiveAuthoritiesForMembership({
+  connection,
+  organizationId,
+  membershipId,
+  userId,
+  actorId,
+  reason = 'Organization membership removed',
+  ipAddress = null,
+}) {
+  if (!connection || typeof connection.execute !== 'function') {
+    throw new TypeError('An active transaction connection is required to revoke President Authority.');
+  }
+
+  const organization = parseId(organizationId, 'organization');
+  const membership = parseId(membershipId, 'organization membership');
+  const user = parseId(userId, 'member');
+  const actor = parseId(actorId, 'acting System Admin');
+  const revocationReason = normalizeReplacementReason(reason);
+
+  await requireActiveAdmin(connection, actor);
+  const [organizations] = await connection.execute(
+    `SELECT id
+     FROM organizations
+     WHERE id = ?
+     LIMIT 1
+     FOR UPDATE`,
+    [organization]
+  );
+  if (!organizations.length) {
+    throw new OrganizationPresidentAuthorityError('Organization not found.', 404);
+  }
+
+  const [authorities] = await connection.execute(
+    `SELECT id, academic_year_id, user_id
+     FROM organization_president_authorities
+     WHERE organization_id = ? AND membership_id = ? AND user_id = ?
+       AND ended_at IS NULL AND revoked_at IS NULL
+     ORDER BY academic_year_id, id
+     FOR UPDATE`,
+    [organization, membership, user]
+  );
+  const revokedAuthorityIds = [];
+  for (const authority of authorities) {
+    const [result] = await connection.execute(
+      `UPDATE organization_president_authorities
+       SET revoked_at = CURRENT_TIMESTAMP, revoked_by = ?, replacement_reason = ?
+       WHERE id = ? AND organization_id = ? AND academic_year_id = ?
+         AND ended_at IS NULL AND revoked_at IS NULL`,
+      [actor, revocationReason, authority.id, organization, authority.academic_year_id]
+    );
+    if (Number(result.affectedRows) !== 1) {
+      throw new OrganizationPresidentAuthorityError(
+        'An active President Authority could not be revoked.',
+        409
+      );
+    }
+
+    await logAuditEvent({
+      actorUserId: actor,
+      action: 'admin.organization_president_authority_revoked',
+      targetType: 'organization_president_authority',
+      targetId: authority.id,
+      details: {
+        organizationId: organization,
+        academicYearId: authority.academic_year_id,
+        authorityId: authority.id,
+        userId: user,
+        replacementReason: revocationReason,
+      },
+      ipAddress,
+      connection,
+    });
+    revokedAuthorityIds.push(Number(authority.id));
+  }
+  return revokedAuthorityIds;
+}
+
 async function endPresidentAuthorityTerm(input) {
   return finalizeActiveAuthority({
     ...input,
@@ -468,6 +545,7 @@ module.exports = {
   endPresidentAuthorityTerm,
   getActivePresidentAuthority,
   listPresidentAuthorityHistory,
+  revokeActiveAuthoritiesForMembership,
   replacePresidentAuthority,
   revokePresidentAuthority,
 };

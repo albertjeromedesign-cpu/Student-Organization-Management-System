@@ -9,6 +9,7 @@ const organizationDirectoriesController = require('../controllers/admin-organiza
 const memberPermissionsController = require('../controllers/admin-member-permissions.controller');
 const auditLogsController = require('../controllers/audit-logs.controller');
 const presidentAuthorityController = require('../controllers/admin-president-authority.controller');
+const accountRecoveryController = require('../controllers/admin-account-recovery.controller');
 
 const router = express.Router();
 
@@ -33,6 +34,7 @@ router.param('positionId', validatePositiveIntegerParam);
 router.param('assignmentId', validatePositiveIntegerParam);
 router.param('grantId', validatePositiveIntegerParam);
 router.param('presidentAuthorityId', validatePositiveIntegerParam);
+router.param('requestId', validatePositiveIntegerParam);
 
 const canViewUsers = requireUserPermission(['system.user_manage', 'system.permission_manage']);
 const canManageUsers = requireUserPermission('system.user_manage');
@@ -65,6 +67,10 @@ router.post('/users/:userId/permissions', requireUserPermission('system.permissi
 router.post('/users/:userId/memberships', canManageUsers, controller.addUserMembership);
 router.post('/users/:userId/memberships/:membershipId', canManageUsers, controller.updateUserMembership);
 router.post('/users/:userId/memberships/:membershipId/remove', canManageUsers, controller.removeUserMembership);
+router.get('/account-recovery', canManageUsers, accountRecoveryController.showRequests);
+router.get('/account-recovery/:requestId', canManageUsers, accountRecoveryController.showRequest);
+router.post('/account-recovery/:requestId/approve', canManageUsers, accountRecoveryController.approveRequest);
+router.post('/account-recovery/:requestId/reject', canManageUsers, accountRecoveryController.rejectRequest);
 
 router.get('/organizations', canManageOrganizations, controller.listOrganizations);
 router.get(

@@ -1,12 +1,16 @@
 const express = require('express');
 const authController = require('../controllers/auth.controller');
 const passwordResetController = require('../controllers/password-reset.controller');
+const accountRecoveryController = require('../controllers/account-recovery.controller');
 const requireAuth = require('../middleware/require-auth');
 const {
   loginRateLimiter,
   registerRateLimiter,
   passwordResetRequestRateLimiter,
   passwordResetSubmitRateLimiter,
+  accountRecoveryRequestRateLimiter,
+  accountRecoveryStatusRateLimiter,
+  accountRecoveryResetRateLimiter,
 } = require('../middleware/rate-limiter');
 
 const router = express.Router();
@@ -24,6 +28,24 @@ router.post(
   '/reset-password',
   passwordResetSubmitRateLimiter,
   passwordResetController.processResetPassword
+);
+router.get('/account-recovery/request', accountRecoveryController.showRequest);
+router.post(
+  '/account-recovery/request',
+  accountRecoveryRequestRateLimiter,
+  accountRecoveryController.submitRequest
+);
+router.get('/account-recovery/status', accountRecoveryController.showStatus);
+router.post(
+  '/account-recovery/status',
+  accountRecoveryStatusRateLimiter,
+  accountRecoveryController.submitStatus
+);
+router.get('/account-recovery/reset', accountRecoveryController.showReset);
+router.post(
+  '/account-recovery/reset',
+  accountRecoveryResetRateLimiter,
+  accountRecoveryController.submitReset
 );
 
 router.get('/register', authController.showRegister);

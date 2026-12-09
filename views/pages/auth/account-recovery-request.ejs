@@ -1,0 +1,72 @@
+<div class="page-auth page-auth--split page-auth--recovery">
+  <section class="auth-split__left">
+    <div class="auth-split__topbar">
+      <a class="auth-split__brand" href="/" aria-label="CSPC ORBIT home"><%- include('../../partials/logo-branded') %></a>
+      <a class="auth-split__back" href="/forgot-password">
+        <%- include('../../partials/nav-icon', { name: 'arrow-left' }) %>
+        Back to Recovery Options
+      </a>
+    </div>
+    <div class="auth-split__center">
+      <header class="auth-split__header">
+        <h1 class="auth-split__title">ICTU-Assisted Recovery</h1>
+        <p class="auth-split__desc">Submit your details so ICTU can review your request. You must verify your identity in person before a recovery authorization can be issued.</p>
+      </header>
+      <div class="form-alert" role="note">
+        <span class="form-alert__message"><strong>In-Person Verification Required:</strong> Submitting this form does not reset your password. Bring your institutional student ID to ICTU. The recovery reference below is for status checks only and cannot reset an account.</span>
+      </div>
+      <% if (errors && Object.keys(errors).length) { %>
+        <div class="form-alert form-alert--danger" role="alert">
+          <%- include('../../partials/alert-icon', { severity: 'error' }) %>
+          <span class="form-alert__message"><%= errors.general || 'Please review the highlighted information.' %></span>
+        </div>
+      <% } %>
+      <form class="auth-split__form auth-form" action="/account-recovery/request" method="POST" aria-label="Request ICTU-assisted account recovery">
+        <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+        <div class="form-group">
+          <label class="form-label" for="recovery-student-number">Student number</label>
+          <input class="form-input" id="recovery-student-number" name="studentNumber" type="text" autocomplete="off" maxlength="50" required value="<%= values.studentNumber || '' %>" <% if (errors.studentNumber) { %>aria-invalid="true"<% } %>>
+          <% if (errors.studentNumber) { %><p class="form-error"><%= errors.studentNumber %></p><% } %>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="recovery-requester-name">Full name on institutional records</label>
+          <input class="form-input" id="recovery-requester-name" name="requesterName" type="text" autocomplete="name" maxlength="255" required value="<%= values.requesterName || '' %>" <% if (errors.requesterName) { %>aria-invalid="true"<% } %>>
+          <% if (errors.requesterName) { %><p class="form-error"><%= errors.requesterName %></p><% } %>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="recovery-email">Email address you can access</label>
+          <input class="form-input" id="recovery-email" name="email" type="email" autocomplete="email" maxlength="255" required value="<%= values.email || '' %>" <% if (errors.email) { %>aria-invalid="true"<% } %>>
+          <% if (errors.email) { %><p class="form-error"><%= errors.email %></p><% } %>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="recovery-reason">Reason for requesting assistance</label>
+          <textarea class="form-input" id="recovery-reason" name="reason" rows="4" maxlength="2000" required aria-describedby="recovery-reason-help" <% if (errors.reason) { %>aria-invalid="true"<% } %>><%= values.reason || '' %></textarea>
+          <p class="form-help" id="recovery-reason-help">Do not enter passwords, recovery codes, or other secrets.</p>
+          <% if (errors.reason) { %><p class="form-error"><%= errors.reason %></p><% } %>
+        </div>
+        <button class="button button--primary button--full" type="submit">Submit Recovery Request</button>
+      </form>
+      <p class="auth-recovery__login-link"><a class="text-link" href="/account-recovery/status">Check an existing request</a></p>
+    </div>
+    <footer class="auth-split__footer">
+      <p>CSPC ORBIT is a proposed academic project and is not an official CSPC service unless formally authorized by the institution.</p>
+    </footer>
+  </section>
+  <section class="auth-split__right" aria-label="CSPC ORBIT">
+    <div class="crt-warp-container" aria-hidden="true"></div>
+    <div class="auth-split__panel-content">
+      <div class="auth-split__panel-copy">
+        <p class="auth-split__eyebrow">CSPC ORBIT</p>
+        <h2>Student Organizations, Connected.</h2>
+        <p>Discover organizations, access resources, and stay connected with campus activities.</p>
+      </div>
+      <ul class="auth-split__features" aria-label="CSPC ORBIT features">
+        <li>Organizations</li>
+        <li>Events</li>
+        <li>Resources</li>
+        <li>Activities</li>
+      </ul>
+    </div>
+  </section>
+</div>
+<script src="/js/crt-warp.js" defer></script>

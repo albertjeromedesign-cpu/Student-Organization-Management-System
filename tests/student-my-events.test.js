@@ -4,10 +4,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ejs = require('ejs');
 const { pool, closePool } = require('../config/database');
+const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
 const {
   assembleStudentMyEvents,
+  countRegisteredOrInterestedEvents,
   formatMyEventTime,
   getStudentMyEvents,
+  getStudentMyEventsCount,
+  getUpcomingStudentMyEvents,
 } = require('../services/student-my-events.service');
 const {
   applyStudentMyEventsFilter,
@@ -76,6 +80,76 @@ test('My Events rejects invalid student IDs before querying', async (t) => {
   await assert.rejects(getStudentMyEvents('not-a-student'), TypeError);
 });
 
+test('My Events KPI counts registered and interested events once and excludes unrelated events', async (t) => {
+  let executedSql;
+  let queryParameters;
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    executedSql = sql;
+    queryParameters = params;
+    return [[
+      { id: 10, is_registered: 1, is_interested: 0 },
+      { id: 11, is_registered: 0, is_interested: 1 },
+      { id: 12, is_registered: 1, is_interested: 1 },
+      { id: 12, is_registered: 1, is_interested: 1 },
+      { id: 13, is_registered: 0, is_interested: 0 },
+    ]];
+  });
+
+  assert.equal(await getStudentMyEventsCount(42), 3);
+  assert.deepEqual(queryParameters, [42, 42, 42, 42]);
+  assert.match(executedSql, /e\.status IN \('published', 'completed', 'cancelled'\)/);
+  assert.match(executedSql, /e\.deleted_at IS NULL/);
+  assert.match(executedSql, /e\.status = 'cancelled' OR/);
+  assert.match(executedSql, /INNER JOIN organizations o ON o\.id = e\.organization_id/);
+  assert.match(executedSql, /event_registrations er[\s\S]*er\.status = 'registered'/);
+  assert.match(executedSql, /event_interests ei[\s\S]*ei\.user_id = \?/);
+  assert.doesNotMatch(executedSql, /event_attendance_records/);
+});
+
+test('My Events KPI rejects invalid student IDs before querying', async (t) => {
+  t.mock.method(pool, 'execute', async () => {
+    throw new Error('Database should not be queried for an invalid student ID.');
+  });
+
+  await assert.rejects(getStudentMyEventsCount(0), TypeError);
+});
+
+test('upcoming My Events include registered or interested events, sorted and capped at three', async (t) => {
+  let executedSql;
+  let queryParameters;
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    executedSql = sql;
+    queryParameters = params;
+    return [[
+      { id: 10, start_at: '2026-12-10 09:00:00', is_registered: 1, is_interested: 1 },
+      { id: 11, start_at: '2026-12-11 09:00:00', is_registered: 0, is_interested: 1 },
+      { id: 12, start_at: '2026-12-12 09:00:00', is_registered: 1, is_interested: 0 },
+      { id: 13, start_at: '2026-12-13 09:00:00', is_registered: 0, is_interested: 1 },
+    ]];
+  });
+
+  const events = await getUpcomingStudentMyEvents(42, { limit: 9 });
+
+  assert.equal(events.length, 3);
+  assert.deepEqual(events.map((eventRow) => eventRow.id), [10, 11, 12]);
+  assert.deepEqual(events.map((eventRow) => eventRow.participationStatus), [
+    'Registered',
+    'Interested',
+    'Registered',
+  ]);
+  assert.deepEqual(queryParameters, [42, 42, 42, 42, 3]);
+  assert.match(executedSql, /SELECT DISTINCT/);
+  assert.match(executedSql, /e\.status = 'published'/);
+  assert.match(executedSql, /e\.deleted_at IS NULL/);
+  assert.match(executedSql, /e\.start_at >= CURRENT_TIMESTAMP/);
+  assert.ok(executedSql.includes(EVENT_PUBLICATION_VISIBILITY_CONDITION));
+  assert.match(executedSql, /event_registrations er[\s\S]*er\.status = 'registered'/);
+  assert.match(executedSql, /event_interests ei[\s\S]*ei\.user_id = \?/);
+  assert.match(executedSql, /ORDER BY e\.start_at ASC, e\.id ASC/);
+  assert.match(executedSql, /LIMIT \?/);
+  assert.doesNotMatch(executedSql, /e\.status = 'cancelled'/);
+});
+
 test('standalone event relationships are deduplicated and interested-only events contribute to total', () => {
   const result = assembleStudentMyEvents([
     event({
@@ -112,6 +186,13 @@ test('standalone event relationships are deduplicated and interested-only events
   assert.equal(result.events[1].statusLabel, 'Interested');
   assert.equal(result.events[2].statusLabel, 'Registered');
   assert.equal(result.events[3].statusLabel, 'Attended');
+  assert.equal(countRegisteredOrInterestedEvents([
+    event({ id: 1, is_registered: 1 }),
+    event({ id: 2, is_interested: 1 }),
+    event({ id: 3, is_registered: 1, is_interested: 1 }),
+    event({ id: 3, is_registered: 1, is_interested: 1 }),
+    event({ id: 4 }),
+  ]), 3);
 });
 
 test('a saved attendance-only event is included without treating an absent record as attended', async (t) => {

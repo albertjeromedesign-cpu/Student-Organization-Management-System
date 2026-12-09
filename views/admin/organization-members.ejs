@@ -128,6 +128,10 @@
             const assignedName = position.assignment_id
               ? [position.assigned_first_name, position.assigned_middle_name, position.assigned_last_name].filter(Boolean).join(' ')
               : '';
+            const removableMembership = members.find(function(member) {
+              return String(member.user_id) === String(position.assigned_user_id)
+                && member.membership_status === 'active';
+            });
             const canManagePermissions = academicYear
               && Number(academicYear.is_active) === 1
               && Number(position.is_active) === 1
@@ -201,6 +205,20 @@
                       title="<%= Number(position.is_active) !== 1 ? 'Archived positions cannot manage permissions.' : (!academicYear || Number(academicYear.is_active) !== 1) ? 'Manage Permissions is available only in the active academic year.' : 'Assign an active organization member before managing permissions.' %>">
                       Manage Permissions
                     </button>
+                  <% } %>
+                  <% if (removableMembership) { %>
+                    <form method="POST" action="/admin/organizations/<%= organization.id %>/members/<%= removableMembership.membership_id %>/remove"
+                      data-confirm-context="Remove member from organization"
+                      data-confirm-title="Remove Member from Organization?"
+                      data-confirm-message="Are you sure you want to remove <%= assignedName %> from <%= organization.name %>? This member will lose access to this organization's workspace and membership privileges. Their account and records in other organizations will remain unaffected."
+                      data-confirm-label="Remove Member" data-confirm-variant="danger">
+                      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                      <button class="organization-year-admin__actions-item organization-year-admin__actions-item--danger"
+                        type="submit" role="menuitem" data-position-menu-action>
+                        <%- include('../partials/nav-icon', { name: 'user-round-x' }) %>
+                        Remove from Organization
+                      </button>
+                    </form>
                   <% } %>
                   <hr class="organization-year-admin__actions-divider" role="separator">
                   <% if (!position.assignment_id) { %>
@@ -304,6 +322,20 @@
                   <button class="organization-year-admin__actions-item" type="button" role="menuitem" disabled
                     title="Assign an active position before managing permissions."
                     data-position-menu-action>Manage Permissions</button>
+                  <% if (member.membership_status === 'active') { %>
+                    <form method="POST" action="/admin/organizations/<%= organization.id %>/members/<%= member.membership_id %>/remove"
+                      data-confirm-context="Remove member from organization"
+                      data-confirm-title="Remove Member from Organization?"
+                      data-confirm-message="Are you sure you want to remove <%= memberName %> from <%= organization.name %>? This member will lose access to this organization's workspace and membership privileges. Their account and records in other organizations will remain unaffected."
+                      data-confirm-label="Remove Member" data-confirm-variant="danger">
+                      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                      <button class="organization-year-admin__actions-item organization-year-admin__actions-item--danger"
+                        type="submit" role="menuitem" data-position-menu-action>
+                        <%- include('../partials/nav-icon', { name: 'user-round-x' }) %>
+                        Remove from Organization
+                      </button>
+                    </form>
+                  <% } %>
                 </div>
               </td>
             </tr>

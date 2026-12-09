@@ -11,6 +11,7 @@ const {
   findUserProfileById,
   getUserRoles,
   getUserMemberships,
+  getActiveOrganizationMemberships,
 } = require("../services/user.service");
 const {
   getCurrentOrganizationYearAssignment,
@@ -93,11 +94,7 @@ async function resolvePostLoginRedirect(
     return requestedDestination;
   }
 
-  const activeMemberships = memberships.filter(
-    (membership) =>
-      membership.membership_status === "active" &&
-      membership.organization_status === "active",
-  );
+  const activeMemberships = getActiveOrganizationMemberships(memberships);
   const assignments = await Promise.all(activeMemberships.map((membership) =>
     getCurrentOrganizationYearAssignment(membership.organization_id, userId)
   ));

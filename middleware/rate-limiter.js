@@ -1,6 +1,23 @@
 const rateLimit = require('express-rate-limit');
 const { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } = require('../utils/password');
 
+function recoveryRateLimitHandler(view, message, locals) {
+  return (req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.set('Referrer-Policy', 'no-referrer');
+    res.status(429);
+    if (req.accepts(['html', 'json']) === 'json') {
+      return res.json({ status: 'error', message });
+    }
+    return res.renderPage(view, {
+      hideChrome: true,
+      activeNav: 'signin',
+      pageTitle: 'Too Many Requests | CSPC ORBIT',
+      ...locals(message),
+    });
+  };
+}
+
 /**
  * Rate limiter for login endpoint to protect against brute-force password guessing.
  * Allows 10 attempts per 15 minutes per IP address.
@@ -96,10 +113,66 @@ const passwordResetSubmitRateLimiter = rateLimit({
   },
 });
 
+const accountRecoveryRequestRateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: recoveryRateLimitHandler(
+    'pages/auth/account-recovery-request',
+    'Too many ICTU recovery requests. Please try again later.',
+    (message) => ({
+      errors: { general: message },
+      values: {},
+      extraStyles: ['/css/crt-warp.css', '/css/auth-login-controls.css', '/css/auth-password-reset.css'],
+      extraScripts: ['/js/auth-form.js'],
+    })
+  ),
+});
+
+const accountRecoveryStatusRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: recoveryRateLimitHandler(
+    'pages/auth/account-recovery-status',
+    'Too many recovery status lookups. Please try again later.',
+    (message) => ({
+      error: message,
+      recoveryStatus: null,
+      lookupPerformed: false,
+      values: {},
+      extraStyles: ['/css/crt-warp.css', '/css/auth-login-controls.css', '/css/auth-password-reset.css'],
+    })
+  ),
+});
+
+const accountRecoveryResetRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: recoveryRateLimitHandler(
+    'pages/auth/account-recovery-reset',
+    'Too many recovery authorization attempts. Request assistance from ICTU if you need a new code.',
+    (message) => ({
+      errors: { general: message },
+      minPasswordLength: MIN_PASSWORD_LENGTH,
+      maxPasswordLength: MAX_PASSWORD_LENGTH,
+      extraStyles: ['/css/crt-warp.css', '/css/auth-login-controls.css', '/css/auth-password-reset.css'],
+      extraScripts: ['/js/auth-form.js', '/js/password-reset.js'],
+    })
+  ),
+});
+
 module.exports = {
   loginRateLimiter,
   registerRateLimiter,
   passwordResetRequestRateLimiter,
   passwordResetSubmitRateLimiter,
+  accountRecoveryRequestRateLimiter,
+  accountRecoveryStatusRateLimiter,
+  accountRecoveryResetRateLimiter,
 };
 

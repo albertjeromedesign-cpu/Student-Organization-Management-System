@@ -33,6 +33,7 @@
 <% const canViewUserAdministration = hasNavigationPermission('system.user_manage') || hasNavigationPermission('system.permission_manage'); %>
 <% const canManageOrganizations = hasNavigationPermission('system.organization_manage'); %>
 <% const canViewAuditLogs = isSystemAdmin && hasNavigationPermission('system.audit_view'); %>
+<% const canViewAccountRecovery = isSystemAdmin && hasNavigationPermission('system.user_manage'); %>
 <header class="site-header<% if (isHomepage) { %> site-header--landing<% } %>"<% if (isHomepage && !navigationUser) { %> data-landing-guest-navbar<% } %>>
   <div class="container">
     <div class="site-header__bar">
@@ -102,10 +103,10 @@
             <% if (isSystemAdmin) { %>
               <li><a class="site-nav__link" href="/student/activities" data-nav="activities"<% if (activeNav === 'activities') { %> aria-current="page"<% } %>>Events &amp; Activities</a></li>
               <li><a class="site-nav__link" href="/admin" data-nav="admin-dashboard"<% if (activeNav === 'admin-dashboard') { %> aria-current="page"<% } %>>Admin Dashboard</a></li>
-              <% if (canViewUserAdministration || canManageOrganizations || canViewAuditLogs) { %>
+              <% if (canViewUserAdministration || canManageOrganizations || canViewAuditLogs || canViewAccountRecovery) { %>
               <li class="site-nav__group">
-                <details class="site-nav__group-details"<% if (activeNav && ['admin-organizations', 'admin-users', 'admin-audit-logs'].includes(activeNav)) { %> open<% } %>>
-                  <summary class="site-nav__link site-nav__workspace-trigger<% if (activeNav && ['admin-organizations', 'admin-users', 'admin-audit-logs'].includes(activeNav)) { %> is-active<% } %>">Administration<%- include('nav-icon', { name: 'chevron-down' }) %></summary>
+                <details class="site-nav__group-details"<% if (activeNav && ['admin-organizations', 'admin-users', 'admin-audit-logs', 'admin-account-recovery'].includes(activeNav)) { %> open<% } %>>
+                  <summary class="site-nav__link site-nav__workspace-trigger<% if (activeNav && ['admin-organizations', 'admin-users', 'admin-audit-logs', 'admin-account-recovery'].includes(activeNav)) { %> is-active<% } %>">Administration<%- include('nav-icon', { name: 'chevron-down' }) %></summary>
                   <div class="site-nav__workspace-menu site-nav__group-menu" aria-label="Administration">
                     <% if (canManageOrganizations) { %>
                       <a class="site-nav__link" href="/admin/organizations" data-nav="admin-organizations"<% if (activeNav === 'admin-organizations') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'organization' }) %>Organizations</a>
@@ -115,6 +116,9 @@
                     <% } %>
                     <% if (canViewAuditLogs) { %>
                       <a class="site-nav__link" href="/admin/audit-logs" data-nav="admin-audit-logs"<% if (activeNav === 'admin-audit-logs') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'clipboard-list' }) %>Audit Logs</a>
+                    <% } %>
+                    <% if (canViewAccountRecovery) { %>
+                      <a class="site-nav__link" href="/admin/account-recovery" data-nav="admin-account-recovery"<% if (activeNav === 'admin-account-recovery') { %> aria-current="page"<% } %>><%- include('nav-icon', { name: 'lock-keyhole' }) %>ICTU Recovery Requests</a>
                     <% } %>
                   </div>
                 </details>

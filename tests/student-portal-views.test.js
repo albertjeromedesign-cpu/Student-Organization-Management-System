@@ -1052,9 +1052,8 @@ test('student dashboard renders the requested dynamic sections and destinations'
   const html = await ejs.renderFile(file, {
     user: { firstName: 'Test' },
     dashboardClock: { greeting: 'Good afternoon,', date: 'Sunday, December 6' },
-    metrics: { myOrganizations: 2, eventRegistrations: 3, verifiedParticipation: 4, unreadNotifications: 5 },
-    upcomingRegistered: [],
-    featuredActivities: [],
+    metrics: { myOrganizations: 2, myEvents: 3, unreadNotifications: 5 },
+    upcomingEvents: [],
     recentNotifications: [],
   });
 
@@ -1062,23 +1061,32 @@ test('student dashboard renders the requested dynamic sections and destinations'
   assert.match(html, /<span data-dashboard-greeting>Good afternoon,<\/span>\s*<strong>Test!<\/strong>/);
   assert.match(html, /data-dashboard-date>Sunday, December 6/);
   assert.match(html, /My Organizations[\s\S]*?>2</);
-  assert.match(html, /Event Registrations[\s\S]*?>3</);
-  assert.match(html, /Verified Attendance[\s\S]*?>4</);
+  assert.match(html, /My Events[\s\S]*?>3</);
   assert.match(html, /Unread Notifications[\s\S]*?>5</);
+  assert.equal((html.match(/class="dashboard-panel dashboard-metric-card"/g) || []).length, 3);
+  assert.doesNotMatch(html, /Event Registrations|Verified Attendance|Total Events/);
   assert.match(html, /My Events/);
   assert.match(html, /Recent Updates/);
-  assert.match(html, /Published Campus Opportunities/);
-  assert.match(html, /No upcoming event registrations/);
-  assert.match(html, /No events available yet/);
+  assert.doesNotMatch(html, /Published Campus Opportunities|View All Activities|No events available yet|event-poster/);
+  assert.match(html, /YOUR SCHEDULE/);
+  assert.match(html, /Your upcoming registered and interested events\./);
+  assert.match(html, /0 Upcoming/);
+  assert.match(html, /No upcoming events/);
+  assert.match(html, /Events you register for or mark as Interested will appear here\./);
+  assert.match(html, /View All My Events/);
+  assert.match(html, /class="button button--secondary dashboard-events-view-all" href="\/student\/participation"/);
+  assert.match(html, /Browse Activities/);
   assert.doesNotMatch(html, /Upcoming Activities|Upcoming Events/);
   assert.match(html, /href="\/student\/activities"/);
   assert.match(html, /href="\/student\/organizations"/);
   assert.match(html, /href="\/student\/participation"/);
   assert.match(html, /href="\/student\/notifications"/);
   assert.ok(html.indexOf('My Events') < html.indexOf('Recent Updates'));
-  assert.ok(html.indexOf('Recent Updates') < html.indexOf('Published Campus Opportunities'));
   const dashboardStyles = fs.readFileSync(path.join(root, 'public', 'css', 'pages.css'), 'utf8');
+  const dashboardResponsiveStyles = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
   const dashboardThemeStyles = fs.readFileSync(path.join(root, 'public', 'css', 'themes.css'), 'utf8');
+  assert.match(dashboardStyles, /\.page-student-dashboard \.dashboard-kpis\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
+  assert.match(dashboardResponsiveStyles, /@media \(max-width:\s*560px\)\s*\{[^}]*\.page-student-dashboard \.dashboard-kpis\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
   assert.match(dashboardStyles, /\.dashboard-welcome__greeting span,\s*\.dashboard-welcome__greeting strong\s*\{[^}]*font-size:\s*inherit;[^}]*line-height:\s*inherit;[^}]*vertical-align:\s*baseline;/);
   assert.match(dashboardStyles, /\.dashboard-welcome__greeting span\s*\{[^}]*font-weight:\s*400;/);
   assert.match(dashboardStyles, /\.dashboard-welcome__greeting strong\s*\{[^}]*font-weight:\s*700;/);
@@ -1101,19 +1109,29 @@ test('student dashboard renders the requested dynamic sections and destinations'
   const populated = await ejs.renderFile(file, {
     user: { firstName: 'Test' },
     dashboardClock: { greeting: 'Good afternoon,', date: 'Sunday, December 6' },
-    metrics: { myOrganizations: 1, eventRegistrations: 1, verifiedParticipation: 0, unreadNotifications: 0 },
-    upcomingRegistered: [{
-      id: 10, title: 'Campus workshop', poster_path: null, category: 'Academic',
-      registration_status: 'registered', organization_name: 'Test Organization',
-      location: 'Academic Hall', start_at: new Date('2026-11-10T09:00:00.000Z'),
-    }],
-    featuredActivities: [{
-      id: 11, title: 'Campus opportunity', poster_path: '/uploads/event-poster.png', category: 'Academic',
-      description: 'A practical workshop description.', organization_name: 'Test Organization',
-      location: 'Academic Hall', start_at: new Date('2026-11-10T09:00:00.000Z'),
-      availability: { badgeType: 'success', badge: 'Registration Open' },
-      user_registration_status: null,
-    }],
+    metrics: { myOrganizations: 1, myEvents: 1, unreadNotifications: 0 },
+    upcomingEvents: [
+      {
+        id: 10, title: 'Campus workshop', organization_name: 'Test Organization',
+        participationStatus: 'Registered', start_at: new Date('2026-12-10T09:00:00.000Z'),
+        end_at: new Date('2026-12-10T12:00:00.000Z'),
+      },
+      {
+        id: 11, title: 'Student gathering', organization_name: 'Student Council',
+        participationStatus: 'Interested', start_at: new Date('2026-12-11T09:00:00.000Z'),
+        end_at: new Date('2026-12-11T12:00:00.000Z'),
+      },
+      {
+        id: 12, title: 'Career workshop', organization_name: 'Engineering Society',
+        participationStatus: 'Registered', start_at: new Date('2026-12-12T09:00:00.000Z'),
+        end_at: new Date('2026-12-12T12:00:00.000Z'),
+      },
+      {
+        id: 13, title: 'Extra event', organization_name: 'Fourth Organization',
+        participationStatus: 'Interested', start_at: new Date('2026-12-13T09:00:00.000Z'),
+        end_at: new Date('2026-12-13T12:00:00.000Z'),
+      },
+    ],
     recentNotifications: [{
       title: 'Registration updated',
       message: 'Your event registration was updated.',
@@ -1121,12 +1139,21 @@ test('student dashboard renders the requested dynamic sections and destinations'
       read_at: null,
     }],
   });
-  assert.match(populated, /href="\/student\/activities\/10\?returnTo=%2Fstudent%2Fdashboard">Campus workshop/);
-  assert.match(populated, /href="\/student\/activities\/11\?returnTo=%2Fstudent%2Fdashboard"[\s\S]*?src="\/uploads\/event-poster\.png"/);
+  assert.match(populated, /3 Upcoming/);
+  assert.equal((populated.match(/class="dashboard-event-item"/g) || []).length, 3);
+  assert.match(populated, /href="\/student\/activities\/10\?returnTo=%2Fstudent%2Fdashboard">[\s\S]*?Campus workshop/);
+  assert.ok(populated.indexOf('Campus workshop') < populated.indexOf('Student gathering'));
+  assert.ok(populated.indexOf('Student gathering') < populated.indexOf('Career workshop'));
+  assert.doesNotMatch(populated, /Extra event/);
+  assert.match(populated, /dashboard-event-status--registered">Registered/);
+  assert.match(populated, /dashboard-event-status--interested">Interested/);
+  assert.match(populated, /dashboard-event-item__time/);
+  assert.match(populated, /dashboard-event-date__day/);
+  assert.match(populated, /View All My Events/);
   assert.match(populated, /Registration updated/);
   assert.match(populated, /dashboard-update--unread/);
-  assert.equal((populated.match(/event-poster-placeholder\.svg/g) || []).length, 0);
-  assert.equal((populated.match(/<i class="nav-icon"/g) || []).length, 4);
+  assert.equal((populated.match(/<i class="nav-icon"/g) || []).length, 7);
+  assert.equal((populated.match(/class="nav-icon dashboard-event-item__chevron"/g) || []).length, 3);
   assert.doesNotMatch(populated, /\p{Extended_Pictographic}/u);
 });
 

@@ -1,0 +1,77 @@
+<div class="page-auth page-auth--split page-auth--recovery">
+  <section class="auth-split__left">
+    <div class="auth-split__topbar">
+      <a class="auth-split__brand" href="/" aria-label="CSPC ORBIT home"><%- include('../../partials/logo-branded') %></a>
+      <a class="auth-split__back" href="/forgot-password">
+        <%- include('../../partials/nav-icon', { name: 'arrow-left' }) %>
+        Recovery Options
+      </a>
+    </div>
+    <div class="auth-split__center">
+      <header class="auth-split__header">
+        <h1 class="auth-split__title">Check Request Status</h1>
+        <p class="auth-split__desc">Enter the student number and recovery reference from your request confirmation.</p>
+      </header>
+      <% if (error) { %>
+        <div class="form-alert form-alert--danger" role="alert">
+          <%- include('../../partials/alert-icon', { severity: 'error' }) %>
+          <span class="form-alert__message"><%= error %></span>
+        </div>
+      <% } %>
+      <% if (recoveryStatus) { %>
+        <div class="form-alert" role="status">
+          <span class="form-alert__message">
+            <% if (recoveryStatus.status === 'pending_verification') { %>
+              Status: Pending in-person identity verification at ICTU.
+            <% } else if (recoveryStatus.status === 'approved') { %>
+              Status: Approved. Complete your password reset using the one-time authorization issued to you by ICTU.
+            <% } else if (recoveryStatus.status === 'expired') { %>
+              Status: The authorization has expired. Contact ICTU to verify your identity again and request a new authorization.
+            <% } else if (recoveryStatus.status === 'rejected') { %>
+              Status: Not approved. Contact ICTU directly for assistance.
+            <% } else { %>
+              Status: Completed. You may sign in using your new password.
+            <% } %>
+          </span>
+        </div>
+      <% } else if (locals.lookupPerformed) { %>
+        <div class="form-alert" role="status">
+          <span class="form-alert__message">If the student number and reference match a request, its status is shown here. Otherwise, check the details and try again.</span>
+        </div>
+      <% } %>
+      <form class="auth-split__form auth-form" action="/account-recovery/status" method="POST" aria-label="Look up account recovery status">
+        <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+        <div class="form-group">
+          <label class="form-label" for="status-student-number">Student number</label>
+          <input class="form-input" id="status-student-number" name="studentNumber" type="text" maxlength="50" autocomplete="off" required value="<%= values.studentNumber || '' %>">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="status-recovery-reference">Recovery reference</label>
+          <input class="form-input" id="status-recovery-reference" name="reference" type="text" maxlength="48" autocomplete="off" required value="<%= values.reference || '' %>">
+        </div>
+        <button class="button button--primary button--full" type="submit">Check Status</button>
+      </form>
+      <p class="auth-recovery__login-link"><a class="text-link" href="/account-recovery/request">Submit a new ICTU request</a></p>
+    </div>
+    <footer class="auth-split__footer">
+      <p>CSPC ORBIT is a proposed academic project and is not an official CSPC service unless formally authorized by the institution.</p>
+    </footer>
+  </section>
+  <section class="auth-split__right" aria-label="CSPC ORBIT">
+    <div class="crt-warp-container" aria-hidden="true"></div>
+    <div class="auth-split__panel-content">
+      <div class="auth-split__panel-copy">
+        <p class="auth-split__eyebrow">CSPC ORBIT</p>
+        <h2>Student Organizations, Connected.</h2>
+        <p>Discover organizations, access resources, and stay connected with campus activities.</p>
+      </div>
+      <ul class="auth-split__features" aria-label="CSPC ORBIT features">
+        <li>Organizations</li>
+        <li>Events</li>
+        <li>Resources</li>
+        <li>Activities</li>
+      </ul>
+    </div>
+  </section>
+</div>
+<script src="/js/crt-warp.js" defer></script>

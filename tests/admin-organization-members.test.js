@@ -99,6 +99,99 @@ function makeSearchApp(user) {
   return app;
 }
 
+function createRemovalDatabase({
+  membershipStatus = 'active',
+  assignments = [],
+  otherActiveMembership = false,
+} = {}) {
+  const state = {
+    membershipStatus,
+    assignments: assignments.map((assignment) => ({ ...assignment })),
+    assignmentHistory: [],
+    audits: [],
+    userAccountExists: true,
+    otherActiveMembership,
+  };
+  const queries = [];
+  let connectionCount = 0;
+
+  async function getConnection() {
+    connectionCount += 1;
+    return {
+      committed: false,
+      rolledBack: false,
+      released: false,
+      async beginTransaction() {},
+      async commit() {
+        this.committed = true;
+      },
+      async rollback() {
+        this.rolledBack = true;
+      },
+      release() {
+        this.released = true;
+      },
+      async execute(sql, params = []) {
+        queries.push({ sql, params: [...params] });
+        if (sql.includes('FROM organizations WHERE id = ?')) return [[{ id: params[0] }], []];
+        if (sql.includes('FROM organization_members om') && sql.includes('INNER JOIN users u')) {
+          return state.membershipStatus === null ? [[], []] : [[{
+            user_id: 44,
+            membership_status: state.membershipStatus,
+            member_name: 'Taylor Officer',
+          }], []];
+        }
+        if (sql.includes('FROM organization_year_members ym')) {
+          return [state.assignments.filter((assignment) => assignment.position_id !== null), []];
+        }
+        if (sql.includes('INSERT INTO organization_year_member_assignment_history')) {
+          state.assignmentHistory.push({ params: [...params] });
+          return [{ insertId: state.assignmentHistory.length }, []];
+        }
+        if (sql.includes('UPDATE organization_year_members')) {
+          const assignment = state.assignments.find((item) => Number(item.id) === Number(params[1]));
+          if (!assignment || assignment.position_id === null) return [{ affectedRows: 0 }, []];
+          assignment.position_id = null;
+          return [{ affectedRows: 1 }, []];
+        }
+        if (sql.includes('UPDATE organization_members')) {
+          if (state.membershipStatus !== 'active') return [{ affectedRows: 0 }, []];
+          state.membershipStatus = 'inactive';
+          return [{ affectedRows: 1 }, []];
+        }
+        if (sql.includes("SELECT id FROM roles WHERE name = 'organization_member'")) {
+          return [[{ id: 3 }], []];
+        }
+        if (sql.includes('FROM organization_members om') && sql.includes('o.organization_status = \'active\'')) {
+          return [state.otherActiveMembership ? [{ 1: 1 }] : [], []];
+        }
+        if (sql.includes('INSERT IGNORE INTO user_roles')) return [{ affectedRows: 1 }, []];
+        if (sql.includes('DELETE ur FROM user_roles')) return [{ affectedRows: 1 }, []];
+        if (sql.includes('INSERT INTO audit_logs')) {
+          state.audits.push({
+            actorUserId: params[0],
+            action: params[1],
+            targetType: params[2],
+            targetId: params[3],
+            details: params[4],
+          });
+          return [{ insertId: state.audits.length }, []];
+        }
+        throw new Error(`Unexpected removal query: ${sql}`);
+      },
+    };
+  }
+
+  return {
+    state,
+    queries,
+    getConnection,
+    get connectionCount() {
+      return connectionCount;
+    },
+  };
+}
+
 test('Manage Members selects only the requested organization academic year and its officers', async (t) => {
   const organization = {
     id: 7,
@@ -112,6 +205,7 @@ test('Manage Members selects only the requested organization academic year and i
   ];
   const selectedIds = [];
   const authorityScopes = [];
+  const membershipListQueries = [];
   t.mock.method(presidentAuthorityService, 'getActivePresidentAuthority', async (input) => {
     authorityScopes.push(input);
     return Number(input.academicYearId) === 12
@@ -149,7 +243,10 @@ test('Manage Members selects only the requested organization academic year and i
         assigned_last_name: 'Officer',
       }], []];
     }
-    if (sql.includes('FROM organization_members om')) return [[], []];
+    if (sql.includes('FROM organization_members om')) {
+      membershipListQueries.push(sql);
+      return [[], []];
+    }
     if (sql.includes('FROM organization_president_authorities a')) return [[], []];
     if (sql.startsWith('SELECT u.id, u.first_name')) return [[], []];
     throw new Error(`Unexpected Manage Members query: ${sql}`);
@@ -176,11 +273,123 @@ test('Manage Members selects only the requested organization academic year and i
   assert.equal(historicalPage.body.data.positions[0].assigned_user_id, 100);
   assert.equal(historicalPage.body.data.activePresidentAuthority, null);
   assert.deepEqual(authorityScopes[1], { organizationId: '7', academicYearId: 10 });
+  const memberDirectoryQueries = membershipListQueries.filter((sql) =>
+    sql.includes('ORDER BY CASE WHEN p.id IS NULL')
+  );
+  assert.equal(memberDirectoryQueries.length, 2);
+  assert.ok(memberDirectoryQueries.every((sql) => sql.includes("om.membership_status = 'active'")));
   assert.deepEqual(defaultPage.body.data.extraScripts, [
     '/js/organization-year-admin.js',
     '/js/president-authority-controls.js',
   ]);
   assert.deepEqual(selectedIds, [12, 10]);
+});
+
+test('removing a regular member deactivates only that membership and preserves other organization access', async (t) => {
+  const database = createRemovalDatabase({
+    assignments: [{
+      id: 82,
+      academic_year_id: 12,
+      position_id: 45,
+      position_title: 'Secretary',
+      member_name: 'Taylor Officer',
+    }],
+    otherActiveMembership: true,
+  });
+  const authorityCalls = [];
+  t.mock.method(pool, 'getConnection', database.getConnection);
+  t.mock.method(presidentAuthorityService, 'revokeActiveAuthoritiesForMembership', async (input) => {
+    authorityCalls.push(input);
+    return [];
+  });
+
+  const app = makeSearchApp({
+    id: 1,
+    roles: ['system_admin'],
+    permissions: ['system.organization_manage'],
+    accountStatus: 'active',
+  });
+  const response = await request(app)
+    .post('/admin/organizations/7/members/501/remove')
+    .expect(302);
+
+  assert.equal(response.headers.location, '/admin/organizations/7/members');
+  assert.equal(database.state.membershipStatus, 'inactive');
+  assert.equal(database.state.userAccountExists, true);
+  assert.equal(database.state.assignments[0].position_id, null);
+  assert.equal(database.state.assignmentHistory.length, 1);
+  assert.equal(database.state.otherActiveMembership, true);
+  assert.equal(authorityCalls.length, 1);
+  assert.equal(authorityCalls[0].membershipId, 501);
+  assert.equal(authorityCalls[0].userId, 44);
+  assert.ok(database.queries.some(({ sql }) => sql.includes('INSERT IGNORE INTO user_roles')));
+  assert.ok(database.queries.some(({ sql }) => sql.includes('UPDATE organization_members')
+    && sql.includes("membership_status = 'inactive'")));
+  assert.ok(database.queries.every(({ sql }) => !/DELETE\s+(?:FROM\s+)?(?:organization_members|users)/i.test(sql)));
+  const membershipAudit = database.state.audits.find(({ action }) => action === 'admin.membership.removed');
+  assert.equal(membershipAudit.actorUserId, 1);
+  assert.equal(membershipAudit.targetId, '501');
+  assert.deepEqual(JSON.parse(membershipAudit.details), {
+    organizationId: 7,
+    membershipId: 501,
+    userId: 44,
+    unassignedAssignmentIds: [82],
+    revokedAuthorityIds: [],
+  });
+
+  const previousHistoryCount = database.state.assignmentHistory.length;
+  const previousAuditCount = database.state.audits.length;
+  await request(app).post('/admin/organizations/7/members/501/remove').expect(302);
+  assert.equal(database.state.assignmentHistory.length, previousHistoryCount);
+  assert.equal(database.state.audits.length, previousAuditCount);
+  assert.equal(authorityCalls.length, 1);
+});
+
+test('removing a member with active President Authority revokes it in the removal transaction', async (t) => {
+  const database = createRemovalDatabase({
+    assignments: [
+      { id: 82, academic_year_id: 12, position_id: 45, position_title: 'President' },
+      { id: 83, academic_year_id: 10, position_id: 46, position_title: 'President' },
+    ],
+  });
+  const authorityCalls = [];
+  t.mock.method(pool, 'getConnection', database.getConnection);
+  t.mock.method(presidentAuthorityService, 'revokeActiveAuthoritiesForMembership', async (input) => {
+    authorityCalls.push(input);
+    return [91];
+  });
+
+  const app = makeSearchApp({
+    id: 1,
+    roles: ['system_admin'],
+    permissions: ['system.organization_manage'],
+    accountStatus: 'active',
+  });
+  await request(app).post('/admin/organizations/7/members/501/remove').expect(302);
+
+  assert.ok(authorityCalls[0].connection);
+  assert.equal(database.state.assignmentHistory.length, 2);
+  assert.ok(database.queries.some(({ sql }) => sql.includes('DELETE ur FROM user_roles')));
+  const membershipAudit = database.state.audits.find(({ action }) => action === 'admin.membership.removed');
+  assert.deepEqual(JSON.parse(membershipAudit.details).revokedAuthorityIds, [91]);
+});
+
+test('organization membership removal requires organization-management permission', async (t) => {
+  let connectionRequested = false;
+  t.mock.method(pool, 'getConnection', async () => {
+    connectionRequested = true;
+    throw new Error('Unauthorized removal attempted a database transaction.');
+  });
+  t.mock.method(pool, 'execute', async () => [{ insertId: 1 }, []]);
+
+  const app = makeSearchApp({
+    id: 8,
+    roles: ['system_admin'],
+    permissions: [],
+    accountStatus: 'suspended',
+  });
+  await request(app).post('/admin/organizations/7/members/501/remove').expect(403);
+  assert.equal(connectionRequested, false);
 });
 
 test('President Authority crowns require an active assignment and active membership, not a position title', async () => {
@@ -486,6 +695,65 @@ test('Manage Members view uses the unified responsive positions card and row act
   assert.match(presidentAuthorityScript, /data-president-authority-indicator/);
   assert.match(responsiveCss, /@media \(max-width: 1024px\) \{[\s\S]*?\.is-enhanced \.nav-toggle/);
   assert.doesNotMatch(responsiveCss, /@media \(max-width: 1280px\) \{[\s\S]*?\.is-enhanced \.nav-toggle/);
+});
+
+test('Manage Members exposes confirmed removal actions for assigned and unassigned active members', async () => {
+  const html = await ejs.renderFile(
+    path.join(root, 'views', 'admin', 'organization-members.ejs'),
+    {
+      organization: { id: 7, name: 'CSPC Council' },
+      academicYears: [{ id: 12, name: '2026-2027', is_active: 1 }],
+      academicYear: { id: 12, name: '2026-2027', is_active: 1 },
+      activeAcademicYearCount: 1,
+      positions: [{
+        id: 45,
+        title: 'President',
+        is_active: 1,
+        assignment_id: 82,
+        assigned_user_id: 44,
+        assigned_membership_id: null,
+        assigned_first_name: 'Taylor',
+        assigned_last_name: 'Officer',
+      }],
+      members: [{
+        membership_id: 501,
+        user_id: 44,
+        membership_status: 'active',
+        first_name: 'Taylor',
+        last_name: 'Officer',
+        position_id: 82,
+      }, {
+        membership_id: 502,
+        user_id: 47,
+        membership_status: 'active',
+        first_name: 'Riley',
+        last_name: 'Member',
+        position_id: null,
+      }],
+      candidates: [],
+      activePresidentAuthority: null,
+      canManagePresidentAuthority: true,
+      directoryPath: '/admin/organizations/7/academic-years/12',
+      csrfToken: 'test-token',
+    }
+  );
+  const removalForms = Array.from(html.matchAll(
+    /<form method="POST" action="([^"]+\/members\/\d+\/remove)"([\s\S]*?)<\/form>/g
+  ));
+
+  assert.equal(removalForms.length, 2);
+  assert.deepEqual(removalForms.map((match) => match[1]).sort(), [
+    '/admin/organizations/7/members/501/remove',
+    '/admin/organizations/7/members/502/remove',
+  ]);
+  assert.ok(removalForms.every(([, , form]) =>
+    form.includes('data-confirm-title="Remove Member from Organization?"')
+    && form.includes('data-confirm-label="Remove Member"')
+    && form.includes('data-confirm-variant="danger"')
+    && form.includes('data-lucide="user-round-x"')
+  ));
+  assert.match(removalForms[0][2] + removalForms[1][2], /Taylor Officer/);
+  assert.match(removalForms[0][2] + removalForms[1][2], /Riley Member/);
 });
 
 test('Manage Permission requires an assigned active member, active position, and active academic year', async () => {

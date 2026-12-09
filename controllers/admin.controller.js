@@ -6,6 +6,7 @@ const { SYSTEM_ROLE_NAMES } = require('../config/system-roles');
 const { userHasPermission } = require('../utils/permissions');
 const { syncOrganizationMemberRole } = require('../services/system-role.service');
 const organizationAcademicYearService = require('../services/organization-academic-year.service');
+const presidentAuthorityService = require('../services/organization-president-authority.service');
 const { getAdminDashboardAnalytics } = require('../services/admin-dashboard.service');
 const { listAuditLogRows } = require('../services/audit-log-query.service');
 const {
@@ -202,6 +203,7 @@ async function showDashboard(req, res, next) {
         : Promise.resolve([]),
     ]);
     const canViewUserAdministration = hasPermission(req, 'system.user_manage') || hasPermission(req, 'system.permission_manage');
+    const canManageUsers = hasPermission(req, 'system.user_manage');
     const canManageOrganizations = hasPermission(req, 'system.organization_manage');
     const canManagePermissions = hasPermission(req, 'system.permission_manage');
     res.renderPage('admin/dashboard', {
@@ -211,6 +213,7 @@ async function showDashboard(req, res, next) {
       departments,
       recentAuditLogs: recentAuditLogResult,
       canViewUserAdministration,
+      canManageUsers,
       canManageOrganizations,
       canManagePermissions,
       canViewAuditLogs,
@@ -1337,25 +1340,124 @@ async function removeMembership(req, res, next) {
     connection = await pool.getConnection();
     await connection.beginTransaction();
     transactionStarted = true;
+    const [organizationRows] = await connection.execute(
+      'SELECT id FROM organizations WHERE id = ? LIMIT 1 FOR UPDATE',
+      [orgId]
+    );
+    if (!organizationRows.length) {
+      await connection.rollback();
+      transactionStarted = false;
+      setFlash(req, 'error', 'Organization not found.');
+      return res.redirect('/admin/organizations');
+    }
     const [membershipRows] = await connection.execute(
-      'SELECT user_id FROM organization_members WHERE id = ? AND organization_id = ? FOR UPDATE',
+      `SELECT om.user_id, om.membership_status,
+              CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name) AS member_name
+       FROM organization_members om
+       INNER JOIN users u ON u.id = om.user_id
+       WHERE om.id = ? AND om.organization_id = ?
+       FOR UPDATE`,
       [membershipId, orgId]
     );
-    if (membershipRows.length) {
-      await connection.execute('DELETE FROM organization_members WHERE id = ? AND organization_id = ?', [membershipId, orgId]);
-      await syncOrganizationMemberRole(connection, membershipRows[0].user_id);
-      await logAuditEvent({
-        actorUserId: req.currentUser.id,
-        action: 'admin.membership.removed',
-        targetType: 'membership',
-        details: { organizationId: orgId, membershipId },
-        connection,
-      });
+    if (!membershipRows.length || membershipRows[0].membership_status !== 'active') {
+      await connection.commit();
+      transactionStarted = false;
+      setFlash(req, 'error', 'This member is no longer an active member of this organization.');
+      return res.redirect(`/admin/organizations/${orgId}/members`);
     }
+
+    const member = membershipRows[0];
+    const revokedAuthorityIds = await presidentAuthorityService.revokeActiveAuthoritiesForMembership({
+      connection,
+      organizationId: orgId,
+      membershipId,
+      userId: member.user_id,
+      actorId: req.currentUser.id,
+      ipAddress: req.ip,
+    });
+
+    const [assignments] = await connection.execute(
+      `SELECT ym.id, ym.academic_year_id, ym.position_id,
+              p.title AS position_title,
+              CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name) AS member_name
+       FROM organization_year_members ym
+       LEFT JOIN organization_year_positions p
+         ON p.id = ym.position_id
+         AND p.organization_id = ym.organization_id
+         AND p.academic_year_id = ym.academic_year_id
+       INNER JOIN users u ON u.id = ym.user_id
+       WHERE ym.organization_id = ? AND ym.user_id = ? AND ym.position_id IS NOT NULL
+       ORDER BY ym.academic_year_id, ym.id
+       FOR UPDATE`,
+      [orgId, member.user_id]
+    );
+    const unassignedAssignmentIds = [];
+    for (const assignment of assignments) {
+      await connection.execute(
+        `INSERT INTO organization_year_member_assignment_history
+           (prior_assignment_id, organization_id, academic_year_id, user_id,
+            member_name, position_id, position_title, change_type, changed_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'unassigned', ?)`,
+        [
+          assignment.id,
+          orgId,
+          assignment.academic_year_id,
+          member.user_id,
+          assignment.member_name || member.member_name || null,
+          assignment.position_id,
+          assignment.position_title || null,
+          req.currentUser.id,
+        ]
+      );
+      const [unassignment] = await connection.execute(
+        `UPDATE organization_year_members
+         SET position_id = NULL, updated_by = ?
+         WHERE id = ? AND organization_id = ? AND academic_year_id = ?
+           AND user_id = ? AND position_id = ?`,
+        [
+          req.currentUser.id,
+          assignment.id,
+          orgId,
+          assignment.academic_year_id,
+          member.user_id,
+          assignment.position_id,
+        ]
+      );
+      if (Number(unassignment.affectedRows) !== 1) {
+        throw new Error('An organization-year assignment changed while the member was being removed.');
+      }
+      unassignedAssignmentIds.push(Number(assignment.id));
+    }
+
+    const [deactivation] = await connection.execute(
+      `UPDATE organization_members
+       SET membership_status = 'inactive', academic_year_deactivated_id = NULL
+       WHERE id = ? AND organization_id = ? AND membership_status = 'active'`,
+      [membershipId, orgId]
+    );
+    if (Number(deactivation.affectedRows) !== 1) {
+      throw new Error('The active organization membership changed while the member was being removed.');
+    }
+    await syncOrganizationMemberRole(connection, member.user_id);
+    await logAuditEvent({
+      actorUserId: req.currentUser.id,
+      action: 'admin.membership.removed',
+      targetType: 'membership',
+      targetId: membershipId,
+      details: {
+        organizationId: orgId,
+        membershipId,
+        userId: member.user_id,
+        unassignedAssignmentIds,
+        revokedAuthorityIds,
+      },
+      ipAddress: req.ip,
+      connection,
+    });
     await connection.commit();
     transactionStarted = false;
 
-    setFlash(req, 'success', 'Membership removed.');
+    setFlash(req, 'success', 'Member successfully removed from the organization.');
     return res.redirect(`/admin/organizations/${orgId}/members`);
   } catch (err) {
     if (transactionStarted && connection) {

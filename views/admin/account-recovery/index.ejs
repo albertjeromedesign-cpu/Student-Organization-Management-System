@@ -1,0 +1,104 @@
+<div class="page-admin-users page-admin-account-recovery">
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow">System Administrator</p>
+      <h1 class="page-title">ICTU-Assisted Password Recovery</h1>
+      <p>Review recovery requests and issue a one-time authorization only after in-person identity verification.</p>
+    </div>
+    <a class="button button--secondary" href="/admin">Back to dashboard</a>
+  </header>
+
+  <section class="users-management" aria-label="ICTU-assisted recovery requests">
+    <div class="table-scroll account-recovery__table-scroll" role="region" aria-label="Recovery requests table" tabindex="0">
+      <table class="data-table account-recovery__table" data-adaptive-pagination="off">
+        <colgroup>
+          <col class="account-recovery__column-reference">
+          <col class="account-recovery__column-student">
+          <col class="account-recovery__column-account">
+          <col class="account-recovery__column-status">
+          <col class="account-recovery__column-actions">
+        </colgroup>
+        <thead>
+          <tr>
+            <th scope="col">Reference</th>
+            <th scope="col">Student</th>
+            <th scope="col">Matched Account</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="account-recovery__actions-heading">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% if (recoveryRequests.length) { %>
+            <% recoveryRequests.forEach(function(recoveryRequest) { %>
+              <%
+                const statusLabels = {
+                  pending_verification: 'Pending Verification',
+                  approved: 'Approved',
+                  rejected: 'Rejected',
+                  completed: 'Completed',
+                };
+                const statusLabel = statusLabels[recoveryRequest.status] || recoveryRequest.status.replaceAll('_', ' ');
+                const accountName = recoveryRequest.accountName || 'No active student account matched';
+              %>
+              <tr>
+                <td class="account-recovery__reference-cell">
+                  <div class="account-recovery__reference">
+                    <code class="account-recovery__reference-value" title="<%= recoveryRequest.recovery_reference %>"><%= recoveryRequest.recovery_reference %></code>
+                    <button class="account-recovery__copy-button" type="button" data-copy-recovery-reference="<%= recoveryRequest.recovery_reference %>" aria-label="Copy recovery reference <%= recoveryRequest.recovery_reference %>" title="Copy full reference">
+                      <%- include('../../partials/nav-icon', { name: 'copy' }) %>
+                    </button>
+                  </div>
+                  <time class="account-recovery__submitted" datetime="<%= new Date(recoveryRequest.created_at).toISOString() %>"><%= new Date(recoveryRequest.created_at).toLocaleString() %></time>
+                </td>
+                <td class="account-recovery__cell-content">
+                  <strong><%= recoveryRequest.student_number_snapshot %></strong>
+                  <span class="account-recovery__secondary"><%= recoveryRequest.requester_name %></span>
+                </td>
+                <td class="account-recovery__cell-content">
+                  <strong><%= accountName %></strong>
+                  <% if (recoveryRequest.account_email) { %><span class="account-recovery__secondary"><%= recoveryRequest.account_email %></span><% } %>
+                  <% if (recoveryRequest.submitted_email && recoveryRequest.submitted_email !== recoveryRequest.account_email) { %>
+                    <span class="account-recovery__secondary">Contact: <%= recoveryRequest.submitted_email %></span>
+                  <% } %>
+                </td>
+                <td><span class="account-recovery__status account-recovery__status--<%= recoveryRequest.status %>"><%= statusLabel %></span></td>
+                <td class="account-recovery__actions-cell"><a class="button button--secondary account-recovery__review-button" href="/admin/account-recovery/<%= recoveryRequest.id %>">Review</a></td>
+              </tr>
+            <% }); %>
+          <% } else { %>
+            <tr><td colspan="5" class="empty-cell">No ICTU-assisted recovery requests have been submitted.</td></tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+    <footer class="account-recovery__pagination">
+      <p class="account-recovery__pagination-status" role="status" aria-live="polite" aria-atomic="true">
+        Showing <%= pagination.rangeStart %>–<%= pagination.rangeEnd %> of <%= pagination.total %>
+      </p>
+      <div class="account-recovery__pagination-controls">
+        <form class="account-recovery__page-size" method="GET" action="/admin/account-recovery" data-recovery-page-size-form>
+          <label for="recovery-page-size">Rows per page</label>
+          <select id="recovery-page-size" name="pageSize" aria-label="Rows per page">
+            <% pageSizeOptions.forEach(function(size) { %>
+              <option value="<%= size %>" <%= pagination.pageSize === size ? 'selected' : '' %>><%= size %></option>
+            <% }); %>
+          </select>
+        </form>
+        <nav class="account-recovery__page-navigation" aria-label="Recovery request pages">
+          <% if (pagination.page > 1) { %>
+            <a class="table-pagination__arrow" href="/admin/account-recovery?page=<%= pagination.page - 1 %>&pageSize=<%= pagination.pageSize %>" aria-label="Previous page"><%- include('../../partials/nav-icon', { name: 'chevron-left' }) %></a>
+          <% } else { %>
+            <button class="table-pagination__arrow" type="button" aria-label="Previous page" disabled><%- include('../../partials/nav-icon', { name: 'chevron-left' }) %></button>
+          <% } %>
+          <span class="account-recovery__current-page" aria-current="page">Page <%= pagination.page %> of <%= pagination.pageCount %></span>
+          <% if (pagination.page < pagination.pageCount) { %>
+            <a class="table-pagination__arrow" href="/admin/account-recovery?page=<%= pagination.page + 1 %>&pageSize=<%= pagination.pageSize %>" aria-label="Next page"><%- include('../../partials/nav-icon', { name: 'chevron-right' }) %></a>
+          <% } else { %>
+            <button class="table-pagination__arrow" type="button" aria-label="Next page" disabled><%- include('../../partials/nav-icon', { name: 'chevron-right' }) %></button>
+          <% } %>
+        </nav>
+      </div>
+    </footer>
+  </section>
+  <div class="account-recovery__copy-feedback" data-recovery-copy-feedback></div>
+</div>

@@ -1,0 +1,114 @@
+<div class="page-admin-user-detail page-admin-account-recovery">
+  <header class="page-header admin-page-header">
+    <div>
+      <p class="eyebrow">System Administrator · Recovery Request</p>
+      <h1 class="page-title">Review ICTU-Assisted Recovery</h1>
+      <p>Verify the requester in person before approving or reissuing a recovery authorization.</p>
+    </div>
+    <a class="button button--secondary" href="/admin/account-recovery">Back to requests</a>
+  </header>
+
+  <% if (error) { %>
+    <div class="form-alert form-alert--danger" role="alert"><span class="form-alert__message"><%= error %></span></div>
+  <% } %>
+
+  <section class="panel account-recovery-detail__request" aria-labelledby="recovery-request-details-heading">
+    <div class="account-recovery-detail__request-header">
+      <div>
+        <p class="eyebrow">REQUEST</p>
+        <h2 class="card-title" id="recovery-request-details-heading"><code><%= recoveryRequest.recovery_reference %></code></h2>
+      </div>
+      <%
+        const statusLabels = {
+          pending_verification: 'Pending Verification',
+          approved: 'Approved',
+          rejected: 'Rejected',
+          completed: 'Completed',
+        };
+        const statusLabel = statusLabels[recoveryRequest.status] || recoveryRequest.status.replaceAll('_', ' ');
+      %>
+      <span class="account-recovery__status account-recovery__status--<%= recoveryRequest.status %>"><%= statusLabel %></span>
+    </div>
+    <dl class="account-recovery-detail__metadata">
+      <div class="account-recovery-detail__field"><dt>Requester Name</dt><dd><%= recoveryRequest.requester_name %></dd></div>
+      <div class="account-recovery-detail__field"><dt>Student Number</dt><dd><%= recoveryRequest.student_number_snapshot %></dd></div>
+      <div class="account-recovery-detail__field"><dt>Submitted Email</dt><dd><%= recoveryRequest.submitted_email %></dd></div>
+      <div class="account-recovery-detail__field"><dt>Submitted</dt><dd><%= new Date(recoveryRequest.created_at).toLocaleString() %></dd></div>
+      <div class="account-recovery-detail__field"><dt>Request Reason</dt><dd><%= recoveryRequest.request_reason %></dd></div>
+      <% if (recoveryRequest.verification_method) { %>
+        <div class="account-recovery-detail__field"><dt>Verification method</dt><dd><%= verificationLabels[recoveryRequest.verification_method] || recoveryRequest.verification_method %></dd></div>
+      <% } %>
+      <% if (recoveryRequest.verified_at) { %><div class="account-recovery-detail__field"><dt>Verified</dt><dd><%= new Date(recoveryRequest.verified_at).toLocaleString() %></dd></div><% } %>
+      <% if (recoveryRequest.approved_at) { %><div class="account-recovery-detail__field"><dt>Approved</dt><dd><%= new Date(recoveryRequest.approved_at).toLocaleString() %></dd></div><% } %>
+      <% if (recoveryRequest.issued_at) { %><div class="account-recovery-detail__field"><dt>Authorization issued</dt><dd><%= new Date(recoveryRequest.issued_at).toLocaleString() %></dd></div><% } %>
+      <% if (recoveryRequest.authorization_expires_at) { %><div class="account-recovery-detail__field"><dt>Authorization expires</dt><dd><%= new Date(recoveryRequest.authorization_expires_at).toLocaleString() %></dd></div><% } %>
+      <% if (recoveryRequest.rejection_reason) { %><div class="account-recovery-detail__field"><dt>Rejection reason</dt><dd><%= recoveryRequest.rejection_reason %></dd></div><% } %>
+      <% if (recoveryRequest.completed_at) { %><div class="account-recovery-detail__field"><dt>Completed</dt><dd><%= new Date(recoveryRequest.completed_at).toLocaleString() %></dd></div><% } %>
+    </dl>
+  </section>
+
+  <% if (issuedCode) { %>
+    <section class="panel" aria-labelledby="issued-code-heading">
+      <p class="eyebrow"><%= reissued ? 'Authorization reissued' : 'Identity verified' %></p>
+      <h2 class="card-title" id="issued-code-heading">One-time recovery authorization</h2>
+      <div class="form-alert" role="note">
+        <span class="form-alert__message">This code is displayed only in this response and is not stored in readable form. Provide it to the verified student in person using the approved institutional process. Do not copy it into audit notes or email.</span>
+      </div>
+      <div class="auth-recovery__reference"><code><%= issuedCode %></code></div>
+      <p>Expires 24 hours after issue and can be used once at <a href="/account-recovery/reset">the password reset page</a>.</p>
+    </section>
+  <% } %>
+
+  <% if (['pending_verification', 'approved'].includes(recoveryRequest.status)) { %>
+    <section class="panel account-recovery-detail__staff" aria-labelledby="recovery-review-heading">
+      <div class="account-recovery-detail__staff-header">
+        <div>
+          <p class="eyebrow">STAFF ACTION</p>
+          <h2 class="card-title" id="recovery-review-heading">Review this recovery request</h2>
+        </div>
+      </div>
+      <div class="account-recovery-detail__workflow">
+        <section class="account-recovery-detail__workflow-section" aria-labelledby="recovery-approve-heading">
+          <h3 class="card-title" id="recovery-approve-heading">Approve Verification</h3>
+          <div class="account-recovery-detail__verification-notice" role="note">
+            <%- include('../../partials/nav-icon', { name: 'info', iconClass: 'account-recovery-detail__notice-icon' }) %>
+            <div>
+              <strong>In-Person Verification Required</strong>
+              <p>Confirm identity directly with the requester and verify an active student account. Never approve based only on the submitted form, email, student number, or recovery reference.</p>
+            </div>
+          </div>
+          <form method="POST" action="/admin/account-recovery/<%= recoveryRequest.id %>/approve" class="account-recovery-detail__approve-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <div class="form-group">
+              <label class="form-label" for="recovery-verification-method">In-person verification method</label>
+              <select class="form-input" id="recovery-verification-method" name="verificationMethod" required>
+                <option value="">Select a verified method</option>
+                <% Object.entries(verificationLabels).forEach(function(entry) { %>
+                  <option value="<%= entry[0] %>"><%= entry[1] %></option>
+                <% }); %>
+              </select>
+            </div>
+            <label class="form-check account-recovery-detail__confirmation">
+              <input type="checkbox" name="confirmIdentity" value="yes" data-recovery-identity-confirmation required>
+              <span>I personally verified this student's identity in person.</span>
+            </label>
+            <button class="button button--primary account-recovery-detail__approve-button" type="submit" data-recovery-approve-submit disabled><%= recoveryRequest.status === 'approved' ? 'Re-verify and Reissue Authorization' : 'Verify and Approve Request' %></button>
+          </form>
+        </section>
+        <section class="account-recovery-detail__workflow-section account-recovery-detail__workflow-section--reject" aria-labelledby="recovery-reject-heading">
+          <h3 class="card-title" id="recovery-reject-heading">Reject Request</h3>
+          <form method="POST" action="/admin/account-recovery/<%= recoveryRequest.id %>/reject" class="account-recovery-detail__reject-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <div class="form-group">
+              <label class="form-label" for="recovery-rejection-reason">Non-sensitive rejection reason</label>
+              <textarea class="form-input" id="recovery-rejection-reason" name="rejectionReason" rows="3" maxlength="1000" required><%= rejectionReason %></textarea>
+              <p class="form-help">Do not include passwords, authorization codes, or sensitive identity details.</p>
+            </div>
+            <button class="button button--danger" type="submit">Reject Request</button>
+          </form>
+        </section>
+      </div>
+    </section>
+  <% } %>
+  <div class="account-recovery__copy-feedback" data-recovery-copy-feedback></div>
+</div>

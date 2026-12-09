@@ -1,0 +1,80 @@
+<div class="page-auth page-auth--split page-auth--recovery">
+  <section class="auth-split__left">
+    <div class="auth-split__topbar">
+      <a class="auth-split__brand" href="/" aria-label="CSPC ORBIT home"><%- include('../../partials/logo-branded') %></a>
+      <a class="auth-split__back" href="/login">
+        <%- include('../../partials/nav-icon', { name: 'arrow-left' }) %>
+        Back to Login
+      </a>
+    </div>
+    <div class="auth-split__center">
+      <header class="auth-split__header">
+        <h1 class="auth-split__title">Set a New Password</h1>
+        <p class="auth-split__desc">Enter the one-time authorization code issued by ICTU after in-person identity verification.</p>
+      </header>
+      <div class="form-alert" role="note">
+        <span class="form-alert__message">This code expires 24 hours after issue and can be used once. Recovery references cannot be used as authorization codes.</span>
+      </div>
+      <% if (errors && errors.general) { %>
+        <div class="form-alert form-alert--danger" role="alert">
+          <%- include('../../partials/alert-icon', { severity: 'error' }) %>
+          <span class="form-alert__message"><%= errors.general %></span>
+        </div>
+      <% } %>
+      <form class="auth-split__form auth-form" action="/account-recovery/reset" method="POST" aria-label="Set a new password with ICTU authorization" data-password-reset>
+        <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
+        <div class="form-group">
+          <label class="form-label" for="recovery-authorization-code">ICTU authorization code</label>
+          <input class="form-input" id="recovery-authorization-code" name="authorizationCode" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64" pattern="[a-fA-F0-9]{64}" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reset-new-password">New Password</label>
+          <div class="auth-password-field">
+            <input class="form-input" id="reset-new-password" name="newPassword" type="password" autocomplete="new-password" minlength="<%= minPasswordLength %>" maxlength="<%= maxPasswordLength %>" required aria-describedby="recovery-password-requirements<% if (errors && errors.newPassword) { %> recovery-new-password-error<% } %>">
+            <button class="auth-password-toggle" type="button" data-password-toggle aria-controls="reset-new-password" aria-label="Show password" aria-pressed="false">
+              <i class="auth-password-toggle__icon" data-password-icon data-lucide="eye-off" aria-hidden="true" focusable="false"></i>
+            </button>
+          </div>
+          <ul class="auth-recovery__requirements" id="recovery-password-requirements" data-password-requirements data-min-length="<%= minPasswordLength %>" data-max-length="<%= maxPasswordLength %>" aria-label="Password requirements">
+            <li data-password-rule="min-length"><span data-password-rule-status aria-hidden="true">○</span><span>At least <%= minPasswordLength %> characters</span></li>
+            <li data-password-rule="max-length"><span data-password-rule-status aria-hidden="true">○</span><span>No more than <%= maxPasswordLength %> characters</span></li>
+            <li data-password-rule="letter"><span data-password-rule-status aria-hidden="true">○</span><span>At least one letter</span></li>
+            <li data-password-rule="digit"><span data-password-rule-status aria-hidden="true">○</span><span>At least one number</span></li>
+          </ul>
+          <% if (errors && errors.newPassword) { %><p class="form-error" id="recovery-new-password-error"><%= errors.newPassword %></p><% } %>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reset-confirm-password">Confirm New Password</label>
+          <div class="auth-password-field">
+            <input class="form-input" id="reset-confirm-password" name="confirmPassword" type="password" autocomplete="new-password" maxlength="<%= maxPasswordLength %>" required aria-describedby="recovery-confirm-password-error">
+            <button class="auth-password-toggle" type="button" data-password-toggle aria-controls="reset-confirm-password" aria-label="Show password" aria-pressed="false">
+              <i class="auth-password-toggle__icon" data-password-icon data-lucide="eye-off" aria-hidden="true" focusable="false"></i>
+            </button>
+          </div>
+          <% if (errors && errors.confirmPassword) { %><p class="form-error" id="recovery-confirm-password-error"><%= errors.confirmPassword %></p><% } else { %><p class="form-error" id="recovery-confirm-password-error" data-password-match-error hidden></p><% } %>
+        </div>
+        <button class="button button--primary button--full" type="submit">Set New Password</button>
+      </form>
+    </div>
+    <footer class="auth-split__footer">
+      <p>CSPC ORBIT is a proposed academic project and is not an official CSPC service unless formally authorized by the institution.</p>
+    </footer>
+  </section>
+  <section class="auth-split__right" aria-label="CSPC ORBIT">
+    <div class="crt-warp-container" aria-hidden="true"></div>
+    <div class="auth-split__panel-content">
+      <div class="auth-split__panel-copy">
+        <p class="auth-split__eyebrow">CSPC ORBIT</p>
+        <h2>Student Organizations, Connected.</h2>
+        <p>Discover organizations, access resources, and stay connected with campus activities.</p>
+      </div>
+      <ul class="auth-split__features" aria-label="CSPC ORBIT features">
+        <li>Organizations</li>
+        <li>Events</li>
+        <li>Resources</li>
+        <li>Activities</li>
+      </ul>
+    </div>
+  </section>
+</div>
+<script src="/js/crt-warp.js" defer></script>

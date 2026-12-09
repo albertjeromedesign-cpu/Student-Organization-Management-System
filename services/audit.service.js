@@ -11,6 +11,10 @@ const SENSITIVE_KEYS = new Set([
   'session',
   'sessionid',
   'cookie',
+  'authorizationcode',
+  'authorization_code',
+  'recoverycode',
+  'recovery_code',
 ]);
 
 /**

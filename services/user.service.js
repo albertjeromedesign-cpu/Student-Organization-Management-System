@@ -411,6 +411,24 @@ async function getUserMemberships(userId) {
   return rows;
 }
 
+function getActiveOrganizationMemberships(memberships) {
+  return memberships.filter((membership) =>
+    membership.membership_status === 'active'
+    && membership.organization_status === 'active'
+  );
+}
+
+function countDistinctActiveOrganizationMemberships(memberships) {
+  const organizationIds = new Set();
+  for (const membership of getActiveOrganizationMemberships(memberships)) {
+    const organizationId = Number(membership.organization_id);
+    if (Number.isSafeInteger(organizationId) && organizationId > 0) {
+      organizationIds.add(organizationId);
+    }
+  }
+  return organizationIds.size;
+}
+
 async function getUserAuthRecordAndRoles(userId) {
   const rolePlaceholders = SYSTEM_ROLE_NAMES.map(() => '?').join(', ');
   const [rows] = await pool.execute(
@@ -535,5 +553,7 @@ module.exports = {
   updateLastLogin,
   getUserRoles,
   getUserMemberships,
+  getActiveOrganizationMemberships,
+  countDistinctActiveOrganizationMemberships,
   getUserAuthContext,
 };

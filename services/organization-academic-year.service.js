@@ -1132,6 +1132,7 @@ async function listOrganizationMembersForAdmin(organizationId, academicYearId = 
          AND p.organization_id = ym.organization_id
          AND p.academic_year_id = ym.academic_year_id
      WHERE om.organization_id = ?
+       AND om.membership_status = 'active'
      ORDER BY CASE WHEN p.id IS NULL THEN 1 ELSE 0 END,
               p.sort_order, LOWER(u.last_name), LOWER(u.first_name), u.id`,
     [yearId, orgId]

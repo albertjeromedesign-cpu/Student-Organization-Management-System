@@ -14,6 +14,7 @@ function resolveActiveNav(pathname) {
     || /^\/admin\/organizations\/\d+\/academic-years(?:\/|$)/.test(path)
   ) return 'admin-organizations';
   if (isPathWithin(path, '/admin/organizations')) return 'admin-organizations';
+  if (isPathWithin(path, '/admin/account-recovery')) return 'admin-account-recovery';
   if (isPathWithin(path, '/admin/audit-logs')) return 'admin-audit-logs';
   if (isPathWithin(path, '/admin/users')) return 'admin-users';
   if (path === '/admin') return 'admin-dashboard';

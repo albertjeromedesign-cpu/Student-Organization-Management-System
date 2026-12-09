@@ -113,6 +113,9 @@
       <% if (canViewUserAdministration) { %>
         <a href="/admin/users" class="button button--primary">User Management</a>
       <% } %>
+      <% if (locals.canManageUsers) { %>
+        <a href="/admin/account-recovery" class="button button--secondary">ICTU Recovery Requests</a>
+      <% } %>
       <% if (canManageOrganizations) { %>
         <a href="/admin/organizations" class="button button--secondary">Organization Management</a>
       <% } %>

@@ -34,17 +34,9 @@
     <article class="dashboard-panel dashboard-metric-card">
       <div class="dashboard-metric-card__label">
         <%- include('../partials/nav-icon', { name: 'calendar' }) %>
-        <h2>Event Registrations</h2>
+        <h2>My Events</h2>
       </div>
-      <p class="dashboard-metric-card__value"><%= Number(metrics.eventRegistrations || 0).toLocaleString() %></p>
-      <a class="text-link caption" href="/student/participation">Upcoming registrations</a>
-    </article>
-    <article class="dashboard-panel dashboard-metric-card">
-      <div class="dashboard-metric-card__label">
-        <%- include('../partials/nav-icon', { name: 'check-circle' }) %>
-        <h2>Verified Attendance</h2>
-      </div>
-      <p class="dashboard-metric-card__value"><%= Number(metrics.verifiedParticipation || 0).toLocaleString() %></p>
+      <p class="dashboard-metric-card__value"><%= Number(metrics.myEvents || 0).toLocaleString() %></p>
       <a class="text-link caption" href="/student/participation">View My Events</a>
     </article>
     <article class="dashboard-panel dashboard-metric-card">
@@ -59,46 +51,68 @@
 
   <section class="dashboard-overview-grid" aria-label="My Events and Recent Updates">
     <section class="dashboard-panel dashboard-registered-card" aria-labelledby="dashboard-events-title">
-      <header class="dashboard-section-heading">
-        <div>
-          <p class="eyebrow">Your schedule</p>
+      <%
+        const scheduleEvents = Array.isArray(upcomingEvents) ? upcomingEvents.slice(0, 3) : [];
+      %>
+      <header class="dashboard-events-header">
+        <div class="dashboard-events-heading">
+          <p class="eyebrow">YOUR SCHEDULE</p>
           <h2 id="dashboard-events-title">My Events</h2>
+          <p class="dashboard-events-description">Your upcoming registered and interested events.</p>
         </div>
-        <a class="text-link caption" href="/student/participation">View All</a>
+        <span class="dashboard-events-count"><%= scheduleEvents.length %> Upcoming</span>
       </header>
 
-      <% if (upcomingRegistered && upcomingRegistered.length > 0) { %>
+      <% if (scheduleEvents.length > 0) { %>
         <ul class="dashboard-event-list">
-          <% upcomingRegistered.forEach(function(item) {
+          <% scheduleEvents.forEach(function(item) {
             const eventDate = new Date(item.start_at);
-            const registrationStatus = item.registration_status === 'registered'
-              ? 'Registered'
-              : item.registration_status;
+            const eventEnd = item.end_at ? new Date(item.end_at) : null;
+            const eventDay = eventDate.toLocaleDateString('en-US', { day: '2-digit', timeZone: 'Asia/Manila' });
+            const eventMonth = eventDate.toLocaleDateString('en-US', { month: 'short', timeZone: 'Asia/Manila' }).toUpperCase();
+            const startTime = eventDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' });
+            const endTime = eventEnd && !Number.isNaN(eventEnd.getTime())
+              ? eventEnd.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' })
+              : '';
+            const eventTime = endTime ? `${startTime} – ${endTime}` : startTime;
+            const registrationStatus = item.participationStatus === 'Registered' ? 'Registered' : 'Interested';
           %>
-            <li class="dashboard-event-item">
-              <div class="dashboard-event-item__content">
-                <h3><a href="/student/activities/<%= item.id %>?returnTo=<%= encodeURIComponent('/student/dashboard') %>"><%= item.title %></a></h3>
-                <p class="caption">
-                  <%= item.organization_name %><% if (item.location) { %> · <%= item.location %><% } %>
-                </p>
-              </div>
-              <div class="dashboard-event-item__schedule">
-                <time datetime="<%= eventDate.toISOString() %>">
-                  <%= eventDate.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) %>
-                  · <%= eventDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) %>
+            <li>
+              <a class="dashboard-event-item" href="/student/activities/<%= item.id %>?returnTo=<%= encodeURIComponent('/student/dashboard') %>">
+                <time class="dashboard-event-date" datetime="<%= eventDate.toISOString() %>">
+                  <span class="dashboard-event-date__day"><%= eventDay %></span>
+                  <span class="dashboard-event-date__month"><%= eventMonth %></span>
                 </time>
-                <span class="dashboard-registration-status"><%= registrationStatus %></span>
-              </div>
+                <span class="dashboard-event-item__content">
+                  <span class="dashboard-event-item__title"><%= item.title %></span>
+                  <span class="dashboard-event-item__organization"><%= item.organization_name %></span>
+                  <span class="dashboard-event-item__details">
+                    <span class="dashboard-event-item__time">
+                      <%- include('../partials/nav-icon', { name: 'clock' }) %>
+                      <span><%= eventTime %></span>
+                    </span>
+                    <span class="dashboard-event-status dashboard-event-status--<%= registrationStatus.toLowerCase() %>"><%= registrationStatus %></span>
+                  </span>
+                </span>
+                <%- include('../partials/nav-icon', { name: 'chevron-right', iconClass: 'dashboard-event-item__chevron' }) %>
+              </a>
             </li>
           <% }) %>
         </ul>
       <% } else { %>
-        <div class="dashboard-empty-state">
-          <p class="dashboard-empty-state__title">No upcoming event registrations</p>
-          <p class="caption">Registered events will appear here with their upcoming schedules.</p>
+        <div class="dashboard-events-empty">
+          <span class="dashboard-events-empty__icon">
+            <%- include('../partials/nav-icon', { name: 'calendar-days' }) %>
+          </span>
+          <h3>No upcoming events</h3>
+          <p>Events you register for or mark as Interested will appear here.</p>
           <a class="button button--primary button--small" href="/student/activities">Browse Activities</a>
         </div>
       <% } %>
+      <a class="button button--secondary dashboard-events-view-all" href="/student/participation">
+        View All My Events
+        <%- include('../partials/nav-icon', { name: 'arrow-right' }) %>
+      </a>
     </section>
 
     <aside class="dashboard-panel dashboard-updates-card" aria-labelledby="dashboard-updates-title">
@@ -131,41 +145,5 @@
         </div>
       <% } %>
     </aside>
-  </section>
-
-  <section class="dashboard-opportunities" aria-labelledby="featured-activities-title">
-    <header class="dashboard-section-heading">
-      <div>
-        <p class="eyebrow">Discover activities</p>
-        <h2 id="featured-activities-title">Published Campus Opportunities</h2>
-      </div>
-      <a class="button button--secondary button--small" href="/student/activities">View All Activities</a>
-    </header>
-
-    <% if (featuredActivities && featuredActivities.length > 0) { %>
-      <div class="dashboard-opportunity-grid">
-        <% featuredActivities.forEach(function(activity) { %>
-          <a class="dashboard-panel dashboard-opportunity-card" href="/student/activities/<%= activity.id %>?returnTo=<%= encodeURIComponent('/student/dashboard') %>">
-            <img
-              class="dashboard-opportunity-card__poster"
-              src="<%= activity.poster_path || '/images/event-poster-placeholder.svg' %>"
-              alt="<%= activity.poster_path ? `Poster for ${activity.title}` : 'Event poster placeholder' %>"
-            >
-            <div class="dashboard-opportunity-card__details">
-              <p class="caption dashboard-opportunity-card__organization"><%= activity.organization_name %></p>
-              <time class="caption" datetime="<%= new Date(activity.start_at).toISOString() %>">
-                <%= new Date(activity.start_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) %>
-              </time>
-              <h3><%= activity.title %></h3>
-            </div>
-          </a>
-        <% }) %>
-      </div>
-    <% } else { %>
-      <div class="dashboard-panel dashboard-empty-state">
-        <p class="dashboard-empty-state__title">No events available yet</p>
-        <p class="caption">Published events will appear here when organizations make them available.</p>
-      </div>
-    <% } %>
   </section>
 </div>

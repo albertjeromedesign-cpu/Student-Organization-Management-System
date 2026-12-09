@@ -5,8 +5,37 @@ const {
   dateKey,
 } = require('../utils/event-attendance-schedule');
 
+const STUDENT_MY_EVENTS_EVENT_CONDITION = `
+  e.status IN ('published', 'completed', 'cancelled')
+  AND e.deleted_at IS NULL
+  AND (e.status = 'cancelled' OR ${EVENT_PUBLICATION_VISIBILITY_CONDITION})
+`;
+
+const STUDENT_REGISTERED_EVENT_CONDITION = `
+  EXISTS (
+    SELECT 1 FROM event_registrations er
+    WHERE er.event_id = e.id AND er.user_id = ? AND er.status = 'registered'
+  )
+`;
+
+const STUDENT_INTERESTED_EVENT_CONDITION = `
+  EXISTS (
+    SELECT 1 FROM event_interests ei
+    WHERE ei.event_id = e.id AND ei.user_id = ?
+  )
+`;
+
 function isEnabled(value) {
   return value === true || Number(value) === 1;
+}
+
+function countRegisteredOrInterestedEvents(eventRows) {
+  const eventIds = new Set();
+  for (const row of eventRows) {
+    if (!isEnabled(row.is_registered) && !isEnabled(row.is_interested)) continue;
+    if (row.id !== null && row.id !== undefined) eventIds.add(String(row.id));
+  }
+  return eventIds.size;
 }
 
 function normalizeSessionDate(value) {
@@ -216,6 +245,61 @@ function assembleStudentMyEvents(eventRows, sessionRows) {
   };
 }
 
+async function getStudentMyEventsCount(userId) {
+  const studentId = Number(userId);
+  if (!Number.isSafeInteger(studentId) || studentId <= 0) {
+    throw new TypeError('A valid student ID is required to count My Events.');
+  }
+
+  const [eventRows] = await pool.execute(
+    `SELECT e.id,
+            ${STUDENT_REGISTERED_EVENT_CONDITION} AS is_registered,
+            ${STUDENT_INTERESTED_EVENT_CONDITION} AS is_interested
+     FROM events e
+     INNER JOIN organizations o ON o.id = e.organization_id
+     WHERE ${STUDENT_MY_EVENTS_EVENT_CONDITION}
+       AND (${STUDENT_REGISTERED_EVENT_CONDITION}
+            OR ${STUDENT_INTERESTED_EVENT_CONDITION})`,
+    [studentId, studentId, studentId, studentId],
+  );
+  return countRegisteredOrInterestedEvents(eventRows);
+}
+
+async function getUpcomingStudentMyEvents(userId, { limit = 3 } = {}) {
+  const studentId = Number(userId);
+  if (!Number.isSafeInteger(studentId) || studentId <= 0) {
+    throw new TypeError('A valid student ID is required to load upcoming My Events.');
+  }
+  const parsedLimit = Number.parseInt(limit, 10);
+  const safeLimit = Number.isFinite(parsedLimit)
+    ? Math.min(3, Math.max(1, parsedLimit))
+    : 3;
+
+  const [eventRows] = await pool.execute(
+    `SELECT DISTINCT
+       e.id, e.title, e.slug, e.start_at, e.end_at,
+       o.name AS organization_name,
+       ${STUDENT_REGISTERED_EVENT_CONDITION} AS is_registered,
+       ${STUDENT_INTERESTED_EVENT_CONDITION} AS is_interested
+     FROM events e
+     INNER JOIN organizations o ON o.id = e.organization_id
+     WHERE e.status = 'published'
+       AND e.deleted_at IS NULL
+       AND ${EVENT_PUBLICATION_VISIBILITY_CONDITION}
+       AND e.start_at >= CURRENT_TIMESTAMP
+       AND (${STUDENT_REGISTERED_EVENT_CONDITION}
+            OR ${STUDENT_INTERESTED_EVENT_CONDITION})
+     ORDER BY e.start_at ASC, e.id ASC
+     LIMIT ?`,
+    [studentId, studentId, studentId, studentId, safeLimit],
+  );
+
+  return eventRows.slice(0, safeLimit).map((row) => ({
+    ...row,
+    participationStatus: isEnabled(row.is_registered) ? 'Registered' : 'Interested',
+  }));
+}
+
 async function getStudentMyEvents(userId) {
   const studentId = Number(userId);
   if (!Number.isSafeInteger(studentId) || studentId <= 0) {
@@ -237,18 +321,10 @@ async function getStudentMyEvents(userId) {
       ) AS is_interested
     FROM events e
     INNER JOIN organizations o ON o.id = e.organization_id
-    WHERE e.status IN ('published', 'completed', 'cancelled')
-      AND e.deleted_at IS NULL
-      AND (e.status = 'cancelled' OR ${EVENT_PUBLICATION_VISIBILITY_CONDITION})
+    WHERE ${STUDENT_MY_EVENTS_EVENT_CONDITION}
       AND (
-        EXISTS (
-          SELECT 1 FROM event_registrations er
-          WHERE er.event_id = e.id AND er.user_id = ? AND er.status = 'registered'
-        )
-        OR EXISTS (
-          SELECT 1 FROM event_interests ei
-          WHERE ei.event_id = e.id AND ei.user_id = ?
-        )
+        ${STUDENT_REGISTERED_EVENT_CONDITION}
+        OR ${STUDENT_INTERESTED_EVENT_CONDITION}
         OR EXISTS (
           SELECT 1
           FROM event_attendance_sessions s
@@ -293,9 +369,12 @@ async function getStudentMyEvents(userId) {
 module.exports = {
   assembleStudentMyEvents,
   buildAttendanceProgress,
+  countRegisteredOrInterestedEvents,
   formatMyEventAttendanceDate,
   formatMyEventDate,
   formatMyEventTime,
   formatOrganizationAbbreviation,
   getStudentMyEvents,
+  getStudentMyEventsCount,
+  getUpcomingStudentMyEvents,
 };

@@ -1,39 +1,24 @@
 const {
-  getUpcomingRegisteredActivityCount,
-  getUpcomingRegisteredActivities,
-  getFeaturedUpcomingActivities,
-} = require('../services/activity.service');
-const { getCompletedParticipationCount } = require('../services/participation.service');
+  getStudentMyEventsCount,
+  getUpcomingStudentMyEvents,
+} = require('../services/student-my-events.service');
 const { getUserNotifications, getUnreadNotificationCount } = require('../services/notification.service');
-const { getUserMemberships } = require('../services/user.service');
-const { EVENT_PUBLICATION_VISIBILITY_CONDITION } = require('../utils/event-publication-visibility');
+const {
+  countDistinctActiveOrganizationMemberships,
+  getUserMemberships,
+} = require('../services/user.service');
 const { getDashboardClockLabels } = require('../public/js/student-dashboard-clock');
 
 async function showDashboard(req, res, next) {
   const userId = req.currentUser.id;
 
   try {
-    // 1. Fetch live metrics directly from MySQL
-    const upcomingRegistrationsCount = await getUpcomingRegisteredActivityCount(userId);
-
+    const myEventsCount = await getStudentMyEventsCount(userId);
     const unreadNotifsCount = await getUnreadNotificationCount(userId);
-    const verifiedParticipationCount = await getCompletedParticipationCount(userId);
-
-    // 2. Fetch upcoming registered events
-    const upcomingRegistered = await getUpcomingRegisteredActivities(userId, { limit: 4 });
-
-    // 3. Fetch featured discoverable activities
-    const featuredActivities = await getFeaturedUpcomingActivities({ limit: 3, currentUserId: userId });
-
-    // 4. Fetch recent notifications
+    const upcomingEvents = await getUpcomingStudentMyEvents(userId, { limit: 3 });
     const recentNotifsData = await getUserNotifications(userId, { page: 1, limit: 3 });
-
-    // 5. Fetch student's organization memberships
     const memberships = await getUserMemberships(userId);
-    const activeOrganizationCount = memberships.filter((membership) =>
-      membership.membership_status === 'active'
-      && membership.organization_status === 'active'
-    ).length;
+    const activeOrganizationCount = countDistinctActiveOrganizationMemberships(memberships);
 
     res.renderPage('student/dashboard', {
       pageTitle: 'Student Dashboard',
@@ -43,12 +28,10 @@ async function showDashboard(req, res, next) {
       dashboardClock: getDashboardClockLabels(new Date()),
       metrics: {
         myOrganizations: activeOrganizationCount,
-        eventRegistrations: upcomingRegistrationsCount,
+        myEvents: myEventsCount,
         unreadNotifications: unreadNotifsCount,
-        verifiedParticipation: verifiedParticipationCount,
       },
-      upcomingRegistered,
-      featuredActivities,
+      upcomingEvents,
       recentNotifications: recentNotifsData.notifications,
     });
   } catch (error) {

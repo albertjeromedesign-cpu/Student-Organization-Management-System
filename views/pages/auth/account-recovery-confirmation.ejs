@@ -1,0 +1,46 @@
+<div class="page-auth page-auth--split page-auth--recovery">
+  <section class="auth-split__left">
+    <div class="auth-split__topbar">
+      <a class="auth-split__brand" href="/" aria-label="CSPC ORBIT home"><%- include('../../partials/logo-branded') %></a>
+      <a class="auth-split__back" href="/forgot-password">
+        <%- include('../../partials/nav-icon', { name: 'arrow-left' }) %>
+        Recovery Options
+      </a>
+    </div>
+    <div class="auth-split__center">
+      <header class="auth-split__header">
+        <h1 class="auth-split__title">Request Received</h1>
+        <p class="auth-split__desc">Your request is pending in-person identity verification by ICTU. Submitting a request does not change your password.</p>
+      </header>
+      <div class="form-alert" role="note">
+        <span class="form-alert__message"><strong>In-Person Verification Required:</strong> Bring your institutional student ID to ICTU. No recovery code is sent by email.</span>
+      </div>
+      <div class="auth-recovery__reference">
+        <p class="form-label">Recovery reference</p>
+        <code><%= reference %></code>
+      </div>
+      <p class="auth-split__desc">Save this reference to check your request status. The reference and student number are identifiers only and cannot authorize a password reset.</p>
+      <a class="button button--primary button--full" href="/account-recovery/status">Check Request Status</a>
+    </div>
+    <footer class="auth-split__footer">
+      <p>CSPC ORBIT is a proposed academic project and is not an official CSPC service unless formally authorized by the institution.</p>
+    </footer>
+  </section>
+  <section class="auth-split__right" aria-label="CSPC ORBIT">
+    <div class="crt-warp-container" aria-hidden="true"></div>
+    <div class="auth-split__panel-content">
+      <div class="auth-split__panel-copy">
+        <p class="auth-split__eyebrow">CSPC ORBIT</p>
+        <h2>Student Organizations, Connected.</h2>
+        <p>Discover organizations, access resources, and stay connected with campus activities.</p>
+      </div>
+      <ul class="auth-split__features" aria-label="CSPC ORBIT features">
+        <li>Organizations</li>
+        <li>Events</li>
+        <li>Resources</li>
+        <li>Activities</li>
+      </ul>
+    </div>
+  </section>
+</div>
+<script src="/js/crt-warp.js" defer></script>

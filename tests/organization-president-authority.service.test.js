@@ -7,6 +7,7 @@ const {
   getActivePresidentAuthority,
   listPresidentAuthorityHistory,
   replacePresidentAuthority,
+  revokeActiveAuthoritiesForMembership,
   revokePresidentAuthority,
 } = require('../services/organization-president-authority.service');
 
@@ -67,6 +68,10 @@ function createDatabase({
         if (sql.includes("r.name = 'system_admin'")) {
           return [isAdmin ? [{ 1: 1 }] : [], []];
         }
+        if (sql.includes('FROM organizations') && sql.includes('WHERE id = ?')
+          && !sql.includes('organization_status')) {
+          return [[{ id: params[0] }], []];
+        }
         if (sql.includes('FROM organizations') && sql.includes("organization_status = 'active'")) {
           let release;
           const next = new Promise((resolve) => { release = resolve; });
@@ -105,6 +110,17 @@ function createDatabase({
             && Number(params[1]) === Number(assignmentOrganizationId)
             && Number(params[2]) === Number(assignmentAcademicYearId);
           return [validPosition ? [{ id: params[0] }] : [], []];
+        }
+        if (sql.includes('FROM organization_president_authorities')
+          && sql.includes('membership_id = ? AND user_id = ?')
+          && sql.includes('ended_at IS NULL AND revoked_at IS NULL')) {
+          return [state.authorities.filter((authority) =>
+            Number(authority.organization_id) === Number(params[0])
+            && Number(authority.membership_id) === Number(params[1])
+            && Number(authority.user_id) === Number(params[2])
+            && authority.ended_at === null
+            && authority.revoked_at === null
+          ).map((authority) => ({ ...authority })), []];
         }
         if (sql.includes('FROM organization_president_authorities')
           && sql.includes('ended_at IS NULL AND revoked_at IS NULL')) {
@@ -521,6 +537,40 @@ test('revokes an active authority without deleting its history', async (t) => {
   assert.equal(database.state.authorities[0].revoked_by, 1);
   assert.equal(database.state.authorities[0].ended_at, null);
   assert.equal(database.state.audits[0].action, 'admin.organization_president_authority_revoked');
+});
+
+test('revokes every active authority for a removed member inside the caller transaction', async (t) => {
+  const database = installDatabaseMock(t, {
+    activeAuthorities: [
+      activeAuthority({ id: 9, membership_id: 31, user_id: 17 }),
+      activeAuthority({ id: 10, academic_year_id: 13, membership_id: 31, user_id: 17 }),
+      activeAuthority({ id: 11, membership_id: 32, user_id: 18 }),
+    ],
+  });
+  const connection = await database.getConnection();
+  await connection.beginTransaction();
+
+  const revokedIds = await revokeActiveAuthoritiesForMembership({
+    connection,
+    organizationId: 7,
+    membershipId: 31,
+    userId: 17,
+    actorId: 1,
+  });
+  await connection.commit();
+  connection.release();
+
+  assert.deepEqual(revokedIds, [9, 10]);
+  assert.equal(database.connectionCount, 1);
+  assert.deepEqual(database.state.authorities.map(({ id, revoked_by }) => [id, revoked_by]), [
+    [9, 1],
+    [10, 1],
+    [11, null],
+  ]);
+  assert.deepEqual(database.state.audits.map(({ targetId, action }) => [targetId, action]), [
+    ['9', 'admin.organization_president_authority_revoked'],
+    ['10', 'admin.organization_president_authority_revoked'],
+  ]);
 });
 
 test('rolls back revocation when audit logging fails', async (t) => {

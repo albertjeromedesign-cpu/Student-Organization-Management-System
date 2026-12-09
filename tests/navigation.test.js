@@ -319,6 +319,42 @@ test('organization proposal detail route has been removed', async () => {
   assert.deepEqual(proposalRoutes, []);
 });
 
+test('ICTU recovery navigation is active and visible only to authorized System Admins', async () => {
+  const file = path.join(root, 'views', 'partials', 'header.ejs');
+  const authorizedHtml = await ejs.renderFile(file, {
+    currentUser: {
+      id: 9,
+      accountStatus: 'active',
+      roles: ['system_admin'],
+      permissions: ['system.user_manage'],
+      memberships: [],
+    },
+    workspaceMemberships: [],
+    activeNav: resolveActiveNav('/admin/account-recovery/1'),
+    currentPath: '/admin/account-recovery/1',
+    csrfToken: 'test-token',
+  });
+
+  assert.equal(resolveActiveNav('/admin/account-recovery'), 'admin-account-recovery');
+  assert.match(authorizedHtml, /<details class="site-nav__group-details" open>[\s\S]*?<summary class="site-nav__link site-nav__workspace-trigger is-active">Administration/);
+  assert.match(authorizedHtml, /href="\/admin\/account-recovery" data-nav="admin-account-recovery" aria-current="page">[\s\S]*?ICTU Recovery Requests<\/a>/);
+  assert.match(authorizedHtml, /data-lucide="lock-keyhole"/);
+
+  for (const user of [
+    { roles: ['system_admin'], permissions: ['system.audit_view'] },
+    { roles: ['organization_member'], permissions: ['system.user_manage'] },
+  ]) {
+    const unauthorizedHtml = await ejs.renderFile(file, {
+      currentUser: { ...user, accountStatus: 'active', memberships: [] },
+      workspaceMemberships: [],
+      activeNav: resolveActiveNav('/admin/account-recovery'),
+      currentPath: '/admin/account-recovery',
+      csrfToken: 'test-token',
+    });
+    assert.doesNotMatch(unauthorizedHtml, /href="\/admin\/account-recovery"/);
+  }
+});
+
 test('primary navigation exposes role-appropriate destinations and route state', async () => {
   const file = path.join(root, 'views', 'partials', 'header.ejs');
   const adminHtml = await ejs.renderFile(file, {
