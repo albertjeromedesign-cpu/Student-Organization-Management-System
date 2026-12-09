@@ -32,6 +32,7 @@ test('registration validation normalizes names and keeps middle name optional', 
     middleName: '  ',
     lastName: ' dELA   cRUZ ',
     email: 'juan@cspc.edu.ph',
+    studentId: '2024-00123',
     collegeDepartmentId: '6',
     password: 'ValidPassword2026!',
     confirmPassword: 'ValidPassword2026!',
@@ -67,6 +68,7 @@ test('Email normalization and validation', async (t) => {
       firstName: 'Juan',
       lastName: 'Dela Cruz',
       email: `juan@${STUDENT_EMAIL_DOMAIN}`,
+      studentId: '2024-00123',
       collegeDepartmentId: '6',
       password: 'ValidPassword2026!',
       confirmPassword: 'ValidPassword2026!',
@@ -129,7 +131,32 @@ test('Registration input validation', async (t) => {
     assert.strictEqual(result.isValid, true);
     assert.strictEqual(result.values.firstName, 'Juan');
     assert.strictEqual(result.values.email, 'juan@cspc.edu.ph');
+    assert.strictEqual(result.values.studentId, '2024-00123');
     assert.strictEqual(result.values.collegeDepartmentId, '6');
+  });
+
+  await t.test('rejects a missing or whitespace-only Student ID and trims valid values', () => {
+    const data = {
+      firstName: 'Juan',
+      lastName: 'Dela Cruz',
+      email: 'juan@cspc.edu.ph',
+      password: 'ValidPassword2026!',
+      confirmPassword: 'ValidPassword2026!',
+      collegeDepartmentId: '6',
+    };
+
+    for (const studentId of [undefined, '', '   \t ']) {
+      const result = validateRegistrationData({ ...data, studentId });
+      assert.equal(result.isValid, false);
+      assert.equal(result.errors.studentId, 'Student ID is required.');
+    }
+
+    const valid = validateRegistrationData({ ...data, studentId: ' 2024-00123 ' });
+    assert.equal(valid.isValid, true);
+    assert.equal(valid.values.studentId, '2024-00123');
+
+    const tooLong = validateRegistrationData({ ...data, studentId: 'x'.repeat(51) });
+    assert.equal(tooLong.errors.studentId, 'Student ID cannot exceed 50 characters.');
   });
 
   await t.test('rejects a missing or malformed College Department selection', () => {

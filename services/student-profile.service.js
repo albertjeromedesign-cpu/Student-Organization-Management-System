@@ -1,6 +1,7 @@
 const { pool } = require('../config/database');
 const { logAuditEvent } = require('./audit.service');
 const { validateCollegeDepartmentId } = require('./college-department.service');
+const { normalizeStudentId, validateStudentId } = require('../utils/validation');
 
 class ProfileError extends Error {
   constructor(message, statusCode = 400, errors = {}) {
@@ -17,15 +18,25 @@ class ProfileError extends Error {
  */
 async function updateStudentProfile(
   userId,
-  { firstName, middleName, lastName, studentId, collegeDepartmentId },
+  profile = {},
   { ipAddress = null, allowDepartmentCompletion = false } = {}
 ) {
+  const { firstName, middleName, lastName, studentId, collegeDepartmentId } = profile;
   const errors = {};
 
   const cleanFirstName = typeof firstName === 'string' ? firstName.trim() : '';
   const cleanMiddleName = typeof middleName === 'string' ? middleName.trim() : '';
   const cleanLastName = typeof lastName === 'string' ? lastName.trim() : '';
-  const cleanStudentId = typeof studentId === 'string' ? studentId.trim() : '';
+  const hasStudentId = Object.prototype.hasOwnProperty.call(profile, 'studentId');
+  let cleanStudentId = normalizeStudentId(studentId);
+
+  if (!hasStudentId) {
+    const [users] = await pool.execute(
+      'SELECT student_id FROM users WHERE id = ? LIMIT 1',
+      [userId]
+    );
+    cleanStudentId = normalizeStudentId(users[0]?.student_id);
+  }
 
   if (!cleanFirstName) {
     errors.firstName = 'First name is required.';
@@ -43,9 +54,8 @@ async function updateStudentProfile(
     errors.lastName = 'Last name cannot exceed 100 characters.';
   }
 
-  if (cleanStudentId && cleanStudentId.length > 50) {
-    errors.studentId = 'Student ID cannot exceed 50 characters.';
-  }
+  const studentIdError = validateStudentId(cleanStudentId);
+  if (studentIdError) errors.studentId = studentIdError;
 
   let validCollegeDepartmentId = null;
   if (allowDepartmentCompletion && collegeDepartmentId !== undefined && collegeDepartmentId !== '') {

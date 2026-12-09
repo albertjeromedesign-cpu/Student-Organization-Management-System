@@ -1130,21 +1130,26 @@ test('minutes upload page and route authorization depend on permissions, not pos
   app.use((error, req, res, next) => res.status(error.status || 500).json({ message: error.message }));
 
   const page = await request(app).get('/organizations/7/minutes/new');
-  assert.equal(page.status, 200);
-  assert.equal(page.body.view, 'organization/minutes-form');
-  assert.equal(page.body.locals.canManageMinutes, true);
+  assert.equal(page.status, 302);
+  assert.equal(page.headers.location, '/organizations/7/minutes?upload=1');
   assert.ok(queries.some(({ sql }) => sql.includes("om.membership_status = 'active'")));
+  const uploadPage = await request(app).get('/organizations/7/minutes?upload=1');
+  assert.equal(uploadPage.status, 200);
+  assert.equal(uploadPage.body.view, 'organization/minutes');
+  assert.equal(uploadPage.body.locals.canManageMinutes, true);
+  assert.equal(uploadPage.body.locals.uploadModalOpen, true);
 
   positionTitle = 'Public Relations Officer';
   membershipRole = 'officer';
   assignedPermissions = ['organization.minutes_view', 'organization.minutes_manage'];
   const otherPositionPage = await request(app).get('/organizations/7/minutes');
   assert.equal(otherPositionPage.status, 200);
+  assert.equal(otherPositionPage.body.view, 'organization/minutes');
   assert.equal(otherPositionPage.body.locals.canManageMinutes, true);
   assert.deepEqual(otherPositionPage.body.locals.extraStyles, ['/css/organization-minutes.css']);
   const otherPositionForm = await request(app).get('/organizations/7/minutes/new');
-  assert.equal(otherPositionForm.status, 200);
-  assert.equal(otherPositionForm.body.view, 'organization/minutes-form');
+  assert.equal(otherPositionForm.status, 302);
+  assert.equal(otherPositionForm.headers.location, '/organizations/7/minutes?upload=1');
 
   positionTitle = 'Treasurer';
   membershipRole = 'member';
@@ -1171,6 +1176,48 @@ test('minutes upload page and route authorization depend on permissions, not pos
   assert.equal((await request(app).post('/organizations/7/minutes/31/delete')).status, 403);
 });
 
+test('meeting minutes uploads render inside a permission-gated modal with restored errors', async () => {
+  const html = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'minutes.ejs'),
+    {
+      organization: { id: 7, name: 'Council' },
+      minutes: [],
+      canManageMinutes: true,
+      isSystemAdmin: true,
+      academicYears: [{ id: 2026, name: '2026-2027', is_active: 1 }],
+      maxFileBytes: 10 * 1024 * 1024,
+      csrfToken: 'test-token',
+      uploadModalOpen: true,
+      uploadValues: { title: 'Board Meeting', meetingDate: '2026-06-15', academicYearId: '2026' },
+      uploadErrors: { minutesDocument: 'Choose a PDF or DOCX file.' },
+    }
+  );
+  assert.match(html, /data-open-organization-upload[\s\S]*aria-controls="organization-minutes-upload"/);
+  assert.match(html, /id="organization-minutes-upload"[\s\S]*data-open-on-load="true"/);
+  assert.match(html, /action="\/organizations\/7\/minutes"[\s\S]*enctype="multipart\/form-data"/);
+  assert.match(html, /name="title"[^>]*value="Board Meeting"/);
+  assert.match(html, /name="meetingDate"[^>]*value="2026-06-15"/);
+  assert.match(html, /name="academicYearId"[\s\S]*value="2026"/);
+  assert.match(html, /name="minutesDocument"[\s\S]*accept="\.pdf,\.docx/);
+  assert.match(html, /Choose a PDF or DOCX file\./);
+  assert.match(html, /data-organization-upload-filename/);
+  assert.match(html, /data-close-organization-upload/);
+
+  const readOnlyHtml = await ejs.renderFile(
+    path.join(root, 'views', 'organization', 'minutes.ejs'),
+    {
+      organization: { id: 7, name: 'Council' },
+      minutes: [],
+      canManageMinutes: false,
+      isSystemAdmin: false,
+      academicYears: [],
+      maxFileBytes: 10 * 1024 * 1024,
+      csrfToken: 'test-token',
+    }
+  );
+  assert.doesNotMatch(readOnlyHtml, /organization-minutes-upload|Upload Minutes|Upload first minutes/);
+});
+
 test('workspace navigation and minutes render from the existing organization context', async () => {
   const common = {
     organization: { id: 7, name: 'Council', organization_status: 'active' },
@@ -1183,6 +1230,7 @@ test('workspace navigation and minutes render from the existing organization con
     canManageBranding: false,
     activeNav: 'workspace-minutes',
     csrfToken: 'test-csrf',
+    maxFileBytes: 10 * 1024 * 1024,
   };
   const nav = await ejs.renderFile(path.join(root, 'views', 'organization', 'partials', 'nav.ejs'), common);
   assert.match(nav, /<p class="workspace-nav__section-title">Overview<\/p>/);

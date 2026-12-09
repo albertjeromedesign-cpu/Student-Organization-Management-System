@@ -944,6 +944,30 @@
   .container--organization-workspace .workspace-shell > .workspace-context {
     display: none;
   }
+
+  .container--organization-workspace .workspace-shell.workspace-shell--posts {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .container--organization-workspace .workspace-shell.workspace-shell--posts > .workspace-nav {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .container--organization-workspace .workspace-shell.workspace-shell--posts .workspace-main-scroll {
+    grid-row: 2;
+  }
+
+  .container--organization-workspace .workspace-shell.workspace-shell--posts > .workspace-context {
+    display: block;
+    grid-column: 1;
+    grid-row: 3;
+    max-height: none;
+  }
+
+  .container--organization-workspace .workspace-shell.workspace-shell--posts .workspace-context__panel {
+    max-height: none;
+  }
 }
 
 @media (max-width: 900px) {

@@ -139,7 +139,7 @@ test('registration submits the selected College Department ID through account cr
         middleName: '',
         lastName: 'Student',
         email: 'jamie@my.cspc.edu.ph',
-        studentId: '2026-001',
+        studentId: ' 2026-001 ',
         collegeDepartmentId: '6',
         password: 'StrongPass123',
         confirmPassword: 'StrongPass123',
@@ -157,11 +157,78 @@ test('registration submits the selected College Department ID through account cr
     assert.equal(redirect, '/login?registered=1');
     assert.equal(userInsert.params[1], null);
     assert.equal(userInsert.params[3], 'jamie@my.cspc.edu.ph');
+    assert.equal(userInsert.params[4], '2026-001');
     assert.equal(userInsert.params[6], 6);
   } finally {
     pool.execute = originalExecute;
     pool.getConnection = originalGetConnection;
   }
+});
+
+test('registration rejects a missing or whitespace-only Student ID before account creation', async () => {
+  for (const studentId of ['', '   \t ']) {
+    let responseStatus;
+    let rendered;
+    await authController.processRegister({
+      body: {
+        firstName: 'Jamie',
+        lastName: 'Student',
+        email: 'jamie@my.cspc.edu.ph',
+        studentId,
+        collegeDepartmentId: '6',
+        password: 'StrongPass123',
+        confirmPassword: 'StrongPass123',
+      },
+      session: {},
+    }, {
+      status(code) { responseStatus = code; return this; },
+      renderPage(view, locals) { rendered = { view, locals }; },
+    }, (error) => { throw error; });
+
+    assert.equal(responseStatus, 400);
+    assert.equal(rendered.view, 'pages/auth/register');
+    assert.equal(rendered.locals.errors.studentId, 'Student ID is required.');
+  }
+});
+
+test('registration rejects an already registered Student ID before account creation', async (t) => {
+  t.mock.method(turnstileService, 'verifyTurnstileToken', async () => true);
+  let connectionAttempts = 0;
+  t.mock.method(pool, 'execute', async (sql, params = []) => {
+    if (sql.startsWith('SELECT * FROM users WHERE email = ?')) return [[], []];
+    if (sql.startsWith('SELECT * FROM users WHERE student_id = ?')) {
+      return [[{ id: 12, student_id: params[0] }], []];
+    }
+    return [[], []];
+  });
+  t.mock.method(pool, 'getConnection', async () => {
+    connectionAttempts += 1;
+    throw new Error('A duplicate Student ID must not create another account.');
+  });
+
+  let responseStatus;
+  let rendered;
+  await authController.processRegister({
+    body: {
+      firstName: 'Jamie',
+      lastName: 'Student',
+      email: 'jamie@my.cspc.edu.ph',
+      studentId: '2026-001',
+      collegeDepartmentId: '6',
+      password: 'StrongPass123',
+      confirmPassword: 'StrongPass123',
+      'cf-turnstile-response': 'test-token',
+    },
+    session: {},
+  }, {
+    status(code) { responseStatus = code; return this; },
+    renderPage(view, locals) { rendered = { view, locals }; },
+  }, (error) => { throw error; });
+
+  assert.equal(responseStatus, 409);
+  assert.equal(rendered.view, 'pages/auth/register');
+  assert.match(rendered.locals.errors.studentId, /already associated/);
+  assert.equal(connectionAttempts, 0);
 });
 
 test('standard registration rejects non-CSPC email domains before account lookup', async (t) => {
@@ -253,6 +320,7 @@ test('registration email renders as a prefix and fixed suffix in one input conta
   const styles = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'pages.css'), 'utf8');
 
   assert.match(html, /class="auth-register__email-control form-input"/);
+  assert.match(html, /id="studentId"[\s\S]*?name="studentId"[\s\S]*?required[\s\S]*?maxlength="50"[\s\S]*?pattern="\.\*\\S\.\*"/);
   assert.match(html, /id="email-prefix"[\s\S]*?placeholder="Enter email prefix"[\s\S]*?value="jamie"/);
   assert.match(html, /class="auth-register__email-suffix">@my\.cspc\.edu\.ph<\/span>/);
   assert.match(html, /type="hidden"[\s\S]*?name="email"[\s\S]*?value="jamie@my\.cspc\.edu\.ph"/);

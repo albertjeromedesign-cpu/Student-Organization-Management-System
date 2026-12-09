@@ -154,6 +154,10 @@
                 id="studentId"
                 name="studentId"
                 class="form-input"
+                required
+                maxlength="50"
+                pattern=".*\S.*"
+                title="Enter your Student ID."
                 placeholder="e.g. 2024-00123"
                 value="<%= (locals.values && locals.values.studentId) ? locals.values.studentId : '' %>"
               >

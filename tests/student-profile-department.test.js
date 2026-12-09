@@ -140,7 +140,8 @@ test('profile displays the assigned department name on repeated page loads witho
 
 test('profile uses the explicit unassigned fallback and profile updates cannot modify department assignments', async (t) => {
   let updateSql;
-  t.mock.method(pool, 'execute', async (sql) => {
+  let updateParams;
+  t.mock.method(pool, 'execute', async (sql, params) => {
     if (sql.includes('LEFT JOIN organizations department')) {
       return [[{
         id: 20,
@@ -151,7 +152,11 @@ test('profile uses the explicit unassigned fallback and profile updates cannot m
         college_department_name: null,
       }], []];
     }
-    if (sql.includes('UPDATE users')) updateSql = sql;
+    if (sql.startsWith('SELECT id FROM users WHERE student_id = ?')) return [[], []];
+    if (sql.includes('UPDATE users')) {
+      updateSql = sql;
+      updateParams = params;
+    }
     return [{ affectedRows: 1 }, []];
   });
 
@@ -168,12 +173,76 @@ test('profile uses the explicit unassigned fallback and profile updates cannot m
     errors: {},
   });
   assert.match(html, /College Department Not Assigned/);
+  assert.match(html, /<label for="studentId">Student ID <span class="required-mark" aria-hidden="true">\*<\/span><\/label>/);
+  assert.match(html, /<input\s+id="studentId"[\s\S]*?name="studentId"[\s\S]*?maxlength="50"[\s\S]*?pattern="\.\*\\S\.\*"[\s\S]*?required/);
 
   await updateStudentProfile(20, {
     firstName: 'Alex',
     lastName: 'User',
-    studentId: '',
+    studentId: ' 2026-001 ',
   });
   assert.match(updateSql, /UPDATE users/);
   assert.doesNotMatch(updateSql, /college_department_id/);
+  assert.equal(updateParams[3], '2026-001');
+
+  await assert.rejects(
+    updateStudentProfile(20, {
+      firstName: 'Alex',
+      lastName: 'User',
+      studentId: '   ',
+    }),
+    (error) => {
+      assert.equal(error.errors.studentId, 'Student ID is required.');
+      return true;
+    }
+  );
+  assert.equal(updateParams[3], '2026-001');
+  assert.doesNotMatch(html, /Student ID \(optional\)/);
+});
+
+test('profile preserves an existing Student ID when an update omits that field', async (t) => {
+  let updateParams;
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    if (sql === 'SELECT student_id FROM users WHERE id = ? LIMIT 1') {
+      return [[{ student_id: '2026-001' }], []];
+    }
+    if (sql.startsWith('SELECT id FROM users WHERE student_id = ?')) return [[], []];
+    if (sql.includes('UPDATE users')) {
+      updateParams = params;
+      return [{ affectedRows: 1 }, []];
+    }
+    return [[], []];
+  });
+
+  await updateStudentProfile(20, {
+    firstName: 'Alex',
+    lastName: 'User',
+  });
+
+  assert.equal(updateParams[3], '2026-001');
+});
+
+test('profile updates keep the existing Student ID uniqueness check', async (t) => {
+  let updateAttempted = false;
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.startsWith('SELECT id FROM users WHERE student_id = ?')) {
+      return [[{ id: 21 }], []];
+    }
+    if (sql.includes('UPDATE users')) updateAttempted = true;
+    return [[], []];
+  });
+
+  await assert.rejects(
+    updateStudentProfile(20, {
+      firstName: 'Alex',
+      lastName: 'User',
+      studentId: '2026-002',
+    }),
+    (error) => {
+      assert.equal(error.statusCode, 409);
+      assert.match(error.errors.studentId, /already registered/);
+      return true;
+    }
+  );
+  assert.equal(updateAttempted, false);
 });

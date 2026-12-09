@@ -134,7 +134,9 @@ async function processProfileUpdate(req, res, next) {
           firstName: req.body.firstName || req.currentUser.firstName,
           middleName: req.body.middleName || req.currentUser.middleName,
           lastName: req.body.lastName || req.currentUser.lastName,
-          studentId: req.body.studentId !== undefined ? req.body.studentId : req.currentUser.studentId,
+          studentId: req.body.studentId !== undefined
+            ? req.body.studentId
+            : user?.student_id || req.currentUser.studentId,
         },
         errors: error.errors,
         values: req.body,

@@ -9,6 +9,19 @@ function normalizeEmail(email) {
   return email.trim().toLowerCase();
 }
 
+function normalizeStudentId(studentId) {
+  return typeof studentId === 'string' ? studentId.trim() : '';
+}
+
+function validateStudentId(studentId) {
+  const cleanStudentId = normalizeStudentId(studentId);
+  if (!cleanStudentId) return 'Student ID is required.';
+  if (cleanStudentId.length > 50) {
+    return 'Student ID cannot exceed 50 characters.';
+  }
+  return null;
+}
+
 function isValidEmail(email) {
   if (typeof email !== 'string') return false;
   const normalized = normalizeEmail(email);
@@ -38,7 +51,7 @@ function validateRegistrationData({
   const requiredEmailDomain = typeof emailDomain === 'string'
     ? emailDomain.trim().toLowerCase().replace(/^@/, '')
     : '';
-  const cleanStudentId = typeof studentId === 'string' ? studentId.trim() : '';
+  const cleanStudentId = normalizeStudentId(studentId);
   const cleanCollegeDepartmentId = typeof collegeDepartmentId === 'string' || typeof collegeDepartmentId === 'number'
     ? String(collegeDepartmentId).trim()
     : '';
@@ -72,9 +85,8 @@ function validateRegistrationData({
     errors.email = `Use an email address ending in @${requiredEmailDomain}.`;
   }
 
-  if (cleanStudentId && cleanStudentId.length > 50) {
-    errors.studentId = 'Student ID cannot exceed 50 characters.';
-  }
+  const studentIdError = validateStudentId(cleanStudentId);
+  if (studentIdError) errors.studentId = studentIdError;
 
   if (!cleanCollegeDepartmentId) {
     errors.collegeDepartmentId = 'College Department is required.';
@@ -103,7 +115,7 @@ function validateRegistrationData({
       middleName: cleanMiddleName,
       lastName: cleanLastName,
       email: cleanEmail,
-      studentId: cleanStudentId || null,
+      studentId: cleanStudentId,
       collegeDepartmentId: cleanCollegeDepartmentId,
     },
   };
@@ -133,6 +145,8 @@ function sanitizeReturnUrl(rawUrl, defaultUrl = '/student/profile') {
 module.exports = {
   STUDENT_EMAIL_DOMAIN,
   normalizeEmail,
+  normalizeStudentId,
+  validateStudentId,
   isValidEmail,
   validateRegistrationData,
   sanitizeReturnUrl,

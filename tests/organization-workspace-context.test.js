@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const test = require('node:test');
 const path = require('node:path');
 const ejs = require('ejs');
@@ -7,6 +8,46 @@ const { loadWorkspaceContext } = require('../controllers/organization-workspace.
 const { getOrganizationWorkspaceContext } = require('../services/organization-workspace-context.service');
 
 const root = path.join(__dirname, '..');
+
+test('Posts page receives the shared calendar context and stacks it after the feed on small screens', async (t) => {
+  t.mock.method(pool, 'execute', async () => [[]]);
+  const req = {
+    method: 'GET',
+    path: '/7/posts',
+    originalUrl: '/organizations/7/posts',
+    query: {},
+    currentOrganization: { id: 7, name: 'College Council' },
+    currentMembership: { membership_role: 'member' },
+    currentOrganizationPermissions: ['organization.event_view'],
+    currentUser: { id: 55, permissions: ['organization.event_view'] },
+  };
+  const res = { locals: {} };
+  await loadWorkspaceContext(req, res, () => {});
+
+  const html = await ejs.renderFile(path.join(root, 'views', 'layouts', 'main.ejs'), {
+    title: 'Posts | College Council',
+    description: 'Organization posts',
+    pageTitle: 'Posts | College Council',
+    pageDescription: 'Organization posts',
+    currentPath: req.originalUrl,
+    organization: req.currentOrganization,
+    membership: req.currentMembership,
+    organizationWorkspaceContext: res.locals.organizationWorkspaceContext,
+    body: '<div class="organization-feed-page">Posts feed</div>',
+    extraStyles: [],
+    extraScripts: [],
+    hideChrome: true,
+    showPublicFooter: false,
+    flash: null,
+  });
+  const responsiveStyles = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
+
+  assert.equal(res.locals.organizationWorkspaceContext.canViewEvents, true);
+  assert.match(html, /workspace-shell--posts/);
+  assert.match(html, /class="organization-feed-page">Posts feed<\/div>[\s\S]*?<aside class="workspace-context"/);
+  assert.match(html, /workspace-context__calendar-panel/);
+  assert.match(responsiveStyles, /workspace-shell\.workspace-shell--posts > \.workspace-context[\s\S]*?grid-row:\s*3/);
+});
 
 test('workspace calendar uses visible published events scoped to the current organization and date', async (t) => {
   const queries = [];

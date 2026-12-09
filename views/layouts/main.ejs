@@ -3,6 +3,7 @@
 <% const isOrganizationWorkspace = /^\/organizations\/\d+\/(?:workspace|posts|minutes|members|applications|calendar|events|documents)(?:\/|$)/.test(currentPath || ''); %>
 <% const isOrganizationCalendarPage = /^\/organizations\/\d+\/calendar\/?$/.test(currentPath || ''); %>
 <% const isOrganizationDocumentsPage = /^\/organizations\/\d+\/documents\/?$/.test(currentPath || ''); %>
+<% const isOrganizationPostsPage = /^\/organizations\/\d+\/posts\/?$/.test(currentPath || ''); %>
 <% const hasOrganizationWorkspaceShell = isOrganizationWorkspace && locals.organization && locals.membership; %>
 <% const organizationWorkspaceContext = locals.organizationWorkspaceContext || null; %>
 <%- include('../partials/head', {
@@ -18,7 +19,7 @@
 
   <main id="main-content" class="container<%= isOrganizationWorkspace ? ' container--workspace' + (hasOrganizationWorkspaceShell ? ' container--organization-workspace' : '') : isLandingPage ? ' container--landing' : ' container--app' %>">
     <% if (hasOrganizationWorkspaceShell) { %>
-      <div class="workspace-shell<%= isOrganizationCalendarPage ? ' workspace-shell--calendar' : '' %><%= isOrganizationDocumentsPage ? ' workspace-shell--documents' : '' %>">
+      <div class="workspace-shell<%= isOrganizationCalendarPage ? ' workspace-shell--calendar' : '' %><%= isOrganizationDocumentsPage ? ' workspace-shell--documents' : '' %><%= isOrganizationPostsPage ? ' workspace-shell--posts' : '' %>">
         <%- include('../organization/partials/nav') %>
         <div class="workspace-main-scroll" role="region" aria-label="Workspace content" tabindex="0">
     <% } %>

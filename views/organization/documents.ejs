@@ -3,6 +3,7 @@
 <% const formatDocumentDate = function(document) { return formatDocumentDateValue(document.updated_at || document.created_at); }; %>
 <% const formatDocumentTimestamp = function(document) { const date = new Date(document.created_at || document.updated_at); return Number.isNaN(date.getTime()) ? '' : date.toISOString(); }; %>
 <% const isSystemAdmin = locals.isSystemAdmin === true; const academicYears = Array.isArray(locals.academicYears) ? locals.academicYears : []; %>
+<% const documentUploadValues = locals.documentUploadValues || {}; %>
 <% const documentCategoryByValue = new Map(documentCategories.map(function(category) { return [category.value, category]; })); const documentCategoryStats = new Map(documentCategories.map(function(category) { return [category.value, { count: 0, size: 0 }]; })); let totalDocumentSize = 0; documents.forEach(function(document) { const size = Number(document.file_size || 0); totalDocumentSize += size; const stats = documentCategoryStats.get(document.category); if (stats) { stats.count += 1; stats.size += size; } }); %>
 <% const documentSearchFilters = [
   { id: 'organization-document-category-filter', name: 'category', label: 'Folder / Category', value: 'all', resetValue: 'all', dataAttribute: 'data-document-category-filter', local: 'category', options: [{ value: 'all', label: 'All folders' }, ...documentCategories.map(function(category) { return { value: category.value, label: category.label }; })] },
@@ -16,22 +17,71 @@
       <p>Browse and manage your organization's files.</p>
     </div>
     <% if (canUploadDocuments) { %>
-      <details class="organization-document-upload" id="organization-document-upload">
-        <summary class="button button--primary"><i class="nav-icon" data-lucide="plus" aria-hidden="true" focusable="false"></i>New</summary>
-        <form class="workspace-form organization-document-upload__form" action="/organizations/<%= organization.id %>/documents" method="POST" enctype="multipart/form-data">
-          <h2>Upload a document</h2>
+      <button class="button button--primary organization-document-upload-trigger" type="button"
+        data-open-organization-upload aria-haspopup="dialog" aria-controls="organization-document-upload">
+        <i class="nav-icon" data-lucide="plus" aria-hidden="true" focusable="false"></i>Upload Document
+      </button>
+      <dialog class="organization-upload-dialog" id="organization-document-upload"
+        aria-labelledby="organization-document-upload-title" data-organization-upload-dialog
+        data-open-on-load="<%= locals.uploadModalOpen ? 'true' : 'false' %>">
+        <form class="workspace-form organization-upload-dialog__form" action="/organizations/<%= organization.id %>/documents"
+          method="POST" enctype="multipart/form-data" data-organization-upload-form>
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <header class="organization-upload-dialog__header">
+            <div>
+              <h2 id="organization-document-upload-title">Upload a document</h2>
+              <p>Choose a file and organize it in an existing folder.</p>
+            </div>
+            <button class="organization-upload-dialog__close" type="button" data-close-organization-upload aria-label="Close upload dialog">
+              <%- include('../partials/nav-icon', { name: 'x' }) %>
+            </button>
+          </header>
+          <% if (locals.documentUploadError) { %>
+            <p class="organization-upload-dialog__error" role="alert"><%= documentUploadError %></p>
+          <% } %>
           <div class="workspace-form__grid">
-            <div class="workspace-field"><label for="document-file">File (PDF, PNG, JPEG, DOC, DOCX, XLS, or XLSX; max <%= Math.ceil(maxFileBytes / 1048576) %> MB)</label><input id="document-file" type="file" name="document" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,application/pdf,image/png,image/jpeg,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></div>
-            <div class="workspace-field"><label for="document-category">Category</label><select id="document-category" name="category" required><option value="">Select a category</option><% documentUploadCategories.forEach(function(category) { %><option value="<%= category.value %>"><%= category.label %></option><% }) %></select><span class="caption">Upload requires both View Documents and Upload Documents permissions. Choose any existing category.</span></div>
+            <div class="workspace-field">
+              <label for="document-file">File (PDF, PNG, JPEG, DOC, DOCX, XLS, or XLSX; max <%= Math.ceil(maxFileBytes / 1048576) %> MB)</label>
+              <input id="document-file" type="file" name="document" data-organization-upload-file
+                accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,application/pdf,image/png,image/jpeg,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                required>
+              <span class="caption" data-organization-upload-filename aria-live="polite">No file selected.</span>
+            </div>
+            <div class="workspace-field">
+              <label for="document-category">Category</label>
+              <select id="document-category" name="category" required>
+                <option value="">Select a category</option>
+                <% documentUploadCategories.forEach(function(category) { %>
+                  <option value="<%= category.value %>"<%= documentUploadValues.category === category.value ? ' selected' : '' %>><%= category.label %></option>
+                <% }) %>
+              </select>
+              <span class="caption">Upload requires both View Documents and Upload Documents permissions. Choose any existing category.</span>
+            </div>
             <% if (isSystemAdmin) { %>
-              <div class="workspace-field"><label for="document-academic-year">Academic year</label><select id="document-academic-year" name="academicYearId" required><option value="">Choose an academic year</option><% academicYears.forEach(function(year) { %><option value="<%= year.id %>" <%= Number(year.is_active) === 1 ? 'selected' : '' %>><%= year.name %><%= Number(year.is_active) === 1 ? ' (Active)' : '' %></option><% }) %></select></div>
+              <div class="workspace-field">
+                <label for="document-academic-year">Academic year</label>
+                <select id="document-academic-year" name="academicYearId" required>
+                  <option value="">Choose an academic year</option>
+                  <% academicYears.forEach(function(year) { %>
+                    <option value="<%= year.id %>"<%= String(documentUploadValues.academicYearId || '') === String(year.id) || (!documentUploadValues.academicYearId && Number(year.is_active) === 1) ? ' selected' : '' %>><%= year.name %><%= Number(year.is_active) === 1 ? ' (Active)' : '' %></option>
+                  <% }) %>
+                </select>
+              </div>
             <% } %>
-            <div class="workspace-field workspace-field--wide"><label for="document-description">Description (optional)</label><textarea id="document-description" name="description" maxlength="1000" rows="2"></textarea></div>
+            <div class="workspace-field workspace-field--wide">
+              <label for="document-description">Description (optional)</label>
+              <textarea id="document-description" name="description" maxlength="1000" rows="2"><%= documentUploadValues.description || '' %></textarea>
+            </div>
           </div>
-          <button class="button button--primary" type="submit">Upload file</button>
+          <div class="organization-upload-dialog__actions">
+            <p class="organization-upload-dialog__status" role="status" aria-live="polite" data-organization-upload-status></p>
+            <div>
+              <button class="button button--secondary" type="button" data-close-organization-upload>Cancel</button>
+              <button class="button button--primary" type="submit" data-organization-upload-submit>Upload Document</button>
+            </div>
+          </div>
         </form>
-      </details>
+      </dialog>
     <% } %>
   </header>
 

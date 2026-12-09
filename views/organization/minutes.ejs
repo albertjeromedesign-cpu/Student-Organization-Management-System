@@ -8,8 +8,73 @@
 <div class="workspace-page workspace-page--with-nav organization-minutes-page">
   <header class="workspace-page__heading">
     <div><p class="eyebrow"><%= organization.name %></p><h1>Meetings</h1><p>Official meeting minutes uploaded for this organization.</p></div>
-    <% if (canManageMinutes) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/minutes/new">Upload official minutes</a><% } %>
+    <% if (canManageMinutes) { %>
+      <button class="button button--primary" type="button" data-open-organization-upload
+        aria-haspopup="dialog" aria-controls="organization-minutes-upload">Upload Minutes</button>
+    <% } %>
   </header>
+  <% if (canManageMinutes) { %>
+    <% const uploadValues = locals.uploadValues || {}; const uploadErrors = locals.uploadErrors || {}; %>
+    <dialog class="organization-upload-dialog" id="organization-minutes-upload"
+      aria-labelledby="organization-minutes-upload-title" data-organization-upload-dialog
+      data-open-on-load="<%= locals.uploadModalOpen ? 'true' : 'false' %>">
+      <form class="workspace-form organization-upload-dialog__form" action="/organizations/<%= organization.id %>/minutes"
+        method="POST" enctype="multipart/form-data" data-organization-upload-form>
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <header class="organization-upload-dialog__header">
+          <div>
+            <h2 id="organization-minutes-upload-title">Upload official minutes</h2>
+            <p>Record the meeting details and attach the official document.</p>
+          </div>
+          <button class="organization-upload-dialog__close" type="button" data-close-organization-upload aria-label="Close upload dialog">
+            <%- include('../partials/nav-icon', { name: 'x' }) %>
+          </button>
+        </header>
+        <div class="workspace-form__grid">
+          <div class="workspace-field">
+            <label for="minutes-title">Meeting Title</label>
+            <input id="minutes-title" name="title" type="text" maxlength="255" required
+              value="<%= uploadValues.title || '' %>" aria-invalid="<%= uploadErrors.title ? 'true' : 'false' %>">
+            <% if (uploadErrors.title) { %><span class="form-alert form-alert--danger" role="alert"><%- include('../partials/alert-icon', { severity: 'error' }) %><span class="form-alert__message"><%= uploadErrors.title %></span></span><% } %>
+          </div>
+          <div class="workspace-field">
+            <label for="minutes-date">Meeting Date</label>
+            <input id="minutes-date" name="meetingDate" type="date" required
+              value="<%= uploadValues.meetingDate || '' %>" aria-invalid="<%= uploadErrors.meetingDate ? 'true' : 'false' %>">
+            <span class="caption">Enter the actual date the meeting took place.</span>
+            <% if (uploadErrors.meetingDate) { %><span class="form-alert form-alert--danger" role="alert"><%- include('../partials/alert-icon', { severity: 'error' }) %><span class="form-alert__message"><%= uploadErrors.meetingDate %></span></span><% } %>
+          </div>
+          <% if (isSystemAdmin) { %>
+            <div class="workspace-field">
+              <label for="minutes-academic-year">Academic year</label>
+              <select id="minutes-academic-year" name="academicYearId" required>
+                <option value="">Choose an academic year</option>
+                <% academicYears.forEach(function(year) { %>
+                  <option value="<%= year.id %>"<%= String(uploadValues.academicYearId || '') === String(year.id) || (!uploadValues.academicYearId && Number(year.is_active) === 1) ? ' selected' : '' %>><%= year.name %><%= Number(year.is_active) === 1 ? ' (Active)' : '' %></option>
+                <% }) %>
+              </select>
+            </div>
+          <% } %>
+          <div class="workspace-field workspace-field--wide">
+            <label for="minutes-document">Official Meeting Minutes Document</label>
+            <input id="minutes-document" name="minutesDocument" type="file" data-organization-upload-file
+              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              required aria-invalid="<%= uploadErrors.minutesDocument ? 'true' : 'false' %>">
+            <span class="caption">PDF or DOCX, up to <%= Math.floor(maxFileBytes / 1048576) %> MB.</span>
+            <span class="caption" data-organization-upload-filename aria-live="polite">No file selected.</span>
+            <% if (uploadErrors.minutesDocument) { %><span class="form-alert form-alert--danger" role="alert"><%- include('../partials/alert-icon', { severity: 'error' }) %><span class="form-alert__message"><%= uploadErrors.minutesDocument %></span></span><% } %>
+          </div>
+        </div>
+        <div class="organization-upload-dialog__actions">
+          <p class="organization-upload-dialog__status" role="status" aria-live="polite" data-organization-upload-status></p>
+          <div>
+            <button class="button button--secondary" type="button" data-close-organization-upload>Cancel</button>
+            <button class="button button--primary" type="submit" data-organization-upload-submit>Upload Minutes</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+  <% } %>
   <% if (minutes.length) { %>
     <section class="organization-minutes-records" data-adaptive-pagination-card>
       <div class="organization-minutes__search">
@@ -100,7 +165,7 @@
     <section class="bento-card workspace-empty">
       <h2>No meeting minutes uploaded</h2>
       <p>Official meeting minutes will appear here after an authorized member uploads them.</p>
-      <% if (canManageMinutes) { %><a class="button button--primary" href="/organizations/<%= organization.id %>/minutes/new">Upload first minutes</a><% } %>
+      <% if (canManageMinutes) { %><button class="button button--primary" type="button" data-open-organization-upload aria-haspopup="dialog" aria-controls="organization-minutes-upload">Upload first minutes</button><% } %>
     </section>
   <% } %>
 </div>

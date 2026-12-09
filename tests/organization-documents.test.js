@@ -883,8 +883,21 @@ test("organization document workspace renders category folders and searchable ro
   assert.equal((adminHtml.match(/data-document-year-dialog/g) || []).length, 1);
   const adminTableBody = adminHtml.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] || "";
   assert.doesNotMatch(adminTableBody, /name="academicYearId"|Save year|data-document-year-error/);
-  assert.ok(adminHtml.indexOf("</table>") < adminHtml.indexOf("<dialog"));
+  assert.ok(adminHtml.indexOf("</table>") < adminHtml.indexOf('class="organization-document-year-dialog"'));
   assert.doesNotMatch(adminHtml, /data-document-search-results/);
+
+  const erroredUploadHtml = await ejs.renderFile(file, {
+    ...renderLocals,
+    canUploadDocuments: true,
+    documentUploadCategories: getDocumentUploadCategories(),
+    documentUploadValues: { category: "treasurer_files", description: "Budget draft" },
+    documentUploadError: "Upload a valid PDF document.",
+    uploadModalOpen: true,
+  });
+  assert.match(erroredUploadHtml, /data-open-on-load="true"/);
+  assert.match(erroredUploadHtml, /role="alert">Upload a valid PDF document\./);
+  assert.match(erroredUploadHtml, /<option value="treasurer_files" selected>Treasurer Files<\/option>/);
+  assert.match(erroredUploadHtml, /<textarea[^>]*>Budget draft<\/textarea>/);
 
   const emptyHtml = await ejs.renderFile(file, {
     ...renderLocals,
@@ -1371,6 +1384,13 @@ test("document upload controls require both grants and expose all categories ind
     path.join(root, "views", "organization", "documents.ejs"),
     common,
   );
+  assert.match(uploadHtml, /data-open-organization-upload[\s\S]*?aria-controls="organization-document-upload"/);
+  assert.match(uploadHtml, /<dialog[\s\S]*id="organization-document-upload"[\s\S]*data-organization-upload-dialog/);
+  assert.match(uploadHtml, /action="\/organizations\/7\/documents"[\s\S]*enctype="multipart\/form-data"/);
+  assert.match(uploadHtml, /data-organization-upload-file/);
+  assert.match(uploadHtml, /data-organization-upload-filename/);
+  assert.match(uploadHtml, /data-close-organization-upload/);
+  assert.doesNotMatch(uploadHtml, /<details class="organization-document-upload"/);
   assert.match(uploadHtml, /name="category" required/);
   const uploadCategorySelect = uploadHtml.match(/<select id="document-category"[\s\S]*?<\/select>/)[0];
   for (const { value, label } of DOCUMENT_CATEGORIES) {
@@ -1378,6 +1398,7 @@ test("document upload controls require both grants and expose all categories ind
   }
   assert.match(uploadHtml, /Upload requires both View Documents and Upload Documents permissions/);
   assert.match(uploadHtml, /Choose any existing category/);
+  assert.match(uploadHtml, /data-organization-upload-submit>Upload Document/);
   assert.doesNotMatch(uploadCategorySelect, /authorized-positions|positionTitle/i);
 
   const readOnlyHtml = await ejs.renderFile(
@@ -1399,7 +1420,7 @@ test("document upload controls require both grants and expose all categories ind
   );
   assert.match(readOnlyHtml, /minutes\.pdf/);
   assert.match(readOnlyHtml, /Download/);
-  assert.doesNotMatch(readOnlyHtml, /Upload file|Archive/);
+  assert.doesNotMatch(readOnlyHtml, /Upload Document|Upload file|Archive/);
 });
 
 test("documents page exposes every upload category to active members with both grants regardless of position", async (t) => {
@@ -1440,6 +1461,7 @@ test("documents page exposes every upload category to active members with both g
   for (const [positionTitle, membershipRole] of activeMemberships) {
     const page = await renderDocuments(positionTitle, membershipRole, permissions);
     assert.equal(page.locals.canUploadDocuments, true);
+    assert.ok(page.locals.extraScripts.includes('/js/organization-upload-modal.js'));
     assert.deepEqual(
       page.locals.documentUploadCategories.map(({ value }) => value),
       DOCUMENT_CATEGORIES.map(({ value }) => value),
@@ -1464,6 +1486,108 @@ test("documents page exposes every upload category to active members with both g
     assert.equal(page.locals.canUploadDocuments, false);
     assert.deepEqual(page.locals.documentUploadCategories, []);
   }
+});
+
+test("document and minutes upload actions open their associated modals and show upload feedback", async () => {
+  function makeTarget() {
+    const listeners = {};
+    return {
+      listeners,
+      addEventListener(name, callback) {
+        listeners[name] = callback;
+      },
+      dispatch(name, event = {}) {
+        if (listeners[name]) listeners[name](event);
+      },
+    };
+  }
+
+  function makeUploadDialog(id, openOnLoad = false) {
+    const dialog = Object.assign(makeTarget(), {
+      id,
+      open: false,
+      dataset: { openOnLoad: String(openOnLoad) },
+      showCount: 0,
+      showModal() {
+        this.open = true;
+        this.showCount += 1;
+      },
+      close() {
+        this.open = false;
+      },
+    });
+    const triggerButtons = [];
+    const filename = { textContent: 'No file selected.' };
+    const fileInput = Object.assign(makeTarget(), { files: [] });
+    const submitButton = { disabled: false, textContent: 'Upload' };
+    const status = { textContent: '' };
+    const form = Object.assign(makeTarget(), {
+      attributes: {},
+      setAttribute(name, value) {
+        this.attributes[name] = value;
+      },
+      querySelector(selector) {
+        if (selector === '[data-organization-upload-submit]') return submitButton;
+        if (selector === '[data-organization-upload-status]') return status;
+        return null;
+      },
+    });
+    const closeButton = makeTarget();
+    dialog.querySelector = function (selector) {
+      if (selector === '[data-organization-upload-form]') return form;
+      if (selector === '[data-organization-upload-file]') return fileInput;
+      if (selector === '[data-organization-upload-filename]') return filename;
+      return null;
+    };
+    dialog.querySelectorAll = function (selector) {
+      return selector === '[data-close-organization-upload]' ? [closeButton] : [];
+    };
+    return { dialog, triggerButtons, filename, fileInput, submitButton, status, form, closeButton };
+  }
+
+  function makeTrigger(control) {
+    return Object.assign(makeTarget(), { control });
+  }
+
+  const documentDialog = makeUploadDialog('organization-document-upload');
+  const minutesDialog = makeUploadDialog('organization-minutes-upload', true);
+  const triggers = [
+    makeTrigger(documentDialog.dialog.id),
+    makeTrigger(minutesDialog.dialog.id),
+    makeTrigger(minutesDialog.dialog.id),
+  ];
+  const dialogs = [documentDialog.dialog, minutesDialog.dialog];
+  const document = Object.assign(makeTarget(), {
+    querySelectorAll(selector) {
+      if (selector === '[data-organization-upload-dialog]') return dialogs;
+      const control = selector.match(/aria-controls="([^"]+)"/)?.[1];
+      return triggers.filter((trigger) => trigger.control === control);
+    },
+  });
+  const script = await fs.readFile(path.join(root, 'public', 'js', 'organization-upload-modal.js'), 'utf8');
+
+  vm.runInNewContext(script, { document });
+  document.dispatch('DOMContentLoaded');
+
+  assert.equal(documentDialog.dialog.showCount, 0);
+  assert.equal(minutesDialog.dialog.showCount, 1);
+  triggers[0].dispatch('click');
+  assert.equal(documentDialog.dialog.open, true);
+  assert.equal(minutesDialog.dialog.open, true);
+
+  documentDialog.fileInput.files = [{ name: 'budget.pdf' }];
+  documentDialog.fileInput.dispatch('change');
+  assert.equal(documentDialog.filename.textContent, 'budget.pdf');
+  documentDialog.form.dispatch('submit');
+  assert.equal(documentDialog.form.attributes['aria-busy'], 'true');
+  assert.equal(documentDialog.submitButton.disabled, true);
+  assert.equal(documentDialog.status.textContent, 'Uploading...');
+
+  minutesDialog.closeButton.dispatch('click');
+  assert.equal(minutesDialog.dialog.open, false);
+  triggers[2].dispatch('click');
+  assert.equal(minutesDialog.dialog.open, true);
+  assert.equal(minutesDialog.dialog.showCount, 2);
 });
 
 test("non-member student can open and download a document but cross-organization access is denied", async (t) => {

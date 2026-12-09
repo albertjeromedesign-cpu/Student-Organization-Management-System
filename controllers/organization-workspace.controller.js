@@ -205,7 +205,7 @@ async function buildOrganizationWorkspaceContext(req, preparedContext) {
 
 async function loadWorkspaceContext(req, res, next) {
   if (req.method !== 'GET' || req.path.endsWith('.csv')
-      || !/(?:^|\/)(?:workspace|minutes|members|applications|calendar|events|documents)(?:\/|$)/.test(req.path)
+      || !/(?:^|\/)(?:workspace|posts|minutes|members|applications|calendar|events|documents)(?:\/|$)/.test(req.path)
       || /\/(?:documents\/\d+(?:\/download)?|minutes\/\d+\/document(?:\/download)?)$/.test(req.path)) {
     return next();
   }
@@ -287,38 +287,36 @@ function handleError(req, res, next, error) {
   return next(error);
 }
 
-async function renderMeetingMinutesForm(req, res, status, { values = {}, errors = {}, flash = null }) {
-  const academicYears = req.isSystemAdminForOrganization === true
-    ? await listOrganizationDirectoryYears(req.currentOrganization.id)
-    : [];
-  return res.status(status).renderPage('organization/minutes-form', {
+async function renderMeetingMinutesPage(req, res, status, {
+  values = {},
+  errors = {},
+  uploadModalOpen = false,
+} = {}) {
+  const [minutes, academicYears] = await Promise.all([
+    listMeetingMinutesForAuthorizedRequest(req.currentOrganization.id, req.currentUser.id, req),
+    req.isSystemAdminForOrganization === true
+      ? listOrganizationDirectoryYears(req.currentOrganization.id)
+      : Promise.resolve([]),
+  ]);
+  const response = status === 200 ? res : res.status(status);
+  return response.renderPage('organization/minutes', {
     ...baseLocals(req),
+    minutes,
     academicYears,
-    values,
-    errors,
-    flash,
+    uploadValues: values,
+    uploadErrors: errors,
+    uploadModalOpen,
+    extraStyles: ['/css/organization-minutes.css'],
+    extraScripts: ['/js/organization-minutes-search.js', '/js/organization-upload-modal.js'],
     maxFileBytes: config.documents.maxFileBytes,
-    pageTitle: `Upload Official Meeting Minutes | ${req.currentOrganization.name}`,
+    pageTitle: `Meeting Minutes | ${req.currentOrganization.name}`,
   });
 }
 
 async function showMeetingMinutes(req, res, next) {
   try {
-    const organizationId = req.currentOrganization.id;
-    const actorId = req.currentUser.id;
-    const [minutes, academicYears] = await Promise.all([
-      listMeetingMinutesForAuthorizedRequest(organizationId, actorId, req),
-      req.isSystemAdminForOrganization === true
-        ? listOrganizationDirectoryYears(organizationId)
-        : Promise.resolve([]),
-    ]);
-    return res.renderPage('organization/minutes', {
-      ...baseLocals(req),
-      minutes,
-      academicYears,
-      extraStyles: ['/css/organization-minutes.css'],
-      extraScripts: ['/js/organization-minutes-search.js'],
-      pageTitle: `Meeting Minutes | ${req.currentOrganization.name}`,
+    return await renderMeetingMinutesPage(req, res, 200, {
+      uploadModalOpen: (req.query || {}).upload === '1',
     });
   } catch (error) {
     return handleError(req, res, next, error);
@@ -328,9 +326,7 @@ async function showMeetingMinutes(req, res, next) {
 async function showNewMeetingMinutes(req, res, next) {
   try {
     await verifyMeetingMinutesManage(req.currentOrganization.id, req.currentUser.id);
-    return renderMeetingMinutesForm(req, res, 200, {
-      values: { meetingDate: '', title: '' },
-    });
+    return res.redirect(`/organizations/${req.currentOrganization.id}/minutes?upload=1`);
   } catch (error) {
     return handleError(req, res, next, error);
   }
@@ -373,15 +369,17 @@ function uploadMeetingMinutes(req, res, next) {
     if (uploadError) {
       if (req.file) await removeTemporaryUpload(req.file.path);
       if (uploadError.code === 'LIMIT_FILE_SIZE') {
-        return renderMeetingMinutesForm(req, res, 413, {
+        return renderMeetingMinutesPage(req, res, 413, {
           values: req.body,
           errors: { minutesDocument: `File exceeds the ${Math.floor(config.documents.maxFileBytes / 1048576)} MB upload limit.` },
+          uploadModalOpen: true,
         });
       }
       if (uploadError instanceof WorkspaceError) {
-        return renderMeetingMinutesForm(req, res, uploadError.status, {
+        return renderMeetingMinutesPage(req, res, uploadError.status, {
           values: req.body,
           errors: { minutesDocument: uploadError.message },
+          uploadModalOpen: true,
         });
       }
       return next(uploadError);
@@ -402,7 +400,11 @@ async function processMeetingMinutesUpload(req, res, next) {
   if (!req.file) errors.minutesDocument = 'Choose the official meeting minutes PDF or DOCX document.';
   if (Object.keys(errors).length) {
     if (req.file) await removeTemporaryUpload(req.file.path);
-    return renderMeetingMinutesForm(req, res, 400, { values: validation.values, errors });
+    return renderMeetingMinutesPage(req, res, 400, {
+      values: { ...validation.values, academicYearId: req.body.academicYearId },
+      errors,
+      uploadModalOpen: true,
+    });
   }
   try {
     const minutesId = await createMeetingMinutes({
@@ -417,9 +419,10 @@ async function processMeetingMinutesUpload(req, res, next) {
   } catch (error) {
     if (req.file) await removeTemporaryUpload(req.file.path);
     if (error instanceof WorkspaceError && error.status === 400) {
-      return renderMeetingMinutesForm(req, res, error.status, {
-        values: validation.values,
+      return renderMeetingMinutesPage(req, res, error.status, {
+        values: { ...validation.values, academicYearId: req.body.academicYearId },
         errors: { minutesDocument: error.message },
+        uploadModalOpen: true,
       });
     }
     return handleError(req, res, next, error);
@@ -694,6 +697,7 @@ async function showDocuments(req, res, next) {
       extraScripts: [
         '/js/organization-document-search.js',
         '/js/organization-document-actions.js',
+        '/js/organization-upload-modal.js',
       ],
       pageTitle: `Documents | ${req.currentOrganization.name}`,
     });
@@ -740,8 +744,13 @@ function uploadDocument(req, res, next) {
 
 async function processUploadedDocument(req, res, next) {
   if (!req.file) {
-    setFlash(req, 'error', 'Choose a PDF, image, DOC, DOCX, XLS, or XLSX file to upload.');
-    return res.redirect(`/organizations/${req.currentOrganization.id}/documents`);
+    return renderUploadError(
+      req,
+      res,
+      next,
+      400,
+      'Choose a PDF, image, DOC, DOCX, XLS, or XLSX file to upload.'
+    );
   }
   try {
     const documentId = await storeDocument({
@@ -754,6 +763,9 @@ async function processUploadedDocument(req, res, next) {
     setFlash(req, 'success', 'Document uploaded.');
     return res.redirect(`/organizations/${req.currentOrganization.id}/documents#document-${documentId}`);
   } catch (error) {
+    if (error instanceof WorkspaceError && [400, 413].includes(error.status)) {
+      return renderUploadError(req, res, next, error.status, error.message);
+    }
     handleError(req, res, next, error);
   }
 }
@@ -773,8 +785,14 @@ async function renderUploadError(req, res, next, status, message) {
       documents,
       academicYears,
       maxFileBytes: config.documents.maxFileBytes,
-      extraScripts: ['/js/organization-document-search.js'],
-      flash: { type: 'error', message },
+      documentUploadValues: req.body || {},
+      documentUploadError: message,
+      uploadModalOpen: true,
+      extraScripts: [
+        '/js/organization-document-search.js',
+        '/js/organization-document-actions.js',
+        '/js/organization-upload-modal.js',
+      ],
       pageTitle: `Documents | ${req.currentOrganization.name}`,
     });
   } catch (error) {
