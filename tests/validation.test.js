@@ -7,6 +7,42 @@ const {
   validateRegistrationData,
   sanitizeReturnUrl,
 } = require('../utils/validation');
+const { normalizePersonName } = require('../utils/name');
+
+test('Student name normalization capitalizes words and normalizes whitespace', () => {
+  const cases = [
+    ['JUAN', 'Juan'],
+    ['juan', 'Juan'],
+    ['jUAN', 'Juan'],
+    ['  MARIA   SANTOS  ', 'Maria Santos'],
+    ['DELA CRUZ', 'Dela Cruz'],
+    ['JUAN PEDRO DELA CRUZ', 'Juan Pedro Dela Cruz'],
+    ['ANNE-MARIE', 'Anne-Marie'],
+    ["o'NEIL", "O'Neil"],
+  ];
+
+  for (const [input, expected] of cases) {
+    assert.equal(normalizePersonName(input), expected);
+  }
+});
+
+test('registration validation normalizes names and keeps middle name optional', () => {
+  const data = {
+    firstName: '  jUAN   pEDRO ',
+    middleName: '  ',
+    lastName: ' dELA   cRUZ ',
+    email: 'juan@cspc.edu.ph',
+    collegeDepartmentId: '6',
+    password: 'ValidPassword2026!',
+    confirmPassword: 'ValidPassword2026!',
+  };
+  const result = validateRegistrationData(data);
+
+  assert.equal(result.isValid, true);
+  assert.equal(result.values.firstName, 'Juan Pedro');
+  assert.equal(result.values.middleName, '');
+  assert.equal(result.values.lastName, 'Dela Cruz');
+});
 
 test('Email normalization and validation', async (t) => {
   await t.test('normalizes email by trimming and lowercasing', () => {

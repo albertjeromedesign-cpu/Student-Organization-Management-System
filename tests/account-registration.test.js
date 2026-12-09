@@ -37,8 +37,9 @@ test('password and Google student registrations are active and receive only the 
     ];
     for (const registration of registrations) {
       const user = await createStudentUser({
-        firstName: 'Test',
-        lastName: 'Registrant',
+        firstName: '  jUAN  pEDRO ',
+        middleName: '  mARIA   sANTOS ',
+        lastName: ' dELA   cRUZ ',
         email: registration.email,
         collegeDepartmentId: '6',
         passwordHash: 'test-hash',
@@ -53,6 +54,7 @@ test('password and Google student registrations are active and receive only the 
     assert.equal(inserts.length, 2);
     for (const insert of inserts) {
       assert.match(insert.sql, /college_department_id,\s*google_subject,\s*google_profile_photo_url,\s*email_verified_at,\s*account_status\)\s*VALUES\s*\(\?,\s*\?,\s*\?,\s*\?,\s*\?,\s*\?,\s*\?,\s*\?,\s*\?,\s*IF\(\? IS NULL, NULL, CURRENT_TIMESTAMP\),\s*'active'\)/);
+      assert.deepEqual(insert.params.slice(0, 3), ['Juan Pedro', 'Maria Santos', 'Dela Cruz']);
       assert.equal(insert.params[6], 6);
     }
     assert.equal(inserts[0].params[8], null);
@@ -153,6 +155,7 @@ test('registration submits the selected College Department ID through account cr
 
     const userInsert = statements.find(({ sql }) => sql.startsWith('INSERT INTO users'));
     assert.equal(redirect, '/login?registered=1');
+    assert.equal(userInsert.params[1], null);
     assert.equal(userInsert.params[3], 'jamie@my.cspc.edu.ph');
     assert.equal(userInsert.params[6], 6);
   } finally {

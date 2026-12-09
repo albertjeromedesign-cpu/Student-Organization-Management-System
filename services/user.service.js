@@ -14,6 +14,7 @@ const {
 } = require('./college-department.service');
 const { normalizeGoogleProfilePhotoUrl } = require('../utils/google-profile-photo');
 const { resolveProfilePhotoPath } = require('../utils/profile-photo');
+const { normalizePersonName } = require('../utils/name');
 
 class PasswordChangeError extends Error {
   constructor(code, message) {
@@ -274,6 +275,10 @@ async function createStudentUser({
   googleProfilePhotoUrl = null,
   ipAddress = null,
 }) {
+  firstName = normalizePersonName(firstName);
+  middleName = normalizePersonName(middleName);
+  lastName = normalizePersonName(lastName);
+
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();

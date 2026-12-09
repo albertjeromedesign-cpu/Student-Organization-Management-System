@@ -1,4 +1,5 @@
 const { validatePasswordPolicy } = require('./password');
+const { normalizePersonName } = require('./name');
 
 const EMAIL_REGEX = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
 const STUDENT_EMAIL_DOMAIN = 'my.cspc.edu.ph';
@@ -30,9 +31,9 @@ function validateRegistrationData({
 }, { requirePassword = true, emailDomain = null } = {}) {
   const errors = {};
 
-  const cleanFirstName = typeof firstName === 'string' ? firstName.trim() : '';
-  const cleanMiddleName = typeof middleName === 'string' ? middleName.trim() : '';
-  const cleanLastName = typeof lastName === 'string' ? lastName.trim() : '';
+  const cleanFirstName = normalizePersonName(firstName);
+  const cleanMiddleName = normalizePersonName(middleName);
+  const cleanLastName = normalizePersonName(lastName);
   const cleanEmail = normalizeEmail(email);
   const requiredEmailDomain = typeof emailDomain === 'string'
     ? emailDomain.trim().toLowerCase().replace(/^@/, '')
